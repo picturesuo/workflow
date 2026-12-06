@@ -724,7 +724,7 @@ struct CapsuleInk {
     static let charcoal = CapsuleInk(
         words: BrandPalette.ivory.opacity(IndicatorWindow.textOpacity),
         clock: BrandPalette.ivory.opacity(IndicatorWindow.clockOpacity),
-        waveform: BrandPalette.ivory,
+        waveform: BrandPalette.ivory.opacity(0.88),
         dot: ThemePalette.signalText(.dark),
         caution: BrandPalette.amber,
         cautionWords: BrandPalette.amber

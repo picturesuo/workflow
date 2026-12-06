@@ -55,14 +55,11 @@ enum MathNotationGuard {
         // unless the speaker grouped it out loud.
         let addedGroupedRoots = count("√(", in: cleaned) - count("√(", in: source)
         if addedGroupedRoots > 0 {
-            guard saysGrouping(source) else { return false }
+            let lower = source.lowercased()
+            let saysGrouping = ["quantity", "parenthes", "bracket", "open paren"].contains { lower.contains($0) }
+            guard saysGrouping else { return false }
         }
         return true
-    }
-
-    private static func saysGrouping(_ source: String) -> Bool {
-        let lower = source.lowercased()
-        return ["quantity", "parenthes", "bracket", "open paren", "all over"].contains { lower.contains($0) }
     }
 
     private static func matches(_ pattern: NSRegularExpression, in text: String) -> Int {
@@ -96,10 +93,51 @@ enum MathNotationGuard {
         options: [.caseInsensitive]
     )
 
+    /// A spoken operand: a number, a letter or a Greek letter's name, up to
+    /// four in a row ("four a c", "two pi", "delta x"), or any one word.
+    private static let operandWord = #"\b(?:\d+(?:\.\d+)?|[a-z]|alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|point)\b"#
+    private static let operandPhrase = operandWord + #"(?:\s+"# + operandWord + #"){0,3}"#
+    private static let powerWord =
+        #"(?:\d+|[a-z]|(?:negative|minus)\s+\w+|one|two|three|four|five|six|seven|eight|nine|ten|half|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|nth|\p{L}+ieth)\b"#
+    private static let operandPower = #"(?:\s+(squared|cubed)\b|\s+((?:to\s+the|raised\s+to(?:\s+the)?)\s+(?:power\s+of\s+)?"# + powerWord + #"(?:\s+power\b)?))?"#
+    /// "[the quantity …] A [power][, all] over|divided by|slash [the
+    /// quantity] B [power]".
     private static let spokenDivisionPattern = try! NSRegularExpression(
-        pattern: #"([\p{L}\p{N}.)]+)(?:\s+(squared|cubed))?[\s,]+(?:all\s+)?(?:over|divided\s+by|slash)\s+(?:(?:negative|minus)\s+)?(?:the\s+quantity\s+)?([\p{L}\p{N}(][\p{L}\p{N}.]*)(?:\s+(squared|cubed)\b)?"#,
+        pattern: "(" + operandPhrase + #"|[\p{L}\p{N}.)]+)"# + operandPower
+            + #"[\s,]+(all\s+)?(?:over|divided\s+by|slash)\s+(?:(?:negative|minus)\s+)?(the\s+quantity\s+)?("#
+            + operandPhrase + #"|[\p{L}\p{N}(][\p{L}\p{N}.]*)"# + operandPower,
         options: [.caseInsensitive]
     )
+    private static let greekLetters: [String: String] = [
+        "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "zeta": "ζ", "eta": "η",
+        "theta": "θ", "iota": "ι", "kappa": "κ", "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ",
+        "omicron": "ο", "pi": "π", "rho": "ρ", "sigma": "σ", "tau": "τ", "upsilon": "υ", "phi": "φ",
+        "chi": "χ", "psi": "ψ", "omega": "ω",
+    ]
+    private static let clauseStart = try! NSRegularExpression(pattern: #"[.;!?]"#)
+    private static let theQuantity = try! NSRegularExpression(pattern: #"\bthe\s+quantity\b"#, options: [.caseInsensitive])
+
+    private struct SpokenDivision {
+        /// Each operand as written, "2a" or "δx", with "^2", "^3" or "^*"
+        /// for a power said some other way.
+        let left: String
+        let right: String
+        let groupsLeft: Bool
+        let groupsRight: Bool
+    }
+
+    /// The same operand, with the same power: "x^*" stands for any written
+    /// power of x, as "to the fourth" may be written "x⁴".
+    private static func operand(_ said: String, matches written: String) -> Bool {
+        func split(_ value: String) -> (base: Substring, power: Substring?) {
+            guard let caret = value.firstIndex(of: "^") else { return (value[...], nil) }
+            return (value[..<caret], value[value.index(after: caret)...])
+        }
+        let (saidBase, saidPower) = split(said)
+        let (writtenBase, writtenPower) = split(written)
+        guard saidBase == writtenBase else { return false }
+        return saidPower == "*" ? writtenPower != nil : saidPower == writtenPower
+    }
 
     private struct Division: Hashable {
         let left: String
@@ -115,9 +153,10 @@ enum MathNotationGuard {
         /// "1" of "(x + 1) / 2", the "x" of "f(x) / g(x)" and the "com" and
         /// "index" of "github.com/index.ts".
         let edges: Division?
-        /// The parts of a group of several operands, as in "(x + 1)", which
-        /// the speaker must have grouped out loud.
-        let groupParts: [String]
+        /// The parts of a group of several operands on each side, as in
+        /// "(x + 1)", which the speaker must have grouped out loud.
+        let leftParts: [String]
+        let rightParts: [String]
         let groupHasSum: Bool
         /// Checked elsewhere or not arithmetic: a compact "3/5" written in
         /// digits keeps the exact date and fraction token checks, and a
@@ -125,20 +164,22 @@ enum MathNotationGuard {
         let isExempt: Bool
     }
 
-    /// Every division the reply writes must be one the speaker said or wrote
-    /// with the same two operands: "three over four" grounds "3 / 4", never
-    /// "6 / 7" or "x/y". A sign before an operand, as in "3 / −4", belongs to
-    /// the minus check, not the pair. Each entry grounds one written
-    /// division; a spoken rate's spellings, "m/s" or "m/sec", are one entry,
-    /// so a rate is written at most once. A division beside an operand the
-    /// reader cannot read, as in "5! / 3!", needs a spoken division left
-    /// over after the readable pairs, or one the source wrote the same way.
+    /// Every division the reply writes must be one the speaker said or wrote:
+    /// a written one with the same two operands, or a spoken one whose
+    /// operands, as spoken, are the written operands' facing ends: "three
+    /// over four" grounds "3 / 4", "pi over two a" "π / 2a", never "6 / 7"
+    /// or "x/y". A sign before an operand, as in "3 / −4", belongs to the
+    /// minus check, not the pair. Each entry grounds one written division; a
+    /// spoken rate's spellings, "m/s" or "m/sec", are one entry, so a rate
+    /// is written at most once. A division beside an operand the reader
+    /// cannot read, as in "5! / 3!", needs a spoken division the reply no
+    /// longer says and no readable division used, or one the source wrote
+    /// the same way.
     private static func divisionsAreSpoken(_ cleaned: String, source: String) -> Bool {
         let sourceDivisions = writtenDivisions(in: source)
         var sourcePairs = sourceDivisions.compactMap(\.pair)
         var spoken = spokenDivisions(in: source)
         var rates = unitRates(in: source).map(\.pairs)
-        let grouped = saysGrouping(source)
         let unitWords = spokenUnitSpellings(in: source)
         var spokenCuesUsed = 0
         let written = writtenDivisions(in: cleaned).filter { !$0.isExempt }
@@ -149,14 +190,17 @@ enum MathNotationGuard {
                 continue
             }
             spokenCuesUsed += 1
-            // "(x + 1) / 2" needs "the quantity" or "all over"; a rate's
-            // product of units, "J/(g·°C)", needs each unit said.
-            if let index = spoken.firstIndex(where: { $0 == pair || $0 == edges }),
-               division.groupParts.isEmpty || grouped {
+            // "(x + 1) / 2" needs "the quantity" or "all over" on that
+            // division's own side; a rate's product of units, "J/(g·°C)",
+            // needs each unit said.
+            if let index = spoken.firstIndex(where: { said in
+                operand(said.left, matches: edges.left) && operand(said.right, matches: edges.right)
+                    && (division.leftParts.isEmpty || said.groupsLeft) && (division.rightParts.isEmpty || said.groupsRight)
+            }) {
                 spoken.remove(at: index)
             } else if let index = rates.firstIndex(where: { $0.contains(pair) || $0.contains(edges) }),
-                      division.groupParts.isEmpty || grouped
-                        || !division.groupHasSum && division.groupParts.allSatisfy(unitWords.contains) {
+                      division.leftParts.isEmpty && division.rightParts.isEmpty
+                        || !division.groupHasSum && (division.leftParts + division.rightParts).allSatisfy(unitWords.contains) {
                 rates.remove(at: index)
             } else {
                 return false
@@ -166,7 +210,7 @@ enum MathNotationGuard {
         // "5! / 3!", "90°/s" or "https://", uses up a spoken "over",
         // "divided by", "slash" or "per" no readable division used.
         let unreadable = written.filter { $0.pair == nil }.count
-        let spokenCues = matches(spokenDivisionCue, in: source)
+        let spokenCues = max(0, matches(spokenDivisionCue, in: source) - matches(spokenDivisionCue, in: cleaned))
         return unreadable <= sourceDivisions.filter { $0.pair == nil && !$0.isExempt }.count + spokenCues - spokenCuesUsed
     }
 
@@ -334,7 +378,8 @@ enum MathNotationGuard {
                 let leadsPath = left == nil && (isOpen(before) || before == "~" || before == ".") && !isOpen(after)
                 let endsPath = right == nil && (isOpen(after) || ".,;:!?)".contains(after!)) && !isOpen(before)
                 found.append(WrittenDivision(
-                    pair: nil, edges: nil, groupParts: [], groupHasSum: false, isExempt: sign == "/" && (leadsPath || endsPath)
+                    pair: nil, edges: nil, leftParts: [], rightParts: [], groupHasSum: false,
+                    isExempt: sign == "/" && (leadsPath || endsPath)
                 ))
                 continue
             }
@@ -368,7 +413,8 @@ enum MathNotationGuard {
             found.append(WrittenDivision(
                 pair: Division(left: left.value, right: right.value),
                 edges: Division(left: leftEdge.value, right: rightEdge.value),
-                groupParts: (leftEdge.parts + rightEdge.parts).map(\.value),
+                leftParts: leftEdge.parts.map(\.value),
+                rightParts: rightEdge.parts.map(\.value),
                 groupHasSum: groups.contains { $0.contains { "+-−/÷".contains($0) } },
                 isExempt: sign == "/" && (isProse || isCompactNumber)
             ))
@@ -407,7 +453,7 @@ enum MathNotationGuard {
         "hertz": ["hz"], "kelvin": ["k"], "calorie": ["cal"], "calories": ["cal"], "kilocalorie": ["kcal"],
         "kilocalories": ["kcal"], "inch": ["in"], "inches": ["in"], "gallon": ["gal"], "gallons": ["gal"],
         "pound": ["lb"], "pounds": ["lb", "lbs"], "ounce": ["oz"], "ounces": ["oz"],
-        "celsius": ["c"], "fahrenheit": ["f"],
+        "celsius": ["c"], "fahrenheit": ["f"], "radian": ["rad"], "radians": ["rad"],
         "day": ["d"], "days": ["d"], "week": ["wk"], "weeks": ["wk"], "year": ["yr"], "years": ["yr"],
     ]
     /// A currency word may be written as its amount: "twenty five dollars per
@@ -485,28 +531,48 @@ enum MathNotationGuard {
         }
     }
 
-    /// Spoken divisions, each side written as its value with its spoken
-    /// power: "twenty five over four point five" is 25 and 4.5, and "one over
-    /// x squared" is 1 and x^2.
-    private static func spokenDivisions(in text: String) -> [Division] {
-        let numbers = SpokenNumberParser.occurrences(in: text)
-        func value(_ range: Range<String.Index>) -> String {
-            if let number = numbers.first(where: { $0.range.overlaps(range) }) { return number.value }
-            return text[range].trimmingCharacters(in: CharacterSet(charactersIn: ".()√")).lowercased()
+    /// Spoken divisions, each side as it would be written: "twenty five over
+    /// four point five" is 25 and 4.5, "one over x squared" 1 and x^2, and
+    /// "delta x over two pi" δx and 2π.
+    private static func spokenDivisions(in text: String) -> [SpokenDivision] {
+        func written(_ range: Range<String.Index>) -> String {
+            let phrase = String(text[range])
+            var result = phrase
+            for number in SpokenNumberParser.occurrences(in: phrase).reversed() {
+                result.replaceSubrange(number.range, with: " " + number.value + " ")
+            }
+            return result.lowercased().split(whereSeparator: \.isWhitespace)
+                .map { greekLetters[String($0)] ?? String($0) }
+                .joined()
+                .trimmingCharacters(in: CharacterSet(charactersIn: ".()√"))
         }
-        var found: [Division] = []
+        func power(_ match: NSTextCheckingResult, _ named: Int, _ other: Int) -> String {
+            if let range = Range(match.range(at: named), in: text) {
+                return text[range].lowercased() == "squared" ? "^2" : "^3"
+            }
+            return match.range(at: other).location == NSNotFound ? "" : "^*"
+        }
+        var found: [SpokenDivision] = []
         var start = 0
         let length = (text as NSString).length
         while start < length,
               let match = spokenDivisionPattern.firstMatch(in: text, range: NSRange(location: start, length: length - start)),
               let left = Range(match.range(at: 1), in: text),
-              let right = Range(match.range(at: 3), in: text) {
-            func power(_ group: Int) -> String {
-                guard let range = Range(match.range(at: group), in: text) else { return "" }
-                return text[range].lowercased() == "squared" ? "^2" : "^3"
-            }
-            found.append(Division(left: value(left) + power(2), right: value(right) + power(4)))
-            start = match.range(at: 3).location
+              let right = Range(match.range(at: 6), in: text) {
+            // "the quantity x plus one over two" groups the left side when
+            // said earlier in the same clause.
+            let before = NSRange(location: 0, length: match.range(at: 1).location)
+            let clause = clauseStart.matches(in: text, range: before).last.map { $0.range.upperBound } ?? 0
+            let saysQuantity = theQuantity.firstMatch(
+                in: text, range: NSRange(location: clause, length: match.range(at: 1).location - clause)
+            ) != nil
+            found.append(SpokenDivision(
+                left: written(left) + power(match, 2, 3),
+                right: written(right) + power(match, 7, 8),
+                groupsLeft: match.range(at: 4).location != NSNotFound || saysQuantity,
+                groupsRight: match.range(at: 5).location != NSNotFound
+            ))
+            start = match.range(at: 6).location
         }
         return found
     }

@@ -1173,6 +1173,43 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertFalse(MathNotationGuard.isGrounded("Visit https://github.com", source: "Visit https colon github dot com"))
     }
 
+    /// Review finding: spoken operands are compared as they would be
+    /// written, Greek names, products with a letter and any spoken power
+    /// included, while a dropped or added letter or power is still refused.
+    func testASpokenOperandIsComparedAsWritten() {
+        XCTAssertTrue(MathNotationGuard.isGrounded("x = π/4", source: "x equals pi over four"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("v = Δx/Δt", source: "v equals delta x over delta t"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("v = Δx/Δy", source: "v equals delta x over delta t"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = θ / 2", source: "y equals theta over two"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = 1 / 2a", source: "y equals one over two a"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = 1 / 2", source: "y equals one over two a"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = 1 / 2a", source: "y equals one over two"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("f = θ / 2π", source: "f equals theta over two pi"))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "y = (b − 4ac) / 2a", source: "y equals the quantity b minus four a c, all over two a"
+        ))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = 1 / x⁴", source: "y equals one over x to the fourth power"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = 1 / x^n", source: "y equals one over x to the power of n"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("It spins at 3 rad/s", source: "It spins at three radians per second"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("Walk 3 / 2 to the east", source: "Walk three over two to the east"))
+    }
+
+    /// Review finding: grouping and division cue words count only where
+    /// they belong: "the quantity" in another clause groups nothing, and a
+    /// "per" the reply still says pays for no slash.
+    func testDivisionCuesCountOnlyWhereSaid() {
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "Speed is a scalar quantity. x = 12 / (4 + 2)",
+            source: "Speed is a scalar quantity. x equals twelve over four plus two"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "5! / 3!, per the textbook", source: "five factorial plus three factorial, per the textbook"
+        ))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "5! / 3!, per the textbook", source: "five factorial over three factorial, per the textbook"
+        ))
+    }
+
     /// Review finding: a slash beside a symbol the reader cannot read is
     /// still a division, while a path's slash is not.
     func testADivisionBesideAnUnreadableOperandNeedsASpokenDivision() {

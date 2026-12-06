@@ -1,0 +1,51 @@
+id	label	voice	spoken	numbers
+m01	math	Samantha	x squared plus three x minus ten equals zero, so factor it into x plus five times x minus two.	3|10|0|5|2
+m02	math	Daniel	The derivative of sine of x is cosine of x, and the integral of two x is x squared plus C.	2
+m03	math	Karen	Solve for y when four y minus seven equals twenty one.	4|7|21
+m04	math	Moira	The slope between the points one comma two and five comma ten is two.	1|2|5|10|2
+m05	math	Rishi	A car accelerates at three meters per second squared for eight seconds, so its velocity is twenty four meters per second.	3|8|24
+m06	math	Tessa	Two moles of hydrogen react with one mole of oxygen to make two moles of water.	2|1|2
+m07	math	Eddy (English (US))	The area of a circle with radius six is thirty six pi square centimeters.	6|36
+m08	math	Flo (English (US))	If the probability of heads is one half, the chance of three heads in a row is one eighth.	1/2|3|1/8
+m09	math	Samantha	The square root of one hundred forty four is twelve, and twelve cubed is one thousand seven hundred twenty eight.	144|12|12|1728
+m10	math	Daniel	Ohm's law says voltage equals current times resistance, so two amps through six ohms gives twelve volts.	2|6|12
+m11	math	Karen	The mean of four, eight, and fifteen is nine, and the median is eight.	4|8|15|9|8
+m12	math	Moira	Simplify three over four plus one over six to eleven over twelve.	3/4|1/6|11/12
+m13	math	Rishi	The function f of x equals two x plus one has a y intercept of one.	2|1|1
+m14	math	Tessa	A force of fifty newtons on a ten kilogram mass gives an acceleration of five meters per second squared.	50|10|5
+m15	math	Eddy (English (US))	The limit as x approaches zero of sine x over x is one.	0|1
+m16	math	Flo (English (US))	The pH of the solution dropped from seven point four to six point eight after adding the acid.	7.4|6.8
+m17	math	Samantha	Five factorial is one hundred twenty, and ten choose two is forty five.	5|120|10|2|45
+m18	math	Daniel	The wavelength is three hundred nanometers, so the frequency is about one times ten to the fifteenth hertz.	300|1|10|15
+m19	math	Karen	The vector three comma four has a magnitude of five.	3|4|5
+m20	math	Moira	Log base two of thirty two equals five.	2|32|5
+m21	math	Rishi	The triangle has legs of five and twelve, so the hypotenuse is thirteen by the Pythagorean theorem.	5|12|13
+m22	math	Tessa	The sample variance is two point five and the standard deviation is about one point five eight.	2.5|1.58
+e01	everyday	Eddy (English (US))	Can we move dinner to seven thirty on Friday? I already booked a table for four.	7:30|4
+e02	everyday	Flo (English (US))	The concert tickets were eighty five dollars each, so I owe you one hundred seventy dollars.	85|170
+e03	everyday	Samantha	My flight lands at two fifteen in the afternoon, gate twenty three.	2:15|23
+e04	everyday	Daniel	The store has twenty percent off everything this weekend.	20
+e05	everyday	Karen	I ran six miles this morning in about fifty two minutes.	6|52
+e06	everyday	Moira	Please call me back at extension four four one when you get a chance.	441
+e07	everyday	Rishi	We need three dozen eggs and two cups of sugar for the bake sale.	3|2
+e08	everyday	Tessa	The meeting is on March fourteenth at ten a.m. in room two oh four.	14|10|204
+e09	everyday	Eddy (English (US))	I paid twelve fifty for lunch, which seems like a lot for a sandwich.	12.50
+e10	everyday	Flo (English (US))	My rent went up by one hundred fifty dollars a month starting in January.	150
+e11	everyday	Samantha	There were about forty people at the party, and half of them left by eleven.	40|11
+e12	everyday	Daniel	Our anniversary is June second, and this year it will be five years.	2|5
+e13	everyday	Karen	The package should arrive in three to five business days.	3|5
+e14	everyday	Moira	I got a ninety two on the history essay, which brings my grade up to an A minus.	92
+e15	everyday	Rishi	Let's split the bill four ways, so it comes to about thirty one dollars each.	4|31
+e16	everyday	Tessa	The kids have soccer practice at four and piano at six on Tuesdays.	4|6
+e17	everyday	Eddy (English (US))	I've been working here for two years and three months now.	2|3
+e18	everyday	Flo (English (US))	Turn left after the second light, and the house is number eighteen on the right.	2|18
+e19	everyday	Samantha	The battery is at fifteen percent, so I will charge it before we leave at nine.	15|9
+e20	everyday	Daniel	My grandmother turns ninety next week, and we are expecting twenty five relatives.	90|25
+e21	everyday	Karen	The game starts at eight, so let's meet at seven forty five outside the stadium.	8|7:45
+e22	everyday	Moira	I saved about two thousand dollars this year by cooking at home.	2000
+a01	ambiguous-math	Rishi	If a train leaves at three and travels sixty miles per hour, how far does it go by five?	3|60|5
+a02	ambiguous-everyday	Tessa	The recipe doubles if you use four cups of flour instead of two.	4|2
+a03	ambiguous-math	Eddy (English (US))	Twenty percent of eighty is sixteen.	20|80|16
+a04	ambiguous-everyday	Flo (English (US))	My GPA went from three point two to three point six this semester.	3.2|3.6
+a05	ambiguous-math	Samantha	Half of the class scored above seventy, and the top score was ninety eight.	70|98
+a06	ambiguous-everyday	Daniel	Add two more chairs, because we now have ten guests plus the two of us.	2|10|2

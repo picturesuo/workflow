@@ -2424,6 +2424,11 @@ private struct CatalogNotCapturable {
             why: "Runs on the real panel's layer on screen. The capsule itself is rendered in every state."
         ),
         CatalogNotCapturable(
+            state: "Floating indicator's Liquid Glass on macOS 26", view: "IndicatorWindow",
+            file: "OpenSuperWhisper/Indicator/IndicatorWindow.swift", needle: "glassEffect(.regular",
+            why: "The window server draws the glass only on screen; offscreen renders show the capsule's words and bars without it."
+        ),
+        CatalogNotCapturable(
             state: "Personalization export and import status", view: "PersonalizationSettingsView",
             file: "OpenSuperWhisper/CleanupSettingsView.swift", needle: "@State private var archiveStatus = \"\"",
             why: "Set only after a visible save or open panel."

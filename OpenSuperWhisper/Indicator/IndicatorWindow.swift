@@ -712,6 +712,8 @@ enum CapsuleSurface: Equatable {
 struct CapsuleInk {
     let words: Color
     let clock: Color
+    /// The waveform's base color; the bars add their own fade on top.
+    let waveform: Color
     let dot: Color
     /// Warning symbols and the cancel countdown bar.
     let caution: Color
@@ -722,6 +724,7 @@ struct CapsuleInk {
     static let charcoal = CapsuleInk(
         words: BrandPalette.ivory.opacity(IndicatorWindow.textOpacity),
         clock: BrandPalette.ivory.opacity(IndicatorWindow.clockOpacity),
+        waveform: BrandPalette.ivory,
         dot: ThemePalette.signalText(.dark),
         caution: BrandPalette.amber,
         cautionWords: BrandPalette.amber
@@ -735,6 +738,7 @@ struct CapsuleInk {
     static let glass = CapsuleInk(
         words: Color.primary,
         clock: Color.primary.opacity(IndicatorWindow.glassClockOpacity),
+        waveform: Color.primary,
         dot: ThemePalette.signal(.light),
         caution: ThemePalette.caution(.light),
         cautionWords: Color.primary
@@ -909,7 +913,7 @@ struct IndicatorWindow: View {
                     label("Press Esc to cancel", color: ink.cautionWords)
                         .transition(.opacity)
                 } else {
-                    LiveIndicatorWaveform(color: ink.words)
+                    LiveIndicatorWaveform(color: ink.waveform)
                         .transition(.opacity)
                     elapsed
                 }
@@ -918,7 +922,7 @@ struct IndicatorWindow: View {
 
         case .decoding:
             HStack(spacing: Self.spacing) {
-                IndicatorProcessingWave(color: ink.words)
+                IndicatorProcessingWave(color: ink.waveform)
                 label(viewModel.isFinalizing ? "Refining…" : "Transcribing…", color: ink.words)
             }
 

@@ -118,3 +118,9 @@ jobs:
           name: capsule-renders
           path: ${{ runner.temp }}/renders
           if-no-files-found: warn
+      - name: Keep the built test products
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-products
+          path: build/Build/Products
+          retention-days: 3

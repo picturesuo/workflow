@@ -781,7 +781,7 @@ struct IndicatorWindow: View {
     static let font = Font.system(size: 12, weight: .medium)
     static let clockFont = Font.system(size: 11.5, weight: .regular).monospacedDigit()
     /// The pill's fill over whatever is behind it.
-    static let fillOpacity: Double = 0.82
+    static let fillOpacity: Double = 0.2
     /// Words and their quieter companion, the clock.
     static let textOpacity: Double = 0.88
     static let clockOpacity: Double = 0.62

@@ -124,6 +124,16 @@ final class SileroSpeechDetector: SpeechDetecting {
         return try await model.detect(samples)
     }
 
+    /// Speech in samples already in memory, 16 kHz mono.
+    func detectSpeech(inSamples samples: [Float]) async throws -> SpeechDetection {
+        try await model.detect(samples)
+    }
+
+    /// Loads the model now, so the first detection does not wait for it.
+    func prepare() async {
+        try? await model.load()
+    }
+
     /// The VAD context is not thread-safe, so detections take turns; waiting
     /// callers suspend instead of blocking a thread.
     private actor Model {
@@ -135,15 +145,19 @@ final class SileroSpeechDetector: SpeechDetecting {
             self.path = path
         }
 
-        func detect(_ samples: [Float]) throws -> SpeechDetection {
+        func load() throws {
             let gate = ProcessExitGate.shared
             if gate.isExiting { throw SpeechDetectionError.processExiting }
-            if context == nil {
-                guard let path, let loaded = MyWhisperVadContext(modelPath: path) else {
-                    throw gate.isExiting ? SpeechDetectionError.processExiting : SpeechDetectionError.detectorUnavailable
-                }
-                context = loaded
+            guard context == nil else { return }
+            guard let path, let loaded = MyWhisperVadContext(modelPath: path) else {
+                throw gate.isExiting ? SpeechDetectionError.processExiting : SpeechDetectionError.detectorUnavailable
             }
+            context = loaded
+        }
+
+        func detect(_ samples: [Float]) throws -> SpeechDetection {
+            let gate = ProcessExitGate.shared
+            try load()
             guard let segments = context?.speechSegments(in: samples) else {
                 throw gate.isExiting ? SpeechDetectionError.processExiting : SpeechDetectionError.detectionFailed
             }

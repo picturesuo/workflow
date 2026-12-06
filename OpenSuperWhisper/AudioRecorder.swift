@@ -68,6 +68,8 @@ class AudioRecorder: NSObject, ObservableObject {
     private let hardware: RecordingHardware
     /// How long a stopped recording keeps capturing; see `stopTailDuration`.
     private let stopTail: TimeInterval
+    /// Ends the tail early when the speech already ended; nil always keeps it.
+    private let stopTailDecider: StopTailDeciding?
     /// The open recording: the standard capture, or the voice-processed engine.
     private var capture: RecordingCapture?
     /// The session `capture` belongs to.
@@ -87,7 +89,7 @@ class AudioRecorder: NSObject, ObservableObject {
 
     // MARK: - Singleton Instance
 
-    static let shared = AudioRecorder()
+    static let shared = AudioRecorder(stopTailDecider: SileroStopTailDecider())
     
     static var temporaryRecordingsDirectory: URL {
         // The app is not sandboxed, so its temporary folder is shared with the
@@ -103,11 +105,13 @@ class AudioRecorder: NSObject, ObservableObject {
     init(
         hardware: RecordingHardware = LiveRecordingHardware(),
         temporaryDirectory: URL = AudioRecorder.temporaryRecordingsDirectory,
-        stopTail: TimeInterval = AudioRecorder.stopTailDuration
+        stopTail: TimeInterval = AudioRecorder.stopTailDuration,
+        stopTailDecider: StopTailDeciding? = nil
     ) {
         self.hardware = hardware
         self.temporaryDirectory = temporaryDirectory
         self.stopTail = stopTail
+        self.stopTailDecider = stopTailDecider
         
         super.init()
         createTemporaryDirectoryIfNeeded()
@@ -279,6 +283,7 @@ class AudioRecorder: NSObject, ObservableObject {
         captureSessionID = sessionID
         openCaptureCount += 1
         startLevelMetering()
+        stopTailDecider?.prepare()
     }
 
     /// The open capture stopped on its own: the device went away, the
@@ -364,7 +369,13 @@ class AudioRecorder: NSObject, ObservableObject {
             self.stopLevelMetering()
             self.updateRecordingState(isRecording: false, isConnecting: false)
             
-            self.workQueue.asyncAfter(deadline: .now() + self.stopTail) {
+            // The tail ends at its timer or at a verdict to skip it,
+            // whichever comes first; both run on the work queue, so the
+            // capture is finished exactly once and never later than today.
+            var isFinished = false
+            let finish = {
+                guard !isFinished else { return }
+                isFinished = true
                 let recordedDuration = capture.finish()
                 // A new recording may have started during the tail window,
                 // or still be finishing its own; the system input goes
@@ -378,7 +389,38 @@ class AudioRecorder: NSObject, ObservableObject {
                     completion(url)
                 }
             }
+            self.workQueue.asyncAfter(deadline: .now() + self.stopTail, execute: finish)
+            if let decider = self.stopTailDecider {
+                let audio = Self.stopTailAudio(of: url, capture: capture)
+                Task.detached(priority: .userInitiated) {
+                    let verdict: StopTailVerdict
+                    if let audio {
+                        verdict = await decider.verdict(for: audio)
+                    } else {
+                        verdict = .keep(.unreadable)
+                    }
+                    let unwrittenMs = audio.map { Int(($0.unwrittenSeconds * 1_000).rounded()) } ?? -1
+                    PerfSignpost.event("stop_tail_\(verdict.code) unwritten_ms=\(unwrittenMs)")
+                    if verdict == .skip {
+                        self.workQueue.async(execute: finish)
+                    }
+                }
+            }
         }
+    }
+
+    /// The end of the recording on disk. The file is read before the
+    /// capture's clock, so the unwritten estimate errs high, toward keeping
+    /// the tail. Nil when the file is not 16 kHz mono or cannot be read.
+    private static func stopTailAudio(of url: URL, capture: RecordingCapture) -> StopTailAudio? {
+        guard let end = try? GrowingWAVReader.trailingSamples(of: url, seconds: StopTailRule.analyzedSeconds) else {
+            return nil
+        }
+        return StopTailAudio(
+            samples: end.samples,
+            totalSeconds: end.totalSeconds,
+            unwrittenSeconds: max(0, capture.receivedSeconds() - end.totalSeconds)
+        )
     }
     
     /// Ends the session at once and discards its audio. The capture is
@@ -609,6 +651,9 @@ protocol RecordingCapture: AnyObject {
     func finish() -> TimeInterval
     /// How loud the microphone is right now, 0...1.
     func currentLevel() -> CGFloat
+    /// Seconds of audio the microphone has delivered so far, whether or
+    /// not it is on disk yet; never less than what is on disk.
+    func receivedSeconds() -> TimeInterval
 }
 
 extension VoiceProcessedCapture: RecordingCapture {}

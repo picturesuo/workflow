@@ -108,7 +108,7 @@ struct TranscriptCleanupOutcome: Equatable {
 }
 
 final class TranscriptCleanupPipeline {
-    static let shared = TranscriptCleanupPipeline()
+    static let shared = TranscriptCleanupPipeline(connectionWarmer: CleanupConnectionWarmer.warmSelected)
     static let safeFailureMessage = "Cleanup failed; local text was used."
 
     private let isEnabled: () -> Bool
@@ -121,6 +121,9 @@ final class TranscriptCleanupPipeline {
     private let autoConfigProvider: () -> FilterAutoConfig?
     /// Records the last cleanup failure, or clears it with nil.
     private let failureRecorder: (String?) -> Void
+    /// Opens the provider's connection ahead of a request. Only the shared
+    /// pipeline reaches the network; others do nothing.
+    private let connectionWarmer: () -> Void
 
     init(
         isEnabled: @escaping () -> Bool = { AppPreferences.shared.bedrockCleanupEnabled },
@@ -141,7 +144,8 @@ final class TranscriptCleanupPipeline {
         failureRecorder: @escaping (String?) -> Void = { message in
             AppPreferences.shared.bedrockLastErrorMessage = message
             AppPreferences.shared.bedrockLastErrorDate = message == nil ? nil : Date()
-        }
+        },
+        connectionWarmer: @escaping () -> Void = {}
     ) {
         self.isEnabled = isEnabled
         self.providerResolver = providerResolver
@@ -151,6 +155,7 @@ final class TranscriptCleanupPipeline {
         self.filterProvider = filterProvider
         self.autoConfigProvider = autoConfigProvider
         self.failureRecorder = failureRecorder
+        self.connectionWarmer = connectionWarmer
     }
 
     convenience init(
@@ -200,6 +205,13 @@ final class TranscriptCleanupPipeline {
     /// Whether `finalize` would clean up a dictation for this app.
     func cleanupRequested(targetBundleID: String?) -> Bool {
         TargetAppRuleStore.cleanupEnabled(rule: appRuleProvider(targetBundleID), globalDefault: isEnabled())
+    }
+
+    /// Called as a dictation starts: when it would be cleaned up for this
+    /// app, opens the provider's connection while the person speaks.
+    func warmConnectionIfRequested(targetBundleID: String?) {
+        guard cleanupRequested(targetBundleID: targetBundleID) else { return }
+        connectionWarmer()
     }
 
     func finalize(

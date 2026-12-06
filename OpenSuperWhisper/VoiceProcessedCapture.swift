@@ -137,6 +137,9 @@ final class SpeechFileWriter {
     private var file: AVAudioFile?
     private var converter: AVAudioConverter?
     private var framesWritten: AVAudioFramePosition = 0
+    /// Seconds the engine delivered, counted at its own rate.
+    private var deliveredSeconds: TimeInterval = 0
+    private var lastDelivery: ContinuousClock.Instant?
 
     init(url: URL) throws {
         let settings: [String: Any] = [
@@ -152,6 +155,20 @@ final class SpeechFileWriter {
 
     var recordedDuration: TimeInterval {
         lock.withLock { Double(framesWritten) / Self.sampleRate }
+    }
+
+    /// What the engine delivered, plus the time since its latest buffer,
+    /// whose audio is still in the engine. The resampler's held samples are
+    /// in the difference from `recordedDuration`.
+    var receivedSeconds: TimeInterval {
+        lock.withLock {
+            let waiting = lastDelivery.map { Self.seconds($0.duration(to: .now)) } ?? 0
+            return max(deliveredSeconds + waiting, Double(framesWritten) / Self.sampleRate)
+        }
+    }
+
+    private static func seconds(_ duration: Duration) -> TimeInterval {
+        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 
     /// Starts converting from a new input format, keeping what is written.
@@ -173,6 +190,8 @@ final class SpeechFileWriter {
         lock.withLock {
             // A late buffer from before a restart has the old format.
             guard let file, let converter, buffer.format == converter.inputFormat else { return }
+            deliveredSeconds += Double(buffer.frameLength) / buffer.format.sampleRate
+            lastDelivery = .now
             let capacity = AVAudioFrameCount(Double(buffer.frameLength) * Self.sampleRate / buffer.format.sampleRate) + 64
             guard let output = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: capacity) else { return }
             var consumed = false
@@ -271,6 +290,10 @@ final class VoiceProcessedCapture {
     /// The loudness of the latest processed buffer, 0...1.
     func currentLevel() -> CGFloat {
         levelProbe.level
+    }
+
+    func receivedSeconds() -> TimeInterval {
+        writer.receivedSeconds
     }
 
     /// Voice processing is switched on before the engine starts, and the tap

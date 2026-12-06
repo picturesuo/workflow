@@ -3,7 +3,7 @@ import Foundation
 /// Cleanup and bounded chat through Anthropic's Messages API with the user's
 /// own Anthropic API key.
 final class AnthropicCleanupService: TranscriptCleanupProviding, CleanupChatCompleting {
-    private static let sharedSession: URLSession = {
+    static let sharedSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.waitsForConnectivity = false
         configuration.httpMaximumConnectionsPerHost = 2

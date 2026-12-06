@@ -58,7 +58,8 @@ final class BedrockCleanupService {
 
     static let systemPrompt = CleanupPromptBuilder.baseSystemPrompt
 
-    private let session: URLSession
+    /// Also carries the connection CleanupConnectionWarmer opens.
+    let session: URLSession
 
     init(session: URLSession? = nil) {
         if let session {

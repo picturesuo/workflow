@@ -47,7 +47,7 @@ enum OpenAIReasoningEffort: String, CaseIterable, Identifiable {
 }
 
 final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCompleting {
-    private static let sharedSession: URLSession = {
+    static let sharedSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.waitsForConnectivity = false
         configuration.httpMaximumConnectionsPerHost = 2

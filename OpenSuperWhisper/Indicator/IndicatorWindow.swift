@@ -185,6 +185,7 @@ class IndicatorViewModel: ObservableObject {
         dictationGeneration = latestDictationGate.begin()
         state = .recording
         recordingStartedAt = Date()
+        cleanupPipeline.warmConnectionIfRequested(targetBundleID: pasteTarget?.bundleID)
     }
     
     func handleCancelRequest() -> Bool {

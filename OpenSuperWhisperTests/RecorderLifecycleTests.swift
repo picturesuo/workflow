@@ -70,6 +70,9 @@ final class ScriptedCapture: RecordingCapture {
     }
 
     func currentLevel() -> CGFloat { 0.5 }
+
+    /// Fed audio is written at once, so nothing is ever waiting.
+    func receivedSeconds() -> TimeInterval { lock.withLock { Double(frames) / 16_000 } }
 }
 
 final class ScriptedPlayback: RecordingPlayback {

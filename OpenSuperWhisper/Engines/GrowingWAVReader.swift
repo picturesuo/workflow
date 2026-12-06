@@ -53,15 +53,40 @@ final class GrowingWAVReader {
         bytes.append(contentsOf: data)
         let whole = bytes.count / 2 * 2
         pendingByte = whole < bytes.count ? bytes[whole] : nil
+        let samples = Self.decode(bytes[0..<whole])
+        samplesRead += samples.count
+        return samples
+    }
+
+    /// The last `seconds` of whole samples already on disk, and how many
+    /// seconds are on disk in all; nil while the header is not on disk. It
+    /// reads only the end, so its cost does not grow with the recording.
+    static func trailingSamples(of url: URL, seconds: TimeInterval) throws -> (samples: [Float], totalSeconds: TimeInterval)? {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let header = try handle.read(upToCount: maximumHeaderBytes) ?? Data()
+        guard let offset = try locateSamples(inHeader: [UInt8](header)) else { return nil }
+        let end = try handle.seekToEnd()
+        guard end > offset else { return ([], 0) }
+        let available = (end - offset) / 2 * 2
+        let wanted = UInt64(max(0, seconds) * Double(sampleRate)) * 2
+        let start = offset + available - min(wanted, available)
+        try handle.seek(toOffset: start)
+        let data = try handle.read(upToCount: Int(offset + available - start)) ?? Data()
+        let bytes = [UInt8](data)
+        let samples = decode(bytes[0..<(bytes.count / 2 * 2)])
+        return (samples, Double(available / 2) / Double(sampleRate))
+    }
+
+    private static func decode(_ bytes: ArraySlice<UInt8>) -> [Float] {
         var samples = [Float]()
-        samples.reserveCapacity(whole / 2)
-        var index = 0
-        while index < whole {
+        samples.reserveCapacity(bytes.count / 2)
+        var index = bytes.startIndex
+        while index + 1 < bytes.endIndex {
             let value = Int16(bitPattern: UInt16(bytes[index]) | UInt16(bytes[index + 1]) << 8)
             samples.append(Float(value) / 32_768)
             index += 2
         }
-        samplesRead += samples.count
         return samples
     }
 

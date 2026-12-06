@@ -151,6 +151,12 @@ final class StandardCapture: NSObject, RecordingCapture, AVAudioRecorderDelegate
         return ended ? max(recordedDuration, Self.salvagedDuration(of: url)) : recordedDuration
     }
 
+    /// The recorder's own clock of what it has recorded, which runs ahead
+    /// of the file while AVAudioRecorder holds audio it has not written.
+    func receivedSeconds() -> TimeInterval {
+        recorder.currentTime
+    }
+
     func currentLevel() -> CGFloat {
         guard recorder.isMeteringEnabled, recorder.isRecording else { return 0 }
         recorder.updateMeters()

@@ -180,7 +180,7 @@ enum FilterChoiceReason: Equatable, Sendable {
         case .triggers(let phrases):
             "Auto picked this filter because the dictation mentioned \(phrases.map { "“\($0)”" }.joined(separator: " and "))."
         case .fallback:
-            "Auto used its “When unsure” filter because the dictation did not clearly sound like math and no saved filter had two of its phrases in it."
+            "Auto used its “When unsure” filter: the dictation did not go to a math filter, and no single saved filter matched it on two of its phrases."
         case .subject(let cues):
             "Auto used your math filter because the dictation sounded like math or science"
                 + (cues.isEmpty ? "." : ": \(cues.prefix(Self.shownCues).map { "“\($0)”" }.joined(separator: ", ")).")

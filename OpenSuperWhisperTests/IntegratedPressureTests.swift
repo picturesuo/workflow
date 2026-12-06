@@ -540,6 +540,7 @@ final class UpgradeChainPressureTests: XCTestCase {
         do {
             let database = try DatabaseQueue(path: path)
             try await database.write { db in
+                try db.execute(sql: "ALTER TABLE recordings DROP COLUMN cleanupFilterEveryQuantityAsDigits")
                 try db.execute(sql: "ALTER TABLE recordings DROP COLUMN cleanupFilterReason")
                 try db.execute(sql: "ALTER TABLE recordings DROP COLUMN cleanupFilterAuto")
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN filterReason")
@@ -548,7 +549,7 @@ final class UpgradeChainPressureTests: XCTestCase {
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN speechActivity")
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN activeSpeechSeconds")
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN speechDetector")
-                try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier IN ('v11_add_dictation_timing', 'v12_add_filter_choice', 'v13_add_speech_activity')")
+                try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier IN ('v11_add_dictation_timing', 'v12_add_filter_choice', 'v13_add_speech_activity', 'v14_add_filter_every_quantity_digits')")
             }
             let applied = try await database.read { try String.fetchAll($0, sql: "SELECT identifier FROM grdb_migrations ORDER BY rowid") }
             XCTAssertEqual(applied.last, "v10_add_filter_writes_digits", "The database is at v10")
@@ -568,6 +569,7 @@ final class UpgradeChainPressureTests: XCTestCase {
             XCTAssertTrue(rows.filter { $0.id != queuedID }.allSatisfy { $0.cleanupFilterAuto == nil && $0.cleanupFilterReason == nil },
                           "No choice is invented for old rows")
             XCTAssertNil(rows.first { $0.id == queuedID }?.cleanupFilterAuto)
+            XCTAssertTrue(rows.allSatisfy { !$0.cleanupFilterEveryQuantityAsDigits }, "Old rows never write every quantity as digits")
             XCTAssertEqual(rows.first { $0.id == queuedID }?.cleanupFilterReason, launch == 1 ? nil : .manual,
                            "The resumed row records the filter it was queued with as picked by hand")
             let live = try await store.dictationSource(for: liveID)

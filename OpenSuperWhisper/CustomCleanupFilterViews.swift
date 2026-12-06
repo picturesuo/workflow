@@ -116,9 +116,9 @@ struct WritingFilterPreferences: DynamicProperty {
         if isMathFilterMissing { return Self.missingMathFilterName }
         switch mathFilter {
         case .starter:
-            filters.first { $0.id == CustomCleanupFilterStore.mathStarter.id }?.name ?? CustomCleanupFilterStore.mathStarter.name
+            return filters.first { $0.id == CustomCleanupFilterStore.mathStarter.id }?.name ?? CustomCleanupFilterStore.mathStarter.name
         case .filter(let selection):
-            name(of: selection)
+            return name(of: selection)
         }
     }
 
@@ -142,7 +142,7 @@ struct WritingFilterPreferences: DynamicProperty {
             let math = !recognizesMath ? ""
                 : isMathFilterMissing ? "math and science are skipped until you pick another math filter; "
                 : "math and science use \(mathFilterName) first; "
-            return "Auto: \(math)a saved filter is used when two of its phrases come up in a dictation; otherwise \(unsure)."
+            return "Auto: \(math)a saved filter is used when two of its phrases come up in a dictation and no other filter also has two; otherwise \(unsure)."
         }
         switch selection {
         case .builtIn(let mode):
@@ -334,7 +334,7 @@ struct FilterTriggerField: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel(accessibilityLabel)
             }
-            Text("Optional. With Dictation mode set to Auto, this filter is used when two of these phrases come up in one dictation. Separate phrases with commas.")
+            Text("Optional. With Dictation mode set to Auto, this filter is used when two of these phrases come up in one dictation and no other filter also has two. A dictation that clearly sounds like math goes to the math filter first. Separate phrases with commas.")
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -560,7 +560,7 @@ struct CustomCleanupFiltersCard: View {
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                         .help(filter.triggers.count >= FilterTriggers.minimumDistinctHits
-                              ? "Under Auto, used when two of these come up in one dictation"
+                              ? "Under Auto, used when two of these come up in one dictation, no other filter also has two, and the dictation does not go to the math filter"
                               : "Add one more phrase: Auto needs two of them in one dictation")
                         .accessibilityLabel("Auto phrases: \(filter.triggers.joined(separator: ", "))")
                 }

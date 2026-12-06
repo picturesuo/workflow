@@ -308,6 +308,12 @@ final class MathDigitsTests: XCTestCase {
                        "Oh, the derivative equals 3.")
         XCTAssertEqual(HomeworkNumberFormatter.format("The access code is four seven two one.", everyQuantity: true),
                        "The access code is four seven two one.")
+        XCTAssertEqual(HomeworkNumberFormatter.format("Use code four, seven, two, one.", everyQuantity: true),
+                       "Use code four, seven, two, one.")
+        XCTAssertEqual(HomeworkNumberFormatter.format("Use the one, then solve for x.", everyQuantity: true),
+                       "Use the one, then solve for x.")
+        XCTAssertEqual(HomeworkNumberFormatter.format("Add one mole, then x equals three.", everyQuantity: true),
+                       "Add 1 mole, then x equals 3.")
     }
 
     func testALoneOneThatIsNotAValueStaysAWord() {
@@ -363,9 +369,11 @@ final class MathDigitsTests: XCTestCase {
 
 private final class EchoProvider: TranscriptCleanupProviding {
     let providerID: CleanupProviderID = .ollama
+    private(set) var requests = 0
 
     func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
-        CleanupProviderResult(text: transcript, inputTokens: 1, outputTokens: 1, modelID: "echo")
+        requests += 1
+        return CleanupProviderResult(text: transcript, inputTokens: 1, outputTokens: 1, modelID: "echo")
     }
 }
 
@@ -396,6 +404,9 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
             FileManager.default.fileExists(atPath: modelDirectory.path) || ProcessInfo.processInfo.environment["WF_ALLOW_MODEL_DOWNLOAD"] == "1",
             "The cached Parakeet v3 model is required, or WF_ALLOW_MODEL_DOWNLOAD=1 to download it"
         )
+        let installed = try Self.installedVoices()
+        let missing = Set(try SubjectFixtures.sentences().filter { $0.set == "heldout" }.map(\.voice)).subtracting(installed)
+        try XCTSkipUnless(missing.isEmpty, "This Mac lacks the fixture voices \(missing.sorted())")
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-subject-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for key in Self.keys {
@@ -414,6 +425,29 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
         super.tearDown()
     }
 
+    private struct SynthesisFailed: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    /// The voice names `say -v ?` lists before each locale.
+    private static func installedVoices() throws -> Set<String> {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        process.arguments = ["-v", "?"]
+        process.standardOutput = output
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
+        // "Eddy (English (US)) en_US    # Hello" also answers to plain "Eddy".
+        return Set(lines.flatMap { line -> [String] in
+            guard let locale = line.range(of: #"\s+[a-z]{2,3}_[A-Z0-9]{2,3}\s+#"#, options: .regularExpression) else { return [] }
+            let name = String(line[..<locale.lowerBound])
+            return [name, String(name.prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)]
+        })
+    }
+
     private func speak(_ sentence: SubjectFixtures.Sentence) throws -> URL {
         let aiff = directory.appendingPathComponent("\(sentence.id).aiff")
         let wav = directory.appendingPathComponent("\(sentence.id).wav")
@@ -426,7 +460,10 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
             process.arguments = arguments
             try process.run()
             process.waitUntilExit()
-            try XCTSkipUnless(process.terminationStatus == 0, "\(tool) could not make \(sentence.id) with \(sentence.voice)")
+            // Every voice passed the preflight, so a failure here is a real one.
+            guard process.terminationStatus == 0 else {
+                throw SynthesisFailed(description: "\(tool) could not make \(sentence.id) with \(sentence.voice)")
+            }
         }
         return wav
     }
@@ -476,6 +513,9 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
             XCTAssertEqual(done.status, .completed, "\(sentence.id) did not complete")
             XCTAssertEqual(engine.heard.count, heardBefore + 1, "\(sentence.id) was recognized exactly once")
             guard done.status == .completed, engine.heard.count == heardBefore + 1, let recognized = engine.heard.last else { continue }
+            XCTAssertFalse(recognized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(sentence.id) was heard as nothing")
+            XCTAssertFalse(done.transcription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(sentence.id) saved no text")
+            guard !recognized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             heard.append((sentence.id, recognized.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ")))
             if case .subject? = done.cleanupFilterReason { routed[sentence.label, default: []].append(sentence.id) }
             labels[sentence.id] = HistoryRow(
@@ -549,39 +589,123 @@ class AutoPreferencesTestCase: XCTestCase {
 final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
     private func next(_ text: String) -> FilterChoice { FilterAutoSettings.currentPlan().resolve(text: text) }
 
-    func testEachControlReachesTheNextDictation() {
+    /// The Cleanup pane as Settings lays it out: at most 620 points wide
+    /// with 28 points each side, in a 600-point window.
+    private func pane() -> OffscreenHost<some View> {
+        OffscreenHost(
+            AutoFilterSettingsGroup(writingFilter: WritingFilterPreferences())
+                .frame(maxWidth: 620, alignment: .leading)
+                .padding(.horizontal, Self.inset)
+                .frame(maxWidth: .infinity),
+            size: CGSize(width: 600, height: 1_400)
+        )
+    }
+    private static let inset: CGFloat = 28
+
+    private func settle(_ host: OffscreenHost<some View>) {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        host.host.layoutSubtreeIfNeeded()
+    }
+
+    private func field(_ title: String, in host: OffscreenHost<some View>) throws -> NSTextField {
+        try XCTUnwrap(
+            host.allViews().compactMap { $0 as? NSTextField }
+                .first { $0.isEditable && ($0.placeholderString == title || $0.accessibilityLabel() == title) },
+            "The \(title) field"
+        )
+    }
+
+    /// Types into the field the way the keyboard does, through its editor.
+    private func type(_ text: String, into field: NSTextField, in host: OffscreenHost<some View>) {
+        host.window.makeFirstResponder(field)
+        if let editor = field.currentEditor() as? NSTextView {
+            editor.selectAll(nil)
+            editor.insertText(text, replacementRange: editor.selectedRange())
+        } else {
+            field.stringValue = text
+            field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+        }
+        settle(host)
+    }
+
+    private func mathPicker(in host: OffscreenHost<some View>) throws -> NSPopUpButton {
+        try XCTUnwrap(host.popUps.first { $0.itemTitles.contains("Math & science (starter)") }, "The math filter picker")
+    }
+
+    private func pick(_ title: String, in popUp: NSPopUpButton, host: OffscreenHost<some View>) throws {
+        let menu = try XCTUnwrap(popUp.menu)
+        menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == title }, "\(title) is offered"))
+        settle(host)
+    }
+
+    /// Every AppKit control of the rows sits inside the pane's inset.
+    private func assertControlsFit(_ host: OffscreenHost<some View>, _ state: String) {
+        let controls: [NSView] = host.popUps + host.segmentedControls
+            + host.allViews().compactMap { $0 as? NSTextField }.filter(\.isEditable)
+        XCTAssertGreaterThanOrEqual(controls.count, 5, "The rows' pickers and fields were found (\(state))")
+        for control in controls {
+            let frame = host.frameInHost(control)
+            XCTAssertGreaterThanOrEqual(frame.minX, Self.inset - 0.5, "\(type(of: control)) starts inside the pane (\(state))")
+            XCTAssertLessThanOrEqual(frame.maxX, 600 - Self.inset + 0.5, "\(type(of: control)) ends inside the pane (\(state))")
+            XCTAssertGreaterThan(frame.width, 0)
+        }
+    }
+
+    func testEachControlReachesTheNextDictation() throws {
         let prefs = WritingFilterPreferences()
         prefs.autoBinding.wrappedValue = true
         XCTAssertTrue(prefs.recognizesMathBinding.wrappedValue)
+        let host = pane()
+        assertControlsFit(host, "normal")
 
         let borderline = "The slope between the points one comma two and five comma ten is two."
         XCTAssertEqual(next(borderline).reason, .fallback)
-        prefs.sensitivityBinding.wrappedValue = .eager
+        let sensitivity = try XCTUnwrap(host.segmentedControls.first, "How sure before switching")
+        sensitivity.selectedSegment = try XCTUnwrap((0..<sensitivity.segmentCount).first { sensitivity.label(forSegment: $0) == "Eager" })
+        sensitivity.sendAction(sensitivity.action, to: sensitivity.target)
+        settle(host)
         XCTAssertEqual(FilterAutoSettings.sensitivity(), .eager)
         guard case .subject = next(borderline).reason else { return XCTFail("Eager switches the borderline sentence") }
 
         let math = "x squared plus three x minus ten equals zero"
-        prefs.mathFilterBinding.wrappedValue = .filter(.builtIn(.technical))
+        try pick(CleanupMode.technical.displayName, in: try mathPicker(in: host), host: host)
         XCTAssertEqual(next(math).filter.mode, .technical)
         prefs.mathDigitsBinding.wrappedValue = false
         XCTAssertFalse(next(math).filter.everyQuantityAsDigits)
 
-        prefs.sensitivityBinding.wrappedValue = .balanced
-        // What each word field saves as it is typed in.
+        sensitivity.selectedSegment = try XCTUnwrap((0..<sensitivity.segmentCount).first { sensitivity.label(forSegment: $0) == "Balanced" })
+        sensitivity.sendAction(sensitivity.action, to: sensitivity.target)
+        settle(host)
         let water = "Write the H2O formula on the board."
         XCTAssertEqual(next(water).reason, .fallback)
-        FilterAutoSettings.setSubjectWords(FilterAutoSettings.parseList("stoichiometry, H2O, molarity"))
+        type("stoichiometry, H2O, molarity", into: try field("More subject words", in: host), in: host)
         XCTAssertEqual(FilterAutoSettings.subjectWords(), ["stoichiometry", "H2O", "molarity"])
         guard case .subject = next(water).reason else { return XCTFail("An added subject word starts a switch") }
 
         let carpool = "The carpool needs seven times three equals twenty one seats."
-        FilterAutoSettings.setEverydayWords(FilterAutoSettings.parseList(""))
         guard case .subject = next(carpool).reason else { return XCTFail("Math wins without the everyday word") }
-        FilterAutoSettings.setEverydayWords(FilterAutoSettings.parseList("carpool"))
+        type("carpool", into: try field("Words that mean everyday", in: host), in: host)
+        XCTAssertEqual(FilterAutoSettings.everydayWords(), ["carpool"])
         XCTAssertEqual(next(carpool).reason, .fallback, "An added everyday word stops a switch")
+
+        // A saved filter picked for math, then deleted: the picker says so
+        // and Auto stops switching until another is picked.
+        let lab = CustomCleanupFilter(name: "Lab notes", baseMode: .homework, instructions: "Keep units.")
+        CustomCleanupFilterStore.save(CustomCleanupFilterStore.load() + [lab])
+        settle(host)
+        try pick("Lab notes", in: try mathPicker(in: host), host: host)
+        XCTAssertEqual(next(math).filter.customName, "Lab notes")
+        _ = CustomCleanupFilterStore.delete(id: lab.id)
+        settle(host)
+        XCTAssertEqual(try mathPicker(in: host).titleOfSelectedItem, "Deleted filter: pick another")
+        XCTAssertEqual(next(math).reason, .fallback, "A deleted math filter never quietly becomes another one")
+        assertControlsFit(host, "deleted filter")
+        try pick("Math & science (starter)", in: try mathPicker(in: host), host: host)
+        XCTAssertEqual(next(math).filter.customName, "Math & science")
 
         prefs.recognizesMathBinding.wrappedValue = false
         XCTAssertEqual(next(math).reason, .fallback)
+        host.window.close()
     }
 }
 
@@ -596,12 +720,14 @@ final class SubjectRegenerationTests: AutoPreferencesTestCase {
             database: DatabaseQueue(), recordingsDirectory: FileManager.default.temporaryDirectory,
             cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
         )
+        let provider = EchoProvider()
+        let engine = FixedTextEngine(spoken)
         let pipeline = TranscriptCleanupPipeline(
-            isEnabled: { true }, providerResolver: { EchoProvider() }, vocabularyProvider: { [] },
+            isEnabled: { true }, providerResolver: { provider }, vocabularyProvider: { [] },
             appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
         )
         let queue = TranscriptionQueue(
-            transcriptionService: TranscriptionService(engine: FixedTextEngine(spoken)), recordingStore: store, cleanupPipeline: pipeline
+            transcriptionService: TranscriptionService(engine: engine), recordingStore: store, cleanupPipeline: pipeline
         )
         let audio = FileManager.default.temporaryDirectory.appendingPathComponent("subject-regenerate-\(UUID()).wav")
         try FileManager.default.copyItem(
@@ -610,28 +736,41 @@ final class SubjectRegenerationTests: AutoPreferencesTestCase {
         )
         defer { try? FileManager.default.removeItem(at: audio) }
 
+        struct NotSettled: Error, CustomStringConvertible { let description: String }
+        /// The row once the queue is idle and it is completed; a row that
+        /// stops anywhere else fails the test with where it stopped.
         func settled() async throws -> Recording {
+            var last: Recording?
             for _ in 0..<1_000 {
-                if let row = try await store.fetchRecordings(limit: 1, offset: 0).first,
-                   row.status == .completed, !row.isRegeneration, !queue.isProcessing { return row }
+                last = try await store.fetchRecordings(limit: 1, offset: 0).first
+                if let row = last, !row.isRegeneration, !row.isPending, !queue.isProcessing {
+                    guard row.status == .completed else { throw NotSettled(description: "The row ended as \(row.status)") }
+                    return row
+                }
                 try await Task.sleep(nanoseconds: 10_000_000)
             }
-            throw XCTSkip("The queue did not finish")
+            throw NotSettled(description: "The queue never finished; the row was last \(last.map { "\($0.status)" } ?? "missing")")
         }
 
         await queue.addFileToQueue(url: audio, cleanupRequested: true)
         let first = try await settled()
+        XCTAssertEqual(engine.calls, 1, "The dictation was recognized")
+        XCTAssertEqual(provider.requests, 1, "The dictation was cleaned")
         defer { try? FileManager.default.removeItem(at: first.url) }
         XCTAssertEqual(first.transcription, "x squared plus 3 x minus 10 equals 0")
         XCTAssertTrue(first.cleanupFilterEveryQuantityAsDigits)
 
         await queue.requeueRecording(first)
         let again = try await settled()
+        XCTAssertEqual(engine.calls, 2, "Regenerate recognized the audio again")
+        XCTAssertEqual(provider.requests, 2, "Regenerate cleaned it again")
         XCTAssertEqual(again.transcription, "x squared plus 3 x minus 10 equals 0", "Regenerate writes the same quantities")
         guard case .subject = again.cleanupFilterReason else { return XCTFail("\(String(describing: again.cleanupFilterReason))") }
 
         await queue.requeueRecording(again, with: .builtIn(.homework))
         let picked = try await settled()
+        XCTAssertEqual(engine.calls, 3, "Regenerate With recognized the audio again")
+        XCTAssertEqual(provider.requests, 3, "Regenerate With cleaned it again")
         XCTAssertEqual(picked.cleanupFilterReason, .manual)
         XCTAssertFalse(picked.cleanupFilterEveryQuantityAsDigits)
         XCTAssertEqual(picked.transcription, "x squared plus three x minus 10 equals zero", "Homework on its own keeps zero to nine as words")
@@ -648,7 +787,12 @@ private final class FixedTextEngine: TranscriptionEngine {
     func initialize() async throws {}
     func getSupportedLanguages() -> [String] { ["en"] }
     func cancelTranscription() {}
-    func transcribeAudio(url: URL, settings: OpenSuperWhisper.Settings) async throws -> String { text }
+    private(set) var calls = 0
+
+    func transcribeAudio(url: URL, settings: OpenSuperWhisper.Settings) async throws -> String {
+        calls += 1
+        return text
+    }
 }
 
 /// The new Cleanup settings rows and a History row, rendered offscreen with
@@ -671,9 +815,9 @@ final class SubjectSettingsRenderTests: XCTestCase {
         super.tearDown()
     }
 
-    private func render<V: View>(_ view: V, width: CGFloat, scheme: ColorScheme, name: String) throws -> NSSize {
+    private func render<V: View>(_ view: V, width: CGFloat, inset: CGFloat = 16, scheme: ColorScheme, name: String) throws -> NSSize {
         let content = view
-            .padding(16)
+            .padding(inset)
             .frame(width: width)
             .background(ThemePalette.windowBackground(scheme))
             .environment(\.colorScheme, scheme)
@@ -685,18 +829,15 @@ final class SubjectSettingsRenderTests: XCTestCase {
         return fitting
     }
 
-    /// The group's own ideal width, unconstrained, must fit the 600-point
-    /// pane less its padding, so no row is squeezed or clipped there.
-    func testRecognizeMathRowsFitTheSettingsWidth() throws {
-        let group = AutoFilterSettingsGroup(writingFilter: WritingFilterPreferences()).defaultAppStorage(suite)
-        let ideal = NSHostingView(rootView: group.fixedSize()).fittingSize
-        XCTAssertGreaterThan(ideal.width, 300, "The rows were measured")
-        XCTAssertLessThanOrEqual(ideal.width, 600 - 32, "Every row fits the pane at its ideal width")
+    /// Renders the rows for review in both appearances; whether they fit
+    /// the pane is checked against the live controls above.
+    func testRecognizeMathRowsRenderInBothAppearances() throws {
         for scheme in [ColorScheme.light, .dark] {
-            _ = try render(
-                AutoFilterSettingsGroup(writingFilter: WritingFilterPreferences()), width: 600, scheme: scheme,
+            let size = try render(
+                AutoFilterSettingsGroup(writingFilter: WritingFilterPreferences()), width: 600, inset: 28, scheme: scheme,
                 name: "subject-auto-settings-\(scheme == .dark ? "dark" : "light")"
             )
+            XCTAssertGreaterThan(size.height, 300, "The rows were drawn")
         }
     }
 
@@ -789,6 +930,36 @@ final class SubjectNotationTransportTests: XCTestCase {
         let (outcome, _) = await finalize("x equals three plus four", reply: "x = 3 / 4")
         XCTAssertEqual(outcome.source, .rawFallback)
         XCTAssertNotEqual(outcome.text, "x = 3 / 4")
+    }
+
+    /// Review finding: an "over" that is not between two operands does not
+    /// license a division sign elsewhere in the reply.
+    func testAProseOverDoesNotLicenseADivision() async {
+        let (outcome, _) = await finalize(
+            "x equals three plus four and the lamp is over the desk", reply: "x = 3 / 4 and the lamp is over the desk"
+        )
+        XCTAssertEqual(outcome.source, .rawFallback)
+    }
+
+    /// Review finding: the division sign is held to the same rule as the slash.
+    func testAnInventedDivisionSignFallsBackToTheTranscript() async {
+        let (outcome, _) = await finalize("x equals three plus four", reply: "x = 3 ÷ 4")
+        XCTAssertEqual(outcome.source, .rawFallback)
+        let (spoken, _) = await finalize("x equals three divided by four", reply: "x = 3 ÷ 4")
+        XCTAssertEqual(spoken.source, .ollama)
+        XCTAssertEqual(spoken.text, "x = 3 ÷ 4")
+    }
+
+    /// Review finding: ordinary prose under Everyday keeps a spaced slash
+    /// between words, and a compact date still has to match what was said.
+    func testEverydayProseKeepsAWordSlashAndDatesStayExact() async {
+        CustomCleanupFilterStore.select(.builtIn(.everyday), in: defaults)
+        let (prose, _) = await finalize("Answer yes or no on the form.", reply: "Answer yes / no on the form.")
+        XCTAssertEqual(prose.selectedFilter?.mode, .everyday)
+        XCTAssertEqual(prose.source, .ollama)
+        XCTAssertEqual(prose.text, "Answer yes / no on the form.")
+        let (date, _) = await finalize("The quiz is on March fourth.", reply: "The quiz is on 3/5.")
+        XCTAssertEqual(date.source, .rawFallback)
     }
 
     private static func systemMessage(_ request: URLRequest) throws -> String {

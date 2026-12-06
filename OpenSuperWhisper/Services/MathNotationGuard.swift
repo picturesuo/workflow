@@ -27,12 +27,6 @@ enum MathNotationGuard {
             written: pattern(#"−|(?<![\p{L}\p{N}\-])-(?=\d)|(?<=[\p{N})]|\b[a-z])[ \t]+-[ \t]+(?=[\p{N}(√]|[a-z]\b)"#),
             spoken: pattern(#"\bminus\b|\bnegative\b|\bdash\b"#)
         ),
-        // A division slash between operands, spaced so it never reads as a
-        // date ("3/4") or prose ("and/or"); those keep their exact checks.
-        SpokenSymbol(
-            written: pattern(#"(?<=[\p{L}\p{N})])[ \t]+/[ \t]+(?=[\p{L}\p{N}(√])"#),
-            spoken: pattern(#"\bover\b|\bdivided\s+by\b"#)
-        ),
         SpokenSymbol(
             written: pattern(#"[\^⁰¹²³⁴⁵⁶⁷⁸⁹]+"#),
             spoken: pattern(#"\bsquared\b|\bcubed\b|\bto\s+the\s+(?:\w+\s+)?power\b|\bpower\s+of\b|\bexponent\b"#)
@@ -49,7 +43,12 @@ enum MathNotationGuard {
         guard addedRoots <= spokenSquareRoots(in: source) else { return false }
 
         let addedProducts = max(0, multiplicationSigns(in: cleaned) - multiplicationSigns(in: source))
-        guard addedProducts <= spokenProducts(in: source) else { return false }
+        guard addedProducts <= operations(spokenProductPattern, in: source) else { return false }
+
+        let addedDivisions = max(
+            0, operations(writtenDivisionPattern, in: cleaned) - operations(writtenDivisionPattern, in: source)
+        )
+        guard addedDivisions <= operations(spokenDivisionPattern, in: source) else { return false }
 
         // "Square root of x plus one" does not say whether the radical covers
         // the sum, so a newly parenthesized radicand is a guessed structure
@@ -94,14 +93,26 @@ enum MathNotationGuard {
         options: [.caseInsensitive]
     )
 
-    /// Spoken multiplications whose both neighbours are numbers or single-letter
-    /// variables. "Three times a day" and "two times" are not multiplication.
-    private static func spokenProducts(in source: String) -> Int {
+    private static let spokenDivisionPattern = try! NSRegularExpression(
+        pattern: #"([\p{L}\p{N}.)]+)[\s,]+(?:over|divided\s+by)\s+([\p{L}\p{N}(]+)"#,
+        options: [.caseInsensitive]
+    )
+
+    /// "÷", or a slash with spaces on both sides; an unspaced "3/4" or
+    /// "and/or" is a date, path or prose and keeps the exact token checks.
+    private static let writtenDivisionPattern = try! NSRegularExpression(
+        pattern: #"([\p{L}\p{N}.)⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?:[ \t]*÷[ \t]*|[ \t]+/[ \t]+)([\p{L}\p{N}(√]+)"#
+    )
+
+    /// Operations, spoken or written, whose both neighbours are numbers or
+    /// single-letter variables. "Three times a day", "the lamp is over the
+    /// desk" and "yes / no" are not arithmetic.
+    private static func operations(_ pattern: NSRegularExpression, in source: String) -> Int {
         let range = NSRange(source.startIndex..., in: source)
         var total = 0
         var searchStart = range.location
         while searchStart < range.upperBound,
-              let match = spokenProductPattern.firstMatch(
+              let match = pattern.firstMatch(
                   in: source,
                   range: NSRange(location: searchStart, length: range.upperBound - searchStart)
               ),
@@ -117,7 +128,7 @@ enum MathNotationGuard {
     }
 
     private static func isOperand(_ raw: String) -> Bool {
-        let word = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".()"))
+        let word = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".()√⁰¹²³⁴⁵⁶⁷⁸⁹"))
         guard !word.isEmpty else { return false }
         if word.allSatisfy({ $0.isNumber || $0 == "." }) { return true }
         if word.count == 1, let letter = word.first, letter.isLetter {

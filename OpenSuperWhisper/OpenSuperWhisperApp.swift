@@ -647,7 +647,7 @@ enum DictationModeMenu {
             }
         }
         autoItem.toolTip = (mathName.map { "Uses \($0) when a dictation clearly sounds like math; otherwise picks" } ?? "Picks")
-            + " a saved filter when two of its phrases come up; otherwise \(fallbackName)."
+            + " a saved filter when two of its phrases come up and no other filter also has two; otherwise \(fallbackName)."
         menu.addItem(autoItem)
         menu.addItem(.separator())
         for mode in CleanupMode.allCases {

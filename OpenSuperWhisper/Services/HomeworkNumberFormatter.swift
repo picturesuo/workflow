@@ -115,12 +115,32 @@ enum HomeworkNumberFormatter {
     ]
     /// One spoken digit word that stands for an amount.
     private static func isSpokenQuantity(_ words: [String], _ range: Range<String.Index>, in text: String) -> Bool {
-        guard words.count == 1 else { return false }
+        guard words.count == 1, !isInDigitList(range, in: text) else { return false }
         switch words[0].lowercased() {
         case "oh": return false
-        case "one": return isBesideOperator(range, in: text) || isCounting(range, in: text)
+        case "one":
+            guard !pronounLeaders.contains(neighbors(of: range, in: text).previous) else { return false }
+            return isBesideOperator(range, in: text) || isCounting(range, in: text)
         default: return true
         }
+    }
+
+    /// The letter words just before and after a number, past spaces and,
+    /// when `skippingCommas`, commas.
+    private static func neighbors(
+        of range: Range<String.Index>, in text: String, skippingCommas: Bool = false
+    ) -> (previous: String, next: String) {
+        let skipped: (Character) -> Bool = { $0.isWhitespace || (skippingCommas && $0 == ",") }
+        let before = text[..<range.lowerBound].reversed().drop(while: skipped)
+        let after = text[range.upperBound...].drop(while: skipped)
+        return (String(before.prefix(while: \.isLetter).reversed()).lowercased(), String(after.prefix(while: \.isLetter)).lowercased())
+    }
+
+    /// "four, seven, two, one": a digit read out beside another digit word,
+    /// even across a comma, is part of a code, not a quantity.
+    private static func isInDigitList(_ range: Range<String.Index>, in text: String) -> Bool {
+        let (previous, next) = neighbors(of: range, in: text, skippingCommas: true)
+        return SpokenNumberParser.digit(forWord: previous) != nil || SpokenNumberParser.digit(forWord: next) != nil
     }
 
     /// Words before "one" that make it a pronoun: "the one", "each one".
@@ -136,11 +156,8 @@ enum HomeworkNumberFormatter {
 
     /// "one mole", "one meter": a lone "one" counting the word after it.
     private static func isCounting(_ range: Range<String.Index>, in text: String) -> Bool {
-        let before = text[..<range.lowerBound].reversed().drop(while: \.isWhitespace)
-        let after = text[range.upperBound...].drop(while: \.isWhitespace)
-        let previous = String(before.prefix(while: \.isLetter).reversed()).lowercased()
-        let next = String(after.prefix(while: \.isLetter)).lowercased()
-        return !next.isEmpty && !notCounted.contains(next) && !pronounLeaders.contains(previous)
+        let next = neighbors(of: range, in: text).next
+        return !next.isEmpty && !notCounted.contains(next)
     }
 
     /// Only before the number: "x is one" is a value, "one is enough" is not.

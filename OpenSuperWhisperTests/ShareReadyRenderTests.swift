@@ -445,6 +445,76 @@ final class RecordControlTests: XCTestCase {
         }
     }
 
+    // MARK: Liquid Glass capsule
+
+    /// The approved plan: Liquid Glass on macOS 26 and later; macOS 14 and
+    /// 15, Reduce Transparency and Increase Contrast keep the charcoal pill.
+    func testCapsuleSurfaceFollowsTheOSAndAccessibilitySettings() {
+        XCTAssertEqual(CapsuleSurface.resolve(glassAvailable: true, reduceTransparency: false, increaseContrast: false), .glass)
+        XCTAssertEqual(CapsuleSurface.resolve(glassAvailable: true, reduceTransparency: true, increaseContrast: false), .charcoal,
+                       "Reduce Transparency keeps a solid surface")
+        XCTAssertEqual(CapsuleSurface.resolve(glassAvailable: true, reduceTransparency: false, increaseContrast: true), .charcoal,
+                       "Increase Contrast keeps a solid surface")
+        XCTAssertEqual(CapsuleSurface.resolve(glassAvailable: false, reduceTransparency: false, increaseContrast: false), .charcoal,
+                       "macOS 14 and 15 have no Liquid Glass")
+        let hasGlass = ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0))
+        XCTAssertEqual(CapsuleSurface.glassAvailable, hasGlass)
+    }
+
+    /// The System glass look over the plan's two worst pages. The glass
+    /// takes a light appearance over a white page and a dark one over a
+    /// black page, and its frost over a flat page is close to the page; the
+    /// words follow the appearance, while the dot and the warning symbol do
+    /// not and must hold on both pages.
+    func testGlassCapsuleKeepsContrastOverWhiteAndBlackPages() {
+        let ink = CapsuleInk.glass
+        for (page, scheme) in [(NSColor.white, ColorScheme.light), (NSColor.black, ColorScheme.dark)] {
+            let words = resolved(ink.words, scheme)
+            let wordsOnPage = blend(words, over: page, alpha: words.alphaComponent)
+            XCTAssertGreaterThanOrEqual(contrast(wordsOnPage, page), 7, "glass words over the \(scheme) page")
+            let clock = resolved(ink.clock, scheme)
+            XCTAssertGreaterThanOrEqual(contrast(blend(clock, over: page, alpha: clock.alphaComponent), page), 4.5,
+                                        "glass clock over the \(scheme) page")
+            let warning = resolved(ink.cautionWords, scheme)
+            XCTAssertGreaterThanOrEqual(contrast(blend(warning, over: page, alpha: warning.alphaComponent), page), 7,
+                                        "glass warning words over the \(scheme) page")
+            for appearance in [ColorScheme.light, .dark] {
+                XCTAssertGreaterThanOrEqual(contrast(resolved(ink.dot, appearance), page), 3,
+                                            "the listening dot over the \(scheme) page in \(appearance) mode")
+                XCTAssertGreaterThanOrEqual(contrast(resolved(ink.caution, appearance), page), 3,
+                                            "the warning symbol over the \(scheme) page in \(appearance) mode")
+            }
+        }
+    }
+
+    /// Reduce Transparency and Increase Contrast reach the drawn capsule:
+    /// under either, the pill over a white page is the charcoal fill.
+    func testAccessibilitySettingsDrawTheCharcoalCapsule() throws {
+        let viewModel = IndicatorViewModel(
+            latestDictationGate: LatestDictationGate(),
+            transcriptionService: TranscriptionService(engine: ControlledTranscriptionEngine { _ in })
+        )
+        defer { viewModel.cleanup() }
+        viewModel.state = .busy
+        let size = IndicatorWindow.windowSize
+        let settings: [(String, (AnyView) -> AnyView)] = [
+            ("reduce-transparency", { AnyView($0.environment(\._accessibilityReduceTransparency, true)) }),
+            ("increase-contrast", { AnyView($0.environment(\._colorSchemeContrast, .increased)) }),
+        ]
+        for (name, apply) in settings {
+            var pillWidth: CGFloat = 0
+            let view = apply(AnyView(IndicatorWindow(viewModel: viewModel) { pillWidth = $0 }))
+            let bitmap = try ShareReadyRenders.render(AnyView(view.background(Color.white)), size: size, scheme: .light)
+            ShareReadyRenders.save(bitmap, name: "indicator-\(name)", in: self)
+            XCTAssertGreaterThan(pillWidth, 0, "\(name): the capsule reports its width")
+            // Inside the pill's rounded left end, before its first symbol.
+            let probe = CGPoint(x: (size.width - pillWidth) / 2 + 6, y: size.height / 2)
+            let pixel = try XCTUnwrap(ShareReadyRenders.pixel(in: bitmap, at: probe, viewSize: size.width))
+            let charcoal = blend(resolved(BrandPalette.charcoal, .dark), over: .white, alpha: IndicatorWindow.fillOpacity)
+            XCTAssertLessThan(distance(pixel, charcoal), 0.08, "\(name): \(pixel) is not the charcoal fill \(charcoal)")
+        }
+    }
+
     // MARK: Helpers
 
     private func assertClose(_ a: NSColor, _ b: NSColor, _ message: String, file: StaticString = #filePath, line: UInt = #line) {

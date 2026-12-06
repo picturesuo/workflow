@@ -588,10 +588,11 @@ class IndicatorViewModel: ObservableObject {
 /// It does not pulse; the waveform beside it is what moves with the voice.
 struct RecordingIndicator: View {
     static let diameter: CGFloat = 6
+    var color: Color = ThemePalette.signalText(.dark)
 
     var body: some View {
         Circle()
-            .fill(ThemePalette.signalText(.dark))
+            .fill(color)
             .frame(width: Self.diameter, height: Self.diameter)
             .accessibilityHidden(true)
     }
@@ -629,10 +630,11 @@ struct IndicatorWaveform: View {
 
 /// The waveform fed by the shared meter; only this view redraws at its rate.
 struct LiveIndicatorWaveform: View {
+    var color: Color = BrandPalette.ivory
     @ObservedObject private var meter = InputLevelMeter.shared
 
     var body: some View {
-        IndicatorWaveform(levels: meter.history)
+        IndicatorWaveform(levels: meter.history, color: color)
     }
 }
 
@@ -640,6 +642,7 @@ struct LiveIndicatorWaveform: View {
 /// Reduce Motion they hold still at a gentle slope.
 struct IndicatorProcessingWave: View {
     var bars = 5
+    var color: Color = BrandPalette.ivory
     @WFReduceMotion private var reduceMotion
 
     static func levels(bars: Int, at time: TimeInterval) -> [CGFloat] {
@@ -652,23 +655,24 @@ struct IndicatorProcessingWave: View {
 
     var body: some View {
         if reduceMotion {
-            IndicatorWaveform(levels: (0..<bars).map { CGFloat(0.2 + 0.1 * Double($0 % 3)) })
+            IndicatorWaveform(levels: (0..<bars).map { CGFloat(0.2 + 0.1 * Double($0 % 3)) }, color: color)
         } else {
             TimelineView(.animation) { context in
-                IndicatorWaveform(levels: Self.levels(bars: bars, at: context.date.timeIntervalSinceReferenceDate))
+                IndicatorWaveform(levels: Self.levels(bars: bars, at: context.date.timeIntervalSinceReferenceDate), color: color)
             }
         }
     }
 }
 
 struct CancelConfirmationBar: View {
+    var color: Color = BrandPalette.amber
     @State private var progress: CGFloat = 1
     @WFReduceMotion private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
             Capsule()
-                .fill(BrandPalette.amber)
+                .fill(color)
                 .frame(width: geo.size.width * progress, height: 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -686,9 +690,65 @@ struct CancelConfirmationBar: View {
     }
 }
 
-/// The small capsule beside the caret: a quiet charcoal pill with ivory
-/// type, so it reads the same over any document in light or dark mode.
-/// Listening is only a steady dot, a thin waveform, and the clock; words
+/// What the floating capsule is drawn on.
+enum CapsuleSurface: Equatable {
+    /// Liquid Glass, macOS 26 and later: the system frost, whose primary
+    /// words turn dark over light pages and light over dark ones.
+    case glass
+    /// The charcoal pill with ivory words: macOS 14 and 15, and whenever
+    /// Reduce Transparency or Increase Contrast asks for a solid surface.
+    case charcoal
+
+    static func resolve(glassAvailable: Bool, reduceTransparency: Bool, increaseContrast: Bool) -> CapsuleSurface {
+        glassAvailable && !reduceTransparency && !increaseContrast ? .glass : .charcoal
+    }
+
+    static var glassAvailable: Bool {
+        if #available(macOS 26.0, *) { true } else { false }
+    }
+}
+
+/// The capsule's colors on each surface.
+struct CapsuleInk {
+    let words: Color
+    let clock: Color
+    let dot: Color
+    /// Warning symbols and the cancel countdown bar.
+    let caution: Color
+    /// Warning words.
+    let cautionWords: Color
+
+    /// Ivory and amber on charcoal, as the capsule has always been.
+    static let charcoal = CapsuleInk(
+        words: BrandPalette.ivory.opacity(IndicatorWindow.textOpacity),
+        clock: BrandPalette.ivory.opacity(IndicatorWindow.clockOpacity),
+        dot: ThemePalette.signalText(.dark),
+        caution: BrandPalette.amber,
+        cautionWords: BrandPalette.amber
+    )
+
+    /// On glass the words use the primary label color, which the glass
+    /// flips with what is behind it. The accents cannot flip, so they use
+    /// the mid-tone light-mode signal and caution colors, which keep 3:1
+    /// against both a white and a black page; warning words stay primary
+    /// because no amber reaches 4.5:1 on both.
+    static let glass = CapsuleInk(
+        words: Color.primary,
+        clock: Color.primary.opacity(IndicatorWindow.glassClockOpacity),
+        dot: ThemePalette.signal(.light),
+        caution: ThemePalette.caution(.light),
+        cautionWords: Color.primary
+    )
+
+    static func on(_ surface: CapsuleSurface) -> CapsuleInk {
+        surface == .glass ? .glass : .charcoal
+    }
+}
+
+/// The small capsule beside the caret. On macOS 26 and later it is Liquid
+/// Glass; otherwise, and with Reduce Transparency or Increase Contrast, it
+/// is a quiet charcoal pill with ivory type that reads the same over any
+/// document. Listening is only a steady dot, a thin waveform, and the clock; words
 /// appear only for states that need them. It hugs its content, and the user
 /// can drag it anywhere (IndicatorWindowManager keeps where they put it).
 struct IndicatorWindow: View {
@@ -721,14 +781,26 @@ struct IndicatorWindow: View {
     /// Words and their quieter companion, the clock.
     static let textOpacity: Double = 0.88
     static let clockOpacity: Double = 0.62
+    /// The clock's share of the primary label color on glass.
+    static let glassClockOpacity: Double = 0.72
     static let dragHint = "Drag to move. Double-click to reset its position for the next dictation."
 
     @ObservedObject var viewModel: IndicatorViewModel
     /// Told the capsule's drawn width whenever it changes.
     var onCardWidthChange: ((CGFloat) -> Void)? = nil
 
-    private static let ivory = BrandPalette.ivory.opacity(textOpacity)
-    private static let secondaryIvory = BrandPalette.ivory.opacity(clockOpacity)
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var surface: CapsuleSurface {
+        CapsuleSurface.resolve(
+            glassAvailable: CapsuleSurface.glassAvailable,
+            reduceTransparency: reduceTransparency,
+            increaseContrast: contrast == .increased
+        )
+    }
+
+    private var ink: CapsuleInk { .on(surface) }
 
     /// What the capsule says for each message state; nil while recording,
     /// connecting, or transcribing, which draw live content instead.
@@ -757,32 +829,10 @@ struct IndicatorWindow: View {
     }
 
     var body: some View {
-        let shape = Capsule(style: .continuous)
-
-        content
-            .padding(.horizontal, Self.horizontalPadding)
-            .frame(height: Self.cardSize.height)
-            .frame(maxWidth: Self.cardSize.width)
-            .fixedSize(horizontal: true, vertical: false)
-            .background {
-                shape
-                    .fill(BrandPalette.charcoal.opacity(Self.fillOpacity))
-                    .background { shape.fill(Material.thinMaterial) }
-            }
-            .overlay {
-                shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
-            }
-            .overlay(alignment: .bottom) {
-                if viewModel.isConfirmingCancel {
-                    CancelConfirmationBar()
-                }
-            }
-            .clipShape(shape)
+        surfaced
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                 onCardWidthChange?(width)
             }
-            .shadow(color: Color.black.opacity(0.18), radius: Self.shadowRadius, y: Self.shadowOffset)
-            .environment(\.colorScheme, .dark)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Self.accessibilityLabel(
                 for: viewModel.state, isFinalizing: viewModel.isFinalizing, isConfirmingCancel: viewModel.isConfirmingCancel
@@ -801,6 +851,45 @@ struct IndicatorWindow: View {
         // waveform redraws while recording.
     }
 
+    private static let shape = Capsule(style: .continuous)
+
+    /// The pill's content, sized, with the cancel countdown along its foot.
+    private var pill: some View {
+        content
+            .padding(.horizontal, Self.horizontalPadding)
+            .frame(height: Self.cardSize.height)
+            .frame(maxWidth: Self.cardSize.width)
+            .fixedSize(horizontal: true, vertical: false)
+            .overlay(alignment: .bottom) {
+                if viewModel.isConfirmingCancel {
+                    CancelConfirmationBar(color: ink.caution)
+                }
+            }
+            .clipShape(Self.shape)
+    }
+
+    @ViewBuilder
+    private var surfaced: some View {
+        if surface == .glass, #available(macOS 26.0, *) {
+            // The glass draws its own rim and shadow, so neither is added.
+            GlassEffectContainer {
+                pill.glassEffect(.regular, in: Self.shape)
+            }
+        } else {
+            pill
+                .background {
+                    Self.shape
+                        .fill(BrandPalette.charcoal.opacity(Self.fillOpacity))
+                        .background { Self.shape.fill(Material.thinMaterial) }
+                }
+                .overlay {
+                    Self.shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+                }
+                .shadow(color: Color.black.opacity(0.18), radius: Self.shadowRadius, y: Self.shadowOffset)
+                .environment(\.colorScheme, .dark)
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
         switch viewModel.state {
@@ -808,19 +897,19 @@ struct IndicatorWindow: View {
             HStack(spacing: Self.spacing) {
                 ProgressView()
                     .controlSize(.mini)
-                    .tint(Self.ivory)
+                    .tint(ink.words)
                     .frame(width: 12)
-                label("Connecting…", color: Self.ivory)
+                label("Connecting…", color: ink.words)
             }
 
         case .recording:
             HStack(spacing: Self.spacing) {
-                RecordingIndicator()
+                RecordingIndicator(color: ink.dot)
                 if viewModel.isConfirmingCancel {
-                    label("Press Esc to cancel", color: BrandPalette.amber)
+                    label("Press Esc to cancel", color: ink.cautionWords)
                         .transition(.opacity)
                 } else {
-                    LiveIndicatorWaveform()
+                    LiveIndicatorWaveform(color: ink.words)
                         .transition(.opacity)
                     elapsed
                 }
@@ -829,8 +918,8 @@ struct IndicatorWindow: View {
 
         case .decoding:
             HStack(spacing: Self.spacing) {
-                IndicatorProcessingWave()
-                label(viewModel.isFinalizing ? "Refining…" : "Transcribing…", color: Self.ivory)
+                IndicatorProcessingWave(color: ink.words)
+                label(viewModel.isFinalizing ? "Refining…" : "Transcribing…", color: ink.words)
             }
 
         case .idle:
@@ -841,10 +930,10 @@ struct IndicatorWindow: View {
                 HStack(spacing: Self.spacing) {
                     Image(systemName: message.symbol)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(BrandPalette.amber)
+                        .foregroundStyle(ink.caution)
                         .frame(width: 14)
                         .accessibilityHidden(true)
-                    label(message.text, color: BrandPalette.amber)
+                    label(message.text, color: ink.cautionWords)
                 }
             }
         }
@@ -866,7 +955,7 @@ struct IndicatorWindow: View {
             TimelineView(.periodic(from: startedAt, by: 1)) { context in
                 Text(WFTime.clock(context.date.timeIntervalSince(startedAt)))
                     .font(Self.clockFont)
-                    .foregroundStyle(Self.secondaryIvory)
+                    .foregroundStyle(ink.clock)
                     .fixedSize()
             }
         }

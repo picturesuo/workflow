@@ -227,7 +227,8 @@ final class IndicatorOnScreenCostTests: XCTestCase {
     }
 
     /// The panel is in, settled and fully opaque; the whole capsule lies on
-    /// the backdrop and on screen; no other window is above it; and neither
+    /// the backdrop and on screen; no other window crosses it from above the
+    /// backdrop; and neither
     /// accessibility setting that swaps the capsule's surface is on.
     private func assertUnobstructed(_ panel: NSWindow, on backdrop: NSWindow) throws {
         guard panel.isVisible, panel.occlusionState.contains(.visible), panel.alphaValue == 1 else {

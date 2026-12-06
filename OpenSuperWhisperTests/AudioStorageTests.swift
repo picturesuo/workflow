@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import FluidAudio
 import GRDB
 import SwiftUI
 import XCTest
@@ -20,20 +21,37 @@ let repositoryRoot = ProcessInfo.processInfo.environment["WF_REPO_ROOT"].map { U
 /// With `TEST_RUNNER_WF_REQUIRE_PARAKEET=1` a missing model fails instead of
 /// skipping, so a run meant to prove a real-model result cannot pass empty.
 enum ParakeetFixture {
+    private static var environment: [String: String] { ProcessInfo.processInfo.environment }
+
+    /// A complete private copy of Parakeet v3, named with
+    /// `TEST_RUNNER_WF_PARAKEET_DIR`.
     static var directory: URL? {
-        ProcessInfo.processInfo.environment["WF_PARAKEET_DIR"].map { URL(fileURLWithPath: $0) }
+        environment["WF_PARAKEET_DIR"].map { URL(fileURLWithPath: $0) }
     }
 
+    /// Recognition with the real model reads only a complete private copy,
+    /// so it never reads or fills the shared model cache on a person's Mac.
+    /// Only a disposable machine, which sets
+    /// `TEST_RUNNER_WF_PARAKEET_DOWNLOAD=1`, may download into its own cache.
+    /// `TEST_RUNNER_WF_REQUIRE_PARAKEET=1` turns a skip into a failure.
     static func requireV3() throws {
-        let folder = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("FluidAudio/Models/parakeet-tdt-0.6b-v3")
-        guard !FileManager.default.fileExists(atPath: folder.path) else { return }
-        if ProcessInfo.processInfo.environment["WF_REQUIRE_PARAKEET"] == "1" {
-            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: folder.path])
+        if let directory {
+            guard AsrModels.modelsExist(at: directory, version: .v3) else {
+                throw CocoaError(.fileNoSuchFile, userInfo: [
+                    NSLocalizedDescriptionKey: "WF_PARAKEET_DIR is not a complete Parakeet v3 copy"
+                ])
+            }
+            return
         }
-        throw XCTSkip("The Parakeet v3 model is required")
+        if environment["WF_PARAKEET_DOWNLOAD"] == "1" { return }
+        let reason = "Needs a private Parakeet v3 copy (WF_PARAKEET_DIR) or a disposable machine (WF_PARAKEET_DOWNLOAD=1)"
+        if environment["WF_REQUIRE_PARAKEET"] == "1" {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: reason])
+        }
+        throw XCTSkip(reason)
     }
 }
+
 /// The repository's public 11 s, 16 kHz mono speech sample: 176,000 frames.
 private let jfk = repositoryRoot.appendingPathComponent("jfk.wav")
 
@@ -157,7 +175,7 @@ final class RecordingAudioCompressorTests: XCTestCase {
 }
 
 /// The long-form path with the real model, on an AAC meeting over 20
-/// minutes. Skips unless Parakeet v3 is already cached.
+/// minutes. Runs only where `ParakeetFixture.requireV3` allows.
 final class CompressedMeetingRecognitionTests: XCTestCase {
     func testParakeetHearsTheStartAndEndOfALongAACMeeting() async throws {
         try ParakeetFixture.requireV3()
@@ -512,8 +530,19 @@ final class RecordingCompressionStoreTests: XCTestCase {
     func testImportingAHistoryRecordingTakesItsOwnCopyBeforeTheOriginalIsCompressed() async throws {
         let original = try await addRow("the original")
         let queue = try makeQueue()
+        let importGate = SwapGate()
+        importGate.arm()
+        queue.beforeImportCopy = { await importGate.holdIfArmed() }
 
-        await queue.addFileToQueue(url: directory.appendingPathComponent(original.fileName))
+        let importing = Task { await queue.addFileToQueue(url: directory.appendingPathComponent(original.fileName)) }
+        try await importGate.waitUntilHeld()
+        // While the import has yet to copy the original, compression keeps it.
+        let refused = await store.compressAudio(of: original)
+        XCTAssertNil(refused)
+        XCTAssertEqual(try files(), [original.fileName])
+        XCTAssertEqual(try await store.recording(original.id)?.fileName, original.fileName)
+        importGate.open()
+        await importing.value
         let outcome = await store.compressAudio(of: original)
 
         guard case .compressed = outcome else { return XCTFail("\(String(describing: outcome))") }
@@ -555,7 +584,9 @@ final class RecordingCompressionStoreTests: XCTestCase {
     private func writeAAC(for recording: Recording) throws {
         let staging = folder.appendingPathComponent("staging.m4a")
         _ = try RecordingAudioCompressor.compress(jfk, to: staging)
-        try FileManager.default.moveItem(at: staging, to: directory.appendingPathComponent(aac(recording)))
+        let copy = directory.appendingPathComponent(aac(recording))
+        try FileManager.default.moveItem(at: staging, to: copy)
+        try RecordingAudioCompressor.markCopy(copy, of: directory.appendingPathComponent(recording.fileName))
     }
 
     func testAQuitBeforeTheRowIsRepointedKeepsTheWAV() async throws {
@@ -579,18 +610,38 @@ final class RecordingCompressionStoreTests: XCTestCase {
         XCTAssertEqual(try files(), [aac(recording)])
     }
 
-    func testAnAACCopyThatDoesNotReadBackKeepsTheWAV() async throws {
+    func testACommittedCopyThatDoesNotReadBackPointsTheRowBackAtItsWAV() async throws {
         let recording = try await addRow("unverified copy")
         _ = await store.compressAudio(of: recording)
-        try FileManager.default.copyItem(at: jfk, to: directory.appendingPathComponent(recording.fileName))
+        let wav = directory.appendingPathComponent(recording.fileName)
+        try FileManager.default.copyItem(at: jfk, to: wav)
         // A copy cut short: it opens as audio but holds only part of the WAV.
         let partial = try SpeechAudioReaderTests.write([[Float](repeating: 0.1, count: 16_000)], to: folder.appendingPathComponent("part.wav"))
-        try FileManager.default.removeItem(at: directory.appendingPathComponent(aac(recording)))
-        _ = try RecordingAudioCompressor.compress(partial, to: directory.appendingPathComponent(aac(recording)))
+        let copy = directory.appendingPathComponent(aac(recording))
+        try FileManager.default.removeItem(at: copy)
+        _ = try RecordingAudioCompressor.compress(partial, to: copy)
+        try RecordingAudioCompressor.markCopy(copy, of: wav)
 
         await store.reconcileInterruptedCompressions()
 
+        XCTAssertEqual(try files(), [recording.fileName])
+        let row = try await store.recording(recording.id)
+        XCTAssertEqual(row?.fileName, recording.fileName)
+        XCTAssertEqual(row?.transcription, "unverified copy")
+        XCTAssertEqual(try Data(contentsOf: wav), try Data(contentsOf: jfk))
+    }
+
+    func testAnM4AThisAppDidNotMakeSurvivesRecoveryAndDeletion() async throws {
+        // Same stem as the row's WAV, but no compression wrote it.
+        let recording = try await addRow("someone else's m4a")
+        let foreign = directory.appendingPathComponent(aac(recording))
+        _ = try RecordingAudioCompressor.compress(jfk, to: foreign)
+
+        await store.reconcileInterruptedCompressions()
         XCTAssertEqual(try files(), [recording.fileName, aac(recording)].sorted())
+
+        try await store.deleteRecordingSync(recording)
+        XCTAssertEqual(try files(), [aac(recording)])
     }
 
     func testFilesAnotherRowNamesAsItsSourceSurviveRecovery() async throws {
@@ -678,6 +729,19 @@ final class RecordingCompressionStoreTests: XCTestCase {
         XCTAssertFalse(compaction.estimateFailed)
     }
 
+    func testABurstOfHistoryUpdatesReadsHistoryOnceAndShowsTheCurrentCount() async throws {
+        try await addRow("first", daysAgo: 10)
+        let compaction = RecordingCompaction(store: store, preferences: .shared, estimateDelay: .seconds(2))
+
+        // Settings refreshes on every History update; a dictation posts many.
+        for _ in 0..<100 { compaction.refreshEstimate() }
+        try await addRow("second", daysAgo: 9)
+        await compaction.refreshEstimate().value
+
+        XCTAssertEqual(compaction.estimateScans, 1)
+        XCTAssertEqual(compaction.estimate?.count, 2)
+    }
+
     /// The Settings flow: the count is shown, Convert… fixes it, History
     /// changes while the confirmation is open, then Convert is pressed.
     func testConvertingRewritesExactlyTheRecordingsShownAndReportsEachOutcome() async throws {
@@ -734,6 +798,38 @@ final class RecordingCompressionStoreTests: XCTestCase {
         XCTAssertEqual(compaction.conversion.bytesSaved, saved)
         let recounted = try await eventually { compaction.estimate?.count == 1 }
         XCTAssertTrue(recounted, "Only the row that arrived later is left to convert")
+    }
+
+    /// Stop, as the storage view's Stop button calls it, pressed while the
+    /// first confirmed recording is being converted.
+    func testStoppingMidConversionFinishesOnlyTheRecordingInProgress() async throws {
+        for index in 0..<3 {
+            try await addRow("dictation \(index)", daysAgo: Double(10 + index))
+        }
+        let compaction = RecordingCompaction(store: store, preferences: .shared)
+        await compaction.refreshEstimate().value
+        let shown = try XCTUnwrap(compaction.confirmConversion())
+        XCTAssertEqual(shown.count, 3)
+
+        gate.arm()
+        let converting = Task { await compaction.convertConfirmed() }
+        try await gate.waitUntilHeld()
+        compaction.stopConversion()
+        gate.open()
+        await converting.value
+
+        XCTAssertEqual(compaction.conversion.total, 3)
+        XCTAssertEqual(compaction.conversion.done, 1)
+        XCTAssertEqual(compaction.conversion.converted, 1)
+        XCTAssertFalse(compaction.conversion.isRunning)
+        let byID = Dictionary(uniqueKeysWithValues: try await rows().map { ($0.id, $0) })
+        let first = shown.candidates[0]
+        XCTAssertEqual(byID[first.id]?.fileName, "\(first.id.uuidString).m4a", "The one in progress finished")
+        for later in shown.candidates.dropFirst() {
+            XCTAssertEqual(byID[later.id]?.fileName, later.fileName, "Not started, so still WAV")
+            XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(later.fileName)), try Data(contentsOf: jfk))
+        }
+        XCTAssertEqual(Set(byID.values.map(\.transcription)), ["dictation 0", "dictation 1", "dictation 2"])
     }
 }
 
@@ -869,8 +965,10 @@ final class SpeechModelStorageTests: XCTestCase {
         prefs.selectedEngine = "fluidaudio"
         prefs.fluidAudioModelVersion = "v3"
         prefs.selectedWhisperModelPath = base.path
-        let settings = SettingsViewModel(credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }))
-        settings.speechModelRoots = roots([("v3", "Parakeet v3", v3), ("v2", "Parakeet v2", v2)], whisper: whisper)
+        let settings = SettingsViewModel(
+            credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),
+            speechModelRoots: roots([("v3", "Parakeet v3", v3), ("v2", "Parakeet v2", v2)], whisper: whisper)
+        )
 
         await settings.refreshUnusedSpeechModels()
         let confirmed = settings.unusedSpeechModels
@@ -892,7 +990,12 @@ final class SpeechModelStorageTests: XCTestCase {
         var thrown: Error?
         do { try await settings.removeUnusedSpeechModels(confirmed) } catch { thrown = error }
 
-        XCTAssertNotNil(thrown, "A refused model is reported")
+        let kept = try XCTUnwrap(thrown as? SettingsViewModel.ModelsKept, "\(String(describing: thrown))").kept
+        XCTAssertEqual(Set(kept.map { "\($0.choice) \($0.reason)" }), [
+            "\(smallInUse) \(SettingsViewModel.ModelsKept.Reason.inUse)",
+            "\(SpeechModelChoice.whisper(filename: turbo.lastPathComponent)) \(SettingsViewModel.ModelsKept.Reason.changed)",
+            "\(SpeechModelChoice.parakeet(version: "v2")) \(SettingsViewModel.ModelsKept.Reason.selected)"
+        ], "Each refused model is reported with why, and only those")
         XCTAssertFalse(FileManager.default.fileExists(atPath: base.path), "Unused and unchanged, so removed")
         XCTAssertTrue(FileManager.default.fileExists(atPath: small.path), "In use")
         XCTAssertTrue(FileManager.default.fileExists(atPath: turbo.path), "Not the file that was confirmed")
@@ -903,6 +1006,42 @@ final class SpeechModelStorageTests: XCTestCase {
         XCTAssertEqual(Set(settings.unusedSpeechModels.map(\.choice)), [
             .parakeet(version: "v3"), .whisper(filename: turbo.lastPathComponent)
         ], "Listed again after removal: v3 is unused now, the busy model is hidden")
+        XCTAssertEqual(settings.availableModels.map(\.lastPathComponent), [small, turbo].map(\.lastPathComponent).sorted(),
+                       "The Whisper picker lists the same folder and no longer offers the removed file")
+    }
+
+    /// A model the user confirmed and then selected in another window is
+    /// kept and named, with nothing else refused.
+    @MainActor
+    func testAModelSelectedAfterConfirmationIsKeptAndSaidSo() async throws {
+        let v2 = folder.appendingPathComponent("parakeet-v2")
+        let v3 = folder.appendingPathComponent("parakeet-v3")
+        try write(1_000_000, to: v2.appendingPathComponent("Encoder.mlmodelc/weights/weight.bin"))
+        try write(1_000_000, to: v3.appendingPathComponent("Encoder.mlmodelc/weights/weight.bin"))
+        let prefs = AppPreferences.shared
+        let saved = (prefs.selectedEngine, prefs.fluidAudioModelVersion)
+        defer { (prefs.selectedEngine, prefs.fluidAudioModelVersion) = saved }
+        prefs.selectedEngine = "fluidaudio"
+        prefs.fluidAudioModelVersion = "v3"
+        let settings = SettingsViewModel(
+            credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),
+            speechModelRoots: roots([("v3", "Parakeet v3", v3), ("v2", "Parakeet v2", v2)])
+        )
+        await settings.refreshUnusedSpeechModels()
+        let confirmed = settings.unusedSpeechModels
+        XCTAssertEqual(confirmed.map(\.choice), [.parakeet(version: "v2")])
+
+        prefs.fluidAudioModelVersion = "v2"
+        var thrown: Error?
+        do { try await settings.removeUnusedSpeechModels(confirmed) } catch { thrown = error }
+
+        XCTAssertEqual(thrown as? SettingsViewModel.ModelsKept, SettingsViewModel.ModelsKept(kept: [
+            .init(choice: .parakeet(version: "v2"), name: "Parakeet v2", reason: .selected)
+        ]))
+        XCTAssertEqual(thrown?.localizedDescription, "Parakeet v2 is now the selected model, so it was kept.")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: v2.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: v3.path))
+        XCTAssertEqual(settings.unusedSpeechModels.map(\.choice), [.parakeet(version: "v3")])
     }
 
     @MainActor
@@ -918,8 +1057,10 @@ final class SpeechModelStorageTests: XCTestCase {
         prefs.selectedEngine = "fluidaudio"
         prefs.fluidAudioModelVersion = "v3"
         prefs.selectedWhisperModelPath = remembered.path
-        let settings = SettingsViewModel(credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }))
-        settings.speechModelRoots = roots(whisper: whisper)
+        let settings = SettingsViewModel(
+            credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),
+            speechModelRoots: roots(whisper: whisper)
+        )
         await settings.refreshUnusedSpeechModels()
 
         try await settings.removeUnusedSpeechModels(settings.unusedSpeechModels.filter { $0.choice == .whisper(filename: other.lastPathComponent) })

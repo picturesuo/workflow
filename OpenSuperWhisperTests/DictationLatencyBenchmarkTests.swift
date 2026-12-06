@@ -265,8 +265,7 @@ final class LongFormPathComparisonTests: XCTestCase {
         FileManager.default.createFile(atPath: out.path, contents: nil)
         let handle = try FileHandle(forWritingTo: out)
         defer { try? handle.close() }
-        // Downloads the model when it is missing, into the private copy's
-        // folder when one is named.
+        try ParakeetFixture.requireV3()
         let models = try await AsrModels.downloadAndLoad(to: ParakeetFixture.directory, version: .v3)
         let manager = AsrManager(config: .default)
         try await manager.loadModels(models)

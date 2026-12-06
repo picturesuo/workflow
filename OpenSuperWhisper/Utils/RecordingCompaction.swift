@@ -30,7 +30,14 @@ final class RecordingCompaction: ObservableObject {
     /// The count Settings asked the user to confirm; Convert rewrites
     /// exactly these recordings, even if History changes while it asks.
     private(set) var confirmed: RecordingStore.CompressionEstimate?
+    /// The one count running or about to; requests meanwhile ask it to
+    /// count once more when it finishes.
     private var estimateTask: Task<Void, Never>?
+    private var estimateRequested = false
+    /// How many times a count read History, for tests of coalescing.
+    private(set) var estimateScans = 0
+    /// A burst of History updates asks for one count once this has passed.
+    private let estimateDelay: Duration
 
     private let store: RecordingStore
     private let preferences: AppPreferences
@@ -50,10 +57,14 @@ final class RecordingCompaction: ObservableObject {
     /// only once they have been quiet this long.
     private let settleDelay: Duration
 
-    init(store: RecordingStore, preferences: AppPreferences, settleDelay: Duration = .seconds(5)) {
+    init(
+        store: RecordingStore, preferences: AppPreferences,
+        settleDelay: Duration = .seconds(5), estimateDelay: Duration = .milliseconds(250)
+    ) {
         self.store = store
         self.preferences = preferences
         self.settleDelay = settleDelay
+        self.estimateDelay = estimateDelay
     }
 
     /// At launch: finishes compressions the app quit in the middle of, starts
@@ -121,23 +132,31 @@ final class RecordingCompaction: ObservableObject {
         }
     }
 
-    /// Counts again what converting would do. A newer request cancels one
-    /// still counting, so an older count never replaces a newer one.
+    /// Counts again what converting would do. Requests while a count waits
+    /// or reads join it: History is read once after a short wait, and once
+    /// more after a read if requests arrived during it, so counts are
+    /// published in order and the last one is current. The returned task
+    /// ends after the count that covers this request.
     @discardableResult
     func refreshEstimate() -> Task<Void, Never> {
-        estimateTask?.cancel()
-        let task = Task { [weak self, store] in
-            do {
-                let counted = try await store.compressionEstimate()
-                guard !Task.isCancelled, let self else { return }
-                self.estimate = counted
-                self.estimateFailed = false
-            } catch is CancellationError {
-            } catch {
-                guard !Task.isCancelled, let self else { return }
-                self.estimate = nil
-                self.estimateFailed = true
+        estimateRequested = true
+        if let estimateTask { return estimateTask }
+        let delay = estimateDelay
+        let task = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self else { return }
+            while self.estimateRequested {
+                self.estimateRequested = false
+                self.estimateScans += 1
+                do {
+                    self.estimate = try await self.store.compressionEstimate()
+                    self.estimateFailed = false
+                } catch {
+                    self.estimate = nil
+                    self.estimateFailed = true
+                }
             }
+            self.estimateTask = nil
         }
         estimateTask = task
         return task

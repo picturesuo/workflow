@@ -57,17 +57,16 @@ enum RecordingAudioCompressor {
         try? FileManager.default.removeItem(at: partial)
         do {
             try encode(input, to: partial)
-            let written = try AVAudioFile(forReading: partial)
-            // AAC frames come in packets of 1024; the file's priming and
-            // remainder are trimmed on reading, so lengths match exactly when
-            // the encoder kept every sample.
-            guard abs(written.length - input.length) <= 1 else { throw VerificationFailed() }
+            guard decodesCompletely(partial, frames: input.length) else { throw VerificationFailed() }
             // The container's fixed cost outweighs the audio in a very short
             // file; keeping the WAV then saves more and loses nothing.
             guard fileSize(partial) < fileSize(source) else {
                 try? FileManager.default.removeItem(at: partial)
                 return .skipped
             }
+            // Recorded on the file itself before it takes its final name, so
+            // any copy at that name without it was not made here.
+            try markCopy(partial, of: source)
             // Fails rather than replace a file already at `destination`,
             // which may be another recording's audio.
             try FileManager.default.moveItem(at: partial, to: destination)
@@ -76,6 +75,43 @@ enum RecordingAudioCompressor {
             throw error
         }
         return .compressed(bytesBefore: fileSize(source), bytesAfter: fileSize(destination))
+    }
+
+    /// Whether `url` decodes from start to end as audio of `frames` sample
+    /// frames. AAC frames come in packets of 1024; the file's priming and
+    /// remainder are trimmed on reading, so lengths match exactly when the
+    /// encoder kept every sample.
+    static func decodesCompletely(_ url: URL, frames: AVAudioFramePosition) -> Bool {
+        guard let file = try? AVAudioFile(forReading: url), file.length > 0, abs(file.length - frames) <= 1,
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 65_536) else { return false }
+        var decoded: AVAudioFramePosition = 0
+        while decoded < file.length {
+            guard (try? file.read(into: buffer)) != nil, buffer.frameLength > 0 else { return false }
+            decoded += AVAudioFramePosition(buffer.frameLength)
+        }
+        return decoded == file.length
+    }
+
+    /// The extended attribute naming the WAV a copy was made from.
+    static let provenanceAttribute = "com.picturesuo.WorkFlow.compressedFrom"
+
+    static func markCopy(_ copy: URL, of source: URL) throws {
+        let value = Array(source.lastPathComponent.utf8)
+        let status = copy.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return setxattr(path, provenanceAttribute, value, value.count, 0, 0)
+        }
+        guard status == 0 else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    /// Whether `copy` is a copy this app made of the file named `sourceName`.
+    static func isCopy(_ copy: URL, of sourceName: String) -> Bool {
+        var value = [UInt8](repeating: 0, count: 256)
+        let length = copy.withUnsafeFileSystemRepresentation { path -> Int in
+            guard let path else { return -1 }
+            return getxattr(path, provenanceAttribute, &value, value.count, 0, XATTR_NOFOLLOW)
+        }
+        return length > 0 && String(decoding: value[0..<length], as: UTF8.self) == sourceName
     }
 
     static func fileSize(_ url: URL) -> Int64 {

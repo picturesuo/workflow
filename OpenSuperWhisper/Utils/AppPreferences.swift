@@ -24,7 +24,9 @@ struct OptionalUserDefault<T> {
 final class AppPreferences {
     static let shared = AppPreferences()
     private init() {
-        RenamedAppMigration.migratePreferences()
+        // Tests run under their own bundle and never read the earlier app
+        // names' preferences, which belong to the person's real install.
+        RenamedAppMigration.migratePreferences(legacyDomains: OpenSuperWhisperApp.isRunningTests ? [] : nil)
         Self.migrateOldPreferences()
     }
     

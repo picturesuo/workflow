@@ -38,6 +38,8 @@ actor LiveTranscription {
     private var nap: Task<Void, Never>?
     private var stopRequested = false
     private var isCancelled = false
+    /// Calls to `finish` still running; each ends the recognition on return.
+    private var finishesRunning = 0
     /// The audio heard so far, as Float bit patterns, to compare with the finished file.
     private var hasher = SHA256()
     private(set) var samplesHeard = 0
@@ -74,18 +76,32 @@ actor LiveTranscription {
     }
 
     /// Stops following and forgets everything; the recording was discarded.
+    /// A piece the model is still hearing keeps the model held until it
+    /// returns, because recognition does not stop on cancellation.
     func cancel() {
         isCancelled = true
         stopRequested = true
         nap?.cancel()
         task?.cancel()
-        end()
+        guard finishesRunning == 0 else { return }
+        if let task {
+            Task {
+                await task.value
+                self.end()
+            }
+        } else {
+            end()
+        }
     }
 
     /// The transcript of the finished recording at `url`, or nil when it has
     /// to be recognized from the file instead. Throws only on cancellation.
     func finish(finalAudio url: URL, engine currentEngine: AnyObject, language currentLanguage: String) async throws -> String? {
-        defer { end() }
+        finishesRunning += 1
+        defer {
+            finishesRunning -= 1
+            end()
+        }
         stopRequested = true
         nap?.cancel()
         // Let a piece in progress finish so the recognizer's state stays whole.

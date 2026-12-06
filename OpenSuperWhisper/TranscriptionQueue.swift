@@ -15,6 +15,9 @@ class TranscriptionQueue: ObservableObject {
     private var currentTranscriptionTask: Task<Void, Never>?
     private var cancelledRecordingIds: Set<UUID> = []
     private var progressCancellable: AnyCancellable?
+    /// Awaited after a History import reserves its source and before it
+    /// copies it, so tests can hold that window open.
+    var beforeImportCopy: (@Sendable () async -> Void)?
 
     /// Where learned preferences live, to check what a regeneration may reuse.
     private let learningDefaults: UserDefaults
@@ -150,14 +153,17 @@ class TranscriptionQueue: ObservableObject {
             let id = UUID()
             var fileName = AudioRecorder.recordingFileName(id: id)
             var url = url
-            // A file picked from History's own folder can be compressed and
-            // removed before the queue copies it, so the new row takes its
-            // own copy now, already at its History name, which the queue
-            // then keeps in place.
+            // A file picked from History's own folder takes its own copy
+            // now, already at its History name, which the queue then keeps
+            // in place. The original is reserved until the copy is made, so
+            // compression cannot remove it while the copy reads it.
             if url.deletingLastPathComponent().standardizedFileURL == Recording.recordingsDirectory.standardizedFileURL {
                 fileName = "\(id.uuidString).\(url.pathExtension.lowercased())"
                 let original = url
                 let copy = Recording.recordingsDirectory.appendingPathComponent(fileName)
+                recordingStore.reserveAudio(original)
+                defer { recordingStore.releaseAudio(original) }
+                await beforeImportCopy?()
                 try await Task.detached(priority: .userInitiated) {
                     try FileManager.default.copyItem(at: original, to: copy)
                 }.value

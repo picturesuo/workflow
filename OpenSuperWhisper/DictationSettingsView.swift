@@ -11,6 +11,8 @@ struct DictationSettingsView: View {
     @State private var showsModels = false
     @State private var showsMoreOptions = false
     @State private var downloadError: String?
+    @State private var showRemoveModelsConfirmation = false
+    @State private var removeError: String?
     @State private var meetingCleanupEnabled = AppPreferences.shared.meetingCleanupEnabled
 
     private enum ShortcutChoice: Hashable {
@@ -32,6 +34,24 @@ struct DictationSettingsView: View {
             afterDictationGroup
             SpeakingSettingsGroup(viewModel: viewModel)
             moreOptions
+        }
+        .task(id: viewModel.currentSpeechModel) { await viewModel.refreshUnusedSpeechModels() }
+        .onChange(of: viewModel.isDownloading) { _, isDownloading in
+            if !isDownloading { Task { await viewModel.refreshUnusedSpeechModels() } }
+        }
+        .alert("Remove Unused Speech Models?", isPresented: $showRemoveModelsConfirmation) {
+            Button("Remove \(unusedModelsSize)", role: .destructive) { removeUnusedModels() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(unusedModelsDetail) will be deleted from this Mac. The model in use stays, and you can download a removed model again under Download models.")
+        }
+        .alert("A model could not be removed", isPresented: Binding(
+            get: { removeError != nil },
+            set: { if !$0 { removeError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(removeError ?? "")
         }
         .alert("Download failed", isPresented: Binding(
             get: { downloadError != nil },
@@ -276,6 +296,15 @@ struct DictationSettingsView: View {
                     isOn: $viewModel.useAsianAutocorrect
                 )
             }
+            if !viewModel.unusedSpeechModels.isEmpty {
+                SettingsDivider()
+                SettingsRow(title: "Unused speech models", detail: unusedModelsDetail) {
+                    Button("Remove…") { showRemoveModelsConfirmation = true }
+                        .controlSize(.small)
+                        .disabled(viewModel.isDownloading)
+                        .accessibilityLabel("Remove unused speech models, \(unusedModelsSize)")
+                }
+            }
             SettingsDivider()
             SettingsDisclosureRow(
                 title: "Download models",
@@ -325,6 +354,29 @@ struct DictationSettingsView: View {
                     }
                     .controlSize(.small)
                 }
+            }
+        }
+    }
+
+    private var unusedModelsSize: String {
+        ByteCountFormatter.string(
+            fromByteCount: viewModel.unusedSpeechModels.reduce(0) { $0 + $1.bytes }, countStyle: .file
+        )
+    }
+
+    var unusedModelsDetail: String {
+        viewModel.unusedSpeechModels
+            .map { "\($0.name), \(ByteCountFormatter.string(fromByteCount: $0.bytes, countStyle: .file))" }
+            .joined(separator: " · ")
+    }
+
+    private func removeUnusedModels() {
+        let models = viewModel.unusedSpeechModels
+        Task {
+            do {
+                try await viewModel.removeUnusedSpeechModels(models)
+            } catch {
+                removeError = error.localizedDescription
             }
         }
     }
@@ -599,8 +651,13 @@ struct BackgroundAudioReductionNotice: View {
     }
 }
 
-/// History retention: disk use, automatic deletion, and the folder.
+/// History retention: disk use, compression, automatic deletion, and the folder.
 struct RecordingStorageSettingsView: View {
+    var store: RecordingStore = .shared
+    @ObservedObject var compaction: RecordingCompaction = .shared
+    @State private var compressNew = AppPreferences.shared.compressRecordings
+    @State private var estimate: RecordingStore.CompressionEstimate?
+    @State private var showConvertConfirmation = false
     @State private var autoDeleteEnabled = AppPreferences.shared.autoDeleteRecordingsEnabled
     @State private var retentionDays = AppPreferences.shared.autoDeleteRecordingsAfterDays
     @State private var diskUsage: Int64 = 0
@@ -622,6 +679,39 @@ struct RecordingStorageSettingsView: View {
                         NSWorkspace.shared.open(Recording.recordingsDirectory)
                     }
                     .controlSize(.small)
+                }
+            }
+            SettingsDivider()
+            SettingsToggleRow(
+                title: "Compress new recordings",
+                detail: "Keeps each recording as AAC once it is transcribed, about a seventh of the size. Transcripts are never changed.",
+                isOn: Binding(
+                    get: { compressNew },
+                    set: { value in
+                        compressNew = value
+                        compaction.setCompressNewRecordings(value)
+                    }
+                )
+            )
+            SettingsDivider()
+            SettingsRow(title: "Uncompressed recordings", detail: conversionDetail) {
+                if compaction.conversion.isRunning {
+                    HStack(spacing: WFSpace.sm) {
+                        ProgressView(
+                            value: Double(compaction.conversion.done),
+                            total: Double(max(compaction.conversion.total, 1))
+                        )
+                        .frame(width: 80)
+                        .accessibilityLabel("Converting recordings")
+                        .accessibilityValue("\(compaction.conversion.done) of \(compaction.conversion.total)")
+                        Button("Stop") { compaction.stopConversion() }
+                            .controlSize(.small)
+                    }
+                } else {
+                    Button("Convert…") { showConvertConfirmation = true }
+                        .controlSize(.small)
+                        .disabled((estimate?.count ?? 0) == 0)
+                        .accessibilityLabel("Convert uncompressed recordings to AAC")
                 }
             }
             SettingsDivider()
@@ -669,6 +759,21 @@ struct RecordingStorageSettingsView: View {
         }
         .onAppear {
             refreshDiskUsage()
+            refreshEstimate()
+        }
+        .onChange(of: compaction.conversion.isRunning) { _, isRunning in
+            if !isRunning {
+                refreshDiskUsage()
+                refreshEstimate()
+            }
+        }
+        .alert(convertTitle, isPresented: $showConvertConfirmation) {
+            Button("Convert") {
+                Task { await compaction.convertAll() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(convertMessage)
         }
         .alert("Delete Old Recordings?", isPresented: $showConfirmation) {
             Button("Delete", role: .destructive) {
@@ -721,5 +826,44 @@ struct RecordingStorageSettingsView: View {
     private func formattedDate(_ date: Date?) -> String {
         guard let date else { return "-" }
         return date.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    private static func bytes(_ count: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
+    }
+
+    /// The count and size before converting, the progress while it runs,
+    /// and what it saved once it finishes.
+    var conversionDetail: String {
+        let progress = compaction.conversion
+        if progress.isRunning {
+            return "Converting \(progress.done) of \(progress.total)…"
+        }
+        guard let estimate else { return "Counting…" }
+        var parts: [String] = []
+        if progress.total > 0 {
+            parts.append("Converted \(countLabel(progress.converted, singular: "recording", plural: "recordings")), saving \(Self.bytes(progress.bytesSaved)).")
+        }
+        if estimate.count == 0 {
+            parts.append("Every recording is compressed.")
+        } else {
+            parts.append("\(countLabel(estimate.count, singular: "recording", plural: "recordings")), \(Self.bytes(estimate.bytes)); about \(Self.bytes(estimate.estimatedBytes)) as AAC.")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    private var convertTitle: String {
+        "Convert \(countLabel(estimate?.count ?? 0, singular: "Recording", plural: "Recordings"))?"
+    }
+
+    private var convertMessage: String {
+        guard let estimate else { return "" }
+        return "Their audio becomes AAC: about \(Self.bytes(estimate.estimatedBytes)) instead of \(Self.bytes(estimate.bytes)). Transcripts stay as they are. The uncompressed audio cannot be restored."
+    }
+
+    private func refreshEstimate() {
+        Task { @MainActor in
+            estimate = (try? await store.compressionEstimate()) ?? RecordingStore.CompressionEstimate()
+        }
     }
 }

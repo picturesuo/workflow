@@ -158,6 +158,14 @@ WorkFlow records every input channel of the microphone you pick, and a file you 
 
 The audio saved in History keeps all of its channels; only what the model hears is mixed. A recording with one channel is read exactly as before.
 
+## Disk space
+
+WorkFlow records as uncompressed WAV, which live recognition and crash recovery read while you speak. Once a recording is transcribed, **Compress new recordings** (on by default, under **Settings → Dictation → More options → History storage**) rewrites its History audio as AAC, about a seventh of the size, with every channel of a mono or stereo recording. Recordings with more than two channels stay WAV. Playback, Regenerate, and Learn work the same, and no transcript is changed or deleted.
+
+Recordings from before compression stay as they are until you choose **Convert…** beside **Uncompressed recordings**, which shows how many there are, their size, and about how much they will take as AAC. Converting cannot be undone: AAC is lossy, though Parakeet v3 recognized AAC copies of the benchmark corpora with no more word errors than the originals.
+
+**Unused speech models**, under **Settings → Dictation → Speech**, lists each downloaded model other than the one in use, with its size, and **Remove…** deletes them. The bundled tiny Whisper model is not listed, because WorkFlow restores it at every launch. A removed model can be downloaded again under **Download models**.
+
 ## Music while you dictate
 
 To keep music or a video playing while you dictate, turn on **Settings → Dictation → Reduce background audio**. Dictation then records through macOS voice processing, the echo cancellation and noise suppression calls use. Apple describes it as taking audio the Mac plays out of what the microphone hears, so it may reduce music from this Mac's speakers and steady noise. Your music keeps playing; macOS may lower it slightly while you dictate. It's off by default, and meetings always record the microphone as is, so people on a call stay in the transcript.

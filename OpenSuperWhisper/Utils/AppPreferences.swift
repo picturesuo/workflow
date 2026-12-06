@@ -264,4 +264,14 @@ final class AppPreferences {
 
     @UserDefault(key: "autoDeleteRecordingsAfterDays", defaultValue: 30)
     var autoDeleteRecordingsAfterDays: Int
+
+    /// Rewrites each new History recording as AAC once it is transcribed.
+    @UserDefault(key: "compressRecordings", defaultValue: true)
+    var compressRecordings: Bool
+
+    /// Recordings from this date on are compressed on their own; older ones
+    /// only when the user converts them in Settings. Set when compression
+    /// first runs or is turned back on.
+    @OptionalUserDefault(key: "compressRecordingsSince")
+    var compressRecordingsSince: Date?
 }

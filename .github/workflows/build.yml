@@ -101,4 +101,7 @@ jobs:
             -only-testing:OpenSuperWhisperTests/RecorderLifecycleTests \
             -only-testing:OpenSuperWhisperTests/MeetingLifecycleTests \
             -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAReadingThatChangesNothingIsNotPublished \
-            -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAFeedFollowsTheMeterOnlyWhileItIsOn
+            -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAFeedFollowsTheMeterOnlyWhileItIsOn \
+            -only-testing:OpenSuperWhisperTests/RecordingAudioCompressorTests \
+            -only-testing:OpenSuperWhisperTests/RecordingCompressionStoreTests \
+            -only-testing:OpenSuperWhisperTests/SpeechModelStorageTests

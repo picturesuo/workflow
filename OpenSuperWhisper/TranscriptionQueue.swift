@@ -217,14 +217,13 @@ class TranscriptionQueue: ObservableObject {
 
     func requeueRecording(_ recording: Recording) async {
         let sourceURL: URL? = await Task.detached(priority: .userInitiated) {
+            // Either path may name a WAV that compression has just replaced.
             if let existingSource = recording.sourceFileURL,
                !existingSource.isEmpty,
-               FileManager.default.fileExists(atPath: existingSource) {
-                return URL(fileURLWithPath: existingSource)
-            } else if FileManager.default.fileExists(atPath: recording.url.path) {
-                return recording.url
+               let source = Recording.existingAudioURL(URL(fileURLWithPath: existingSource)) {
+                return source
             }
-            return nil
+            return Recording.existingAudioURL(recording.url)
         }.value
         
         guard let sourceURL = sourceURL else {
@@ -309,13 +308,11 @@ class TranscriptionQueue: ObservableObject {
             return
         }
 
-        let sourceURL = URL(fileURLWithPath: sourceURLString)
-
-        let sourceExists = await Task.detached(priority: .userInitiated) {
-            FileManager.default.fileExists(atPath: sourceURL.path)
+        let resolvedSource = await Task.detached(priority: .userInitiated) {
+            Recording.existingAudioURL(URL(fileURLWithPath: sourceURLString))
         }.value
         
-        guard sourceExists else {
+        guard let sourceURL = resolvedSource else {
             await recordingStore.updateRecordingProgressOnlySync(
                 recording.id,
                 transcription: "Source file not found",
@@ -373,7 +370,10 @@ class TranscriptionQueue: ObservableObject {
                     return
                 }
 
-                let finalURL = recording.url
+                // Audio already in History's folder, such as a compressed
+                // recording being regenerated, stays where it is.
+                let finalURL = sourceURL.deletingLastPathComponent().standardizedFileURL
+                    == Recording.recordingsDirectory.standardizedFileURL ? sourceURL : recording.url
                 try await Task.detached(priority: .userInitiated) {
                     try? FileManager.default.createDirectory(
                         at: Recording.recordingsDirectory,

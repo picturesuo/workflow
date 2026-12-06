@@ -30,7 +30,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test-without
 The suites skip unless `TEST_RUNNER_WF_BENCH_CORPUS` is set:
 
 - `LiveDictationBenchmarkTests` writes each file into a WAV at real time (`TEST_RUNNER_WF_BENCH_SPEED`, default 1) through AVAudioFile, the recorder's file writer, while the dictation is recognized live, then times `IndicatorViewModel.finishDictation` from the file closing to the delivered text, with cleanup off. The `offline` cell recognizes the same finished file without live recognition. Each row also records the offline text, so live and offline can be compared word for word. The recorder's fixed 0.25 s stop tail comes before the file closes and is not in this clock.
-- `LongFormPathComparisonTests` recognizes each file through FluidAudio's batch long-form path (`batch`), its sliding window (`sliding`), and WorkFlow's segmented path (`segmented`), chosen with `TEST_RUNNER_WF_BENCH_VARIANTS`.
+- `LongFormPathComparisonTests` recognizes each file through FluidAudio's batch long-form path (`batch`), its sliding window (`sliding`), and WorkFlow's segmented path (`segmented`), chosen with `TEST_RUNNER_WF_BENCH_VARIANTS`. `batch-aac` and `segmented-aac` first write the file as AAC with WorkFlow's own History compressor, so `segmented,segmented-aac` compares word error on the audio History keeps against the original.
 - `DictationLatencyBenchmarkTests` times the engine call alone, the coordinator's steps, and the read-only device queries made before a recording starts.
 
 ## Scores

@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import GRDB
 
@@ -17,7 +18,8 @@ enum RecordingMode: String, Codable {
 struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equatable {
     let id: UUID
     let timestamp: Date
-    let fileName: String
+    /// Changes once, when History's compression rewrites the audio as AAC.
+    var fileName: String
     var transcription: String
     let duration: TimeInterval
     var status: RecordingStatus
@@ -117,11 +119,21 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     /// else audio kept at its temporary path after a failed move; nil if none is left.
     var playableAudioURL: URL? {
         let fileManager = FileManager.default
-        if fileManager.fileExists(atPath: url.path) { return url }
+        if let current = Self.existingAudioURL(url) { return current }
         if let sourceFileURL, !sourceFileURL.isEmpty, fileManager.fileExists(atPath: sourceFileURL) {
             return URL(fileURLWithPath: sourceFileURL)
         }
         return nil
+    }
+
+    /// `url` if it exists, else its AAC replacement when compression rewrote
+    /// it after this copy of the row was read; nil when neither exists.
+    static func existingAudioURL(_ url: URL) -> URL? {
+        let fileManager = FileManager.default
+        if fileManager.fileExists(atPath: url.path) { return url }
+        guard url.pathExtension.lowercased() == "wav" else { return nil }
+        let compressed = url.deletingPathExtension().appendingPathExtension(RecordingAudioCompressor.compressedExtension)
+        return fileManager.fileExists(atPath: compressed.path) ? compressed : nil
     }
     
     var isPending: Bool {
@@ -196,6 +208,8 @@ class RecordingStore: ObservableObject {
     private let temporaryRecordingsDirectory: URL
     private let cancelQueuedRecording: (UUID) -> Void
     private let stopPlayback: ([URL]) -> Void
+    /// Whether the player is playing this file; its audio is left as it is.
+    private let isPlaying: (URL) -> Bool
     /// Measures each new live dictation's active speech on this Mac.
     private nonisolated let speechDetector: any SpeechDetecting
 
@@ -223,6 +237,9 @@ class RecordingStore: ObservableObject {
                        urls.contains(playingURL.standardizedFileURL) {
                         recorder.stopPlaying()
                     }
+                },
+                isPlaying: { url in
+                    AudioRecorder.shared.currentlyPlayingURL?.standardizedFileURL == url.standardizedFileURL
                 }
             )
         } catch {
@@ -236,6 +253,7 @@ class RecordingStore: ObservableObject {
         temporaryRecordingsDirectory: URL = AudioRecorder.temporaryRecordingsDirectory,
         cancelQueuedRecording: @escaping (UUID) -> Void,
         stopPlayback: @escaping ([URL]) -> Void,
+        isPlaying: @escaping (URL) -> Bool = { _ in false },
         speechDetector: any SpeechDetecting = SileroSpeechDetector.shared
     ) throws {
         self.dbQueue = database
@@ -243,6 +261,7 @@ class RecordingStore: ObservableObject {
         self.temporaryRecordingsDirectory = temporaryRecordingsDirectory.standardizedFileURL
         self.cancelQueuedRecording = cancelQueuedRecording
         self.stopPlayback = stopPlayback
+        self.isPlaying = isPlaying
         self.speechDetector = speechDetector
         try setupDatabase()
     }
@@ -1242,6 +1261,132 @@ class RecordingStore: ObservableObject {
         guard let cutoff = Self.retentionCutoffDate(daysToKeep: days) else { return }
         let deleted = try await deleteRecordingsFromDB(olderThan: cutoff)
         await finishDeleting(deleted)
+    }
+
+    // MARK: Audio compression
+
+    /// History's uncompressed recordings that compression may rewrite: settled
+    /// rows (not queued or transcribing) whose WAV is in History's own folder
+    /// and whose active speech is not still being measured from it. With
+    /// `since`, only rows recorded from that date.
+    nonisolated func compressibleRecordings(since: Date? = nil) async throws -> [Recording] {
+        let directoryPath = recordingsDirectory.path
+        let (rows, measuring) = try await dbQueue.read { db -> ([Recording], Set<UUID>) in
+            var request = Recording
+                .filter(!Self.pendingStatuses.contains(Recording.Columns.status))
+                .filter(sql: "lower(fileName) LIKE '%.wav'")
+            if let since {
+                request = request.filter(Recording.Columns.timestamp >= since)
+            }
+            let measuring = try UUID.fetchAll(
+                db,
+                DictationSource
+                    .select(Column("recordingID"))
+                    .filter(DictationSource.Columns.speechActivity == SpeechActivityStatus.measuring.rawValue)
+            )
+            return (try request.order(Recording.Columns.timestamp.asc).fetchAll(db), Set(measuring))
+        }
+        return rows.filter { recording in
+            let url = recordingsDirectory.appendingPathComponent(recording.fileName).standardizedFileURL
+            return !measuring.contains(recording.id)
+                && url.path.hasPrefix(directoryPath + "/")
+                && FileManager.default.fileExists(atPath: url.path)
+        }
+    }
+
+    /// What converting History's uncompressed recordings would do, for
+    /// Settings to show before it asks.
+    struct CompressionEstimate: Equatable {
+        var count = 0
+        var bytes: Int64 = 0
+        var estimatedBytes: Int64 = 0
+    }
+
+    nonisolated func compressionEstimate() async throws -> CompressionEstimate {
+        let candidates = try await compressibleRecordings()
+        let directory = recordingsDirectory
+        return await Task.detached(priority: .utility) {
+            var estimate = CompressionEstimate()
+            for recording in candidates {
+                let url = directory.appendingPathComponent(recording.fileName)
+                guard let file = try? AVAudioFile(forReading: url),
+                      RecordingAudioCompressor.isCompressible(url) else { continue }
+                estimate.count += 1
+                estimate.bytes += RecordingAudioCompressor.fileSize(url)
+                estimate.estimatedBytes += RecordingAudioCompressor.estimatedBytes(
+                    seconds: Double(file.length) / file.fileFormat.sampleRate,
+                    channels: Int(file.fileFormat.channelCount)
+                )
+            }
+            return estimate
+        }.value
+    }
+
+    /// Rewrites one row's History WAV as AAC. The M4A is written and checked
+    /// first; then, in one transaction, the row is pointed at it only if it
+    /// is still settled and still points at the WAV; only after that commits
+    /// is the WAV removed. A row deleted, requeued or changed meanwhile keeps
+    /// its WAV and the M4A is removed. The transcript is never written.
+    /// Returns nil when the row was left as it was.
+    nonisolated func compressAudio(of recording: Recording) async -> RecordingAudioCompressor.Outcome? {
+        let source = recordingsDirectory.appendingPathComponent(recording.fileName).standardizedFileURL
+        guard source.pathExtension.lowercased() == "wav",
+              source.path.hasPrefix(recordingsDirectory.path + "/") else { return nil }
+        if await MainActor.run(body: { isPlaying(source) }) { return nil }
+        let destination = source.deletingPathExtension().appendingPathExtension(RecordingAudioCompressor.compressedExtension)
+        let outcome: RecordingAudioCompressor.Outcome
+        do {
+            outcome = try await Task.detached(priority: .utility) {
+                try RecordingAudioCompressor.compress(source, to: destination)
+            }.value
+        } catch {
+            print("Could not compress a recording; its audio stays uncompressed.")
+            return nil
+        }
+        guard case .compressed = outcome else { return .skipped }
+        let newName = destination.lastPathComponent
+        let changed: Int
+        do {
+            changed = try await dbQueue.write { db in
+                let row = Recording
+                    .filter(Recording.Columns.id == recording.id)
+                    .filter(Recording.Columns.fileName == recording.fileName)
+                    .filter(!Self.pendingStatuses.contains(Recording.Columns.status))
+                let count = try row.updateAll(db, [Recording.Columns.fileName.set(to: newName)])
+                if count > 0 {
+                    _ = try Recording
+                        .filter(Recording.Columns.id == recording.id)
+                        .filter([source.path, recording.url.path].contains(Recording.Columns.sourceFileURL))
+                        .updateAll(db, [Recording.Columns.sourceFileURL.set(to: destination.path)])
+                }
+                return count
+            }
+        } catch {
+            changed = 0
+        }
+        guard changed > 0 else {
+            try? FileManager.default.removeItem(at: destination)
+            return nil
+        }
+        try? FileManager.default.removeItem(at: source)
+        await MainActor.run {
+            if let index = recordings.firstIndex(where: { $0.id == recording.id }) {
+                recordings[index].fileName = newName
+                if let kept = recordings[index].sourceFileURL, [source.path, recording.url.path].contains(kept) {
+                    recordings[index].sourceFileURL = destination.path
+                }
+            }
+            NotificationCenter.default.post(name: Self.recordingsDidUpdateNotification, object: nil)
+        }
+        return outcome
+    }
+
+    /// M4A files a compression left half-written when the app quit.
+    nonisolated func removePartialCompressions() {
+        let files = (try? FileManager.default.contentsOfDirectory(at: recordingsDirectory, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.lastPathComponent.hasSuffix(RecordingAudioCompressor.partialSuffix) {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     /// Recordings created through the indicator flow used to be saved with

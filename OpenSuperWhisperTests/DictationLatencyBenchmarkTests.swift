@@ -272,6 +272,9 @@ final class LongFormPathComparisonTests: XCTestCase {
         AppPreferences.shared.whisperLanguage = "en"
         let engine = FluidAudioEngine()
         try await engine.initialize()
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowPathBench-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
         let files = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "wav" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
         for file in files {
@@ -280,12 +283,22 @@ final class LongFormPathComparisonTests: XCTestCase {
                 let start = ContinuousClock.now
                 var text = ""
                 let pieceCount = 1
-                switch variant {
+                // An -aac variant recognizes WorkFlow's own AAC copy of the
+                // file, as History keeps it, through the same path.
+                let isAAC = variant.hasSuffix("-aac")
+                let input = isAAC ? scratch.appendingPathComponent(file.deletingPathExtension().lastPathComponent + ".m4a") : file
+                if isAAC {
+                    guard case .compressed = try RecordingAudioCompressor.compress(file, to: input) else {
+                        XCTFail("\(file.lastPathComponent) was not compressed"); continue
+                    }
+                }
+                defer { if isAAC { try? FileManager.default.removeItem(at: input) } }
+                switch isAAC ? String(variant.dropLast(4)) : variant {
                 case "batch":
                     var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
-                    text = try await manager.transcribe(file, decoderState: &state, language: .english).text
+                    text = try await manager.transcribe(input, decoderState: &state, language: .english).text
                 case "segmented":
-                    text = try await engine.transcribeAudio(url: file, settings: Settings())
+                    text = try await engine.transcribeAudio(url: input, settings: Settings())
                 case let name where name.hasPrefix("seg"):
                     // seg<minimum>-<maximum>, for example seg4-14
                     let bounds = name.dropFirst(3).split(separator: "-").compactMap { Double($0) }

@@ -184,6 +184,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
         Task { @MainActor in
             await RecordingStore.shared.backfillMissingDurations()
+            RecordingCompaction.shared.start()
         }
         PerfSignpost.eventSinceProcessStart("launch_ready")
     }

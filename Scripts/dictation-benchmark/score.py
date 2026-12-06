@@ -55,9 +55,16 @@ OPERATORS = {"plus": "plus", "minus": "minus", "times": "times", "multiply": "ti
              "cubed": "cubed", "root": "root", "factorial": "factorial", "pi": "pi"}
 BOUNDARY = "|"
 MARKS = {BOUNDARY, "(", ")"}
-# After these a minus is subtraction; anywhere else it is a sign ("x equals
-# minus 3", "negative 3"), so the number score keeps -3 apart from 3.
+# The operand rule, shared by "-", "\u2212" and a spoken minus: right after
+# a number, a one-letter variable, a closing parenthesis or one of these words
+# a minus is subtraction; anywhere else it is a sign ("x equals minus 3",
+# "negative 3"), so the number score keeps -3 apart from 3. See _is_operand.
 OPERANDS = {"squared", "cubed", "pi", "factorial"}
+NUMBER_WORDS = "|".join(sorted(set(UNITS) | set(TENS)))
+# Lookbehinds must be fixed width, so each operand word gets its own.
+AFTER_OPERAND_HYPHEN = re.compile(
+    "(?:" + "|".join([r"(?<=[\d)])", r"(?<=\b[a-z])"] + [rf"(?<=\b{w})" for w in sorted(OPERANDS)]) + ")"
+    r"\s*-\s*(?=[\d(]|[a-z]\b)")
 
 
 def is_number(token):
@@ -162,10 +169,12 @@ def _group_thousands(t):
 def tokenize(text):
     """normalize() with its boundaries kept: "|" for punctuation and "(" ")"
     for groups. quantities() reads these so a phrase never spans a sentence."""
-    # "!" is a factorial only before more of the expression: an operator, a
-    # number, or "is" or "equals" and a number, as in "5! is 120".
-    t = re.sub(r"(\d)!(?=\s*(?:[=+*/\u00d7\u00f7\u2212-]|\d|(?:is|equals)\s+[\d(]))", r"\1 factorial ",
-               text, flags=re.IGNORECASE)
+    # "!" is a factorial only before more of the expression: an operator, or
+    # "is" or "equals" and a number, written or said, as in "5! is 120" and
+    # "5! is one hundred twenty". A bare number after it ("We need 3! 2
+    # won't do.") starts a new sentence.
+    t = re.sub(rf"(\d)!(?=\s*(?:[=+*/\u00d7\u00f7\u2212-]|(?:is|equals)\s+(?:[\d(]|(?:{NUMBER_WORDS})\b)))",
+               r"\1 factorial ", text, flags=re.IGNORECASE)
     t = t.lower()
     t = t.replace("\u2019", "'")
     for symbol, words in SYMBOLS:
@@ -173,7 +182,9 @@ def tokenize(text):
     t = re.sub(r"\^\s?2\b", " squared ", t)
     t = re.sub(r"\^\s?3\b", " cubed ", t)
     t = re.sub(r"\^\s?(\d+)", r" to the \1 ", t)
-    t = re.sub(r"\$\s?([\d,\.]+)", r"\1 dollars", t)
+    # A dollar amount keeps its grouping even inside parentheses: "($12,500)".
+    t = re.sub(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?",
+               lambda m: m.group(1).replace(",", "") + (m.group(2) or "") + " dollars", t)
     t = t.replace("%", " percent")
     t = _group_thousands(t)
     t = re.sub(r"(\d+)(st|nd|rd|th)\b", r"\1", t)
@@ -185,13 +196,13 @@ def tokenize(text):
     t = re.sub(r"(\d)\s*/\s*(\d)", r"\1 over \2", t)
     t = re.sub(r"\b([a-z])\(", r"\1 of (", t)
     t = re.sub(r"(\d)([a-z])", r"\1 \2", t)
-    # A hyphen is subtraction or a sign only beside a number or a one-letter
-    # variable; between words it joins them, as in "twenty-one" and
-    # "y-intercept", and a dash in prose is punctuation.
-    t = re.sub(r"(?<=[\d)])\s*-\s*(?=\d|[a-z]\b|\()", " minus ", t)
-    t = re.sub(r"\b([a-z])\s*-\s*(?=\d|[a-z]\b)", r"\1 minus ", t)
-    t = re.sub(r"\b(squared|cubed|pi)\s*-\s*(?=\d|[a-z]\b)", r"\1 minus ", t)
-    t = re.sub(r"(?:^|(?<=[\s(=,]))-(?=\d)", "negative ", t)
+    # A hyphen becomes "minus" in an arithmetic position: after an operand
+    # (the operand rule above) and before a number, a variable or "(", or with
+    # nothing before it and a number or "(" after it. The sign pass then reads
+    # it exactly as it reads "\u2212". Between words a hyphen joins them, as in
+    # "twenty-one" and "y-intercept", and a dash in prose is punctuation.
+    t = AFTER_OPERAND_HYPHEN.sub(" minus ", t)
+    t = re.sub(r"(?:^|(?<=[\s(=,]))-\s*(?=[\d(])", " minus ", t)
     t = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", t)
     # Written decimals stay one token; every other mark is a boundary.
     t = re.sub(r"(?<=\d)\.(?=\d)", "\0", t)
@@ -250,7 +261,8 @@ def quantities(tokens):
     """The numbers and the operations in tokenize() output, whose boundaries
     keep a phrase inside one sentence or group. A signed number
     also counts a minus; "greater than" and "less than" count as comparisons,
-    and "to the N" and "N choose K" count only after a number or a variable."""
+    and "to the N" and "N choose K" count only after an operand, by the operand
+    rule at OPERANDS."""
     numbers, operations = [], []
     for i, w in enumerate(tokens):
         prev, nxt = tokens[i - 1] if i else "", tokens[i + 1] if i + 1 < len(tokens) else ""
@@ -283,9 +295,10 @@ def score(pairs):
     same for the operations quantities() reads."""
     tot = collections.Counter(); first = last = n = edges = empty = empty_words = 0
     for ref, hyp in pairs:
-        r, h = normalize(ref), normalize(hyp)
+        rt, ht = tokenize(ref), tokenize(hyp)
+        r, h = [w for w in rt if w not in MARKS], [w for w in ht if w not in MARKS]
         ops = align(r, h); tot += ops; tot["N"] += len(r); n += 1
-        (rn, ro), (hn, ho) = quantities(tokenize(ref)), quantities(tokenize(hyp))
+        (rn, ro), (hn, ho) = quantities(rt), quantities(ht)
         ok, extra = _matched(rn, hn); tot["numbers"] += len(rn); tot["numbers_ok"] += ok; tot["numbers_extra"] += extra
         ok, extra = _matched(ro, ho); tot["operators"] += len(ro); tot["operators_ok"] += ok; tot["operators_extra"] += extra
         if not r:

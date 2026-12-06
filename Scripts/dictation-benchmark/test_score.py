@@ -242,6 +242,17 @@ class NumberReadingTests(unittest.TestCase):
         # The synthetic corpus's numbers sentence: a comma right after 12,500.
         self.assertEqual(quantities(tokenize("the budget is $12,500, about 15% over plan"))[0], ["12500", "15"])
 
+    def test_ascii_and_unicode_minus_read_alike(self):
+        # The same subtractions written with "-" and with "\u2212".
+        for ascii_form, unicode_form in (("x-(3)", "x \u2212 (3)"), ("5!-3", "5! \u2212 3"), ("x = -3", "x = \u22123")):
+            with self.subTest(ascii=ascii_form):
+                self.assertEqual(normalize(ascii_form), normalize(unicode_form))
+        self.assertEqual(quantities(tokenize("x-(3)")), (["3"], ["minus"]))
+        self.assertEqual(quantities(tokenize("5!-3")), (["5", "3"], ["factorial", "minus"]))
+
+    def test_a_dollar_amount_in_parentheses_stays_one_number(self):
+        self.assertEqual(quantities(tokenize("the fee ($12,500) is due"))[0], ["12500"])
+
     def test_parentheses_keep_numbers_apart(self):
         self.assertEqual(quantities(tokenize("3 (4) 5"))[0], ["3", "4", "5"])
         self.assertEqual(quantities(tokenize("(x + 1) - 3")), (["1", "3"], ["plus", "minus"]))
@@ -249,9 +260,14 @@ class NumberReadingTests(unittest.TestCase):
     def test_prose_words_are_not_operations(self):
         # Ordinary sentences with "less", "to the first" and an exclamation.
         for prose in ("There is less noise here.", "Walk to the first stop.", "We need 3!",
-                      "We need 3! then call.", "We need 3. Choose 2 people."):
+                      "We need 3! then call.", "We need 3. Choose 2 people.", "We need 3! 2 won't do."):
             with self.subTest(prose=prose):
                 self.assertEqual(quantities(tokenize(prose))[1], [])
+
+    def test_factorial_before_a_spoken_result(self):
+        # m17 with the factorial written and its result said.
+        s = score([("Five factorial is one hundred twenty.", "5! is one hundred twenty.")])
+        self.assertEqual((s["S"], s["D"], s["I"], s["operators"], s["operators_ok"]), (0, 0, 0, 1, 1))
 
     def test_a_dropped_choose_costs_an_operation(self):
         # m17's "ten choose two" written without the choose.

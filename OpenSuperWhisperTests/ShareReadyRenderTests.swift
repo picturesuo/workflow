@@ -497,10 +497,12 @@ final class RecordControlTests: XCTestCase {
     /// whose brightest (newest) bar is ivory at 0.7 over the fill.
     ///
     /// The thin material under the charcoal draws differently by machine,
-    /// so each pose's fill is compared with a reference pill drawn the way
-    /// the charcoal capsule was before Liquid Glass, in the same render. The
-    /// pill is found in the bitmap, because the width the capsule reports
-    /// arrives after an offscreen render returns.
+    /// so each pose's fill is compared with a reference pill drawn on the
+    /// same machine under the same setting, the way the charcoal capsule was
+    /// drawn before Liquid Glass: charcoal at 0.82, typed here so a change
+    /// to the capsule's own opacity is caught. The pill is found in the
+    /// bitmap, because the width the capsule reports arrives after an
+    /// offscreen render returns.
     func testAccessibilitySettingsDrawTheCharcoalCapsule() throws {
         let viewModel = IndicatorViewModel(
             latestDictationGate: LatestDictationGate(),
@@ -522,17 +524,17 @@ final class RecordControlTests: XCTestCase {
         ]
         let ivory = resolved(BrandPalette.ivory, .dark)
         let shape = Capsule(style: .continuous)
-        let reference = try ShareReadyRenders.render(AnyView(
-            shape.fill(BrandPalette.charcoal.opacity(IndicatorWindow.fillOpacity))
-                .background { shape.fill(Material.thinMaterial) }
-                .environment(\.colorScheme, .dark)
-                .frame(width: IndicatorWindow.cardSize.width, height: IndicatorWindow.cardSize.height)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.white)
-        ), size: size, scheme: .light)
-        let charcoalFill = try XCTUnwrap(ShareReadyRenders.pixel(
-            in: reference, at: CGPoint(x: (size.width - IndicatorWindow.cardSize.width) / 2 + 6, y: size.height / 2), viewSize: size.width))
         for (name, apply) in settings {
+            let reference = try ShareReadyRenders.render(apply(AnyView(
+                shape.fill(BrandPalette.charcoal.opacity(0.82))
+                    .background { shape.fill(Material.thinMaterial) }
+                    .environment(\.colorScheme, .dark)
+                    .frame(width: IndicatorWindow.cardSize.width, height: IndicatorWindow.cardSize.height)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.white)
+            )), size: size, scheme: .light)
+            let charcoalFill = try XCTUnwrap(ShareReadyRenders.pixel(
+                in: reference, at: CGPoint(x: (size.width - IndicatorWindow.cardSize.width) / 2 + 6, y: size.height / 2), viewSize: size.width))
             /// The bitmap, its pixels per point, and the pill's left edge in
             /// points: the first dark pixel along the middle row.
             func draw(_ state: RecordingState) throws -> (NSBitmapImageRep, scale: CGFloat, left: CGFloat) {

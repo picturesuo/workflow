@@ -543,9 +543,26 @@ final class RecordControlTests: XCTestCase {
                         content.padding(.leading, start)
                     }
                     .frame(width: IndicatorWindow.cardSize.width, height: IndicatorWindow.cardSize.height)
-                    .padding(.leading, left)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .offset(x: left)
+                    .frame(width: size.width, height: size.height, alignment: .leading)
                 ))
+            }
+
+            /// The first dark pixel along the middle row, in points.
+            func pillLeft(_ bitmap: NSBitmapImageRep, _ label: String) throws -> CGFloat {
+                let scale = CGFloat(bitmap.pixelsWide) / size.width
+                let row = Int(size.height / 2 * scale)
+                let edge = try XCTUnwrap((0..<bitmap.pixelsWide).first {
+                    (bitmap.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB)?.brightnessComponent ?? 1) < 0.5
+                }, "\(label): no pill on the middle row")
+                return CGFloat(edge) / scale
+            }
+
+            /// The reference, after checking it sits where the pose's pill does.
+            func placedReference(left: CGFloat, start: CGFloat = 0, _ content: AnyView = AnyView(EmptyView()), _ pose: String) throws -> NSBitmapImageRep {
+                let bitmap = try reference(left: left, start: start, content)
+                XCTAssertEqual(try pillLeft(bitmap, "\(name) \(pose) reference"), left, "\(name) \(pose): the reference pill is not at the pose's left edge")
+                return bitmap
             }
 
             /// The pose's bitmap, its pixels per point, and the pill's left
@@ -554,12 +571,7 @@ final class RecordControlTests: XCTestCase {
                 viewModel.state = state
                 let bitmap = try render(AnyView(IndicatorWindow(viewModel: viewModel)))
                 ShareReadyRenders.save(bitmap, name: "indicator-\(name)-\(state)", in: self)
-                let scale = CGFloat(bitmap.pixelsWide) / size.width
-                let row = Int(size.height / 2 * scale)
-                let edge = try XCTUnwrap((0..<bitmap.pixelsWide).first {
-                    (bitmap.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB)?.brightnessComponent ?? 1) < 0.5
-                }, "\(name) \(state): no pill on the middle row")
-                return (bitmap, scale, CGFloat(edge) / scale)
+                return (bitmap, CGFloat(bitmap.pixelsWide) / size.width, try pillLeft(bitmap, "\(name) \(state)"))
             }
 
             /// Inside the pill's rounded left end, before its first symbol.
@@ -576,11 +588,11 @@ final class RecordControlTests: XCTestCase {
             }
 
             let (busy, _, busyLeft) = try draw(.busy)
-            let busyFill = try fill(busy, left: busyLeft), busyReference = try fill(reference(left: busyLeft), left: busyLeft)
+            let busyFill = try fill(busy, left: busyLeft), busyReference = try fill(placedReference(left: busyLeft, "processing"), left: busyLeft)
             XCTAssertLessThan(distance(busyFill, busyReference), 0.02, "\(name) processing: \(busyFill) is not the charcoal fill \(busyReference)")
             for (wave, state, start, bars, ivoryWave) in waves {
                 let (bitmap, scale, left) = try draw(state)
-                let master = try reference(left: left, start: start, ivoryWave)
+                let master = try placedReference(left: left, start: start, ivoryWave, wave)
                 let poseFill = try fill(bitmap, left: left), masterFill = try fill(master, left: left)
                 XCTAssertLessThan(distance(poseFill, masterFill), 0.02, "\(name) \(wave): \(poseFill) is not the charcoal fill \(masterFill)")
                 let bar = try brightestBar(bitmap, scale: scale, from: left + start, bars: bars)

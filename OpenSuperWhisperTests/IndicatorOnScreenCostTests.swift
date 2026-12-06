@@ -20,7 +20,8 @@ import XCTest
 /// A small backdrop window, half white page and half dark page, sits behind
 /// the capsule. The listening sample counts only when, at every check during
 /// it, the panel is in, settled and fully opaque, the whole capsule lies on
-/// the backdrop with no other window above it, and Reduce Transparency and
+/// the backdrop with no other window in front of it or between it and the
+/// backdrop (read from window bounds only), and Reduce Transparency and
 /// Increase Contrast are off (the comparison is of the default capsule on
 /// each revision); and when both window server readings parse, come from the
 /// same process and do not go backwards. Otherwise the test fails and writes
@@ -246,18 +247,34 @@ final class IndicatorOnScreenCostTests: XCTestCase {
         guard backdrop.isVisible, backdrop.frame.contains(card), screen.frame.contains(card) else {
             throw ProbeError("The capsule \(card) is not wholly on the backdrop \(backdrop.frame) and screen")
         }
-        // Window bounds use a top-left origin on the primary screen.
+        // Every on-screen window above the backdrop, which lies under the
+        // capsule's higher level: the capsule itself must be among them, and
+        // no other may cross the capsule, in front of it or between it and
+        // the page. Only bounds, alpha and window numbers are read, and
+        // nothing about other windows is kept or reported.
         let top = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
         let cardTopLeft = CGRect(x: card.minX, y: top - card.maxY, width: card.width, height: card.height)
-        let above = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow, .excludeDesktopElements],
-                                               CGWindowID(panel.windowNumber)) as? [[String: Any]] ?? []
-        for info in above {
-            guard (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-                  let boundsInfo = info[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation: boundsInfo),
-                  bounds.intersects(cardTopLeft) else { continue }
-            throw ProbeError("A window of process \(info[kCGWindowOwnerPID as String] ?? "?") covers the capsule at \(bounds)")
+        guard let above = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow, .excludeDesktopElements],
+                                                     CGWindowID(backdrop.windowNumber)) as? [[String: Any]] else {
+            throw ProbeError("The window list is unavailable, so the capsule's view of the page cannot be confirmed")
         }
+        let capsuleNumber = panel.windowNumber
+        var capsuleListed = false
+        for info in above {
+            if info[kCGWindowNumber as String] as? Int == capsuleNumber {
+                capsuleListed = true
+                continue
+            }
+            guard (info[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { continue }
+            guard let boundsInfo = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsInfo) else {
+                throw ProbeError("A window above the backdrop has no readable bounds")
+            }
+            if bounds.intersects(cardTopLeft) {
+                throw ProbeError("Another window crosses the capsule or the page behind it")
+            }
+        }
+        guard capsuleListed else { throw ProbeError("The capsule is not among the windows above the backdrop") }
     }
 
     /// The hosting layer's presentation opacity every frame for `seconds`:

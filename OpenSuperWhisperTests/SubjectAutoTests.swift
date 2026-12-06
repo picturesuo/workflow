@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import FluidAudio
 import GRDB
 import SwiftUI
 import XCTest
@@ -314,6 +315,12 @@ final class MathDigitsTests: XCTestCase {
                        "Use the one, then solve for x.")
         XCTAssertEqual(HomeworkNumberFormatter.format("Add one mole, then x equals three.", everyQuantity: true),
                        "Add 1 mole, then x equals 3.")
+        XCTAssertEqual(HomeworkNumberFormatter.format("Plot the point (two, three) and the point (one, four).", everyQuantity: true),
+                       "Plot the point (2, 3) and the point (1, 4).")
+        XCTAssertEqual(
+            HomeworkNumberFormatter.format("The two students solved the equation. One, however, got x squared equals four.", everyQuantity: true),
+            "The 2 students solved the equation. One, however, got x squared equals 4."
+        )
     }
 
     func testALoneOneThatIsNotAValueStaysAWord() {
@@ -380,9 +387,10 @@ private final class EchoProvider: TranscriptCleanupProviding {
 /// The held-out sentences spoken by macOS voices and recognized by the real
 /// Parakeet v3 model through WorkFlow's own engine, then sent through the
 /// production queue, Auto and History. It needs the cached model, or
-/// `WF_ALLOW_MODEL_DOWNLOAD=1` to download it, and the voices, so it skips
-/// elsewhere. Set `WF_SUBJECT_OUT` to also write what
-/// Parakeet heard as `recognized-parakeet-v3.tsv`, the fixture above.
+/// `WF_ALLOW_MODEL_DOWNLOAD=1` to download it, and the voices; without
+/// them it skips, unless one of those two variables asked for the run, when
+/// it fails. Set `WF_SUBJECT_OUT` to also write what Parakeet heard as
+/// `recognized-parakeet-v3.tsv`, the fixture above.
 /// `recognized-whisper-tiny-en.tsv` came from the same clips through
 /// whisper-cli with the repository's ggml-tiny.en.bin on one thread.
 @MainActor
@@ -398,15 +406,22 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
     ]
 
     override func setUpWithError() throws {
-        let modelDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("FluidAudio/Models/parakeet-tdt-0.6b-v3")
-        try XCTSkipUnless(
-            FileManager.default.fileExists(atPath: modelDirectory.path) || ProcessInfo.processInfo.environment["WF_ALLOW_MODEL_DOWNLOAD"] == "1",
-            "The cached Parakeet v3 model is required, or WF_ALLOW_MODEL_DOWNLOAD=1 to download it"
-        )
-        let installed = try Self.installedVoices()
-        let missing = Set(try SubjectFixtures.sentences().filter { $0.set == "heldout" }.map(\.voice)).subtracting(installed)
-        try XCTSkipUnless(missing.isEmpty, "This Mac lacks the fixture voices \(missing.sorted())")
+        let environment = ProcessInfo.processInfo.environment
+        let mayDownload = environment["WF_ALLOW_MODEL_DOWNLOAD"] == "1"
+        // Asking for the fixture or a download makes a missing prerequisite
+        // a failure; an ordinary run without them skips.
+        let requested = mayDownload || !(environment["WF_SUBJECT_OUT"] ?? "").isEmpty
+        var gaps: [String] = []
+        if !mayDownload && !AsrModels.modelsExist(at: AsrModels.defaultCacheDirectory(for: .v3), version: .v3) {
+            gaps.append("the complete cached Parakeet v3 model, or WF_ALLOW_MODEL_DOWNLOAD=1")
+        }
+        let missing = Set(try SubjectFixtures.sentences().filter { $0.set == "heldout" }.map(\.voice)).subtracting(try Self.installedVoices())
+        if !missing.isEmpty { gaps.append("the voices \(missing.sorted())") }
+        if !gaps.isEmpty {
+            let message = "This Mac lacks \(gaps.joined(separator: " and "))"
+            if requested { throw HarnessFailure(description: message) }
+            throw XCTSkip(message)
+        }
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-subject-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for key in Self.keys {
@@ -425,7 +440,7 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
         super.tearDown()
     }
 
-    private struct SynthesisFailed: Error, CustomStringConvertible {
+    private struct HarnessFailure: Error, CustomStringConvertible {
         let description: String
     }
 
@@ -439,6 +454,9 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
         try process.run()
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
+        guard process.terminationStatus == 0, !data.isEmpty else {
+            throw HarnessFailure(description: "say -v ? could not list this Mac's voices (status \(process.terminationStatus))")
+        }
         let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
         // "Eddy (English (US)) en_US    # Hello" also answers to plain "Eddy".
         return Set(lines.flatMap { line -> [String] in
@@ -462,7 +480,7 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
             process.waitUntilExit()
             // Every voice passed the preflight, so a failure here is a real one.
             guard process.terminationStatus == 0 else {
-                throw SynthesisFailed(description: "\(tool) could not make \(sentence.id) with \(sentence.voice)")
+                throw HarnessFailure(description: "\(tool) could not make \(sentence.id) with \(sentence.voice)")
             }
         }
         return wav
@@ -682,11 +700,16 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
         XCTAssertEqual(FilterAutoSettings.subjectWords(), ["stoichiometry", "H2O", "molarity"])
         guard case .subject = next(water).reason else { return XCTFail("An added subject word starts a switch") }
 
+        // "carpool" is one of the approved default everyday words.
         let carpool = "The carpool needs seven times three equals twenty one seats."
+        let everyday = try field("Words that mean everyday", in: host)
+        XCTAssertEqual(next(carpool).reason, .fallback, "The default everyday word stops a switch")
+        type("groceries", into: everyday, in: host)
+        XCTAssertEqual(FilterAutoSettings.everydayWords(), ["groceries"])
         guard case .subject = next(carpool).reason else { return XCTFail("Math wins without the everyday word") }
-        type("carpool", into: try field("Words that mean everyday", in: host), in: host)
-        XCTAssertEqual(FilterAutoSettings.everydayWords(), ["carpool"])
-        XCTAssertEqual(next(carpool).reason, .fallback, "An added everyday word stops a switch")
+        type("groceries, carpool", into: everyday, in: host)
+        XCTAssertEqual(FilterAutoSettings.everydayWords(), ["groceries", "carpool"])
+        XCTAssertEqual(next(carpool).reason, .fallback, "Typing the everyday word back stops the switch again")
 
         // A saved filter picked for math, then deleted: the picker says so
         // and Auto stops switching until another is picked.
@@ -752,8 +775,15 @@ final class SubjectRegenerationTests: AutoPreferencesTestCase {
             throw NotSettled(description: "The queue never finished; the row was last \(last.map { "\($0.status)" } ?? "missing")")
         }
 
+        // The math choice is captured when the dictation is queued: settings
+        // changed after that, and before Regenerate, must not reach it.
+        engine.isReleased = false
         await queue.addFileToQueue(url: audio, cleanupRequested: true)
+        FilterAutoSettings.setMathFilter(.filter(.builtIn(.technical)))
+        FilterAutoSettings.setWritesEveryQuantityAsDigits(false)
+        engine.isReleased = true
         let first = try await settled()
+        XCTAssertEqual(first.cleanupFilterName, "Math & science")
         XCTAssertEqual(engine.calls, 1, "The dictation was recognized")
         XCTAssertEqual(provider.requests, 1, "The dictation was cleaned")
         defer { try? FileManager.default.removeItem(at: first.url) }
@@ -762,6 +792,8 @@ final class SubjectRegenerationTests: AutoPreferencesTestCase {
 
         await queue.requeueRecording(first)
         let again = try await settled()
+        XCTAssertEqual(again.cleanupFilterName, "Math & science", "Regenerate keeps the saved math filter, not today's setting")
+        XCTAssertTrue(again.cleanupFilterEveryQuantityAsDigits)
         XCTAssertEqual(engine.calls, 2, "Regenerate recognized the audio again")
         XCTAssertEqual(provider.requests, 2, "Regenerate cleaned it again")
         XCTAssertEqual(again.transcription, "x squared plus 3 x minus 10 equals 0", "Regenerate writes the same quantities")
@@ -788,8 +820,12 @@ private final class FixedTextEngine: TranscriptionEngine {
     func getSupportedLanguages() -> [String] { ["en"] }
     func cancelTranscription() {}
     private(set) var calls = 0
+    /// While false, recognition waits, so a test can change settings after
+    /// a dictation is queued and before it is processed.
+    var isReleased = true
 
     func transcribeAudio(url: URL, settings: OpenSuperWhisper.Settings) async throws -> String {
+        while !isReleased { try await Task.sleep(nanoseconds: 5_000_000) }
         calls += 1
         return text
     }
@@ -939,6 +975,19 @@ final class SubjectNotationTransportTests: XCTestCase {
             "x equals three plus four and the lamp is over the desk", reply: "x = 3 / 4 and the lamp is over the desk"
         )
         XCTAssertEqual(outcome.source, .rawFallback)
+    }
+
+    /// Review finding: a division is grounded only by the spoken pair it
+    /// writes, so a cue for one pair never licenses a sign for another.
+    func testADivisionCueOnlyLicensesItsOwnOperands() async {
+        let spoken = "x equals three plus four and y equals six over seven"
+        let (moved, _) = await finalize(spoken, reply: "x = 3 / 4 and y = 6 + 7")
+        XCTAssertEqual(moved.source, .rawFallback)
+        let (kept, _) = await finalize(spoken, reply: "x = 3 + 4 and y = 6 / 7")
+        XCTAssertEqual(kept.source, .ollama)
+        XCTAssertEqual(kept.text, "x = 3 + 4 and y = 6 / 7")
+        let (grouped, _) = await finalize("x equals three plus four", reply: "x = 3 ÷ ( 4 )")
+        XCTAssertEqual(grouped.source, .rawFallback)
     }
 
     /// Review finding: the division sign is held to the same rule as the slash.

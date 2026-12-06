@@ -137,8 +137,11 @@ enum HomeworkNumberFormatter {
     }
 
     /// "four, seven, two, one": a digit read out beside another digit word,
-    /// even across a comma, is part of a code, not a quantity.
+    /// even across a comma, is part of a code, not a quantity. Inside
+    /// parentheses, "(two, three)", the same list is a point's coordinates.
     private static func isInDigitList(_ range: Range<String.Index>, in text: String) -> Bool {
+        let before = text[..<range.lowerBound]
+        if before.filter({ $0 == "(" }).count > before.filter({ $0 == ")" }).count { return false }
         let (previous, next) = neighbors(of: range, in: text, skippingCommas: true)
         return SpokenNumberParser.digit(forWord: previous) != nil || SpokenNumberParser.digit(forWord: next) != nil
     }
@@ -161,8 +164,9 @@ enum HomeworkNumberFormatter {
     }
 
     /// Only before the number: "x is one" is a value, "one is enough" is not.
+    /// A comma is no operator: "One, however, got it" is a pronoun.
     private static let leadingWords: Set<String> = ["is", "and", "negative", "than", "to"]
-    private static let operatorSymbols: Set<Character> = ["+", "−", "-", "=", "×", "÷", "/", "^", ",", "(", ")", "<", ">"]
+    private static let operatorSymbols: Set<Character> = ["+", "−", "-", "=", "×", "÷", "/", "^", "(", ")", "<", ">"]
 
     private static func isBesideOperator(_ range: Range<String.Index>, in text: String) -> Bool {
         let before = text[..<range.lowerBound].reversed().drop(while: \.isWhitespace)

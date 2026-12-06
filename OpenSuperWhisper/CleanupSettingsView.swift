@@ -127,7 +127,7 @@ struct AutoFilterSettingsGroup: View {
     var body: some View {
         SettingsGroup(
             title: "Automatic choice",
-            footer: "Picking a mode or filter by hand turns Auto off. Auto reads only the transcribed words, on this Mac, before cleanup: it makes no extra request and never looks at your screen. Math and science are checked first, then filter phrases; one phrase, a tie between filters, or none uses the “When unsure” filter."
+            footer: "Picking a mode or filter by hand turns Auto off. Auto reads only the transcribed words, on this Mac, before cleanup: it makes no extra request and never looks at your screen. With Recognize math and science on and its filter available, a dictation that clearly sounds like math uses that filter; otherwise filter phrases decide, and one phrase, a tie between filters, or none uses the “When unsure” filter."
         ) {
             SettingsToggleRow(
                 title: "Choose a filter automatically",

@@ -45,10 +45,7 @@ enum MathNotationGuard {
         let addedProducts = max(0, multiplicationSigns(in: cleaned) - multiplicationSigns(in: source))
         guard addedProducts <= operations(spokenProductPattern, in: source) else { return false }
 
-        let addedDivisions = max(
-            0, operations(writtenDivisionPattern, in: cleaned) - operations(writtenDivisionPattern, in: source)
-        )
-        guard addedDivisions <= operations(spokenDivisionPattern, in: source) else { return false }
+        guard divisionsAreSpoken(cleaned, source: source) else { return false }
 
         // "Square root of x plus one" does not say whether the radical covers
         // the sum, so a newly parenthesized radicand is a guessed structure
@@ -98,15 +95,79 @@ enum MathNotationGuard {
         options: [.caseInsensitive]
     )
 
-    /// "÷", or a slash with spaces on both sides; an unspaced "3/4" or
-    /// "and/or" is a date, path or prose and keeps the exact token checks.
+    /// "÷", or a slash with spaces on both sides, with its two operands; an
+    /// unspaced "3/4" or "and/or" is a date, path or prose and keeps the
+    /// exact token checks.
     private static let writtenDivisionPattern = try! NSRegularExpression(
-        pattern: #"([\p{L}\p{N}.)⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?:[ \t]*÷[ \t]*|[ \t]+/[ \t]+)([\p{L}\p{N}(√]+)"#
+        pattern: #"([\p{L}\p{N}.)⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?:[ \t]*÷[ \t]*|[ \t]+/[ \t]+)\(?[ \t]*([\p{L}\p{N}√]+)"#
     )
+    /// The right word sits in a lookahead so "a / b / c" finds both slashes.
+    private static let spacedSlashPattern = try! NSRegularExpression(pattern: #"(\S+)[ \t]+/[ \t]+(?=(\S+))"#)
 
-    /// Operations, spoken or written, whose both neighbours are numbers or
-    /// single-letter variables. "Three times a day", "the lamp is over the
-    /// desk" and "yes / no" are not arithmetic.
+    private struct Division: Hashable {
+        let left: String
+        let right: String
+    }
+
+    /// Every division sign the reply adds must write a division the speaker
+    /// said with the same two operands: "three over four" grounds "3 / 4",
+    /// never "6 / 7" or a sign whose operands cannot be read.
+    private static func divisionsAreSpoken(_ cleaned: String, source: String) -> Bool {
+        let added = divisionSigns(in: cleaned) - divisionSigns(in: source)
+        guard added > 0 else { return true }
+        var spoken = divisions(spokenDivisionPattern, in: source)
+        for division in divisions(writtenDivisionPattern, in: source) {
+            if let index = spoken.firstIndex(of: division) { spoken.remove(at: index) }
+        }
+        var grounded = 0
+        for division in divisions(writtenDivisionPattern, in: cleaned) {
+            guard let index = spoken.firstIndex(of: division) else { continue }
+            spoken.remove(at: index)
+            grounded += 1
+        }
+        return added <= grounded
+    }
+
+    /// "÷" and spaced slashes, except a slash between two ordinary words
+    /// such as "yes / no".
+    private static func divisionSigns(in text: String) -> Int {
+        let range = NSRange(text.startIndex..., in: text)
+        let prose = spacedSlashPattern.matches(in: text, range: range).filter { match in
+            [1, 2].allSatisfy { group in
+                guard let token = Range(match.range(at: group), in: text) else { return false }
+                let word = text[token].filter(\.isLetter)
+                return word.count >= 2 && word.count == text[token].count - text[token].filter(\.isPunctuation).count
+                    && !SpokenNumberParser.isCardinalWord(String(word))
+            }
+        }.count
+        return count("÷", in: text) + spacedSlashPattern.numberOfMatches(in: text, range: range) - prose
+    }
+
+    /// Divisions whose both sides are operands, each written as its value:
+    /// "twenty five over four" and "25 / 4" are both 25 and 4.
+    private static func divisions(_ pattern: NSRegularExpression, in text: String) -> [Division] {
+        let numbers = SpokenNumberParser.occurrences(in: text)
+        func value(_ range: Range<String.Index>) -> String {
+            if let number = numbers.first(where: { $0.range.overlaps(range) }) { return number.value }
+            return text[range].trimmingCharacters(in: CharacterSet(charactersIn: ".()√")).lowercased()
+        }
+        var found: [Division] = []
+        var start = 0
+        let length = (text as NSString).length
+        while start < length,
+              let match = pattern.firstMatch(in: text, range: NSRange(location: start, length: length - start)),
+              let left = Range(match.range(at: 1), in: text),
+              let right = Range(match.range(at: 2), in: text) {
+            if isOperand(String(text[left])) && isOperand(String(text[right])) {
+                found.append(Division(left: value(left), right: value(right)))
+            }
+            start = match.range(at: 2).location
+        }
+        return found
+    }
+
+    /// Spoken multiplications whose both neighbours are numbers or
+    /// single-letter variables. "Three times a day" is not arithmetic.
     private static func operations(_ pattern: NSRegularExpression, in source: String) -> Int {
         let range = NSRange(source.startIndex..., in: source)
         var total = 0

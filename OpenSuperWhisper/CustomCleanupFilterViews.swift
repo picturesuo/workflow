@@ -334,7 +334,7 @@ struct FilterTriggerField: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel(accessibilityLabel)
             }
-            Text("Optional. With Dictation mode set to Auto, this filter is used when two of these phrases come up in one dictation and no other filter also has two. A dictation that clearly sounds like math goes to the math filter first. Separate phrases with commas.")
+            Text("Optional. With Dictation mode set to Auto, this filter is used when two of these phrases come up in one dictation and no other filter also has two. With Recognize math and science on and its filter available, a dictation that clearly sounds like math goes to that filter instead. Separate phrases with commas.")
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

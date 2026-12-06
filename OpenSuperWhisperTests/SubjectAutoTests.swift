@@ -634,7 +634,7 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
     }
 
     /// Types into the field the way the keyboard does, through its editor.
-    private func type(_ text: String, into field: NSTextField, in host: OffscreenHost<some View>) {
+    private func enter(_ text: String, into field: NSTextField, in host: OffscreenHost<some View>) {
         host.window.makeFirstResponder(field)
         if let editor = field.currentEditor() as? NSTextView {
             editor.selectAll(nil)
@@ -696,7 +696,7 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
         settle(host)
         let water = "Write the H2O formula on the board."
         XCTAssertEqual(next(water).reason, .fallback)
-        type("stoichiometry, H2O, molarity", into: try field("More subject words", in: host), in: host)
+        enter("stoichiometry, H2O, molarity", into: try field("More subject words", in: host), in: host)
         XCTAssertEqual(FilterAutoSettings.subjectWords(), ["stoichiometry", "H2O", "molarity"])
         guard case .subject = next(water).reason else { return XCTFail("An added subject word starts a switch") }
 
@@ -704,10 +704,10 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
         let carpool = "The carpool needs seven times three equals twenty one seats."
         let everyday = try field("Words that mean everyday", in: host)
         XCTAssertEqual(next(carpool).reason, .fallback, "The default everyday word stops a switch")
-        type("groceries", into: everyday, in: host)
+        enter("groceries", into: everyday, in: host)
         XCTAssertEqual(FilterAutoSettings.everydayWords(), ["groceries"])
         guard case .subject = next(carpool).reason else { return XCTFail("Math wins without the everyday word") }
-        type("groceries, carpool", into: everyday, in: host)
+        enter("groceries, carpool", into: everyday, in: host)
         XCTAssertEqual(FilterAutoSettings.everydayWords(), ["groceries", "carpool"])
         XCTAssertEqual(next(carpool).reason, .fallback, "Typing the everyday word back stops the switch again")
 

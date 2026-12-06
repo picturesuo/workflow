@@ -134,23 +134,12 @@ enum MathNotationGuard {
         let characters = Array(text)
         var found: [WrittenDivision] = []
         for (index, sign) in characters.enumerated() where sign == "/" || sign == "÷" {
-            var spaced = false
             var lower = index
-            while lower > 0, characters[lower - 1] == " " || characters[lower - 1] == "\t" || characters[lower - 1] == ")" {
-                spaced = true
-                lower -= 1
-            }
-            var leftStart = lower
-            while leftStart > 0, isOperandCharacter(characters[leftStart - 1]) { leftStart -= 1 }
+            while lower > 0, characters[lower - 1] == " " || characters[lower - 1] == "\t" { lower -= 1 }
             var upper = index + 1
-            while upper < characters.count, " \t(√−-+".contains(characters[upper]) {
-                spaced = true
-                upper += 1
-            }
-            var rightEnd = upper
-            while rightEnd < characters.count, isOperandCharacter(characters[rightEnd]) { rightEnd += 1 }
-            let rawLeft = String(characters[leftStart..<lower])
-            let rawRight = String(characters[upper..<rightEnd])
+            while upper < characters.count, " \t√−-+".contains(characters[upper]) { upper += 1 }
+            let rawLeft = operand(in: characters, endingAt: lower)
+            let rawRight = operand(in: characters, startingAt: upper)
             let left = operandValue(rawLeft)
             let right = operandValue(rawRight)
             if left.isEmpty || right.isEmpty {
@@ -159,8 +148,12 @@ enum MathNotationGuard {
                 if sign == "÷" { found.append(WrittenDivision(pair: Division(left: "", right: "÷"), isExempt: false)) }
                 continue
             }
-            let isProse = CleanupGuard.proseSlashWords.contains("\(left)/\(right)")
-            let isCompactNumber = !spaced && [rawLeft, rawRight].allSatisfy { $0.allSatisfy { $0.isNumber || $0 == "." } }
+            let isCompact = lower == index && upper == index + 1
+            // Only whole words: "yes/no" is prose, while a single-letter
+            // "a/b" could as well be a formula, so it needs the source.
+            let isProse = [rawLeft, rawRight].allSatisfy { $0.count >= 2 && $0.allSatisfy(\.isLetter) }
+                && CleanupGuard.proseSlashWords.contains("\(left)/\(right)")
+            let isCompactNumber = isCompact && [rawLeft, rawRight].allSatisfy { $0.allSatisfy { $0.isNumber || $0 == "." } }
             found.append(WrittenDivision(
                 pair: Division(left: left, right: right),
                 isExempt: sign == "/" && (isProse || isCompactNumber)
@@ -169,11 +162,44 @@ enum MathNotationGuard {
         return found
     }
 
-    /// An operand as its value: "four", "4" and "4." are all 4, and "4.5"
-    /// stays whole.
+    /// The operand before `end`: a word, or a whole parenthesized group, so
+    /// "12 / (4 + 2)" divides by "(4+2)", never by 4.
+    private static func operand(in characters: [Character], endingAt end: Int) -> String {
+        if end > 0, characters[end - 1] == ")" {
+            var depth = 0
+            var start = end - 1
+            while start >= 0 {
+                if characters[start] == ")" { depth += 1 }
+                if characters[start] == "(" { depth -= 1; if depth == 0 { return String(characters[start..<end]) } }
+                start -= 1
+            }
+            return ""
+        }
+        var start = end
+        while start > 0, isOperandCharacter(characters[start - 1]) { start -= 1 }
+        return String(characters[start..<end])
+    }
+
+    private static func operand(in characters: [Character], startingAt start: Int) -> String {
+        if start < characters.count, characters[start] == "(" {
+            var depth = 0
+            for end in start..<characters.count {
+                if characters[end] == "(" { depth += 1 }
+                if characters[end] == ")" { depth -= 1; if depth == 0 { return String(characters[start...end]) } }
+            }
+            return ""
+        }
+        var end = start
+        while end < characters.count, isOperandCharacter(characters[end]) { end += 1 }
+        return String(characters[start..<end])
+    }
+
+    /// An operand as its value: "four", "4" and "4." are all 4, "4.5" stays
+    /// whole, a power stays on its base, and a group keeps its contents
+    /// without spaces.
     private static func operandValue(_ raw: String) -> String {
-        let trimmed = raw.unicodeScalars.filter { !superscripts.contains($0) }
-        let token = String(String.UnicodeScalarView(trimmed)).trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if raw.hasPrefix("(") { return raw.filter { !$0.isWhitespace }.lowercased() }
+        let token = raw.trimmingCharacters(in: CharacterSet(charactersIn: "."))
         if let number = SpokenNumberParser.occurrences(in: token).first,
            token[number.range].count == token.count {
             return number.value
@@ -182,7 +208,8 @@ enum MathNotationGuard {
     }
 
     /// Unit abbreviations a rate the speaker said may be written with:
-    /// "meters per second" grounds "m/s", never "x/y".
+    /// "meters per second" grounds "m/s" and "meters per second squared"
+    /// grounds "m/s²", never "x/y".
     private static let unitAbbreviations: [String: [String]] = [
         "meter": ["m"], "meters": ["m"], "metre": ["m"], "metres": ["m"],
         "kilometer": ["km"], "kilometers": ["km"], "centimeter": ["cm"], "centimeters": ["cm"],
@@ -193,7 +220,7 @@ enum MathNotationGuard {
         "milliliter": ["ml"], "milliliters": ["ml"],
     ]
     private static let spokenRatePattern = try! NSRegularExpression(
-        pattern: #"\b(\p{L}+)\s+per\s+(\p{L}+)\b"#, options: [.caseInsensitive]
+        pattern: #"\b(\p{L}+)\s+per\s+(\p{L}+)\b(?:\s+(squared|cubed)\b)?"#, options: [.caseInsensitive]
     )
 
     private static func spokenUnitRates(in text: String) -> [Division] {
@@ -201,7 +228,9 @@ enum MathNotationGuard {
             guard let left = Range(match.range(at: 1), in: text), let right = Range(match.range(at: 2), in: text),
                   let tops = unitAbbreviations[text[left].lowercased()],
                   let bottoms = unitAbbreviations[text[right].lowercased()] else { return [] }
-            return tops.flatMap { top in bottoms.map { Division(left: top, right: $0) } }
+            // "per second squared" is s², never a plain s.
+            let power = Range(match.range(at: 3), in: text).map { text[$0].lowercased() == "squared" ? "²" : "³" } ?? ""
+            return tops.flatMap { top in bottoms.map { Division(left: top, right: $0 + power) } }
         }
     }
 

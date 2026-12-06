@@ -149,10 +149,16 @@ enum HomeworkNumberFormatter {
         "code", "pin", "passcode", "password", "number", "extension", "id", "zip", "combination",
     ]
 
+    /// Words that make a parenthesized list a point's coordinates.
+    private static let coordinateWords: Set<String> = [
+        "point", "points", "coordinate", "coordinates", "vertex", "vertices", "plot", "graph", "vector", "pair", "at",
+    ]
+
     /// "four, seven, two, one": a digit read out beside another digit word,
-    /// even across a comma, is part of a code, not a quantity. Inside
-    /// parentheses, "(two, one, three)", every entry is a point's coordinate,
-    /// unless a code word comes just before: "the code is (four, seven, two, one)".
+    /// even across a comma, is part of a code, not a quantity. A
+    /// parenthesized list is a point's coordinates, "plot (two, one, three)",
+    /// only when its own clause says so and names no code: "the access code
+    /// you should enter is (four, seven, two, one)" stays words.
     private static func listContext(of range: Range<String.Index>, in text: String) -> ListContext {
         let (previous, next) = neighbors(of: range, in: text, skippingCommas: true)
         guard SpokenNumberParser.digit(forWord: previous) != nil || SpokenNumberParser.digit(forWord: next) != nil
@@ -160,10 +166,10 @@ enum HomeworkNumberFormatter {
         let before = text[..<range.lowerBound]
         guard before.filter({ $0 == "(" }).count > before.filter({ $0 == ")" }).count,
               let open = before.lastIndex(of: "(") else { return .code }
-        // "code (…)", "the code is (…)", "PIN: (…)": a code word among the
-        // few words before the parenthesis names the list.
-        let leaders = text[..<open].split { !$0.isLetter }.suffix(3).map { $0.lowercased() }
-        return leaders.contains(where: codeWords.contains) ? .code : .coordinates
+        let clauseStart = text[..<open].lastIndex(where: { ".!?;".contains($0) }).map(text.index(after:)) ?? text.startIndex
+        let clause = text[clauseStart..<open].split { !$0.isLetter }.map { $0.lowercased() }
+        if clause.contains(where: codeWords.contains) { return .code }
+        return clause.contains(where: coordinateWords.contains) ? .coordinates : .code
     }
 
     /// Words before "one" that make it a pronoun: "the one", "each one".

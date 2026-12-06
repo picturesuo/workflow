@@ -324,6 +324,12 @@ final class MathDigitsTests: XCTestCase {
         XCTAssertEqual(HomeworkNumberFormatter.format("The code is (four, seven, two, one).", everyQuantity: true),
                        "The code is (four, seven, two, one).")
         XCTAssertEqual(
+            HomeworkNumberFormatter.format("The access code you should enter is (four, seven, two, one).", everyQuantity: true),
+            "The access code you should enter is (four, seven, two, one)."
+        )
+        XCTAssertEqual(HomeworkNumberFormatter.format("The result is a number. Plot (two, one, three).", everyQuantity: true),
+                       "The result is a number. Plot (2, 1, 3).")
+        XCTAssertEqual(
             HomeworkNumberFormatter.format("The two students solved the equation. One, however, got x squared equals four.", everyQuantity: true),
             "The 2 students solved the equation. One, however, got x squared equals 4."
         )
@@ -1012,13 +1018,26 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertEqual(words.source, .rawFallback)
     }
 
-    /// Review finding: a rate the speaker said keeps its standard unit form.
-    func testASpokenUnitRateMayBeAbbreviated() async {
-        let (rate, _) = await finalize("The speed is three meters per second", reply: "The speed is 3 m/s")
+    /// Review finding: a rate the speaker said keeps its standard unit form,
+    /// power included.
+    func testASpokenUnitRateMayBeAbbreviatedWithItsPower() async {
+        let spoken = "The acceleration is three meters per second squared"
+        let (rate, _) = await finalize(spoken, reply: "The acceleration is 3 m/s²")
+        XCTAssertEqual(rate.selectedFilter?.customName, "Math & science")
         XCTAssertEqual(rate.source, .ollama)
-        XCTAssertEqual(rate.text, "The speed is 3 m/s")
-        let (variables, _) = await finalize("The speed is x plus y", reply: "The speed is x/y")
-        XCTAssertEqual(variables.source, .rawFallback)
+        XCTAssertEqual(rate.text, "The acceleration is 3 m/s²")
+        let (dropped, _) = await finalize(spoken, reply: "The acceleration is 3 m/s")
+        XCTAssertEqual(dropped.selectedFilter?.customName, "Math & science")
+        XCTAssertEqual(dropped.source, .rawFallback)
+    }
+
+    /// Review finding: a division keeps its grouping, and a single-letter
+    /// prose slash is not exempt inside a formula.
+    func testADivisionKeepsItsGroupingAndFormulaLettersAreChecked() async {
+        let (ungrouped, _) = await finalize("x equals twelve over four plus two", reply: "x = 12 / (4 + 2)")
+        XCTAssertEqual(ungrouped.source, .rawFallback)
+        let (letters, _) = await finalize("a squared equals a plus b", reply: "a² = a/b")
+        XCTAssertEqual(letters.source, .rawFallback)
     }
 
     /// Review finding: Everyday keeps a slash the speaker's words already had.

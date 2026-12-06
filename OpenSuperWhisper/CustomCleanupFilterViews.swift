@@ -9,6 +9,10 @@ struct WritingFilterPreferences: DynamicProperty {
     @AppStorage(CustomCleanupFilterStore.dataKey) private var filtersData = Data()
     @AppStorage(FilterAutoSettings.enabledKey) private var autoEnabled = false
     @AppStorage(FilterAutoSettings.fallbackKey) private var autoFallbackTag = ""
+    @AppStorage(FilterAutoSettings.recognizesMathKey) private var recognizesMath = FilterAutoSettings.defaultRecognizesMath
+    @AppStorage(FilterAutoSettings.mathMarginKey) private var mathMargin = FilterAutoSettings.defaultSensitivity.rawValue
+    @AppStorage(FilterAutoSettings.mathFilterKey) private var mathFilterTag = MathFilterChoice.starterTag
+    @AppStorage(FilterAutoSettings.mathDigitsKey) private var mathDigits = FilterAutoSettings.defaultMathDigits
 
     var filters: [CustomCleanupFilter] {
         CustomCleanupFilterStore.filters(from: filtersData)
@@ -61,6 +65,58 @@ struct WritingFilterPreferences: DynamicProperty {
         )
     }
 
+    var recognizesMathBinding: Binding<Bool> {
+        Binding(
+            get: { recognizesMath },
+            set: { value in
+                FilterAutoSettings.setRecognizesMath(value)
+                NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+            }
+        )
+    }
+
+    var isRecognizingMath: Bool { autoEnabled && recognizesMath }
+
+    var sensitivityBinding: Binding<SubjectSignals.Sensitivity> {
+        Binding(
+            get: { SubjectSignals.Sensitivity(margin: mathMargin) },
+            set: { FilterAutoSettings.setSensitivity($0) }
+        )
+    }
+
+    var mathFilter: MathFilterChoice {
+        let choice = MathFilterChoice(tag: mathFilterTag)
+        if case .filter(.custom(let id)) = choice, !filters.contains(where: { $0.id == id }) { return .starter }
+        return choice
+    }
+
+    var mathFilterBinding: Binding<MathFilterChoice> {
+        Binding(
+            get: { mathFilter },
+            set: { value in
+                FilterAutoSettings.setMathFilter(value)
+                NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+            }
+        )
+    }
+
+    var mathDigitsBinding: Binding<Bool> {
+        Binding(
+            get: { mathDigits },
+            set: { FilterAutoSettings.setWritesEveryQuantityAsDigits($0) }
+        )
+    }
+
+    /// The math filter's name; the starter goes by its saved name once saved.
+    var mathFilterName: String {
+        switch mathFilter {
+        case .starter:
+            filters.first { $0.id == CustomCleanupFilterStore.mathStarter.id }?.name ?? CustomCleanupFilterStore.mathStarter.name
+        case .filter(let selection):
+            name(of: selection)
+        }
+    }
+
     func name(of selection: CleanupFilterSelection) -> String {
         switch selection {
         case .builtIn(let mode): mode.displayName
@@ -76,7 +132,8 @@ struct WritingFilterPreferences: DynamicProperty {
     var selectionDescription: String {
         if autoEnabled {
             let unsure = name(of: autoFallback)
-            return "Auto: a saved filter is used when two of its phrases come up in a dictation; otherwise \(unsure)."
+            let math = recognizesMath ? "math and science use \(mathFilterName); " : ""
+            return "Auto: \(math)a saved filter is used when two of its phrases come up in a dictation; otherwise \(unsure)."
         }
         switch selection {
         case .builtIn(let mode):

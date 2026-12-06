@@ -14,10 +14,15 @@ import Foundation
 /// digit runs such as codes and phone numbers, clock times, back-to-back
 /// numbers other than a year, numbers in quotes, capitalized names and
 /// titles, hyphenated compounds, and a million or more.
+///
+/// With `everyQuantity`, used when Auto heard math, zero to nine on their own
+/// become digits too, since "three x minus two" is a formula, not prose. A
+/// lone "one" still stays a word unless an operator, a comma or a variable
+/// sits beside it, so "the one with the larger slope" reads as written.
 enum HomeworkNumberFormatter {
     private typealias Edit = (range: Range<String.Index>, replacement: String)
 
-    static func format(_ text: String) -> String {
+    static func format(_ text: String, everyQuantity: Bool = false) -> String {
         var edits: [Edit] = []
         let occurrences = SpokenNumberParser.occurrences(in: text)
         var start = 0
@@ -27,7 +32,7 @@ enum HomeworkNumberFormatter {
             let group = Array(occurrences[start..<end])
             start = end
             if group.count == 1 {
-                if let edit = edit(for: group[0], in: text) { edits.append(edit) }
+                if let edit = edit(for: group[0], in: text, everyQuantity: everyQuantity) { edits.append(edit) }
                 continue
             }
             // Back-to-back numbers are a year ("twenty twenty six") or stay
@@ -64,10 +69,12 @@ enum HomeworkNumberFormatter {
         options: [.caseInsensitive]
     )
 
-    private static func edit(for occurrence: SpokenNumberOccurrence, in text: String) -> Edit? {
+    private static func edit(for occurrence: SpokenNumberOccurrence, in text: String, everyQuantity: Bool) -> Edit? {
         let words = occurrence.words
+        let singleDigits = words.allSatisfy({ SpokenNumberParser.digit(forWord: $0) != nil })
         guard !words.contains(where: SpokenNumberParser.isOrdinalWord),
-              !words.allSatisfy({ SpokenNumberParser.digit(forWord: $0) != nil }) || hasPercent(after: occurrence.range, in: text),
+              !singleDigits || hasPercent(after: occurrence.range, in: text)
+                || (everyQuantity && (words != ["one"] || isBesideOperator(occurrence.range, in: text))),
               !occurrence.values.contains(where: { $0.contains(":") }),
               let digits = digits(for: occurrence.value) else { return nil }
         var range = occurrence.range
@@ -97,6 +104,25 @@ enum HomeworkNumberFormatter {
         guard let number = Int(value), number < 1_000_000 else { return nil }
         guard number >= 10_000 else { return value }
         return "\(number / 1_000)," + String(format: "%03d", number % 1_000)
+    }
+
+    /// Words and symbols that make a lone "one" part of a formula.
+    private static let operatorWords: Set<String> = [
+        "plus", "minus", "times", "over", "equals", "equal", "divided", "multiplied", "squared", "cubed", "comma",
+        "x", "y", "z", "n", "t",
+    ]
+    /// Only before the number: "x is one" is a value, "one is enough" is not.
+    private static let leadingWords: Set<String> = ["is", "and", "negative", "than", "to"]
+    private static let operatorSymbols: Set<Character> = ["+", "−", "-", "=", "×", "÷", "/", "^", ",", "(", ")", "<", ">"]
+
+    private static func isBesideOperator(_ range: Range<String.Index>, in text: String) -> Bool {
+        let before = text[..<range.lowerBound].reversed().drop(while: \.isWhitespace)
+        let after = text[range.upperBound...].drop(while: \.isWhitespace)
+        if let symbol = before.first, operatorSymbols.contains(symbol) { return true }
+        if let symbol = after.first, operatorSymbols.contains(symbol) { return true }
+        let previous = String(before.prefix(while: \.isLetter).reversed()).lowercased()
+        let next = String(after.prefix(while: \.isLetter)).lowercased()
+        return operatorWords.contains(previous) || leadingWords.contains(previous) || operatorWords.contains(next)
     }
 
     private static func hasPercent(after range: Range<String.Index>, in text: String) -> Bool {

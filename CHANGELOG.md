@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Let Auto recognize math and science dictations on the Mac and send them to a math filter, with a Math & science starter that writes every quantity as digits, a sensitivity choice, your own subject and everyday words, and the reason in History.
 - Protect active meetings and newer recordings from rejected or stale dictation shortcuts, and return canceled microphone connections to the ready state.
 - Keep older dictation completions from hiding a newer recording, and isolate queued transcription cancellation from other active dictations.
 - Preserve queued audio across interrupted saves, keep missing-audio items visible as failures, and cancel pending work after committed history deletion.

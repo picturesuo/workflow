@@ -28,7 +28,7 @@ The math, one real month, and plan terms are in the [quickstart](docs/QUICKSTART
 ## Features
 
 - **Time saved while you talk.** The main window shows this month's minutes saved and how many times faster than typing, counted from your estimated active speech, so pauses, thinking, and waiting for text aren't counted. The typing speed it compares with is in Settings.
-- **Custom filters and Auto.** Tell cleanup how a class, job, or app wants text written, in your own words or drafted with AI. Auto picks a filter from trigger phrases on your Mac, with no extra request.
+- **Custom filters and Auto.** Tell cleanup how a class, job, or app wants text written, in your own words or drafted with AI. Auto picks a filter from trigger phrases, and sends dictations that clearly sound like math or science to a math filter, on your Mac, with no extra request.
 - **Learn from finished writing.** Drop in a document you finished from your dictations and WorkFlow keeps small style preferences it can check against your edits, each one reversible.
 - **Your own key, built in.** Native Amazon Bedrock, OpenAI, and Anthropic support, plus Azure OpenAI, local Ollama, or any OpenAI-compatible API.
 

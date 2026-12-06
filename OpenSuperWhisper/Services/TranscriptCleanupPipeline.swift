@@ -328,7 +328,7 @@ final class TranscriptCleanupPipeline {
     /// model's own text.
     private static func digits(_ text: String, source: String, filter: CleanupFilterSnapshot) -> String {
         guard filter.writesDigits else { return text }
-        let formatted = HomeworkNumberFormatter.format(text)
+        let formatted = HomeworkNumberFormatter.format(text, everyQuantity: filter.everyQuantityAsDigits)
         guard formatted != text,
               let checked = try? CleanupGuard.postprocess(
                   formatted, source: source, mode: filter.mode, allowsNumberFormatting: filter.allowsNumberFormatting

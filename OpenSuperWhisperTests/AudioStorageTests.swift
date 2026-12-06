@@ -15,25 +15,20 @@ import XCTest
 let repositoryRoot = ProcessInfo.processInfo.environment["WF_REPO_ROOT"].map { URL(fileURLWithPath: $0) }
     ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
 
-/// The Parakeet model real-model tests load. An isolated run names a private
-/// copy of the model folder in `TEST_RUNNER_WF_PARAKEET_DIR`, so FluidAudio's
-/// shared cache is neither read nor written; otherwise that cache is used.
-/// With `TEST_RUNNER_WF_REQUIRE_PARAKEET=1` a missing model fails instead of
-/// skipping, so a run meant to prove a real-model result cannot pass empty.
+/// The Parakeet model real-model tests load: a complete private copy named in
+/// `TEST_RUNNER_WF_PARAKEET_DIR`, so FluidAudio's shared cache is neither read
+/// nor written, or, only on a disposable machine that sets
+/// `TEST_RUNNER_WF_PARAKEET_DOWNLOAD=1`, that machine's own download. Without
+/// either the tests skip. With `TEST_RUNNER_WF_REQUIRE_PARAKEET=1` a missing
+/// or incomplete model fails instead, so a run meant to prove a real-model
+/// result cannot pass empty.
 enum ParakeetFixture {
     private static var environment: [String: String] { ProcessInfo.processInfo.environment }
 
-    /// A complete private copy of Parakeet v3, named with
-    /// `TEST_RUNNER_WF_PARAKEET_DIR`.
     static var directory: URL? {
         environment["WF_PARAKEET_DIR"].map { URL(fileURLWithPath: $0) }
     }
 
-    /// Recognition with the real model reads only a complete private copy,
-    /// so it never reads or fills the shared model cache on a person's Mac.
-    /// Only a disposable machine, which sets
-    /// `TEST_RUNNER_WF_PARAKEET_DOWNLOAD=1`, may download into its own cache.
-    /// `TEST_RUNNER_WF_REQUIRE_PARAKEET=1` turns a skip into a failure.
     static func requireV3() throws {
         if let directory {
             guard AsrModels.modelsExist(at: directory, version: .v3) else {

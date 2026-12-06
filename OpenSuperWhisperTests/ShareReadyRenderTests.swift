@@ -114,7 +114,9 @@ final class ShareReadyRenderTests: XCTestCase {
     }
 
     /// Every message the floating indicator can show, drawn over a light and
-    /// a dark document so the capsule reads the way it will beside a caret.
+    /// a dark document. Where the capsule is charcoal this is how it reads
+    /// beside a caret; on macOS 26 its Liquid Glass is drawn only on screen,
+    /// so these show the words and bars without the glass.
     func testIndicatorStates() throws {
         let viewModel = IndicatorViewModel(
             latestDictationGate: LatestDictationGate(),
@@ -461,12 +463,14 @@ final class RecordControlTests: XCTestCase {
         XCTAssertEqual(CapsuleSurface.glassAvailable, hasGlass)
     }
 
-    /// The System glass look over the plan's two worst pages. The glass
-    /// takes a light appearance over a white page and a dark one over a
-    /// black page, and its frost over a flat page is close to the page; the
-    /// words follow the appearance, while the dot and the warning symbol do
-    /// not and must hold on both pages.
-    func testGlassCapsuleKeepsContrastOverWhiteAndBlackPages() {
+    /// A palette model of the System glass look over the plan's two worst
+    /// pages, not a render: offscreen drawing cannot show Liquid Glass. It
+    /// assumes what the real panel must be seen to do on screen, that the
+    /// glass takes a light appearance over a white page and a dark one over
+    /// a black page and its frost over a flat page is close to the page. The
+    /// words follow that appearance; the dot and the warning symbol do not,
+    /// so they are checked in both appearances on both pages.
+    func testGlassCapsulePaletteKeepsContrastOverWhiteAndBlackPages() {
         let ink = CapsuleInk.glass
         for (page, scheme) in [(NSColor.white, ColorScheme.light), (NSColor.black, ColorScheme.dark)] {
             let words = resolved(ink.words, scheme)
@@ -488,30 +492,58 @@ final class RecordControlTests: XCTestCase {
     }
 
     /// Reduce Transparency and Increase Contrast reach the drawn capsule:
-    /// under either, the pill over a white page is the charcoal fill.
+    /// under either, the pill over a white page is the charcoal fill, and
+    /// the Listening and Transcribing waveforms keep today's ivory bars,
+    /// whose brightest (newest) bar is ivory at 0.7 over the fill.
     func testAccessibilitySettingsDrawTheCharcoalCapsule() throws {
         let viewModel = IndicatorViewModel(
             latestDictationGate: LatestDictationGate(),
             transcriptionService: TranscriptionService(engine: ControlledTranscriptionEngine { _ in })
         )
         defer { viewModel.cleanup() }
-        viewModel.state = .busy
+        for _ in 0..<InputLevelMeter.historyLength { InputLevelMeter.shared.push(1) }
+        viewModel.recordingStartedAt = Date().addingTimeInterval(-7)
         let size = IndicatorWindow.windowSize
         let settings: [(String, (AnyView) -> AnyView)] = [
             ("reduce-transparency", { AnyView($0.environment(\._accessibilityReduceTransparency, true)) }),
             ("increase-contrast", { AnyView($0.environment(\._colorSchemeContrast, .increased)) }),
         ]
+        // Where each state's waveform starts inside the pill, and its bars.
+        let waves: [(String, RecordingState, CGFloat, Int)] = [
+            ("listening", .recording, IndicatorWindow.horizontalPadding + RecordingIndicator.diameter + IndicatorWindow.spacing,
+             InputLevelMeter.historyLength),
+            ("transcribing", .decoding, IndicatorWindow.horizontalPadding, 5),
+        ]
+        let ivory = resolved(BrandPalette.ivory, .dark)
         for (name, apply) in settings {
-            var pillWidth: CGFloat = 0
-            let view = apply(AnyView(IndicatorWindow(viewModel: viewModel) { pillWidth = $0 }))
-            let bitmap = try ShareReadyRenders.render(AnyView(view.background(Color.white)), size: size, scheme: .light)
-            ShareReadyRenders.save(bitmap, name: "indicator-\(name)", in: self)
-            XCTAssertGreaterThan(pillWidth, 0, "\(name): the capsule reports its width")
+            func draw(_ state: RecordingState) throws -> (NSBitmapImageRep, left: CGFloat) {
+                viewModel.state = state
+                var pillWidth: CGFloat = 0
+                let view = apply(AnyView(IndicatorWindow(viewModel: viewModel) { pillWidth = $0 }
+                    .environment(\.reduceMotionOverride, true)))
+                let bitmap = try ShareReadyRenders.render(AnyView(view.background(Color.white)), size: size, scheme: .light)
+                ShareReadyRenders.save(bitmap, name: "indicator-\(name)-\(state)", in: self)
+                XCTAssertGreaterThan(pillWidth, 0, "\(name) \(state): the capsule reports its width")
+                return (bitmap, (size.width - pillWidth) / 2)
+            }
+
+            let (busy, busyLeft) = try draw(.busy)
             // Inside the pill's rounded left end, before its first symbol.
-            let probe = CGPoint(x: (size.width - pillWidth) / 2 + 6, y: size.height / 2)
-            let pixel = try XCTUnwrap(ShareReadyRenders.pixel(in: bitmap, at: probe, viewSize: size.width))
+            let fill = try XCTUnwrap(ShareReadyRenders.pixel(in: busy, at: CGPoint(x: busyLeft + 6, y: size.height / 2), viewSize: size.width))
             let charcoal = blend(resolved(BrandPalette.charcoal, .dark), over: .white, alpha: IndicatorWindow.fillOpacity)
-            XCTAssertLessThan(distance(pixel, charcoal), 0.08, "\(name): \(pixel) is not the charcoal fill \(charcoal)")
+            XCTAssertLessThan(distance(fill, charcoal), 0.08, "\(name): \(fill) is not the charcoal fill \(charcoal)")
+
+            let newestBar = blend(ivory, over: fill, alpha: 0.7)
+            for (wave, state, start, bars) in waves {
+                let (bitmap, left) = try draw(state)
+                let scale = CGFloat(bitmap.pixelsWide) / size.width
+                let row = Int(size.height / 2 * scale)
+                let from = Int((left + start) * scale), to = Int((left + start + IndicatorWaveform.width(bars: bars)) * scale)
+                let brightest = try XCTUnwrap((from...to).compactMap { bitmap.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB) }
+                    .max { $0.brightnessComponent < $1.brightnessComponent })
+                XCTAssertLessThan(distance(brightest, newestBar), 0.04,
+                                  "\(name) \(wave): the brightest bar \(brightest) is not today's ivory bar \(newestBar)")
+            }
         }
     }
 

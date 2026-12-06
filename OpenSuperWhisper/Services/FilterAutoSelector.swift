@@ -7,13 +7,12 @@ import Foundation
 //
 // 1. A filter picked by hand (a built-in mode or a saved filter) is used
 //    as-is; Auto is simply not in play.
-// 2. Under Auto, a saved filter wins when at least two of its different
-//    trigger phrases occur as whole words in the dictation and no other
-//    filter also reaches two. Phrases are the person's own words for one
-//    filter, so they outrank the general subject check below.
-// 3. Otherwise, with Recognize math and science on, a dictation whose math
+// 2. Under Auto, with Recognize math and science on, a dictation whose math
 //    and science cues clearly outscore its everyday cues (SubjectSignals)
 //    uses the math filter.
+// 3. Otherwise, a saved filter wins when at least two of its different
+//    trigger phrases occur as whole words in the dictation and no other
+//    filter also reaches two.
 // 4. Otherwise, Auto's fallback filter. One hit, a tie, or no hit never
 //    guess.
 
@@ -181,7 +180,7 @@ enum FilterChoiceReason: Equatable, Sendable {
         case .triggers(let phrases):
             "Auto picked this filter because the dictation mentioned \(phrases.map { "“\($0)”" }.joined(separator: " and "))."
         case .fallback:
-            "Auto used its “When unsure” filter because no saved filter had two of its phrases in the dictation."
+            "Auto used its “When unsure” filter because the dictation did not clearly sound like math and no saved filter had two of its phrases in it."
         case .subject(let cues):
             "Auto used your math filter because the dictation sounded like math or science"
                 + (cues.isEmpty ? "." : ": \(cues.prefix(Self.shownCues).map { "“\($0)”" }.joined(separator: ", ")).")
@@ -351,14 +350,6 @@ enum FilterAutoSelector {
     /// Pure and local: the same captured choices and words always give the
     /// same filter, and nothing here leaves this Mac.
     static func resolve(_ config: FilterAutoConfig, text: String) -> FilterChoice {
-        let words = FilterTriggers.words(text)
-        let qualifying: [(CustomCleanupFilter, [String])] = config.candidates.compactMap { filter in
-            let hits = FilterTriggers.hits(of: filter.triggers, in: words)
-            return hits.count >= FilterTriggers.minimumDistinctHits ? (filter, hits) : nil
-        }
-        if qualifying.count == 1, let (filter, hits) = qualifying.first {
-            return FilterChoice(filter: config.snapshot(of: filter), reason: .triggers(hits))
-        }
         if let subject = config.subject {
             let signals = subject.signals
             let score = signals.score(text)
@@ -367,6 +358,14 @@ enum FilterAutoSelector {
                     .writingEveryQuantityAsDigits(subject.everyQuantityAsDigits)
                 return FilterChoice(filter: filter, reason: .subject(Array(score.cues.prefix(Self.keptCues))))
             }
+        }
+        let words = FilterTriggers.words(text)
+        let qualifying: [(CustomCleanupFilter, [String])] = config.candidates.compactMap { filter in
+            let hits = FilterTriggers.hits(of: filter.triggers, in: words)
+            return hits.count >= FilterTriggers.minimumDistinctHits ? (filter, hits) : nil
+        }
+        if qualifying.count == 1, let (filter, hits) = qualifying.first {
+            return FilterChoice(filter: config.snapshot(of: filter), reason: .triggers(hits))
         }
         return FilterChoice(filter: config.fallbackSnapshot, reason: .fallback)
     }

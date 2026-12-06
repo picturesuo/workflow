@@ -37,6 +37,9 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     var cleanupFilterName: String? = nil
     var cleanupFilterInstructions: String? = nil
     var cleanupFilterWritesDigits: Bool = false
+    /// Auto heard math and the person asked for every quantity as digits, so
+    /// a regeneration of this row writes zero to nine as digits too.
+    var cleanupFilterEveryQuantityAsDigits: Bool = false
     /// Why the filter above was used: picked by hand, or what Auto saw.
     /// Nil for rows from before Auto existed.
     var cleanupFilterReason: FilterChoiceReason? = nil
@@ -56,7 +59,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         case cleanupSource, cleanupInputTokens, cleanupOutputTokens, cleanupModelID
         case title, mode, cleanupRequested, targetBundleID
         case cleanupMode, rawTokenEstimate, finalTokenEstimate, tokenEstimatorID
-        case cleanupFilterName, cleanupFilterInstructions, cleanupFilterWritesDigits
+        case cleanupFilterName, cleanupFilterInstructions, cleanupFilterWritesDigits, cleanupFilterEveryQuantityAsDigits
         case cleanupFilterReason, cleanupFilterAuto
     }
 
@@ -84,6 +87,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
                lhs.cleanupFilterName == rhs.cleanupFilterName &&
                lhs.cleanupFilterInstructions == rhs.cleanupFilterInstructions &&
                lhs.cleanupFilterWritesDigits == rhs.cleanupFilterWritesDigits &&
+               lhs.cleanupFilterEveryQuantityAsDigits == rhs.cleanupFilterEveryQuantityAsDigits &&
                lhs.cleanupFilterReason == rhs.cleanupFilterReason &&
                lhs.cleanupFilterAuto == rhs.cleanupFilterAuto &&
                lhs.rawTokenEstimate == rhs.rawTokenEstimate &&
@@ -152,6 +156,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         static let cleanupFilterName = Column(CodingKeys.cleanupFilterName)
         static let cleanupFilterInstructions = Column(CodingKeys.cleanupFilterInstructions)
         static let cleanupFilterWritesDigits = Column(CodingKeys.cleanupFilterWritesDigits)
+        static let cleanupFilterEveryQuantityAsDigits = Column(CodingKeys.cleanupFilterEveryQuantityAsDigits)
         static let cleanupFilterReason = Column(CodingKeys.cleanupFilterReason)
         static let cleanupFilterAuto = Column(CodingKeys.cleanupFilterAuto)
         static let rawTokenEstimate = Column(CodingKeys.rawTokenEstimate)
@@ -461,6 +466,16 @@ class RecordingStore: ObservableObject {
                 if !columnNames.contains("speechActivity") { t.add(column: "speechActivity", .text) }
                 if !columnNames.contains("activeSpeechSeconds") { t.add(column: "activeSpeechSeconds", .double) }
                 if !columnNames.contains("speechDetector") { t.add(column: "speechDetector", .text) }
+            }
+        }
+
+        // Math digits chosen by Auto, kept so Regenerate writes the same
+        // quantities. Older rows never had it.
+        migrator.registerMigration("v14_add_filter_every_quantity_digits") { db in
+            if !(try db.columns(in: Recording.databaseTableName).map(\.name).contains("cleanupFilterEveryQuantityAsDigits")) {
+                try db.alter(table: Recording.databaseTableName) { t in
+                    t.add(column: "cleanupFilterEveryQuantityAsDigits", .boolean).notNull().defaults(to: false)
+                }
             }
         }
 
@@ -936,6 +951,7 @@ class RecordingStore: ObservableObject {
                 updated.cleanupFilterName = cleanup.customFilterName
                 updated.cleanupFilterInstructions = cleanup.customFilterInstructions
                 updated.cleanupFilterWritesDigits = cleanup.customFilterWritesDigits
+                updated.cleanupFilterEveryQuantityAsDigits = cleanup.everyQuantityAsDigits
                 if let reason = cleanup.filterReason {
                     updated.cleanupFilterReason = reason
                     updated.cleanupFilterAuto = nil
@@ -1003,6 +1019,7 @@ class RecordingStore: ObservableObject {
                         Recording.Columns.cleanupFilterName.set(to: cleanup.customFilterName),
                         Recording.Columns.cleanupFilterInstructions.set(to: cleanup.customFilterInstructions),
                         Recording.Columns.cleanupFilterWritesDigits.set(to: cleanup.customFilterWritesDigits),
+                        Recording.Columns.cleanupFilterEveryQuantityAsDigits.set(to: cleanup.everyQuantityAsDigits),
                         Recording.Columns.cleanupFilterReason.set(to: cleanup.filterReason.flatMap(Self.encodedReason)),
                         Recording.Columns.cleanupFilterAuto.set(to: nil),
                         Recording.Columns.rawTokenEstimate.set(to: cleanup.rawTokenEstimate),
@@ -1041,6 +1058,7 @@ class RecordingStore: ObservableObject {
                         Recording.Columns.cleanupFilterName.set(to: filter.customName),
                         Recording.Columns.cleanupFilterInstructions.set(to: filter.customInstructions),
                         Recording.Columns.cleanupFilterWritesDigits.set(to: filter.customWritesDigits),
+                        Recording.Columns.cleanupFilterEveryQuantityAsDigits.set(to: filter.everyQuantityAsDigits),
                         Recording.Columns.cleanupFilterReason.set(to: Self.encodedReason(.manual)),
                         Recording.Columns.cleanupFilterAuto.set(to: nil),
                     ])
@@ -1051,6 +1069,7 @@ class RecordingStore: ObservableObject {
                 recordings[index].cleanupFilterName = filter.customName
                 recordings[index].cleanupFilterInstructions = filter.customInstructions
                 recordings[index].cleanupFilterWritesDigits = filter.customWritesDigits
+                recordings[index].cleanupFilterEveryQuantityAsDigits = filter.everyQuantityAsDigits
                 recordings[index].cleanupFilterReason = .manual
                 recordings[index].cleanupFilterAuto = nil
             }

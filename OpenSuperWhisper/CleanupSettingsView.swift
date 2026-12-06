@@ -118,8 +118,8 @@ struct CleanupSettingsView: View {
 }
 
 /// Auto: off by default. On, a dictation that clearly sounds like math or
-/// science uses the math filter, a saved filter is used when two of its
-/// phrases come up, else the fallback. It never guesses and makes no request
+/// science uses the math filter first; otherwise a saved filter is used when
+/// two of its phrases come up, else the fallback. It never guesses and makes no request
 /// of its own.
 struct AutoFilterSettingsGroup: View {
     let writingFilter: WritingFilterPreferences
@@ -156,7 +156,7 @@ struct AutoFilterSettingsGroup: View {
 
     private var candidateSummary: String {
         switch writingFilter.autoCandidateCount {
-        case 0 where writingFilter.isRecognizingMath: "Math and science use \(writingFilter.mathFilterName). Add two or more phrases to a filter below so Auto can pick it too."
+        case 0 where writingFilter.isRecognizingMath && !writingFilter.isMathFilterMissing: "Math and science use \(writingFilter.mathFilterName). Add two or more phrases to a filter below so Auto can pick it too."
         case 0: "Add two or more phrases to a filter below so Auto can pick it."
         case 1: "1 filter has enough phrases to be picked."
         case let count: "\(count) filters have enough phrases to be picked."
@@ -195,6 +195,9 @@ struct RecognizeMathSettingsRows: View {
             SettingsDivider()
             SettingsRow(title: "When it sounds like math, use") {
                 Picker("Filter when a dictation sounds like math", selection: writingFilter.mathFilterBinding) {
+                    if writingFilter.isMathFilterMissing {
+                        Text("Deleted filter: pick another").tag(writingFilter.mathFilter)
+                    }
                     Text("\(CustomCleanupFilterStore.mathStarter.name) (starter)").tag(MathFilterChoice.starter)
                     MathFilterSelectionOptions(
                         filters: writingFilter.filters.filter { $0.id != CustomCleanupFilterStore.mathStarter.id }

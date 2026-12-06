@@ -15,10 +15,12 @@ import Foundation
 /// numbers other than a year, numbers in quotes, capitalized names and
 /// titles, hyphenated compounds, and a million or more.
 ///
-/// With `everyQuantity`, used when Auto heard math, zero to nine on their own
-/// become digits too, since "three x minus two" is a formula, not prose. A
-/// lone "one" still stays a word unless an operator, a comma or a variable
-/// sits beside it, so "the one with the larger slope" reads as written.
+/// With `everyQuantity`, used when Auto heard math, a single spoken zero to
+/// nine becomes a digit too, since "three x minus two" is a formula, not
+/// prose. Runs of single digits stay words, as codes do; "oh" stays a word,
+/// since it is far more often "Oh," than zero; and "one" becomes 1 only as a
+/// quantity: beside an operator, a comma or a variable, or before a unit or
+/// noun ("one mole"), never as a pronoun ("the one with the larger slope").
 enum HomeworkNumberFormatter {
     private typealias Edit = (range: Range<String.Index>, replacement: String)
 
@@ -74,7 +76,7 @@ enum HomeworkNumberFormatter {
         let singleDigits = words.allSatisfy({ SpokenNumberParser.digit(forWord: $0) != nil })
         guard !words.contains(where: SpokenNumberParser.isOrdinalWord),
               !singleDigits || hasPercent(after: occurrence.range, in: text)
-                || (everyQuantity && (words != ["one"] || isBesideOperator(occurrence.range, in: text))),
+                || (everyQuantity && isSpokenQuantity(words, occurrence.range, in: text)),
               !occurrence.values.contains(where: { $0.contains(":") }),
               let digits = digits(for: occurrence.value) else { return nil }
         var range = occurrence.range
@@ -111,6 +113,36 @@ enum HomeworkNumberFormatter {
         "plus", "minus", "times", "over", "equals", "equal", "divided", "multiplied", "squared", "cubed", "comma",
         "x", "y", "z", "n", "t",
     ]
+    /// One spoken digit word that stands for an amount.
+    private static func isSpokenQuantity(_ words: [String], _ range: Range<String.Index>, in text: String) -> Bool {
+        guard words.count == 1 else { return false }
+        switch words[0].lowercased() {
+        case "oh": return false
+        case "one": return isBesideOperator(range, in: text) || isCounting(range, in: text)
+        default: return true
+        }
+    }
+
+    /// Words before "one" that make it a pronoun: "the one", "each one".
+    private static let pronounLeaders: Set<String> = [
+        "the", "this", "that", "which", "each", "any", "every", "no", "another", "some", "only", "last", "next", "other", "a",
+    ]
+    /// Words after "one" that are not what it counts: "one of", "one is".
+    private static let notCounted: Set<String> = [
+        "of", "with", "that", "who", "which", "is", "was", "are", "has", "had", "can", "will", "would", "should", "more",
+        "another", "at", "by", "in", "on", "and", "or", "but", "for", "from", "as", "than", "the", "a", "an", "i", "it",
+        "you", "we", "they", "he", "she", "way", "thing",
+    ]
+
+    /// "one mole", "one meter": a lone "one" counting the word after it.
+    private static func isCounting(_ range: Range<String.Index>, in text: String) -> Bool {
+        let before = text[..<range.lowerBound].reversed().drop(while: \.isWhitespace)
+        let after = text[range.upperBound...].drop(while: \.isWhitespace)
+        let previous = String(before.prefix(while: \.isLetter).reversed()).lowercased()
+        let next = String(after.prefix(while: \.isLetter)).lowercased()
+        return !next.isEmpty && !notCounted.contains(next) && !pronounLeaders.contains(previous)
+    }
+
     /// Only before the number: "x is one" is a value, "one is enough" is not.
     private static let leadingWords: Set<String> = ["is", "and", "negative", "than", "to"]
     private static let operatorSymbols: Set<Character> = ["+", "−", "-", "=", "×", "÷", "/", "^", ",", "(", ")", "<", ">"]

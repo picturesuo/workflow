@@ -27,6 +27,12 @@ enum MathNotationGuard {
             written: pattern(#"−|(?<![\p{L}\p{N}\-])-(?=\d)|(?<=[\p{N})]|\b[a-z])[ \t]+-[ \t]+(?=[\p{N}(√]|[a-z]\b)"#),
             spoken: pattern(#"\bminus\b|\bnegative\b|\bdash\b"#)
         ),
+        // A division slash between operands, spaced so it never reads as a
+        // date ("3/4") or prose ("and/or"); those keep their exact checks.
+        SpokenSymbol(
+            written: pattern(#"(?<=[\p{L}\p{N})])[ \t]+/[ \t]+(?=[\p{L}\p{N}(√])"#),
+            spoken: pattern(#"\bover\b|\bdivided\s+by\b"#)
+        ),
         SpokenSymbol(
             written: pattern(#"[\^⁰¹²³⁴⁵⁶⁷⁸⁹]+"#),
             spoken: pattern(#"\bsquared\b|\bcubed\b|\bto\s+the\s+(?:\w+\s+)?power\b|\bpower\s+of\b|\bexponent\b"#)

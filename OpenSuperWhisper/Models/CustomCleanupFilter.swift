@@ -245,7 +245,7 @@ enum CustomCleanupFilterStore {
         id: UUID(uuidString: "4D415448-5343-4945-4E43-450000000001")!,
         name: "Math & science",
         baseMode: .homework,
-        instructions: "Write math and science in standard notation: symbols for operations, exponents, fractions, units and chemical formulas, for example “x squared plus three x minus ten equals zero” becomes “x² + 3x − 10 = 0”. Keep every step and value that was said.",
+        instructions: "Write math and science in standard notation: symbols for operations, exponents, units and chemical formulas, for example “x squared plus three x minus ten equals zero” becomes “x² + 3x − 10 = 0”. Write a spoken fraction with a spaced slash: “three over four” becomes “3 / 4”. Keep every step and value that was said.",
         writesDigits: true
     )
 

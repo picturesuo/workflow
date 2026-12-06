@@ -84,10 +84,14 @@ struct WritingFilterPreferences: DynamicProperty {
         )
     }
 
-    var mathFilter: MathFilterChoice {
-        let choice = MathFilterChoice(tag: mathFilterTag)
-        if case .filter(.custom(let id)) = choice, !filters.contains(where: { $0.id == id }) { return .starter }
-        return choice
+    /// The math filter as chosen, even after a chosen saved filter was
+    /// deleted: Auto then stops switching for math until another is picked,
+    /// so the settings say so instead of showing the starter.
+    var mathFilter: MathFilterChoice { MathFilterChoice(tag: mathFilterTag) }
+
+    var isMathFilterMissing: Bool {
+        if case .filter(.custom(let id)) = mathFilter { return !filters.contains { $0.id == id } }
+        return false
     }
 
     var mathFilterBinding: Binding<MathFilterChoice> {
@@ -109,6 +113,7 @@ struct WritingFilterPreferences: DynamicProperty {
 
     /// The math filter's name; the starter goes by its saved name once saved.
     var mathFilterName: String {
+        if isMathFilterMissing { return Self.missingMathFilterName }
         switch mathFilter {
         case .starter:
             filters.first { $0.id == CustomCleanupFilterStore.mathStarter.id }?.name ?? CustomCleanupFilterStore.mathStarter.name
@@ -116,6 +121,8 @@ struct WritingFilterPreferences: DynamicProperty {
             name(of: selection)
         }
     }
+
+    static let missingMathFilterName = "a deleted filter"
 
     func name(of selection: CleanupFilterSelection) -> String {
         switch selection {
@@ -132,7 +139,9 @@ struct WritingFilterPreferences: DynamicProperty {
     var selectionDescription: String {
         if autoEnabled {
             let unsure = name(of: autoFallback)
-            let math = recognizesMath ? "math and science use \(mathFilterName); " : ""
+            let math = !recognizesMath ? ""
+                : isMathFilterMissing ? "math and science are skipped until you pick another math filter; "
+                : "math and science use \(mathFilterName) first; "
             return "Auto: \(math)a saved filter is used when two of its phrases come up in a dictation; otherwise \(unsure)."
         }
         switch selection {

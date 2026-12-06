@@ -38,6 +38,11 @@ struct TranscriptCleanupOutcome: Equatable {
         customFilterName != nil && selectedFilter?.customWritesDigits == true
     }
 
+    /// Whether Auto's math digits choice shaped this cleanup.
+    var everyQuantityAsDigits: Bool {
+        selectedFilter?.everyQuantityAsDigits == true
+    }
+
     init(
         text: String,
         source: Source,
@@ -325,13 +330,17 @@ final class TranscriptCleanupPipeline {
     /// Homework, and a saved filter that asks for it, writes quantities as
     /// digits, which models do not reliably do, so that is finished here. The
     /// guard checks the result again, and a rewrite it refuses keeps the
-    /// model's own text.
+    /// model's own text. The math digits choice permits number formatting
+    /// for this local, exact conversion even under Everyday or Technical,
+    /// whose guard otherwise refuses any digit for a spoken number; the
+    /// provider's reply was already checked under the filter's own rules.
     private static func digits(_ text: String, source: String, filter: CleanupFilterSnapshot) -> String {
         guard filter.writesDigits else { return text }
         let formatted = HomeworkNumberFormatter.format(text, everyQuantity: filter.everyQuantityAsDigits)
         guard formatted != text,
               let checked = try? CleanupGuard.postprocess(
-                  formatted, source: source, mode: filter.mode, allowsNumberFormatting: filter.allowsNumberFormatting
+                  formatted, source: source, mode: filter.mode,
+                  allowsNumberFormatting: filter.allowsNumberFormatting || filter.everyQuantityAsDigits
               ) else { return text }
         return checked
     }

@@ -385,6 +385,7 @@ class IndicatorViewModel: ObservableObject {
                     cleanupFilterName: cleanup.customFilterName,
                     cleanupFilterInstructions: cleanup.customFilterInstructions,
                     cleanupFilterWritesDigits: cleanup.customFilterWritesDigits,
+                    cleanupFilterEveryQuantityAsDigits: cleanup.everyQuantityAsDigits,
                     cleanupFilterReason: cleanup.filterReason,
                     rawTokenEstimate: cleanup.rawTokenEstimate,
                     finalTokenEstimate: cleanup.finalTokenEstimate,

@@ -56,22 +56,17 @@ struct SubjectSignals: Sendable {
     /// Subject words add one each, up to this many.
     static let maximumSubjectWords = 4
 
-    /// Extra subject words, lowercased, beyond the built-in list.
-    let subjectWords: Set<String>
-    /// Extra subject phrases of two or more words, matched as whole words.
-    let subjectPhrases: [String]
-    /// The person's own everyday words, one pattern counted like the
-    /// built-in errand words: one each, at most two.
-    let everydayPattern: NSRegularExpression?
+    /// The person's own subject words and phrases, each as whole tokens.
+    let subjectEntries: [[String]]
+    /// The person's own everyday words, counted together like the built-in
+    /// errand words: one each, at most two.
+    let everydayEntries: [[String]]
 
+    /// Entries and transcripts are split into the same whole tokens of
+    /// letters and digits, so "H2O" and "x-axis" match as they were typed.
     init(subjectWords: [String] = [], everydayWords: [String] = []) {
-        let subject = Self.normalized(subjectWords)
-        self.subjectWords = Set(subject.filter { !$0.contains(" ") })
-        self.subjectPhrases = subject.filter { $0.contains(" ") }
-        let everyday = Self.normalized(everydayWords)
-        self.everydayPattern = everyday.isEmpty ? nil : try? NSRegularExpression(
-            pattern: "\\b(?:" + everyday.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|") + ")\\b"
-        )
+        subjectEntries = Self.normalized(subjectWords).map { $0.split(separator: " ").map(String.init) }
+        everydayEntries = Self.normalized(everydayWords).map { $0.split(separator: " ").map(String.init) }
     }
 
     func score(_ text: String) -> Score {
@@ -91,23 +86,26 @@ struct SubjectSignals: Sendable {
         }
 
         let words = Self.letterRuns.matches(in: t, range: whole).compactMap { Range($0.range, in: t).map { String(t[$0]) } }
-        var vocabulary = Set(words.filter { Self.vocabulary.contains($0) || subjectWords.contains($0) }).sorted()
+        let tokens = Self.tokens(t)
+        var found = Set(words.filter { Self.vocabulary.contains($0) })
+        for entry in subjectEntries where Self.occurrences(of: entry, in: tokens) > 0 {
+            found.insert(entry.joined(separator: " "))
+        }
+        var vocabulary = found.sorted()
         // The prototype looks for this one phrase anywhere, even inside longer words.
         if t.contains("expected value") { vocabulary.append("expected value") }
-        for phrase in subjectPhrases where Self.contains(phrase: phrase, in: t) {
-            vocabulary.append(phrase)
-        }
         if !vocabulary.isEmpty {
             math += Double(min(vocabulary.count, Self.maximumSubjectWords))
             // A subject word next to a quantity reads as a stated measurement or result.
             if Self.number.firstMatch(in: t, range: whole) != nil { math += 1 }
         }
 
-        let everydayRules = Self.everyday + (everydayPattern.map { [($0, 1.0)] } ?? [])
-        for (regex, weight) in everydayRules {
+        for (regex, weight) in Self.everyday {
             let count = regex.numberOfMatches(in: t, range: whole)
             if count > 0 { everyday += weight * Double(min(count, 2)) }
         }
+        let ownEveryday = everydayEntries.reduce(0) { $0 + Self.occurrences(of: $1, in: tokens) }
+        everyday += Double(min(ownEveryday, 2))
 
         let ordered = cues.enumerated()
             .sorted { $0.element.weight != $1.element.weight ? $0.element.weight > $1.element.weight : $0.offset < $1.offset }
@@ -190,18 +188,25 @@ struct SubjectSignals: Sendable {
 
     // MARK: - Helpers
 
-    /// Lowercased letters and single spaces, so "Eigen-value " is "eigen value".
+    /// Lowercased runs of letters and digits.
+    static func tokens(_ text: String) -> [String] {
+        text.lowercased().split(whereSeparator: { !(("a"..."z").contains($0) || ("0"..."9").contains($0)) }).map(String.init)
+    }
+
+    /// Each entry as its tokens joined by single spaces, so "Eigen-value "
+    /// is "eigen value" and "H2O" is "h2o".
     static func normalized(_ words: [String]) -> [String] {
         var seen = Set<String>()
         return words.compactMap { word in
-            let runs = word.lowercased().split(whereSeparator: { !($0 >= "a" && $0 <= "z") })
-            let key = runs.joined(separator: " ")
+            let key = tokens(word).joined(separator: " ")
             return key.isEmpty || !seen.insert(key).inserted ? nil : key
         }
     }
 
-    private static func contains(phrase: String, in text: String) -> Bool {
-        text.range(of: "\\b" + NSRegularExpression.escapedPattern(for: phrase) + "\\b", options: .regularExpression) != nil
+    /// How often an entry's tokens appear in a row among the transcript's.
+    private static func occurrences(of entry: [String], in tokens: [String]) -> Int {
+        guard !entry.isEmpty, tokens.count >= entry.count else { return 0 }
+        return (0...(tokens.count - entry.count)).filter { Array(tokens[$0..<($0 + entry.count)]) == entry }.count
     }
 
     private static func unique(_ names: [String]) -> [String] {

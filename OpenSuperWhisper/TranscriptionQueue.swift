@@ -146,11 +146,24 @@ class TranscriptionQueue: ObservableObject {
         captureOrigin: CaptureOrigin = .imported
     ) async {
         do {
-            let durationInSeconds = await AudioUtil.audioDuration(url: url)
-
             let timestamp = Date()
             let id = UUID()
-            let fileName = AudioRecorder.recordingFileName(id: id)
+            var fileName = AudioRecorder.recordingFileName(id: id)
+            var url = url
+            // A file picked from History's own folder can be compressed and
+            // removed before the queue copies it, so the new row takes its
+            // own copy now, already at its History name, which the queue
+            // then keeps in place.
+            if url.deletingLastPathComponent().standardizedFileURL == Recording.recordingsDirectory.standardizedFileURL {
+                fileName = "\(id.uuidString).\(url.pathExtension.lowercased())"
+                let original = url
+                let copy = Recording.recordingsDirectory.appendingPathComponent(fileName)
+                try await Task.detached(priority: .userInitiated) {
+                    try FileManager.default.copyItem(at: original, to: copy)
+                }.value
+                url = copy
+            }
+            let durationInSeconds = await AudioUtil.audioDuration(url: url)
             // Captured at enqueue so later filter edits cannot change queued
             // work. Under Auto that is its choices; it picks from the words
             // once they are transcribed.
@@ -216,14 +229,11 @@ class TranscriptionQueue: ObservableObject {
     }
 
     func requeueRecording(_ recording: Recording) async {
-        // History's copy of the row may be older than its committed audio,
-        // which compression renames once; files come from the committed row.
-        let committed = (try? await recordingStore.recording(recording.id)) ?? recording
-        let sourceURL: URL? = await Task.detached(priority: .userInitiated) {
-            Self.existingAudio(of: committed)
-        }.value
-        
-        guard var sourceURL = sourceURL else {
+        let shouldCleanup = recording.cleanupRequested
+            || (recording.cleanupSource != nil && recording.cleanupSource != .disabled)
+        // Resolved and claimed together from the committed row, which may
+        // be newer than History's copy if compression replaced its audio.
+        guard recordingStore.claimForRegeneration(recording.id, cleanupRequested: shouldCleanup) != nil else {
             // Never replace a transcript with this message; only a row with
             // nothing to keep says its audio is gone.
             guard recording.status == .failed || recording.transcription.isEmpty else { return }
@@ -235,31 +245,6 @@ class TranscriptionQueue: ObservableObject {
             )
             return
         }
-
-        let shouldCleanup = recording.cleanupRequested
-            || (recording.cleanupSource != nil && recording.cleanupSource != .disabled)
-        await recordingStore.updateCleanupRequested(recording.id, cleanupRequested: shouldCleanup)
-        await recordingStore.updateRecordingStatusOnly(
-            recording.id,
-            progress: 0.0,
-            status: .pending,
-            isRegeneration: true
-        )
-        // History's compression swaps a WAV for its AAC copy only on a
-        // settled row, so once the row is pending its committed audio can no
-        // longer change; a WAV resolved before the claim may already be gone.
-        if !FileManager.default.fileExists(atPath: sourceURL.path),
-           let claimed = try? await recordingStore.recording(recording.id),
-           let current = Self.existingAudio(of: claimed) {
-            sourceURL = current
-        }
-
-        do {
-            try await recordingStore.updateSourceFileURL(recording.id, sourceURL: sourceURL.path)
-        } catch {
-            print("Failed to update the queued audio source.")
-        }
-
         startProcessingQueue()
     }
 

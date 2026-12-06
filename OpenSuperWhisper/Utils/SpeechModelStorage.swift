@@ -10,7 +10,20 @@ enum SpeechModelStorage {
         /// A Parakeet version's folder, or a Whisper model file.
         let location: URL
         let bytes: Int64
+        /// The file system's number for `location` when it was listed, so a
+        /// different file put at the same path later is not removed.
+        var fileNumber: Int? = nil
         var id: SpeechModelChoice { choice }
+    }
+
+    /// Where models are looked for and may be removed from.
+    struct Roots {
+        var parakeetFolders: [(version: String, name: String, folder: URL)]
+        var whisperDirectory: URL
+
+        static var standard: Roots {
+            Roots(parakeetFolders: SpeechModelStorage.parakeetFolders, whisperDirectory: WhisperModelManager.shared.modelsDirectory)
+        }
     }
 
     /// The Whisper model WorkFlow ships inside the app and copies back into
@@ -32,14 +45,18 @@ enum SpeechModelStorage {
             guard choice != current, isParakeetFolder(parakeet.folder) else { continue }
             let bytes = allocatedSize(of: parakeet.folder)
             guard bytes > 0 else { continue }
-            models.append(InstalledModel(choice: choice, name: parakeet.name, location: parakeet.folder, bytes: bytes))
+            models.append(InstalledModel(
+                choice: choice, name: parakeet.name, location: parakeet.folder, bytes: bytes,
+                fileNumber: fileNumber(of: parakeet.folder)
+            ))
         }
         let files = (try? FileManager.default.contentsOfDirectory(at: whisperDirectory, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.lastPathComponent != bundledWhisperFilename && isWhisperModelFile(file) {
             let choice = SpeechModelChoice.whisper(filename: file.lastPathComponent)
             guard choice != current else { continue }
             models.append(InstalledModel(
-                choice: choice, name: whisperName(file.lastPathComponent), location: file, bytes: allocatedSize(of: file)
+                choice: choice, name: whisperName(file.lastPathComponent), location: file, bytes: allocatedSize(of: file),
+                fileNumber: fileNumber(of: file)
             ))
         }
         return models.sorted { $0.bytes > $1.bytes }
@@ -58,22 +75,39 @@ enum SpeechModelStorage {
     }
 
     /// Deletes one model's files after checking again that they are what
-    /// `unusedModels` offered: a Whisper model file, or a Parakeet version's
-    /// own cache folder. The caller checks that the model is not in use.
-    static func remove(
-        _ model: InstalledModel,
-        parakeetFolders: [(version: String, name: String, folder: URL)] = SpeechModelStorage.parakeetFolders
-    ) throws {
+    /// `unusedModels` offered from `roots`: a Whisper model file in its
+    /// folder, or a Parakeet version's own cache folder, still the same file
+    /// as when it was listed. The caller checks that the model is not in use.
+    static func remove(_ model: InstalledModel, in roots: Roots = .standard) throws {
         let isModel: Bool = switch model.choice {
         case .parakeet(let version):
-            parakeetFolders.contains { $0.version == version && $0.folder.standardizedFileURL == model.location.standardizedFileURL }
+            roots.parakeetFolders.contains { $0.version == version && samePlace($0.folder, model.location) }
                 && isParakeetFolder(model.location)
         case .whisper(let filename):
             model.location.lastPathComponent == filename && filename != bundledWhisperFilename
+                && samePlace(model.location.deletingLastPathComponent(), roots.whisperDirectory)
                 && isWhisperModelFile(model.location)
+                && allocatedSize(of: model.location) == model.bytes
         }
-        guard isModel else { throw NotAModel(name: model.name) }
+        guard isModel, model.fileNumber == nil || fileNumber(of: model.location) == model.fileNumber else {
+            throw NotAModel(name: model.name)
+        }
         try FileManager.default.removeItem(at: model.location)
+    }
+
+    /// Whether two paths name the same place, however their folders are
+    /// spelled (the temporary folder is reached through a link, for one).
+    /// Only the folders are resolved, so a link at the end is not followed.
+    static func samePlace(_ a: URL, _ b: URL) -> Bool {
+        func spelled(_ url: URL) -> String {
+            let url = url.standardizedFileURL
+            return url.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(url.lastPathComponent).path
+        }
+        return spelled(a) == spelled(b)
+    }
+
+    static func fileNumber(of url: URL) -> Int? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.systemFileNumber] as? Int
     }
 
     /// A real folder, not a link, so removal never follows one elsewhere.
@@ -123,7 +157,17 @@ enum SpeechModelStorage {
         uses[choice] != nil
     }
 
-    /// The model the engine preference names, as a load of it starts.
+    /// The model a made engine loads, or nil for another kind of engine.
+    static func choice(of engine: any TranscriptionEngine) -> SpeechModelChoice? {
+        if let fluid = engine as? FluidAudioEngine { return .parakeet(version: fluid.modelVersion) }
+        if let whisper = engine as? WhisperEngine, let path = whisper.modelPath {
+            return .whisper(filename: URL(fileURLWithPath: path).lastPathComponent)
+        }
+        return nil
+    }
+
+    /// The model the saved engine preference names. Every Settings window
+    /// and the engine read this one record, never a window's own copy.
     static func engineChoice(_ preferences: AppPreferences = .shared) -> SpeechModelChoice {
         preferences.selectedEngine == "fluidaudio"
             ? .parakeet(version: preferences.fluidAudioModelVersion)

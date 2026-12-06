@@ -42,12 +42,29 @@ actor LiveTranscription {
     private var hasher = SHA256()
     private(set) var samplesHeard = 0
     private(set) var fallback: Fallback?
+    /// Runs once when this recognition stops for good: finished, cancelled,
+    /// or released unfinished. Its owner releases the model it holds.
+    private var onEnd: (@Sendable () -> Void)?
 
-    init(reader: GrowingWAVReader, transcriber: SegmentedTranscriber, engine: AnyObject, language: String) {
+    init(
+        reader: GrowingWAVReader, transcriber: SegmentedTranscriber, engine: AnyObject, language: String,
+        onEnd: (@Sendable () -> Void)? = nil
+    ) {
         self.reader = reader
         self.transcriber = transcriber
         self.engine = engine
         self.language = language
+        self.onEnd = onEnd
+    }
+
+    deinit {
+        onEnd?()
+    }
+
+    private func end() {
+        let body = onEnd
+        onEnd = nil
+        body?()
     }
 
     /// Begins following the recording.
@@ -62,11 +79,13 @@ actor LiveTranscription {
         stopRequested = true
         nap?.cancel()
         task?.cancel()
+        end()
     }
 
     /// The transcript of the finished recording at `url`, or nil when it has
     /// to be recognized from the file instead. Throws only on cancellation.
     func finish(finalAudio url: URL, engine currentEngine: AnyObject, language currentLanguage: String) async throws -> String? {
+        defer { end() }
         stopRequested = true
         nap?.cancel()
         // Let a piece in progress finish so the recognizer's state stays whole.

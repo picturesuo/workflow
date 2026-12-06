@@ -1738,12 +1738,8 @@ struct RecordingRow: View {
             onPlay: {
                 if isPlaying {
                     audioRecorder.stopPlaying()
-                } else if let url = RecordingStore.shared.committedPlayableAudioURL(for: recording.id) ?? audioURL {
-                    // Resolved as History last committed it, in the same
-                    // main-actor turn playback starts, so a compression that
-                    // finished after this row was drawn cannot remove the
-                    // file between the two.
-                    audioRecorder.playRecording(url: url)
+                } else {
+                    audioRecorder.playHistoryRecording(recording, in: .shared)
                 }
             },
             onCopy: {

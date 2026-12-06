@@ -30,13 +30,11 @@ class TranscriptionService: ObservableObject {
             // The loaded engine holds its model until it is replaced, so
             // Settings never removes it; see SpeechModelStorage's uses.
             if let currentEngineChoice { SpeechModelStorage.endUse(currentEngineChoice) }
-            currentEngineChoice = currentEngine == nil ? nil : engineLoadChoice
+            currentEngineChoice = currentEngine.flatMap(SpeechModelStorage.choice(of:))
             if let currentEngineChoice { SpeechModelStorage.beginUse(currentEngineChoice) }
         }
     }
     private var currentEngineChoice: SpeechModelChoice?
-    /// The model the newest engine load reads.
-    private var engineLoadChoice: SpeechModelChoice?
     private var engineLoadTask: Task<any TranscriptionEngine, Error>?
     private var engineLoadGeneration: UInt64 = 0
     private var transcriptionTask: TranscriptionTaskBox? = nil
@@ -68,17 +66,13 @@ class TranscriptionService: ObservableObject {
         currentEngine = nil
         engineLoadGeneration &+= 1
         let generation = engineLoadGeneration
-        let choice = SpeechModelStorage.engineChoice()
-        engineLoadChoice = choice
-        SpeechModelStorage.beginUse(choice)
+        // The engine is made here, with its model fixed, so the model
+        // reserved below is exactly the one it loads.
+        let engine: any TranscriptionEngine = selectedEngine == "fluidaudio" ? FluidAudioEngine() : WhisperEngine()
+        let choice = SpeechModelStorage.choice(of: engine)
+        if let choice { SpeechModelStorage.beginUse(choice) }
         
         let task = Task.detached(priority: .userInitiated) { () throws -> any TranscriptionEngine in
-            let engine: any TranscriptionEngine
-            if selectedEngine == "fluidaudio" {
-                engine = FluidAudioEngine()
-            } else {
-                engine = WhisperEngine()
-            }
             try await engine.initialize()
             return engine
         }
@@ -86,7 +80,7 @@ class TranscriptionService: ObservableObject {
 
         Task { [weak self] in
             // Every load, a superseded one too, holds its model until it ends.
-            defer { SpeechModelStorage.endUse(choice) }
+            defer { if let choice { SpeechModelStorage.endUse(choice) } }
             do {
                 let engine = try await task.value
                 guard let self, self.engineLoadGeneration == generation else { return }
@@ -119,8 +113,17 @@ class TranscriptionService: ObservableObject {
     /// `url`, when the loaded engine can. Nil means it is recognized from the
     /// file once it stops, as before.
     func beginLiveTranscription(audioAt url: URL, settings: Settings) -> LiveTranscription? {
-        guard let engine = currentEngine as? FluidAudioEngine,
-              let live = engine.makeLiveTranscription(audioAt: url, settings: settings) else { return nil }
+        guard let engine = currentEngine as? FluidAudioEngine else { return nil }
+        // Held until the live recognition finishes, is cancelled or is
+        // released, even if the engine is reloaded meanwhile.
+        let model = SpeechModelChoice.parakeet(version: engine.modelVersion)
+        SpeechModelStorage.beginUse(model)
+        guard let live = engine.makeLiveTranscription(audioAt: url, settings: settings, onEnd: {
+            Task { @MainActor in SpeechModelStorage.endUse(model) }
+        }) else {
+            SpeechModelStorage.endUse(model)
+            return nil
+        }
         Task { await live.start() }
         return live
     }
@@ -175,7 +178,7 @@ class TranscriptionService: ObservableObject {
         let engine = try await readyEngine()
         // A recognition keeps its model even if the engine is replaced
         // while it runs.
-        let modelInUse = currentEngineChoice
+        let modelInUse = SpeechModelStorage.choice(of: engine)
         if let modelInUse { SpeechModelStorage.beginUse(modelInUse) }
         defer { if let modelInUse { SpeechModelStorage.endUse(modelInUse) } }
         try Task.checkCancellation()

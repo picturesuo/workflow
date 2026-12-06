@@ -11,7 +11,7 @@ import XCTest
 /// level, not how a real multi-input device sounds or what `AVAudioRecorder`
 /// itself writes for one.
 final class SpeechAudioReaderTests: XCTestCase {
-    static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    static let root = repositoryRoot
     static let reference = root.appendingPathComponent("jfk.wav")
 
     private var directory: URL!

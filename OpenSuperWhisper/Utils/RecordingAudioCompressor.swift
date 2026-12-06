@@ -68,9 +68,8 @@ enum RecordingAudioCompressor {
                 try? FileManager.default.removeItem(at: partial)
                 return .skipped
             }
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
-            }
+            // Fails rather than replace a file already at `destination`,
+            // which may be another recording's audio.
             try FileManager.default.moveItem(at: partial, to: destination)
         } catch {
             try? FileManager.default.removeItem(at: partial)

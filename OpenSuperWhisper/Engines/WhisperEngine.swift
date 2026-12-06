@@ -63,15 +63,23 @@ class WhisperEngine: TranscriptionEngine {
         context != nil
     }
     
+    /// The model file this engine loads, fixed when it is made (see
+    /// `FluidAudioEngine.modelVersion`), or the one `load` last read.
+    private(set) var modelPath: String?
+
+    init(modelPath: String? = AppPreferences.shared.selectedWhisperModelPath ?? AppPreferences.shared.selectedModelPath) {
+        self.modelPath = modelPath
+    }
+
     func initialize() async throws {
-        let modelPath = AppPreferences.shared.selectedWhisperModelPath ?? AppPreferences.shared.selectedModelPath
-        guard let modelPath = modelPath else {
+        guard let modelPath else {
             throw TranscriptionError.contextInitializationFailed
         }
         try load(modelPath: modelPath)
     }
 
     func load(modelPath: String) throws {
+        self.modelPath = modelPath
         let params = WhisperContextParams()
         // Load the model without a decoding state: a fresh whisper_state is
         // created per transcription, so recordings can share the model weights

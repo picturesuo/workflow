@@ -68,6 +68,9 @@ class SettingsViewModel: ObservableObject {
     /// Downloaded speech models the selected one does not use; see
     /// `refreshUnusedSpeechModels`.
     @Published private(set) var unusedSpeechModels: [SpeechModelStorage.InstalledModel] = []
+    /// Where unused models are looked for and removed from; tests point it
+    /// at their own folders.
+    var speechModelRoots: SpeechModelStorage.Roots = .standard
     
     @Published var downloadableModels: [SettingsDownloadableModel] = []
     @Published var downloadableFluidAudioModels: [SettingsFluidAudioModel] = []
@@ -785,12 +788,14 @@ extension SettingsViewModel {
     }
 
     /// Measures the unused models off the main thread; sizing a Parakeet
-    /// folder walks a few hundred files.
+    /// folder walks a few hundred files. The current model is the saved
+    /// preference, which every Settings window shares, and a model in use
+    /// by a download, a load or a recognition is not offered.
     @MainActor
     func refreshUnusedSpeechModels() async {
-        let current = currentSpeechModel
-        let folders = SpeechModelStorage.parakeetFolders
-        let whisperDirectory = WhisperModelManager.shared.modelsDirectory
+        let current = SpeechModelStorage.engineChoice()
+        let folders = speechModelRoots.parakeetFolders
+        let whisperDirectory = speechModelRoots.whisperDirectory
         let names = Dictionary(uniqueKeysWithValues: availableModels.map {
             ($0.lastPathComponent, speechModelName(.whisper(filename: $0.lastPathComponent)))
         })
@@ -799,7 +804,7 @@ extension SettingsViewModel {
                 current: current, parakeetFolders: folders, whisperDirectory: whisperDirectory,
                 whisperName: { names[$0] ?? ($0 as NSString).deletingPathExtension }
             )
-        }.value
+        }.value.filter { !SpeechModelStorage.isInUse($0.choice) }
     }
 
     struct ModelInUse: LocalizedError {
@@ -807,36 +812,40 @@ extension SettingsViewModel {
         var errorDescription: String? { "\(name) is in use or downloading. Try again when it has finished." }
     }
 
-    /// Removes the models the user confirmed, each only if it is still
-    /// unused, at the same place, and not in use by a download, an engine
-    /// load or a recognition, then refreshes what the picker and the
-    /// download list show. The remembered Whisper model changes only when
-    /// its file was removed.
+    /// Removes the models the user confirmed, each only if it is not the
+    /// saved current model, not in use by a download, an engine load or a
+    /// recognition, and still listed as the same file at the same place,
+    /// then refreshes what the picker and the download list show. The
+    /// remembered Whisper model changes only when its own file was removed.
     @MainActor
     func removeUnusedSpeechModels(_ confirmed: [SpeechModelStorage.InstalledModel]) async throws {
         await refreshUnusedSpeechModels()
         let stillUnused = unusedSpeechModels
-        let current = currentSpeechModel
+        let current = SpeechModelStorage.engineChoice()
         var firstError: Error?
-        for model in confirmed {
-            guard model.choice != current,
-                  stillUnused.contains(where: { $0.choice == model.choice && $0.location == model.location }) else {
-                continue
-            }
+        for model in confirmed where model.choice != current {
             guard !SpeechModelStorage.isInUse(model.choice) else {
                 firstError = firstError ?? ModelInUse(name: model.name)
                 continue
             }
+            guard stillUnused.contains(where: {
+                $0.choice == model.choice && $0.location == model.location && $0.fileNumber == model.fileNumber
+            }) else {
+                firstError = firstError ?? SpeechModelStorage.NotAModel(name: model.name)
+                continue
+            }
             do {
-                try SpeechModelStorage.remove(model)
+                try SpeechModelStorage.remove(model, in: speechModelRoots)
             } catch {
                 firstError = firstError ?? error
                 continue
             }
             // The remembered Whisper model is used again when the engine
             // switches back, so it falls back to the bundled one.
-            if case .whisper(let filename) = model.choice, selectedModelURL?.lastPathComponent == filename {
-                selectedModelURL = WhisperModelManager.shared.modelsDirectory
+            if case .whisper = model.choice,
+               let remembered = AppPreferences.shared.selectedWhisperModelPath,
+               SpeechModelStorage.samePlace(URL(fileURLWithPath: remembered), model.location) {
+                selectedModelURL = speechModelRoots.whisperDirectory
                     .appendingPathComponent(SpeechModelStorage.bundledWhisperFilename)
             }
         }

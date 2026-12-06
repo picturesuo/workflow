@@ -684,9 +684,8 @@ struct RecordingStorageSettingsView: View {
     var store: RecordingStore = .shared
     @ObservedObject var compaction: RecordingCompaction = .shared
     @State private var compressNew = AppPreferences.shared.compressRecordings
-    @State private var estimate: RecordingStore.CompressionEstimate?
     @State private var showConvertConfirmation = false
-    /// The estimate the confirmation shows; Convert rewrites exactly its
+    /// The count the confirmation shows; Convert rewrites exactly its
     /// recordings, even if History changes while it is open.
     @State private var confirmedEstimate: RecordingStore.CompressionEstimate?
     @State private var autoDeleteEnabled = AppPreferences.shared.autoDeleteRecordingsEnabled
@@ -740,11 +739,11 @@ struct RecordingStorageSettingsView: View {
                     }
                 } else {
                     Button("Convert…") {
-                        confirmedEstimate = estimate
+                        confirmedEstimate = compaction.confirmConversion()
                         showConvertConfirmation = true
                     }
                         .controlSize(.small)
-                        .disabled((estimate?.count ?? 0) == 0)
+                        .disabled((compaction.estimate?.count ?? 0) == 0)
                         .accessibilityLabel("Convert uncompressed recordings to AAC")
                 }
             }
@@ -807,8 +806,7 @@ struct RecordingStorageSettingsView: View {
         }
         .alert(convertTitle, isPresented: $showConvertConfirmation) {
             Button("Convert") {
-                let candidates = confirmedEstimate?.candidates ?? []
-                Task { await compaction.convert(candidates) }
+                Task { await compaction.convertConfirmed() }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -878,7 +876,8 @@ struct RecordingStorageSettingsView: View {
         if progress.isRunning {
             return "Converting \(progress.done) of \(progress.total)…"
         }
-        guard let estimate else { return "Counting…" }
+        if compaction.estimateFailed { return "WorkFlow could not count History's recordings." }
+        guard let estimate = compaction.estimate else { return "Counting…" }
         var parts: [String] = []
         if progress.total > 0 {
             parts.append("Converted \(countLabel(progress.converted, singular: "recording", plural: "recordings")), saving \(Self.bytes(progress.bytesSaved)).")
@@ -896,7 +895,7 @@ struct RecordingStorageSettingsView: View {
             parts.append("\(countLabel(estimate.keptUncompressed, singular: "recording stays", plural: "recordings stay")) WAV: more than two channels, unreadable, or too short to shrink.")
         }
         if estimate.count == 0, estimate.keptUncompressed == 0 {
-            parts.append("Every recording is compressed.")
+            parts.append("No recordings to convert.")
         }
         return parts.joined(separator: " ")
     }
@@ -911,8 +910,6 @@ struct RecordingStorageSettingsView: View {
     }
 
     private func refreshEstimate() {
-        Task { @MainActor in
-            estimate = (try? await store.compressionEstimate()) ?? RecordingStore.CompressionEstimate()
-        }
+        compaction.refreshEstimate()
     }
 }

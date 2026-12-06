@@ -265,12 +265,13 @@ final class LongFormPathComparisonTests: XCTestCase {
         FileManager.default.createFile(atPath: out.path, contents: nil)
         let handle = try FileHandle(forWritingTo: out)
         defer { try? handle.close() }
-        let models = try await AsrModels.downloadAndLoad(version: .v3)
+        try ParakeetFixture.requireV3()
+        let models = try await AsrModels.downloadAndLoad(to: ParakeetFixture.directory, version: .v3)
         let manager = AsrManager(config: .default)
         try await manager.loadModels(models)
         AppPreferences.shared.fluidAudioModelVersion = "v3"
         AppPreferences.shared.whisperLanguage = "en"
-        let engine = FluidAudioEngine()
+        let engine = FluidAudioEngine(modelVersion: "v3", modelDirectory: ParakeetFixture.directory)
         try await engine.initialize()
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowPathBench-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)

@@ -873,6 +873,33 @@ class RecordingStore: ObservableObject {
         }
     }
 
+    /// Claims a row for Regenerate: in one main-actor turn and one
+    /// transaction, finds its audio from the committed row, then marks it
+    /// pending with that audio as its source. Compression repoints audio
+    /// only in another main-actor turn and only on a settled row, so the
+    /// file returned is not removed after this, and a worker never sees the
+    /// row pending with an older source. Nil when no audio is left.
+    func claimForRegeneration(_ id: UUID, cleanupRequested: Bool) -> URL? {
+        let claimed = try? dbQueue.write { db -> URL? in
+            guard let row = try Recording.fetchOne(db, key: id),
+                  let audio = TranscriptionQueue.existingAudio(of: row) else { return nil }
+            try Recording.filter(Recording.Columns.id == id).updateAll(db, [
+                Recording.Columns.progress.set(to: 0),
+                Recording.Columns.status.set(to: RecordingStatus.pending.rawValue),
+                Recording.Columns.sourceFileURL.set(to: audio.path),
+                Recording.Columns.cleanupRequested.set(to: cleanupRequested)
+            ])
+            return audio
+        }
+        guard let audio = claimed ?? nil else { return nil }
+        applyLocalProgressUpdate(id, progress: 0, status: .pending, isRegeneration: true)
+        if let index = recordings.firstIndex(where: { $0.id == id }) {
+            recordings[index].cleanupRequested = cleanupRequested
+            recordings[index].sourceFileURL = audio.path
+        }
+        return audio
+    }
+
     /// The row as History last committed it.
     nonisolated func recording(_ id: UUID) async throws -> Recording? {
         try await dbQueue.read { db in
@@ -1204,11 +1231,15 @@ class RecordingStore: ObservableObject {
         }
         let directoryPath = recordingsDirectory.path
         // A compression the app quit in the middle of can leave the row's
-        // own other copy beside its audio; it goes with the row too.
-        let historyAudio = deleted.flatMap { recording in
-            [recordingsDirectory.appendingPathComponent(recording.fileName)]
-                + [Self.compressionCounterpart(of: recording, in: recordingsDirectory)].compactMap { $0 }
-        }.map(\.standardizedFileURL).filter { $0.path.hasPrefix(directoryPath + "/") }
+        // own other copy beside its audio; it goes with the row too, unless
+        // a remaining row names it as its audio or its source.
+        let counterparts = deleted.compactMap { Self.compressionCounterpart(of: $0, in: recordingsDirectory) }
+        let stillUsed = (try? await dbQueue.read { [self] db in
+            try referencedFiles(counterparts.map(\.lastPathComponent), in: db)
+        }) ?? Set(counterparts.map(\.lastPathComponent))
+        let historyAudio = (deleted.map { recordingsDirectory.appendingPathComponent($0.fileName) }
+            + counterparts.filter { !stillUsed.contains($0.lastPathComponent) })
+            .map(\.standardizedFileURL).filter { $0.path.hasPrefix(directoryPath + "/") }
         // Audio still in the temporary folder (a queued row's, or audio kept
         // there after a failed move) goes with its row. Left behind, the next
         // launch would recover a recording the user deleted. A source
@@ -1299,11 +1330,17 @@ class RecordingStore: ObservableObject {
         }
     }
 
+    /// A recording an estimate counted: which row, and the file it had.
+    struct CompressionCandidate: Equatable {
+        let id: UUID
+        let fileName: String
+    }
+
     /// What converting History's uncompressed recordings would do, for
     /// Settings to show before it asks. `candidates` are exactly the
     /// recordings a conversion confirmed from this estimate rewrites.
     struct CompressionEstimate: Equatable {
-        var candidates: [Recording] = []
+        var candidates: [CompressionCandidate] = []
         var bytes: Int64 = 0
         var estimatedBytes: Int64 = 0
         /// Uncompressed recordings that stay so: more than two channels,
@@ -1312,32 +1349,33 @@ class RecordingStore: ObservableObject {
         var count: Int { candidates.count }
     }
 
+    /// Runs off the main actor and stops with CancellationError when the
+    /// task asking for it is cancelled by a newer request.
     nonisolated func compressionEstimate() async throws -> CompressionEstimate {
         let rows = try await compressibleRecordings()
         let directory = recordingsDirectory
-        return await Task.detached(priority: .utility) {
-            var estimate = CompressionEstimate()
-            for recording in rows {
-                let url = directory.appendingPathComponent(recording.fileName)
-                guard let file = try? AVAudioFile(forReading: url), RecordingAudioCompressor.isCompressible(file) else {
-                    estimate.keptUncompressed += 1
-                    continue
-                }
-                let bytes = RecordingAudioCompressor.fileSize(url)
-                let compressed = RecordingAudioCompressor.estimatedBytes(
-                    seconds: Double(file.length) / file.fileFormat.sampleRate,
-                    channels: Int(file.fileFormat.channelCount)
-                )
-                guard compressed < bytes else {
-                    estimate.keptUncompressed += 1
-                    continue
-                }
-                estimate.candidates.append(recording)
-                estimate.bytes += bytes
-                estimate.estimatedBytes += compressed
+        var estimate = CompressionEstimate()
+        for recording in rows {
+            try Task.checkCancellation()
+            let url = directory.appendingPathComponent(recording.fileName)
+            guard let file = try? AVAudioFile(forReading: url), RecordingAudioCompressor.isCompressible(file) else {
+                estimate.keptUncompressed += 1
+                continue
             }
-            return estimate
-        }.value
+            let bytes = RecordingAudioCompressor.fileSize(url)
+            let compressed = RecordingAudioCompressor.estimatedBytes(
+                seconds: Double(file.length) / file.fileFormat.sampleRate,
+                channels: Int(file.fileFormat.channelCount)
+            )
+            guard compressed < bytes else {
+                estimate.keptUncompressed += 1
+                continue
+            }
+            estimate.candidates.append(CompressionCandidate(id: recording.id, fileName: recording.fileName))
+            estimate.bytes += bytes
+            estimate.estimatedBytes += compressed
+        }
+        return estimate
     }
 
     /// Rewrites one row's History WAV as AAC. The M4A is written and checked
@@ -1353,6 +1391,9 @@ class RecordingStore: ObservableObject {
         // Saves encoding a file that is playing; the swap checks again.
         if await MainActor.run(body: { isPlaying(source) }) { return nil }
         let destination = source.deletingPathExtension().appendingPathExtension(RecordingAudioCompressor.compressedExtension)
+        // A file already at that name is not this compression's to replace
+        // or remove; launch reconciliation decides whose it is.
+        guard !FileManager.default.fileExists(atPath: destination.path) else { return nil }
         let outcome: RecordingAudioCompressor.Outcome
         do {
             outcome = try await Task.detached(priority: .utility) {
@@ -1383,6 +1424,15 @@ class RecordingStore: ObservableObject {
         let changed: Int
         do {
             changed = try dbQueue.write { db in
+                // A WAV another row also names, as its audio or as the
+                // source its queued work reads, is not this row's alone to
+                // remove.
+                let sourcePaths = [source.path, recording.url.path, recordingsDirectory.appendingPathComponent(recording.fileName).path]
+                let sharedElsewhere = try Recording
+                    .filter(Recording.Columns.id != recording.id)
+                    .filter(Recording.Columns.fileName == recording.fileName || sourcePaths.contains(Recording.Columns.sourceFileURL))
+                    .fetchCount(db) > 0
+                guard !sharedElsewhere else { return 0 }
                 let row = Recording
                     .filter(Recording.Columns.id == recording.id)
                     .filter(Recording.Columns.fileName == recording.fileName)
@@ -1433,11 +1483,30 @@ class RecordingStore: ObservableObject {
         return directory.appendingPathComponent(recording.id.uuidString).appendingPathExtension(other)
     }
 
+    /// File names among `names` that a row names as its History audio or
+    /// as its queued source in the recordings folder.
+    private nonisolated func referencedFiles(_ names: [String], in db: Database) throws -> Set<String> {
+        guard !names.isEmpty else { return [] }
+        let paths = names.flatMap { name -> [String] in
+            let url = recordingsDirectory.appendingPathComponent(name)
+            return [url.path, url.standardizedFileURL.path, Recording.recordingsDirectory.appendingPathComponent(name).path]
+        }
+        let byName = try String.fetchAll(
+            db, Recording.select(Recording.Columns.fileName).filter(names.contains(Recording.Columns.fileName))
+        )
+        let bySource = try String.fetchAll(
+            db, Recording.select(Recording.Columns.sourceFileURL).filter(paths.contains(Recording.Columns.sourceFileURL))
+        )
+        return Set(byName).union(bySource.map { URL(fileURLWithPath: $0).lastPathComponent })
+    }
+
     /// Finishes a compression the app quit in the middle of. Half-written
-    /// copies are removed. Of a row's WAV and finished M4A side by side, the
-    /// file the row does not point at is removed: the M4A when it quit before
-    /// repointing the row, the WAV when it quit before removing it, and the
-    /// WAV only once its M4A opens as audio. A pair no row points at stays.
+    /// copies are removed. Of a WAV and an M4A of the same name side by
+    /// side, a file is removed only when no row names it as its audio or
+    /// source: the M4A when a row still uses the WAV (it quit before
+    /// repointing the row), the WAV when a row uses the M4A and the M4A
+    /// reads back as audio of the WAV's length (it quit before removing the
+    /// WAV). Anything else stays, so no file that may be the only copy goes.
     nonisolated func reconcileInterruptedCompressions() async {
         let directory = recordingsDirectory
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
@@ -1453,22 +1522,28 @@ class RecordingStore: ObservableObject {
             return names.contains(wav) ? (wav, m4a) : nil
         }
         guard !pairs.isEmpty else { return }
-        let candidates = pairs.flatMap { [$0.wav, $0.m4a] }
-        guard let pointed = try? await dbQueue.read({ db in
-            Set(try String.fetchAll(db, Recording.select(Recording.Columns.fileName).filter(candidates.contains(Recording.Columns.fileName))))
+        guard let used = try? await dbQueue.read({ [self] db in
+            try referencedFiles(pairs.flatMap { [$0.wav, $0.m4a] }, in: db)
         }) else { return }
         for pair in pairs {
             let wav = directory.appendingPathComponent(pair.wav)
             let m4a = directory.appendingPathComponent(pair.m4a)
-            switch (pointed.contains(pair.wav), pointed.contains(pair.m4a)) {
+            switch (used.contains(pair.wav), used.contains(pair.m4a)) {
             case (true, false):
                 try? FileManager.default.removeItem(at: m4a)
-            case (false, true) where (try? AVAudioFile(forReading: m4a)) != nil:
+            case (false, true) where Self.isFinishedCopy(m4a, of: wav):
                 try? FileManager.default.removeItem(at: wav)
             default:
                 break
             }
         }
+    }
+
+    /// Whether `copy` opens as audio with the same length as `original`.
+    private nonisolated static func isFinishedCopy(_ copy: URL, of original: URL) -> Bool {
+        guard let written = try? AVAudioFile(forReading: copy),
+              let source = try? AVAudioFile(forReading: original) else { return false }
+        return written.length > 0 && abs(written.length - source.length) <= 1
     }
 
     /// Recordings created through the indicator flow used to be saved with

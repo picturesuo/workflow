@@ -23,6 +23,14 @@ final class RecordingCompaction: ObservableObject {
 
     /// The Settings conversion, while it runs and after it finishes.
     @Published private(set) var conversion = Progress()
+    /// What converting would do, as Settings shows it; nil until counted.
+    @Published private(set) var estimate: RecordingStore.CompressionEstimate?
+    /// The last count could not read History.
+    @Published private(set) var estimateFailed = false
+    /// The count Settings asked the user to confirm; Convert rewrites
+    /// exactly these recordings, even if History changes while it asks.
+    private(set) var confirmed: RecordingStore.CompressionEstimate?
+    private var estimateTask: Task<Void, Never>?
 
     private let store: RecordingStore
     private let preferences: AppPreferences
@@ -36,8 +44,8 @@ final class RecordingCompaction: ObservableObject {
     private var passRequestedAgain = false
     /// File names this launch found stay WAV, so later passes do not read
     /// their headers again. A row's file name changes only when compressed.
-    private var staysUncompressed: Set<String> = []
-    private var observer: NSObjectProtocol?
+    private(set) var staysUncompressed: Set<String> = []
+    private var observers: [NSObjectProtocol] = []
     /// History posts an update for each step of a dictation; a pass starts
     /// only once they have been quiet this long.
     private let settleDelay: Duration
@@ -57,10 +65,12 @@ final class RecordingCompaction: ObservableObject {
         if preferences.compressRecordings, preferences.compressRecordingsSince == nil {
             preferences.compressRecordingsSince = Date()
         }
-        observer = NotificationCenter.default.addObserver(
-            forName: RecordingStore.recordingsDidUpdateNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scheduleNewRecordingsPass() }
+        // A recording left alone while it played becomes eligible when
+        // playback ends, which History does not announce.
+        observers = [RecordingStore.recordingsDidUpdateNotification, AudioRecorder.playbackDidEndNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.scheduleNewRecordingsPass() }
+            }
         }
         scheduleNewRecordingsPass()
     }
@@ -100,6 +110,9 @@ final class RecordingCompaction: ObservableObject {
     func compressNewRecordings() async {
         guard preferences.compressRecordings, let since = preferences.compressRecordingsSince else { return }
         guard let rows = try? await store.compressibleRecordings(since: since) else { return }
+        // Only names still in History stay remembered, so the set never
+        // outgrows History.
+        staysUncompressed.formIntersection(rows.map(\.fileName))
         for row in rows where !staysUncompressed.contains(row.fileName) {
             guard preferences.compressRecordings else { return }
             if await store.compressAudio(of: row) == .skipped {
@@ -108,17 +121,59 @@ final class RecordingCompaction: ObservableObject {
         }
     }
 
-    /// Converts the recordings Settings showed and the user confirmed, and
-    /// no others, reporting each as converted, skipped or unavailable in
-    /// `conversion`; returns when it has finished or been stopped.
-    func convert(_ candidates: [Recording]) async {
+    /// Counts again what converting would do. A newer request cancels one
+    /// still counting, so an older count never replaces a newer one.
+    @discardableResult
+    func refreshEstimate() -> Task<Void, Never> {
+        estimateTask?.cancel()
+        let task = Task { [weak self, store] in
+            do {
+                let counted = try await store.compressionEstimate()
+                guard !Task.isCancelled, let self else { return }
+                self.estimate = counted
+                self.estimateFailed = false
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.estimate = nil
+                self.estimateFailed = true
+            }
+        }
+        estimateTask = task
+        return task
+    }
+
+    /// Fixes the count the confirmation shows; nil when there is none.
+    func confirmConversion() -> RecordingStore.CompressionEstimate? {
+        confirmed = estimate
+        return confirmed
+    }
+
+    /// Converts the confirmed recordings, the Settings Convert button.
+    func convertConfirmed() async {
+        let candidates = confirmed?.candidates ?? []
+        confirmed = nil
+        await convert(candidates)
+        refreshEstimate()
+    }
+
+    /// Converts the given recordings and no others, each only if its row
+    /// still has the file that was counted, reporting each as converted,
+    /// skipped or unavailable in `conversion`; returns when it has finished
+    /// or been stopped.
+    func convert(_ candidates: [RecordingStore.CompressionCandidate]) async {
         guard !conversion.isRunning else { return }
         conversionCancelled = false
         conversion = Progress(total: candidates.count, isRunning: true)
         await enqueue { [weak self] in
             guard let self else { return }
-            for row in candidates {
+            for candidate in candidates {
                 if self.conversionCancelled { break }
+                guard let row = try? await self.store.recording(candidate.id), row.fileName == candidate.fileName else {
+                    self.conversion.unavailable += 1
+                    self.conversion.done += 1
+                    continue
+                }
                 switch await self.store.compressAudio(of: row) {
                 case .compressed(let before, let after):
                     self.conversion.converted += 1

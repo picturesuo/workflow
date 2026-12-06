@@ -883,7 +883,7 @@ struct IndicatorWindow: View {
             pill
                 .background {
                     Self.shape
-                        .fill(BrandPalette.charcoal.opacity(Self.fillOpacity))
+                        .fill(Color.clear)
                         .background { Self.shape.fill(Material.thinMaterial) }
                 }
                 .overlay {

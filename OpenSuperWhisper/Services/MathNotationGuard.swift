@@ -166,20 +166,30 @@ enum MathNotationGuard {
         return result.lowercased()
     }
 
+    /// Groups read as one operand, so "3 / |4|" and "3 / [4 + 2]" are
+    /// divisions like "3 / (4 + 2)", while "~/Documents" and "/usr" are not.
+    private static let groupClosers: [Character: Character] = ["(": ")", "[": "]", "{": "}", "|": "|"]
+
     /// A word or group starting at `start`, with its superscripts.
     private static func base(in characters: [Character], at start: Int) -> (end: Int, value: String, word: String)? {
         var end = start
         var value: String
         var word = ""
-        if characters[start] == "(" {
-            var depth = 0
-            while end < characters.count {
-                if characters[end] == "(" { depth += 1 }
-                if characters[end] == ")" { depth -= 1 }
-                end += 1
-                if depth == 0 { break }
+        if let closer = groupClosers[characters[start]] {
+            if closer == characters[start] {
+                // "|4|": a bar closes at the next bar.
+                guard let close = characters[(start + 1)...].firstIndex(of: closer) else { return nil }
+                end = close + 1
+            } else {
+                var depth = 0
+                while end < characters.count {
+                    if characters[end] == characters[start] { depth += 1 }
+                    if characters[end] == closer { depth -= 1 }
+                    end += 1
+                    if depth == 0 { break }
+                }
+                guard depth == 0 else { return nil }
             }
-            guard depth == 0 else { return nil }
             value = normalized(characters[start..<end])
         } else {
             while end < characters.count, isWordCharacter(characters[end]) { end += 1 }
@@ -207,8 +217,8 @@ enum MathNotationGuard {
         while index < characters.count {
             guard let found = base(in: characters, at: index) else { index += 1; continue }
             func addInner(_ open: Int, _ found: (end: Int, value: String, word: String)) {
-                guard characters[open] == "(" else { return }
-                let close = characters[open..<found.end].lastIndex(of: ")") ?? found.end
+                guard let closer = groupClosers[characters[open]] else { return }
+                let close = characters[(open + 1)..<found.end].lastIndex(of: closer) ?? found.end
                 let inner = Array(characters[(open + 1)..<close])
                 atoms += self.atoms(in: inner).map { atom in
                     Atom(range: (atom.range.lowerBound + open + 1)..<(atom.range.upperBound + open + 1),
@@ -309,9 +319,11 @@ enum MathNotationGuard {
         options: [.caseInsensitive]
     )
     /// Any other power phrase after a rate, "per second to the power of
-    /// two" or "per second (squared)", is one the table cannot write.
+    /// two", "to the fourth" or "per second (squared)", is one the table
+    /// cannot write; "to the east" is a direction, not a power.
     private static let otherPowerAfter = try! NSRegularExpression(
-        pattern: #"^[\s(\[,–—-]*(?:squared|cubed|to\s+the\b|raised\s+to\b|power\s+of\b)"#, options: [.caseInsensitive]
+        pattern: #"^[\s(\[,–—-]*(?:squared|cubed|raised\s+to\b|power\s+of\b|to\s+the\s+(?:(?:power|negative|minus|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|\p{L}+ieth|nth|n|x)\b|\d))"#,
+        options: [.caseInsensitive]
     )
 
     private struct UnitRate {

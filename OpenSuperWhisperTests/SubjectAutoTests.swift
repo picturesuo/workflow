@@ -1099,6 +1099,16 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertFalse(MathNotationGuard.isGrounded("x = 2^(3 ÷ 4)", source: "x = 2^(3 + 4)"))
     }
 
+    /// Review finding: bars and brackets group an operand as parentheses do,
+    /// and a path slash is still no division.
+    func testADivisionBesideBarsOrBracketsNeedsItsOwnOperands() {
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 3 / |4|", source: "x equals three plus the absolute value of four"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 3 / [4 + 2]", source: "x = 3 + [4 + 2]"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = [3 / 4]", source: "x = [3 + 4]"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("x = 3 / | 4 |", source: "x = 3 / |4|"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("Open ~/Documents and /usr/bin", source: "Open ~/Documents and /usr/bin"))
+    }
+
     /// Review finding: a leading decimal point is part of the number.
     func testALeadingDecimalPointIsKept() {
         XCTAssertFalse(MathNotationGuard.isGrounded("x = 12 / 5", source: "x = 12 / .5"))
@@ -1120,6 +1130,16 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertTrue(MathNotationGuard.isGrounded(
             "The speed is 3 m/s; power is 10 watts", source: "The speed is 3 meters per second; power is 10 watts"
         ))
+    }
+
+    /// Review finding: "to the" before a direction is no power, while "to
+    /// the fourth" still is.
+    func testARateBeforeADirectionKeepsItsAbbreviation() {
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "A car moves at 20 m/s to the east.", source: "A car moves at twenty meters per second to the east."
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded("The rate is 3 m/s", source: "The rate is three meters per second to the fourth"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("The rate is 3 m/s", source: "The rate is three meters per second to the 4th"))
     }
 
     /// Review finding: Everyday keeps a slash the speaker's words already had.

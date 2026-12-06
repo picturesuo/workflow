@@ -1146,6 +1146,33 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertFalse(MathNotationGuard.isGrounded("The speed is 3 meters/hour", source: "The speed is three meters per second"))
     }
 
+    /// Review finding: a faithful division keeps its spoken power, function,
+    /// spoken grouping, units, dotted names and symbol operands, while an
+    /// unspoken grouping or power is still refused.
+    func testAFaithfulDivisionKeepsWhatWasSaid() {
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = 1 / x²", source: "y equals one over x squared"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = 1 / x", source: "y equals one over x squared"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = x²/4", source: "y equals x squared over four"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("h = f(x) / g(x)", source: "h equals f of x over g of x"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = (x + 1) / 2", source: "y equals the quantity x plus one over two"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = (x + 1) / 2", source: "y equals x plus one, all over two"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = (x + 1) / 2", source: "y equals x plus one over two"))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "The specific heat is in J/(g·°C)", source: "The specific heat is in joules per gram degree Celsius"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "The specific heat is in J/(g·kg)", source: "The specific heat is in joules per gram"
+        ))
+        XCTAssertTrue(MathNotationGuard.isGrounded("Open src/utils/index.ts", source: "Open src slash utils slash index dot ts"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("Go to github.com/picturesuo", source: "Go to github dot com slash picturesuo"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("It turns at 90°/s", source: "It turns at ninety degrees per second"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("It grows 5%/year", source: "It grows five percent per year"))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "Visit https://github.com", source: "Visit https colon slash slash github dot com"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded("Visit https://github.com", source: "Visit https colon github dot com"))
+    }
+
     /// Review finding: a slash beside a symbol the reader cannot read is
     /// still a division, while a path's slash is not.
     func testADivisionBesideAnUnreadableOperandNeedsASpokenDivision() {

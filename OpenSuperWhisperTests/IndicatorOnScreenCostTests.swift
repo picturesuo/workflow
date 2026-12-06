@@ -18,9 +18,14 @@ import XCTest
 /// so both runs can match.
 ///
 /// A small backdrop window, half white page and half dark page, sits behind
-/// the capsule. The listening sample counts only when the panel is ordered
-/// in, unoccluded, fully opaque and settled, and both window server readings
-/// parse; otherwise the test fails and writes no `cost.json`. After it, the
+/// the capsule. The listening sample counts only when, at every check during
+/// it, the panel is in, settled and fully opaque, the whole capsule lies on
+/// the backdrop with no other window above it, and Reduce Transparency and
+/// Increase Contrast are off (the comparison is of the default capsule on
+/// each revision); and when both window server readings parse, come from the
+/// same process and do not go backwards. Otherwise the test fails and writes
+/// no `cost.json`. The output folder must be new or empty, so a result can
+/// only come from this run. After the listening sample, the
 /// capsule shows and hides WF_CAPSULE_SPRING_CYCLES times while the probe
 /// samples its layer's presentation opacity, then moves between the halves
 /// and through its states by setting the panel's origin (a scripted move,
@@ -57,6 +62,11 @@ final class IndicatorOnScreenCostTests: XCTestCase {
                                      "Name the measured revision in WF_CAPSULE_REVISION")
         let out = URL(fileURLWithPath: outPath, isDirectory: true)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        guard try FileManager.default.contentsOfDirectory(atPath: out.path).isEmpty else {
+            throw ProbeError("\(out.path) is not empty; give each run a new output folder")
+        }
+        let poseMarker = out.appendingPathComponent("pose.json")
+        defer { try? FileManager.default.removeItem(at: poseMarker) }
         let measureSeconds = Double(environment["WF_CAPSULE_MEASURE_SECONDS"] ?? "") ?? 30
         let poseSeconds = Double(environment["WF_CAPSULE_POSE_SECONDS"] ?? "") ?? 0
         let springCycles = Int(environment["WF_CAPSULE_SPRING_CYCLES"] ?? "") ?? 0
@@ -111,7 +121,7 @@ final class IndicatorOnScreenCostTests: XCTestCase {
         }
 
         // Idle: nothing of ours on screen.
-        let idle = try measure(seconds: min(measureSeconds, 15))
+        let idle = try measure(seconds: min(measureSeconds, 15)) {}
 
         // Listening on screen, as in a dictation.
         var session = try startSession()
@@ -120,10 +130,9 @@ final class IndicatorOnScreenCostTests: XCTestCase {
         placeCapsule(overLeftHalf: true)
         feed.start(.speech)
         spin(1.5)
-        try assertSettledOnScreen(panel)
+        try assertUnobstructed(panel, on: backdrop)
         let layerClasses = Self.layerClassNames(in: try XCTUnwrap(panel.contentView?.layer))
-        let listening = try measure(seconds: measureSeconds)
-        try assertSettledOnScreen(panel)
+        let listening = try measure(seconds: measureSeconds) { try assertUnobstructed(panel, on: backdrop) }
 
         // Show and hide, sampling the spring as the window server draws it.
         var springs: [[String: Any]] = []
@@ -139,7 +148,7 @@ final class IndicatorOnScreenCostTests: XCTestCase {
             springs.append(["cycle": cycle, "hide": hide, "appear": appear])
             spin(0.4)
         }
-        if springCycles > 0 { try assertSettledOnScreen(panel) }
+        if springCycles > 0 { try assertUnobstructed(panel, on: backdrop) }
 
         // Poses for photographs.
         var poses: [String] = []
@@ -159,7 +168,7 @@ final class IndicatorOnScreenCostTests: XCTestCase {
                 }
             }
         }
-        try? FileManager.default.removeItem(at: out.appendingPathComponent("pose.json"))
+        try? FileManager.default.removeItem(at: poseMarker)
         feed.stop()
 
         let result: [String: Any] = [
@@ -180,26 +189,46 @@ final class IndicatorOnScreenCostTests: XCTestCase {
             "poses": poses,
         ]
         let data = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
-        try data.write(to: out.appendingPathComponent("cost.json"))
+        try data.write(to: out.appendingPathComponent("cost.json"), options: .atomic)
     }
 
     // MARK: Helpers
 
     /// CPU over `seconds`, as percent of one core: this process from
-    /// getrusage and the window server from `ps`.
-    private func measure(seconds: TimeInterval) throws -> [String: Double] {
+    /// getrusage and the window server from `ps`, timed on the monotonic
+    /// clock. `check` runs every quarter second and throws to void the
+    /// sample. The raw readings are kept so the rates can be audited.
+    private func measure(seconds: TimeInterval, check: () throws -> Void) throws -> [String: Any] {
         let appStart = processCPUSeconds()
-        let serverStart = try XCTUnwrap(windowServerCPUSeconds(), "No window server reading")
-        let start = Date()
-        spin(seconds)
-        let elapsed = Date().timeIntervalSince(start)
-        let serverEnd = try XCTUnwrap(windowServerCPUSeconds(), "No window server reading")
-        let app = (processCPUSeconds() - appStart) / elapsed * 100
-        return ["seconds": elapsed, "appPercent": app, "windowServerPercent": (serverEnd - serverStart) / elapsed * 100]
+        let serverStart = try XCTUnwrap(windowServerReading(), "No window server reading")
+        let start = ProcessInfo.processInfo.systemUptime
+        while ProcessInfo.processInfo.systemUptime - start < seconds {
+            spin(0.25)
+            try check()
+        }
+        let serverEnd = try XCTUnwrap(windowServerReading(), "No window server reading")
+        let appEnd = processCPUSeconds()
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        guard serverEnd.pid == serverStart.pid else {
+            throw ProbeError("The window server restarted during the sample: \(serverStart.pid) then \(serverEnd.pid)")
+        }
+        guard serverEnd.cpuSeconds >= serverStart.cpuSeconds else {
+            throw ProbeError("The window server's CPU time went backwards: \(serverStart.cpuSeconds) then \(serverEnd.cpuSeconds)")
+        }
+        return [
+            "seconds": elapsed,
+            "appCPUSeconds": [appStart, appEnd],
+            "appPercent": (appEnd - appStart) / elapsed * 100,
+            "windowServerPID": Int(serverStart.pid),
+            "windowServerCPUSeconds": [serverStart.cpuSeconds, serverEnd.cpuSeconds],
+            "windowServerPercent": (serverEnd.cpuSeconds - serverStart.cpuSeconds) / elapsed * 100,
+        ]
     }
 
-    /// The panel is in, nothing covers it, and the appear spring has ended.
-    private func assertSettledOnScreen(_ panel: NSWindow) throws {
+    /// The panel is in, settled and fully opaque; the whole capsule lies on
+    /// the backdrop and on screen; no other window is above it; and neither
+    /// accessibility setting that swaps the capsule's surface is on.
+    private func assertUnobstructed(_ panel: NSWindow, on backdrop: NSWindow) throws {
         guard panel.isVisible, panel.occlusionState.contains(.visible), panel.alphaValue == 1 else {
             throw ProbeError("The capsule is not visible on screen: occlusion \(panel.occlusionState.rawValue)")
         }
@@ -207,6 +236,27 @@ final class IndicatorOnScreenCostTests: XCTestCase {
         let opacity = layer.presentation()?.opacity ?? layer.opacity
         guard opacity > 0.99, layer.animationKeys()?.isEmpty ?? true else {
             throw ProbeError("The capsule is not settled: opacity \(opacity), animations \(layer.animationKeys() ?? [])")
+        }
+        let workspace = NSWorkspace.shared
+        guard !workspace.accessibilityDisplayShouldReduceTransparency, !workspace.accessibilityDisplayShouldIncreaseContrast else {
+            throw ProbeError("Reduce Transparency or Increase Contrast is on; the probe measures the default capsule")
+        }
+        let card = panel.frame.insetBy(dx: IndicatorWindow.panelPadding, dy: IndicatorWindow.panelPadding)
+        let screen = try XCTUnwrap(panel.screen)
+        guard backdrop.isVisible, backdrop.frame.contains(card), screen.frame.contains(card) else {
+            throw ProbeError("The capsule \(card) is not wholly on the backdrop \(backdrop.frame) and screen")
+        }
+        // Window bounds use a top-left origin on the primary screen.
+        let top = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
+        let cardTopLeft = CGRect(x: card.minX, y: top - card.maxY, width: card.width, height: card.height)
+        let above = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow, .excludeDesktopElements],
+                                               CGWindowID(panel.windowNumber)) as? [[String: Any]] ?? []
+        for info in above {
+            guard (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let boundsInfo = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsInfo),
+                  bounds.intersects(cardTopLeft) else { continue }
+            throw ProbeError("A window of process \(info[kCGWindowOwnerPID as String] ?? "?") covers the capsule at \(bounds)")
         }
     }
 
@@ -243,22 +293,23 @@ final class IndicatorOnScreenCostTests: XCTestCase {
         return seconds(usage.ru_utime) + seconds(usage.ru_stime)
     }
 
-    /// The window server's accumulated CPU, from `ps -o time=` (m:ss.cc or
-    /// h:mm:ss.cc).
-    private func windowServerCPUSeconds() -> Double? {
+    /// The window server's process and accumulated CPU, from
+    /// `ps -o pid=,comm=,time=` (time as m:ss.cc or h:mm:ss.cc).
+    private func windowServerReading() -> (pid: pid_t, cpuSeconds: Double)? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/ps")
-        process.arguments = ["-ax", "-o", "comm=,time="]
+        process.arguments = ["-ax", "-o", "pid=,comm=,time="]
         let pipe = Pipe()
         process.standardOutput = pipe
         guard (try? process.run()) != nil else { return nil }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         let line = String(decoding: data, as: UTF8.self).split(separator: "\n").first { $0.contains("/WindowServer ") }
-        guard let line, let field = line.split(separator: " ").last else { return nil }
-        let parts = field.split(separator: ":", omittingEmptySubsequences: false).map { Double($0) }
+        guard let fields = line?.split(separator: " "), fields.count >= 3,
+              let pid = pid_t(fields[0]), let time = fields.last else { return nil }
+        let parts = time.split(separator: ":", omittingEmptySubsequences: false).map { Double($0) }
         guard (2...3).contains(parts.count), !parts.contains(nil) else { return nil }
-        return parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
+        return (pid, parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 })
     }
 
     private func loadAverage() -> Double {

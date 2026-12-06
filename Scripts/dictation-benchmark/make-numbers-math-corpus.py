@@ -27,9 +27,10 @@ for row in rows:
     # The id becomes the file name, so it must not reach outside the folder.
     if not re.fullmatch(r"[A-Za-z0-9_-]+", row["id"]):
         sys.exit(f"sentence id {row['id']!r} must use only letters, digits, - and _")
-    if row["id"] in seen:
-        sys.exit(f"sentence id {row['id']} appears twice")
-    seen.add(row["id"])
+    # macOS volumes ignore case by default, so "M1" and "m1" are one file.
+    if row["id"].lower() in seen:
+        sys.exit(f"sentence id {row['id']} appears twice, ignoring case")
+    seen.add(row["id"].lower())
 os.makedirs(out, exist_ok=True)
 if os.listdir(out):
     sys.exit(f"{out} is not empty")

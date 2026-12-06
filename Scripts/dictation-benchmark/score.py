@@ -52,7 +52,7 @@ SYMBOLS = [("\u2212", " minus "), ("+", " plus "), ("=", " equals "), ("\u00d7",
 # written: "multiply" and "times" are one operation, "<" reads as "less than".
 OPERATORS = {"plus": "plus", "minus": "minus", "times": "times", "multiply": "times", "multiplied": "times",
              "over": "over", "divided": "divided", "divide": "divided", "equals": "equals", "squared": "squared",
-             "cubed": "cubed", "root": "root", "factorial": "factorial", "pi": "pi", "greater": "greater", "less": "less"}
+             "cubed": "cubed", "root": "root", "factorial": "factorial", "pi": "pi"}
 BOUNDARY = "|"
 # After these a minus is subtraction; anywhere else it is a sign ("x equals
 # minus 3", "negative 3"), so the number score keeps -3 apart from 3.
@@ -85,7 +85,8 @@ def _single_digit(token):
 
 
 def _join_numbers(tokens):
-    """Spoken decimals, signs, coordinates and digit strings."""
+    """Spoken decimals, coordinates and digit strings, then signs, so a sign
+    binds to the whole assembled number."""
     out, i = [], 0
     while i < len(tokens):
         t = tokens[i]
@@ -100,15 +101,10 @@ def _join_numbers(tokens):
                 frac += tokens[i]; i += 1
             out.append(f"{whole}.{frac}")
             continue
-        if t == "comma" and out and is_number(out[-1]) and is_number(nxt):
+        if t == "comma" and out and is_number(out[-1]) and (is_number(nxt) or nxt in ("negative", "minus")):
             # "one comma two" is the written pair "1, 2".
             out.append(BOUNDARY); i += 1
             continue
-        if t in ("negative", "minus") and is_number(nxt) and not nxt.startswith("-"):
-            before = next((w for w in reversed(out) if w != BOUNDARY), "")
-            if t == "negative" or not (is_number(before) or len(before) == 1 or before in OPERANDS):
-                out.append("-" + nxt); i += 2
-                continue
         if _single_digit(t):
             # Three or more digits said one at a time ("four four one", "two oh
             # four") are one number; two stay apart, since "one two" is as often
@@ -127,22 +123,35 @@ def _join_numbers(tokens):
                 continue
         out.append(t)
         i += 1
-    return out
+    signed, i = [], 0
+    while i < len(out):
+        t, nxt = out[i], out[i + 1] if i + 1 < len(out) else ""
+        before = signed[-1] if signed else ""
+        # A boundary before the sign ("(-2, -3)") makes it a sign, not subtraction.
+        if t in ("negative", "minus") and is_number(nxt) and not nxt.startswith("-") and (
+                t == "negative" or not (is_number(before) or len(before) == 1 or before in OPERANDS)):
+            signed.append("-" + nxt); i += 2
+        else:
+            signed.append(t); i += 1
+    return signed
 
 
 def normalize(text):
-    t = text.lower()
+    # "5! is 120" is a factorial; "We need 3!" ends a sentence. Decided before
+    # lowercasing, so a capital after "!" still marks a new sentence.
+    t = re.sub(r"(\d)!(?=\s*[a-z0-9=+*/\u00d7\u2212(-])", r"\1 factorial ", text)
+    t = t.lower()
     t = t.replace("\u2019", "'")
     for symbol, words in SYMBOLS:
         t = t.replace(symbol, words)
     t = re.sub(r"\^\s?2\b", " squared ", t)
     t = re.sub(r"\^\s?3\b", " cubed ", t)
     t = re.sub(r"\^\s?(\d+)", r" to the \1 ", t)
-    t = re.sub(r"(\d)!", r"\1 factorial ", t)
     t = re.sub(r"\$\s?([\d,\.]+)", r"\1 dollars", t)
     t = t.replace("%", " percent")
-    # Only thousands groups lose their comma, so "(1,2)" stays two numbers.
-    t = re.sub(r"(\d),(?=\d{3}(?!\d))", r"\1", t)
+    # Only a whole number's thousands groups lose their commas, so "(1,2)",
+    # "(1,234)" and "(2.5,800)" keep their parts apart.
+    t = re.sub(r"(?<![\d.,(])\d{1,3}(?:,\d{3})+(?![\d,])", lambda m: m.group().replace(",", ""), t)
     t = re.sub(r"(\d+)(st|nd|rd|th)\b", r"\1", t)
     t = re.sub(r"(\d)\s*([ap])\.?\s?m\b\.?", r"\1 \2m ", t)
     t = re.sub(r"\b([ap])\.\s?m\.", r"\1m", t)
@@ -157,10 +166,13 @@ def normalize(text):
     # "y-intercept", and a dash in prose is punctuation.
     t = re.sub(r"(?<=[\d)])\s*-\s*(?=\d|[a-z]\b|\()", " minus ", t)
     t = re.sub(r"\b([a-z])\s*-\s*(?=\d|[a-z]\b)", r"\1 minus ", t)
-    t = re.sub(r"(?:^|(?<=[\s(=]))-(?=\d)", "minus ", t)
+    t = re.sub(r"\b(squared|cubed|pi)\s*-\s*(?=\d|[a-z]\b)", r"\1 minus ", t)
+    t = re.sub(r"(?:^|(?<=[\s(=,]))-(?=\d)", "negative ", t)
     t = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", t)
     # Written decimals stay one token; every other mark is a boundary.
     t = re.sub(r"(?<=\d)\.(?=\d)", "\0", t)
+    # Parentheses only group, so "(x + 1) - 3" stays a subtraction.
+    t = re.sub(r"[()]", " ", t)
     t = re.sub(r"[^a-z0-9'\0 ]+", f" {BOUNDARY} ", t)
     t = t.replace("\0", ".").replace("'", "")
     toks = _join_numbers(words_to_digits(_read_tokens(t.split())))
@@ -192,25 +204,39 @@ def wilson(k, n, z=1.96):
     return (max(0, c - h), min(1, c + h))
 
 def _matched(ref, hyp):
-    """Multiset match: how many of ref's items hyp has, and hyp's extras."""
-    r, h = collections.Counter(ref), collections.Counter(hyp)
-    ok = sum((r & h).values())
-    return ok, sum(h.values()) - ok
+    """In-order match: the longest run of ref's items hyp keeps in the same
+    order, and hyp's items beyond those. Swapped endpoints keep one of two.
+    Not align(): its edit distance scores a swap as two substitutions, with
+    no item matched."""
+    best = [0] * (len(hyp) + 1)
+    for r in ref:
+        diagonal = 0
+        for j, h in enumerate(hyp, 1):
+            diagonal, best[j] = best[j], diagonal + 1 if r == h else max(best[j], best[j - 1])
+    ok = best[-1]
+    return ok, len(hyp) - ok
 
 
 def quantities(tokens):
     """The numbers and the operations in normalized tokens. A signed number
-    also counts a minus, and "to the N" counts a power."""
+    also counts a minus; "greater than" and "less than" count as comparisons,
+    and "to the N" and "N choose K" count only after a number or a variable."""
     numbers, operations = [], []
     for i, w in enumerate(tokens):
+        prev, nxt = tokens[i - 1] if i else "", tokens[i + 1] if i + 1 < len(tokens) else ""
         if is_number(w):
             numbers.append(w)
             if w.startswith("-"):
                 operations.append("minus")
         elif w in OPERATORS:
             operations.append(OPERATORS[w])
-        elif w == "to" and tokens[i + 1:i + 2] == ["the"] and i + 2 < len(tokens) and is_number(tokens[i + 2]):
+        elif w in ("greater", "less") and nxt == "than":
+            operations.append(w)
+        elif w == "to" and nxt == "the" and i + 2 < len(tokens) and is_number(tokens[i + 2]) and (
+                is_number(prev) or len(prev) == 1):
             operations.append("power")
+        elif w == "choose" and (is_number(prev) or len(prev) == 1) and (is_number(nxt) or len(nxt) == 1):
+            operations.append("choose")
     return numbers, operations
 
 
@@ -221,9 +247,9 @@ def score(pairs):
     the edge_utts references that have words. wer is None when no reference
     has words, and wer95 is None then and when errors outnumber words.
 
-    The number and operator score is per utterance and ignores order: numbers
+    The number and operator score is per utterance and in order: numbers
     counts the reference's numbers, numbers_ok how many of them the hypothesis
-    has, numbers_extra the hypothesis's numbers beyond those; operators the
+    has in the same order, numbers_extra the hypothesis's numbers beyond those; operators the
     same for OPERATORS words."""
     tot = collections.Counter(); first = last = n = edges = empty = empty_words = 0
     for ref, hyp in pairs:

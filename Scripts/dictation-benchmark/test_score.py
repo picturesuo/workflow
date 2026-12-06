@@ -152,7 +152,7 @@ class NumberReadingTests(unittest.TestCase):
             "m03": ("Solve for y when 4y \u2212 7 = twenty-one.", 3, 2),
             "m04": ("The slope between the points (1, 2) and (5,10) is 2.", 5, 0),
             "m08": ("If the probability of heads is 1/2, the chance of 3 heads in a row is 1/8.", 5, 2),
-            "m17": ("5! is 120, and 10 choose 2 is 45.", 5, 1),
+            "m17": ("5! is 120, and 10 choose 2 is 45.", 5, 2),
             "m18": ("The wavelength is 300 nanometers, so the frequency is about 1 \u00d7 10^15 hertz.", 4, 2),
             "m22": ("The sample variance is 2.5 and the standard deviation is about 1.58.", 2, 0),
             "e01": ("Can we move dinner to 7:30 on Friday? I already booked a table for 4.", 3, 0),
@@ -191,6 +191,18 @@ class NumberReadingTests(unittest.TestCase):
         self.assertEqual((s["S"], s["D"], s["I"]), (1, 0, 0))
         self.assertEqual((s["numbers"], s["numbers_ok"], s["numbers_extra"]), (2, 1, 1))
 
+    def test_swapped_endpoints_are_errors(self):
+        # Captain's choice on the review: match numbers and operations in
+        # order. m16 with its two readings swapped keeps one of 7.4, 6.8.
+        s = score([("The pH of the solution dropped from seven point four to six point eight after adding the acid.",
+                    "The pH of the solution dropped from 6.8 to 7.4 after adding the acid.")])
+        self.assertEqual((s["numbers"], s["numbers_ok"], s["numbers_extra"]), (2, 1, 1))
+
+    def test_swapped_operations_are_errors(self):
+        # m01's "plus three x minus ten" with plus and minus swapped.
+        s = score([("x squared plus three x minus ten equals zero", "x\u00b2 \u2212 3x + 10 = 0")])
+        self.assertEqual((s["operators"], s["operators_ok"], s["operators_extra"]), (4, 3, 1))
+
     def test_a_split_decimal_is_two_numbers(self):
         # m22's 1.58 recognized as "1.5 8": one wrong number and one extra.
         s = score([("about one point five eight", "about 1.5 8")])
@@ -202,6 +214,41 @@ class NumberReadingTests(unittest.TestCase):
         s = score([("The matrix has determinant negative seven.", "The matrix has determinant 7.")])
         self.assertEqual((s["numbers"], s["numbers_ok"], s["numbers_extra"]), (1, 0, 1))
         self.assertEqual((s["operators"], s["operators_ok"]), (1, 0))
+
+    def test_a_sign_binds_to_the_whole_spoken_number(self):
+        # Written -2.5, -0.5 and -441 each read as one signed number, as said.
+        for spoken, written in (("negative two point five", "-2.5"), ("negative point five", "-0.5"),
+                                ("negative four four one", "-441")):
+            with self.subTest(spoken=spoken):
+                s = score([(spoken, written)])
+                self.assertEqual((s["S"], s["D"], s["I"], s["numbers"], s["numbers_ok"]), (0, 0, 0, 1, 1))
+
+    def test_signed_coordinates_keep_both_signs(self):
+        # A point with two negative parts, spoken and in two written spacings.
+        spoken = "the point negative two comma negative three"
+        for written in ("the point (-2,-3)", "the point (-2, -3)"):
+            with self.subTest(written=written):
+                s = score([(spoken, written)])
+                self.assertEqual((s["S"], s["D"], s["I"]), (0, 0, 0))
+                self.assertEqual((s["numbers"], s["numbers_ok"], s["numbers_extra"]), (2, 2, 0))
+
+    def test_commas_inside_a_point_are_separators(self):
+        # Grouping commas belong to whole numbers outside a point: 12,500 is
+        # one number, (1,234) and (2.5,800) are two each.
+        self.assertEqual(quantities(normalize("12,500 people at (1,234) and (2.5,800)"))[0],
+                         ["12500", "1", "234", "2.5", "800"])
+
+    def test_prose_words_are_not_operations(self):
+        # Ordinary sentences with "less", "to the first" and an exclamation.
+        for prose in ("There is less noise here.", "Walk to the first stop.", "We need 3!"):
+            with self.subTest(prose=prose):
+                self.assertEqual(quantities(normalize(prose))[1], [])
+
+    def test_a_dropped_choose_costs_an_operation(self):
+        # m17's "ten choose two" written without the choose.
+        s = score([("Five factorial is one hundred twenty, and ten choose two is forty five.",
+                    "5! is 120, and 10 2 is 45.")])
+        self.assertEqual((s["operators"], s["operators_ok"], s["operators_extra"]), (2, 1, 0))
 
     def test_digits_written_with_commas_stay_apart(self):
         # m19's vector "three comma four" written with three parts; joined

@@ -91,7 +91,7 @@ enum MathNotationGuard {
     )
 
     private static let spokenDivisionPattern = try! NSRegularExpression(
-        pattern: #"([\p{L}\p{N}.)]+)[\s,]+(?:over|divided\s+by)\s+([\p{L}\p{N}(][\p{L}\p{N}.]*)"#,
+        pattern: #"([\p{L}\p{N}.)]+)[\s,]+(?:over|divided\s+by|slash)\s+(?:(?:negative|minus)\s+)?([\p{L}\p{N}(][\p{L}\p{N}.]*)"#,
         options: [.caseInsensitive]
     )
 
@@ -103,17 +103,19 @@ enum MathNotationGuard {
     /// A written "/" or "÷" with the operands on either side of it.
     private struct WrittenDivision {
         let pair: Division
-        /// Checked elsewhere or not arithmetic: a compact "3/5" keeps the
-        /// exact date and fraction token checks, and a slash between two
-        /// words, such as "yes / no" or "and/or", is punctuation.
+        /// Checked elsewhere or not arithmetic: a compact "3/5" written in
+        /// digits keeps the exact date and fraction token checks, and a
+        /// common prose slash such as "yes / no" or "and/or" is punctuation.
         let isExempt: Bool
     }
 
     /// Every division the reply writes must be one the speaker said or wrote
     /// with the same two operands: "three over four" grounds "3 / 4", never
-    /// "6 / 7", "x/y" or a sign whose operands cannot be read.
+    /// "6 / 7", "x/y" or a sign whose operands cannot be read. A sign before
+    /// an operand, as in "3 / −4", belongs to the minus check, not the pair.
     private static func divisionsAreSpoken(_ cleaned: String, source: String) -> Bool {
-        var allowed = spokenDivisions(in: source) + writtenDivisions(in: source).map(\.pair)
+        var allowed = spokenDivisions(in: source) + spokenUnitRates(in: source)
+            + writtenDivisions(in: source).map(\.pair)
         for division in writtenDivisions(in: cleaned) where !division.isExempt {
             guard let index = allowed.firstIndex(of: division.pair) else { return false }
             allowed.remove(at: index)
@@ -141,24 +143,24 @@ enum MathNotationGuard {
             var leftStart = lower
             while leftStart > 0, isOperandCharacter(characters[leftStart - 1]) { leftStart -= 1 }
             var upper = index + 1
-            while upper < characters.count, " \t(√".contains(characters[upper]) {
+            while upper < characters.count, " \t(√−-+".contains(characters[upper]) {
                 spaced = true
                 upper += 1
             }
             var rightEnd = upper
             while rightEnd < characters.count, isOperandCharacter(characters[rightEnd]) { rightEnd += 1 }
-            let left = operandValue(String(characters[leftStart..<lower]))
-            let right = operandValue(String(characters[upper..<rightEnd]))
+            let rawLeft = String(characters[leftStart..<lower])
+            let rawRight = String(characters[upper..<rightEnd])
+            let left = operandValue(rawLeft)
+            let right = operandValue(rawRight)
             if left.isEmpty || right.isEmpty {
                 // A leading "/usr" or a trailing slash is no division; a bare
                 // "÷" still is, and can match nothing the speaker said.
                 if sign == "÷" { found.append(WrittenDivision(pair: Division(left: "", right: "÷"), isExempt: false)) }
                 continue
             }
-            let isProse = [left, right].allSatisfy { word in
-                word.count >= 2 && word.allSatisfy(\.isLetter) && !SpokenNumberParser.isCardinalWord(word)
-            }
-            let isCompactNumber = !spaced && [left, right].allSatisfy { $0.allSatisfy { $0.isNumber || $0 == "." } }
+            let isProse = CleanupGuard.proseSlashWords.contains("\(left)/\(right)")
+            let isCompactNumber = !spaced && [rawLeft, rawRight].allSatisfy { $0.allSatisfy { $0.isNumber || $0 == "." } }
             found.append(WrittenDivision(
                 pair: Division(left: left, right: right),
                 isExempt: sign == "/" && (isProse || isCompactNumber)
@@ -179,8 +181,33 @@ enum MathNotationGuard {
         return token.lowercased()
     }
 
-    /// Spoken divisions whose both sides are operands, each written as its
-    /// value: "twenty five over four point five" is 25 and 4.5.
+    /// Unit abbreviations a rate the speaker said may be written with:
+    /// "meters per second" grounds "m/s", never "x/y".
+    private static let unitAbbreviations: [String: [String]] = [
+        "meter": ["m"], "meters": ["m"], "metre": ["m"], "metres": ["m"],
+        "kilometer": ["km"], "kilometers": ["km"], "centimeter": ["cm"], "centimeters": ["cm"],
+        "second": ["s", "sec"], "seconds": ["s", "sec"], "minute": ["min"], "minutes": ["min"],
+        "hour": ["h", "hr"], "hours": ["h", "hr"], "mile": ["mi"], "miles": ["mi"],
+        "foot": ["ft"], "feet": ["ft"], "gram": ["g"], "grams": ["g"], "kilogram": ["kg"], "kilograms": ["kg"],
+        "mole": ["mol"], "moles": ["mol"], "liter": ["l"], "liters": ["l"], "litre": ["l"], "litres": ["l"],
+        "milliliter": ["ml"], "milliliters": ["ml"],
+    ]
+    private static let spokenRatePattern = try! NSRegularExpression(
+        pattern: #"\b(\p{L}+)\s+per\s+(\p{L}+)\b"#, options: [.caseInsensitive]
+    )
+
+    private static func spokenUnitRates(in text: String) -> [Division] {
+        spokenRatePattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).flatMap { match -> [Division] in
+            guard let left = Range(match.range(at: 1), in: text), let right = Range(match.range(at: 2), in: text),
+                  let tops = unitAbbreviations[text[left].lowercased()],
+                  let bottoms = unitAbbreviations[text[right].lowercased()] else { return [] }
+            return tops.flatMap { top in bottoms.map { Division(left: top, right: $0) } }
+        }
+    }
+
+    /// Spoken divisions, each side written as its value: "twenty five over
+    /// four point five" is 25 and 4.5. Their operands need no other test,
+    /// since a written division must match one pair exactly.
     private static func spokenDivisions(in text: String) -> [Division] {
         let numbers = SpokenNumberParser.occurrences(in: text)
         func value(_ range: Range<String.Index>) -> String {
@@ -194,9 +221,7 @@ enum MathNotationGuard {
               let match = spokenDivisionPattern.firstMatch(in: text, range: NSRange(location: start, length: length - start)),
               let left = Range(match.range(at: 1), in: text),
               let right = Range(match.range(at: 2), in: text) {
-            if isOperand(String(text[left])) && isOperand(String(text[right])) {
-                found.append(Division(left: value(left), right: value(right)))
-            }
+            found.append(Division(left: value(left), right: value(right)))
             start = match.range(at: 2).location
         }
         return found

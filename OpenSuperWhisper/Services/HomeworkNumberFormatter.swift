@@ -152,7 +152,7 @@ enum HomeworkNumberFormatter {
     /// "four, seven, two, one": a digit read out beside another digit word,
     /// even across a comma, is part of a code, not a quantity. Inside
     /// parentheses, "(two, one, three)", every entry is a point's coordinate,
-    /// unless a code word names the parentheses: "code (four, seven, two, one)".
+    /// unless a code word comes just before: "the code is (four, seven, two, one)".
     private static func listContext(of range: Range<String.Index>, in text: String) -> ListContext {
         let (previous, next) = neighbors(of: range, in: text, skippingCommas: true)
         guard SpokenNumberParser.digit(forWord: previous) != nil || SpokenNumberParser.digit(forWord: next) != nil
@@ -160,8 +160,10 @@ enum HomeworkNumberFormatter {
         let before = text[..<range.lowerBound]
         guard before.filter({ $0 == "(" }).count > before.filter({ $0 == ")" }).count,
               let open = before.lastIndex(of: "(") else { return .code }
-        let leader = text[..<open].reversed().drop(while: \.isWhitespace).prefix(while: \.isLetter)
-        return codeWords.contains(String(leader.reversed()).lowercased()) ? .code : .coordinates
+        // "code (…)", "the code is (…)", "PIN: (…)": a code word among the
+        // few words before the parenthesis names the list.
+        let leaders = text[..<open].split { !$0.isLetter }.suffix(3).map { $0.lowercased() }
+        return leaders.contains(where: codeWords.contains) ? .code : .coordinates
     }
 
     /// Words before "one" that make it a pronoun: "the one", "each one".

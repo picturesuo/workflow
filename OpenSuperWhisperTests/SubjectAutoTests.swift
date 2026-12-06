@@ -321,6 +321,8 @@ final class MathDigitsTests: XCTestCase {
                        "Plot the point (2, 1, 3).")
         XCTAssertEqual(HomeworkNumberFormatter.format("Then use code (four, seven, two, one).", everyQuantity: true),
                        "Then use code (four, seven, two, one).")
+        XCTAssertEqual(HomeworkNumberFormatter.format("The code is (four, seven, two, one).", everyQuantity: true),
+                       "The code is (four, seven, two, one).")
         XCTAssertEqual(
             HomeworkNumberFormatter.format("The two students solved the equation. One, however, got x squared equals four.", everyQuantity: true),
             "The 2 students solved the equation. One, however, got x squared equals 4."
@@ -1002,6 +1004,21 @@ final class SubjectNotationTransportTests: XCTestCase {
         let (decimal, _) = await finalize("x equals three over four point five", reply: "x = 3 / 4.5")
         XCTAssertEqual(decimal.source, .ollama)
         XCTAssertEqual(decimal.text, "x = 3 / 4.5")
+        let (signed, _) = await finalize("x equals three plus negative four", reply: "x = 3 / −4")
+        XCTAssertEqual(signed.source, .rawFallback)
+        let (named, _) = await finalize("the ratio is width plus height", reply: "the ratio is width / height")
+        XCTAssertEqual(named.source, .rawFallback)
+        let (words, _) = await finalize("x equals three plus four", reply: "x = three/four")
+        XCTAssertEqual(words.source, .rawFallback)
+    }
+
+    /// Review finding: a rate the speaker said keeps its standard unit form.
+    func testASpokenUnitRateMayBeAbbreviated() async {
+        let (rate, _) = await finalize("The speed is three meters per second", reply: "The speed is 3 m/s")
+        XCTAssertEqual(rate.source, .ollama)
+        XCTAssertEqual(rate.text, "The speed is 3 m/s")
+        let (variables, _) = await finalize("The speed is x plus y", reply: "The speed is x/y")
+        XCTAssertEqual(variables.source, .rawFallback)
     }
 
     /// Review finding: Everyday keeps a slash the speaker's words already had.

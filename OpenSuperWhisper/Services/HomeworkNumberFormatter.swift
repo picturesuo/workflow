@@ -19,8 +19,9 @@ import Foundation
 /// nine becomes a digit too, since "three x minus two" is a formula, not
 /// prose. Runs of single digits stay words, as codes do; "oh" stays a word,
 /// since it is far more often "Oh," than zero; and "one" becomes 1 only as a
-/// quantity: beside an operator, a comma or a variable, or before a unit or
-/// noun ("one mole"), never as a pronoun ("the one with the larger slope").
+/// quantity: beside an operator or a variable, before a unit or noun ("one
+/// mole"), or as a point's coordinate ("(two, one, three)"), never as a
+/// pronoun ("the one with the larger slope", "One, however, got it").
 enum HomeworkNumberFormatter {
     private typealias Edit = (range: Range<String.Index>, replacement: String)
 
@@ -115,7 +116,12 @@ enum HomeworkNumberFormatter {
     ]
     /// One spoken digit word that stands for an amount.
     private static func isSpokenQuantity(_ words: [String], _ range: Range<String.Index>, in text: String) -> Bool {
-        guard words.count == 1, !isInDigitList(range, in: text) else { return false }
+        guard words.count == 1 else { return false }
+        switch listContext(of: range, in: text) {
+        case .coordinates: return true
+        case .code: return false
+        case .none: break
+        }
         switch words[0].lowercased() {
         case "oh": return false
         case "one":
@@ -136,14 +142,26 @@ enum HomeworkNumberFormatter {
         return (String(before.prefix(while: \.isLetter).reversed()).lowercased(), String(after.prefix(while: \.isLetter)).lowercased())
     }
 
+    private enum ListContext { case coordinates, code, none }
+
+    /// Words that make what follows them a code, even inside parentheses.
+    private static let codeWords: Set<String> = [
+        "code", "pin", "passcode", "password", "number", "extension", "id", "zip", "combination",
+    ]
+
     /// "four, seven, two, one": a digit read out beside another digit word,
     /// even across a comma, is part of a code, not a quantity. Inside
-    /// parentheses, "(two, three)", the same list is a point's coordinates.
-    private static func isInDigitList(_ range: Range<String.Index>, in text: String) -> Bool {
-        let before = text[..<range.lowerBound]
-        if before.filter({ $0 == "(" }).count > before.filter({ $0 == ")" }).count { return false }
+    /// parentheses, "(two, one, three)", every entry is a point's coordinate,
+    /// unless a code word names the parentheses: "code (four, seven, two, one)".
+    private static func listContext(of range: Range<String.Index>, in text: String) -> ListContext {
         let (previous, next) = neighbors(of: range, in: text, skippingCommas: true)
-        return SpokenNumberParser.digit(forWord: previous) != nil || SpokenNumberParser.digit(forWord: next) != nil
+        guard SpokenNumberParser.digit(forWord: previous) != nil || SpokenNumberParser.digit(forWord: next) != nil
+        else { return .none }
+        let before = text[..<range.lowerBound]
+        guard before.filter({ $0 == "(" }).count > before.filter({ $0 == ")" }).count,
+              let open = before.lastIndex(of: "(") else { return .code }
+        let leader = text[..<open].reversed().drop(while: \.isWhitespace).prefix(while: \.isLetter)
+        return codeWords.contains(String(leader.reversed()).lowercased()) ? .code : .coordinates
     }
 
     /// Words before "one" that make it a pronoun: "the one", "each one".
@@ -164,7 +182,8 @@ enum HomeworkNumberFormatter {
     }
 
     /// Only before the number: "x is one" is a value, "one is enough" is not.
-    /// A comma is no operator: "One, however, got it" is a pronoun.
+    /// A comma is not among the symbols, so "One, however, got it" stays a
+    /// pronoun.
     private static let leadingWords: Set<String> = ["is", "and", "negative", "than", "to"]
     private static let operatorSymbols: Set<Character> = ["+", "−", "-", "=", "×", "÷", "/", "^", "(", ")", "<", ">"]
 

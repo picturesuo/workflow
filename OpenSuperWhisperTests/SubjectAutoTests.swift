@@ -317,6 +317,10 @@ final class MathDigitsTests: XCTestCase {
                        "Add 1 mole, then x equals 3.")
         XCTAssertEqual(HomeworkNumberFormatter.format("Plot the point (two, three) and the point (one, four).", everyQuantity: true),
                        "Plot the point (2, 3) and the point (1, 4).")
+        XCTAssertEqual(HomeworkNumberFormatter.format("Plot the point (two, one, three).", everyQuantity: true),
+                       "Plot the point (2, 1, 3).")
+        XCTAssertEqual(HomeworkNumberFormatter.format("Then use code (four, seven, two, one).", everyQuantity: true),
+                       "Then use code (four, seven, two, one).")
         XCTAssertEqual(
             HomeworkNumberFormatter.format("The two students solved the equation. One, however, got x squared equals four.", everyQuantity: true),
             "The 2 students solved the equation. One, however, got x squared equals 4."
@@ -988,6 +992,24 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertEqual(kept.text, "x = 3 + 4 and y = 6 / 7")
         let (grouped, _) = await finalize("x equals three plus four", reply: "x = 3 ÷ ( 4 )")
         XCTAssertEqual(grouped.source, .rawFallback)
+    }
+
+    /// Review finding: every written division is compared with a spoken or
+    /// written pair, compact or spaced, and a decimal operand stays whole.
+    func testEachWrittenDivisionNeedsItsOwnOperands() async {
+        let (compact, _) = await finalize("z squared equals x plus y", reply: "z² = x/y")
+        XCTAssertEqual(compact.source, .rawFallback)
+        let (decimal, _) = await finalize("x equals three over four point five", reply: "x = 3 / 4.5")
+        XCTAssertEqual(decimal.source, .ollama)
+        XCTAssertEqual(decimal.text, "x = 3 / 4.5")
+    }
+
+    /// Review finding: Everyday keeps a slash the speaker's words already had.
+    func testEverydayKeepsAnExistingSlashBetweenLetters() async {
+        CustomCleanupFilterStore.select(.builtIn(.everyday), in: defaults)
+        let (outcome, _) = await finalize("Run an A/B test on the new page.", reply: "Run an A / B test on the new page.")
+        XCTAssertEqual(outcome.source, .ollama)
+        XCTAssertEqual(outcome.text, "Run an A / B test on the new page.")
     }
 
     /// Review finding: the division sign is held to the same rule as the slash.

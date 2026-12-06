@@ -91,61 +91,97 @@ enum MathNotationGuard {
     )
 
     private static let spokenDivisionPattern = try! NSRegularExpression(
-        pattern: #"([\p{L}\p{N}.)]+)[\s,]+(?:over|divided\s+by)\s+([\p{L}\p{N}(]+)"#,
+        pattern: #"([\p{L}\p{N}.)]+)[\s,]+(?:over|divided\s+by)\s+([\p{L}\p{N}(][\p{L}\p{N}.]*)"#,
         options: [.caseInsensitive]
     )
-
-    /// "÷", or a slash with spaces on both sides, with its two operands; an
-    /// unspaced "3/4" or "and/or" is a date, path or prose and keeps the
-    /// exact token checks.
-    private static let writtenDivisionPattern = try! NSRegularExpression(
-        pattern: #"([\p{L}\p{N}.)⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?:[ \t]*÷[ \t]*|[ \t]+/[ \t]+)\(?[ \t]*([\p{L}\p{N}√]+)"#
-    )
-    /// The right word sits in a lookahead so "a / b / c" finds both slashes.
-    private static let spacedSlashPattern = try! NSRegularExpression(pattern: #"(\S+)[ \t]+/[ \t]+(?=(\S+))"#)
 
     private struct Division: Hashable {
         let left: String
         let right: String
     }
 
-    /// Every division sign the reply adds must write a division the speaker
-    /// said with the same two operands: "three over four" grounds "3 / 4",
-    /// never "6 / 7" or a sign whose operands cannot be read.
+    /// A written "/" or "÷" with the operands on either side of it.
+    private struct WrittenDivision {
+        let pair: Division
+        /// Checked elsewhere or not arithmetic: a compact "3/5" keeps the
+        /// exact date and fraction token checks, and a slash between two
+        /// words, such as "yes / no" or "and/or", is punctuation.
+        let isExempt: Bool
+    }
+
+    /// Every division the reply writes must be one the speaker said or wrote
+    /// with the same two operands: "three over four" grounds "3 / 4", never
+    /// "6 / 7", "x/y" or a sign whose operands cannot be read.
     private static func divisionsAreSpoken(_ cleaned: String, source: String) -> Bool {
-        let added = divisionSigns(in: cleaned) - divisionSigns(in: source)
-        guard added > 0 else { return true }
-        var spoken = divisions(spokenDivisionPattern, in: source)
-        for division in divisions(writtenDivisionPattern, in: source) {
-            if let index = spoken.firstIndex(of: division) { spoken.remove(at: index) }
+        var allowed = spokenDivisions(in: source) + writtenDivisions(in: source).map(\.pair)
+        for division in writtenDivisions(in: cleaned) where !division.isExempt {
+            guard let index = allowed.firstIndex(of: division.pair) else { return false }
+            allowed.remove(at: index)
         }
-        var grounded = 0
-        for division in divisions(writtenDivisionPattern, in: cleaned) {
-            guard let index = spoken.firstIndex(of: division) else { continue }
-            spoken.remove(at: index)
-            grounded += 1
-        }
-        return added <= grounded
+        return true
     }
 
-    /// "÷" and spaced slashes, except a slash between two ordinary words
-    /// such as "yes / no".
-    private static func divisionSigns(in text: String) -> Int {
-        let range = NSRange(text.startIndex..., in: text)
-        let prose = spacedSlashPattern.matches(in: text, range: range).filter { match in
-            [1, 2].allSatisfy { group in
-                guard let token = Range(match.range(at: group), in: text) else { return false }
-                let word = text[token].filter(\.isLetter)
-                return word.count >= 2 && word.count == text[token].count - text[token].filter(\.isPunctuation).count
-                    && !SpokenNumberParser.isCardinalWord(String(word))
+    private static let superscripts = CharacterSet(charactersIn: "⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+    private static func isOperandCharacter(_ character: Character) -> Bool {
+        character.isLetter || character.isNumber || character == "."
+            || character.unicodeScalars.allSatisfy { superscripts.contains($0) }
+    }
+
+    private static func writtenDivisions(in text: String) -> [WrittenDivision] {
+        let characters = Array(text)
+        var found: [WrittenDivision] = []
+        for (index, sign) in characters.enumerated() where sign == "/" || sign == "÷" {
+            var spaced = false
+            var lower = index
+            while lower > 0, characters[lower - 1] == " " || characters[lower - 1] == "\t" || characters[lower - 1] == ")" {
+                spaced = true
+                lower -= 1
             }
-        }.count
-        return count("÷", in: text) + spacedSlashPattern.numberOfMatches(in: text, range: range) - prose
+            var leftStart = lower
+            while leftStart > 0, isOperandCharacter(characters[leftStart - 1]) { leftStart -= 1 }
+            var upper = index + 1
+            while upper < characters.count, " \t(√".contains(characters[upper]) {
+                spaced = true
+                upper += 1
+            }
+            var rightEnd = upper
+            while rightEnd < characters.count, isOperandCharacter(characters[rightEnd]) { rightEnd += 1 }
+            let left = operandValue(String(characters[leftStart..<lower]))
+            let right = operandValue(String(characters[upper..<rightEnd]))
+            if left.isEmpty || right.isEmpty {
+                // A leading "/usr" or a trailing slash is no division; a bare
+                // "÷" still is, and can match nothing the speaker said.
+                if sign == "÷" { found.append(WrittenDivision(pair: Division(left: "", right: "÷"), isExempt: false)) }
+                continue
+            }
+            let isProse = [left, right].allSatisfy { word in
+                word.count >= 2 && word.allSatisfy(\.isLetter) && !SpokenNumberParser.isCardinalWord(word)
+            }
+            let isCompactNumber = !spaced && [left, right].allSatisfy { $0.allSatisfy { $0.isNumber || $0 == "." } }
+            found.append(WrittenDivision(
+                pair: Division(left: left, right: right),
+                isExempt: sign == "/" && (isProse || isCompactNumber)
+            ))
+        }
+        return found
     }
 
-    /// Divisions whose both sides are operands, each written as its value:
-    /// "twenty five over four" and "25 / 4" are both 25 and 4.
-    private static func divisions(_ pattern: NSRegularExpression, in text: String) -> [Division] {
+    /// An operand as its value: "four", "4" and "4." are all 4, and "4.5"
+    /// stays whole.
+    private static func operandValue(_ raw: String) -> String {
+        let trimmed = raw.unicodeScalars.filter { !superscripts.contains($0) }
+        let token = String(String.UnicodeScalarView(trimmed)).trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if let number = SpokenNumberParser.occurrences(in: token).first,
+           token[number.range].count == token.count {
+            return number.value
+        }
+        return token.lowercased()
+    }
+
+    /// Spoken divisions whose both sides are operands, each written as its
+    /// value: "twenty five over four point five" is 25 and 4.5.
+    private static func spokenDivisions(in text: String) -> [Division] {
         let numbers = SpokenNumberParser.occurrences(in: text)
         func value(_ range: Range<String.Index>) -> String {
             if let number = numbers.first(where: { $0.range.overlaps(range) }) { return number.value }
@@ -155,7 +191,7 @@ enum MathNotationGuard {
         var start = 0
         let length = (text as NSString).length
         while start < length,
-              let match = pattern.firstMatch(in: text, range: NSRange(location: start, length: length - start)),
+              let match = spokenDivisionPattern.firstMatch(in: text, range: NSRange(location: start, length: length - start)),
               let left = Range(match.range(at: 1), in: text),
               let right = Range(match.range(at: 2), in: text) {
             if isOperand(String(text[left])) && isOperand(String(text[right])) {

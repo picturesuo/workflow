@@ -92,3 +92,24 @@ jobs:
             -only-testing:OpenSuperWhisperTests/MeetingLifecycleTests \
             -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAReadingThatChangesNothingIsNotPublished \
             -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAFeedFollowsTheMeterOnlyWhileItIsOn
+      - name: Run the capsule's render tests
+        env:
+          TEST_RUNNER_WF_RENDER_DIR: ${{ runner.temp }}/renders
+        run: |
+          sw_vers
+          xcodebuild test \
+            -scheme OpenSuperWhisper \
+            -configuration Debug \
+            -derivedDataPath build \
+            -destination 'platform=macOS,arch=arm64' \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -clonedSourcePackagesDirPath SourcePackages \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY='' \
+            CODE_SIGNING_REQUIRED=NO \
+            -only-testing:OpenSuperWhisperTests/ShareReadyRenderTests \
+            -only-testing:OpenSuperWhisperTests/RecordControlTests \
+            -only-testing:OpenSuperWhisperTests/IndicatorOnScreenCostTests \
+            -skip-testing:OpenSuperWhisperTests/RecordControlTests/testHaloFollowsTheLevelAndHoldsStillWithReduceMotion \
+            2>&1 | grep -E 'error:|Test Case .* (passed|failed)|Executed|TEST (SUCCEEDED|FAILED)'; exit ${PIPESTATUS[0]}

@@ -493,15 +493,17 @@ final class RecordControlTests: XCTestCase {
 
     /// Reduce Transparency and Increase Contrast reach the drawn capsule:
     /// under either, the pill over a white page is the charcoal fill, and
-    /// the Listening and Transcribing waveforms keep today's ivory bars,
-    /// whose brightest (newest) bar is ivory at 0.7 over the fill.
+    /// the Listening and Transcribing waveforms keep today's ivory bars.
     ///
-    /// The thin material under the charcoal draws differently by machine,
-    /// so each pose's fill is compared with a reference pill drawn on the
-    /// same machine under the same setting, the way the charcoal capsule was
-    /// drawn before Liquid Glass: charcoal at 0.82, typed here so a change
-    /// to the capsule's own opacity is caught. The pill is found in the
-    /// bitmap, because the width the capsule reports arrives after an
+    /// Each pose is compared with a reference drawn on the same machine,
+    /// under the same setting and at the same pixel position, the way the
+    /// charcoal capsule was drawn before Liquid Glass: charcoal at 0.82 over
+    /// the thin material, typed here so a change to the capsule's own
+    /// opacity is caught, with the waveform views in ivory. The renderer's
+    /// blending of the faded bars does not follow a simple alpha model
+    /// closely enough to tell ivory bars from bars dimmed by 0.88, so the
+    /// bars are compared with drawn ones, not computed. The pill is found in
+    /// the bitmap, because the width the capsule reports arrives after an
     /// offscreen render returns.
     func testAccessibilitySettingsDrawTheCharcoalCapsule() throws {
         let viewModel = IndicatorViewModel(
@@ -516,31 +518,41 @@ final class RecordControlTests: XCTestCase {
             ("reduce-transparency", { AnyView($0.environment(\._accessibilityReduceTransparency, true)) }),
             ("increase-contrast", { AnyView($0.environment(\._colorSchemeContrast, .increased)) }),
         ]
-        // Where each state's waveform starts inside the pill, and its bars.
-        let waves: [(String, RecordingState, CGFloat, Int)] = [
+        // Where each state's waveform starts inside the pill, its bars, and
+        // the same waveform view in ivory.
+        let waves: [(String, RecordingState, CGFloat, Int, AnyView)] = [
             ("listening", .recording, IndicatorWindow.horizontalPadding + RecordingIndicator.diameter + IndicatorWindow.spacing,
-             InputLevelMeter.historyLength),
-            ("transcribing", .decoding, IndicatorWindow.horizontalPadding, 5),
+             InputLevelMeter.historyLength, AnyView(LiveIndicatorWaveform(color: BrandPalette.ivory))),
+            ("transcribing", .decoding, IndicatorWindow.horizontalPadding, 5, AnyView(IndicatorProcessingWave(color: BrandPalette.ivory))),
         ]
-        let ivory = resolved(BrandPalette.ivory, .dark)
         let shape = Capsule(style: .continuous)
         for (name, apply) in settings {
-            let reference = try ShareReadyRenders.render(apply(AnyView(
-                shape.fill(BrandPalette.charcoal.opacity(0.82))
-                    .background { shape.fill(Material.thinMaterial) }
-                    .environment(\.colorScheme, .dark)
+            func render(_ view: AnyView) throws -> NSBitmapImageRep {
+                try ShareReadyRenders.render(AnyView(apply(AnyView(view.environment(\.reduceMotionOverride, true)))
+                    .background(Color.white)), size: size, scheme: .light)
+            }
+
+            /// The reference pill with its left edge at `left`, holding
+            /// `content` from `start` inside it.
+            func reference(left: CGFloat, start: CGFloat = 0, _ content: AnyView = AnyView(EmptyView())) throws -> NSBitmapImageRep {
+                try render(AnyView(
+                    ZStack(alignment: .leading) {
+                        shape.fill(BrandPalette.charcoal.opacity(0.82))
+                            .background { shape.fill(Material.thinMaterial) }
+                            .environment(\.colorScheme, .dark)
+                        content.padding(.leading, start)
+                    }
                     .frame(width: IndicatorWindow.cardSize.width, height: IndicatorWindow.cardSize.height)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.white)
-            )), size: size, scheme: .light)
-            let charcoalFill = try XCTUnwrap(ShareReadyRenders.pixel(
-                in: reference, at: CGPoint(x: (size.width - IndicatorWindow.cardSize.width) / 2 + 6, y: size.height / 2), viewSize: size.width))
-            /// The bitmap, its pixels per point, and the pill's left edge in
-            /// points: the first dark pixel along the middle row.
+                    .padding(.leading, left)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                ))
+            }
+
+            /// The pose's bitmap, its pixels per point, and the pill's left
+            /// edge in points: the first dark pixel along the middle row.
             func draw(_ state: RecordingState) throws -> (NSBitmapImageRep, scale: CGFloat, left: CGFloat) {
                 viewModel.state = state
-                let view = apply(AnyView(IndicatorWindow(viewModel: viewModel).environment(\.reduceMotionOverride, true)))
-                let bitmap = try ShareReadyRenders.render(AnyView(view.background(Color.white)), size: size, scheme: .light)
+                let bitmap = try render(AnyView(IndicatorWindow(viewModel: viewModel)))
                 ShareReadyRenders.save(bitmap, name: "indicator-\(name)-\(state)", in: self)
                 let scale = CGFloat(bitmap.pixelsWide) / size.width
                 let row = Int(size.height / 2 * scale)
@@ -550,25 +562,31 @@ final class RecordControlTests: XCTestCase {
                 return (bitmap, scale, CGFloat(edge) / scale)
             }
 
-            /// The pose's fill inside the pill's rounded left end, before its
-            /// first symbol, after checking it is the reference charcoal.
-            func charcoal(_ bitmap: NSBitmapImageRep, left: CGFloat, _ pose: String) throws -> NSColor {
-                let fill = try XCTUnwrap(ShareReadyRenders.pixel(in: bitmap, at: CGPoint(x: left + 6, y: size.height / 2), viewSize: size.width))
-                XCTAssertLessThan(distance(fill, charcoalFill), 0.02, "\(name) \(pose): \(fill) is not the charcoal fill \(charcoalFill)")
-                return fill
+            /// Inside the pill's rounded left end, before its first symbol.
+            func fill(_ bitmap: NSBitmapImageRep, left: CGFloat) throws -> NSColor {
+                try XCTUnwrap(ShareReadyRenders.pixel(in: bitmap, at: CGPoint(x: left + 6, y: size.height / 2), viewSize: size.width))
+            }
+
+            /// The brightest pixel along the middle row of a waveform.
+            func brightestBar(_ bitmap: NSBitmapImageRep, scale: CGFloat, from start: CGFloat, bars: Int) throws -> NSColor {
+                let row = Int(size.height / 2 * scale)
+                let from = Int(start * scale), to = Int((start + IndicatorWaveform.width(bars: bars)) * scale)
+                return try XCTUnwrap((from...to).compactMap { bitmap.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB) }
+                    .max { $0.brightnessComponent < $1.brightnessComponent })
             }
 
             let (busy, _, busyLeft) = try draw(.busy)
-            _ = try charcoal(busy, left: busyLeft, "processing")
-            for (wave, state, start, bars) in waves {
+            let busyFill = try fill(busy, left: busyLeft), busyReference = try fill(reference(left: busyLeft), left: busyLeft)
+            XCTAssertLessThan(distance(busyFill, busyReference), 0.02, "\(name) processing: \(busyFill) is not the charcoal fill \(busyReference)")
+            for (wave, state, start, bars, ivoryWave) in waves {
                 let (bitmap, scale, left) = try draw(state)
-                let newestBar = blend(ivory, over: try charcoal(bitmap, left: left, wave), alpha: 0.7)
-                let row = Int(size.height / 2 * scale)
-                let from = Int((left + start) * scale), to = Int((left + start + IndicatorWaveform.width(bars: bars)) * scale)
-                let brightest = try XCTUnwrap((from...to).compactMap { bitmap.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB) }
-                    .max { $0.brightnessComponent < $1.brightnessComponent })
-                XCTAssertLessThan(distance(brightest, newestBar), 0.04,
-                                  "\(name) \(wave): the brightest bar \(brightest) is not today's ivory bar \(newestBar)")
+                let master = try reference(left: left, start: start, ivoryWave)
+                let poseFill = try fill(bitmap, left: left), masterFill = try fill(master, left: left)
+                XCTAssertLessThan(distance(poseFill, masterFill), 0.02, "\(name) \(wave): \(poseFill) is not the charcoal fill \(masterFill)")
+                let bar = try brightestBar(bitmap, scale: scale, from: left + start, bars: bars)
+                let masterBar = try brightestBar(master, scale: scale, from: left + start, bars: bars)
+                XCTAssertLessThan(distance(bar, masterBar), 0.02,
+                                  "\(name) \(wave): the brightest bar \(bar) is not today's ivory bar \(masterBar)")
             }
         }
     }

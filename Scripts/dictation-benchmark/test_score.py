@@ -253,6 +253,10 @@ class NumberReadingTests(unittest.TestCase):
     def test_a_dollar_amount_in_parentheses_stays_one_number(self):
         self.assertEqual(quantities(tokenize("the fee ($12,500) is due"))[0], ["12500"])
 
+    def test_a_cents_only_amount_keeps_its_dollars(self):
+        self.assertEqual(normalize("it costs $.50"), normalize("it costs $0.50"))
+        self.assertEqual(normalize("it costs $.50"), ["it", "costs", "0.50", "dollars"])
+
     def test_parentheses_keep_numbers_apart(self):
         self.assertEqual(quantities(tokenize("3 (4) 5"))[0], ["3", "4", "5"])
         self.assertEqual(quantities(tokenize("(x + 1) - 3")), (["1", "3"], ["plus", "minus"]))
@@ -260,7 +264,8 @@ class NumberReadingTests(unittest.TestCase):
     def test_prose_words_are_not_operations(self):
         # Ordinary sentences with "less", "to the first" and an exclamation.
         for prose in ("There is less noise here.", "Walk to the first stop.", "We need 3!",
-                      "We need 3! then call.", "We need 3. Choose 2 people.", "We need 3! 2 won't do."):
+                      "We need 3! then call.", "We need 3. Choose 2 people.", "We need 3! 2 won't do.",
+                      "We need 3! Is one enough?"):
             with self.subTest(prose=prose):
                 self.assertEqual(quantities(tokenize(prose))[1], [])
 
@@ -285,6 +290,13 @@ class NumberReadingTests(unittest.TestCase):
         s = score([("I paid twelve fifty for lunch, which seems like a lot for a sandwich.",
                     "I paid 12 50 for lunch - which seems like a lot for a sandwich.")])
         self.assertEqual((s["S"], s["D"], s["I"], s["operators_extra"]), (0, 0, 0, 0))
+
+    def test_a_spaced_dash_before_a_number_is_not_a_sign(self):
+        # A prose dash between clauses; the count after it stays positive.
+        self.assertEqual(quantities(tokenize("We have 12 people coming - 3 large pizzas should be enough")),
+                         (["12", "3"], []))
+        self.assertEqual(quantities(tokenize("Call me - (just kidding)")), ([], []))
+        self.assertEqual(quantities(tokenize("x = - 3")), (["-3"], ["equals", "minus"]))
 
 
 if __name__ == "__main__":

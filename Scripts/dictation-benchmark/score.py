@@ -60,7 +60,12 @@ MARKS = {BOUNDARY, "(", ")"}
 # a minus is subtraction; anywhere else it is a sign ("x equals minus 3",
 # "negative 3"), so the number score keeps -3 apart from 3. See _is_operand.
 OPERANDS = {"squared", "cubed", "pi", "factorial"}
-NUMBER_WORDS = "|".join(sorted(set(UNITS) | set(TENS)))
+NUMBER_WORDS = "|".join(sorted(set(UNITS) | set(TENS) | set(SCALES)))
+# A whole result after "is" or "equals": a numeral or a run of number words
+# that ends the clause, so "5! is 120, and" and "5! is one hundred twenty."
+# qualify but "We need 3! Is one enough?" does not.
+RESULT = (rf"(?:\(|(?:\d[\d.,]*|(?:{NUMBER_WORDS})(?:[\s-]+(?:{NUMBER_WORDS}|and|point))*)"
+          r"(?=\s*(?:$|[^\w\s])))")
 # Lookbehinds must be fixed width, so each operand word gets its own.
 AFTER_OPERAND_HYPHEN = re.compile(
     "(?:" + "|".join([r"(?<=[\d)])", r"(?<=\b[a-z])"] + [rf"(?<=\b{w})" for w in sorted(OPERANDS)]) + ")"
@@ -170,10 +175,10 @@ def tokenize(text):
     """normalize() with its boundaries kept: "|" for punctuation and "(" ")"
     for groups. quantities() reads these so a phrase never spans a sentence."""
     # "!" is a factorial only before more of the expression: an operator, or
-    # "is" or "equals" and a number, written or said, as in "5! is 120" and
-    # "5! is one hundred twenty". A bare number after it ("We need 3! 2
-    # won't do.") starts a new sentence.
-    t = re.sub(rf"(\d)!(?=\s*(?:[=+*/\u00d7\u00f7\u2212-]|(?:is|equals)\s+(?:[\d(]|(?:{NUMBER_WORDS})\b)))",
+    # "is" or "equals" and a whole result (RESULT). A bare number or a question
+    # after it ("We need 3! 2 won't do.", "We need 3! Is one enough?") starts
+    # a new sentence.
+    t = re.sub(rf"(\d)!(?=\s*(?:[=+*/\u00d7\u00f7\u2212-]|(?:is|equals)\s+{RESULT}))",
                r"\1 factorial ", text, flags=re.IGNORECASE)
     t = t.lower()
     t = t.replace("\u2019", "'")
@@ -183,7 +188,7 @@ def tokenize(text):
     t = re.sub(r"\^\s?3\b", " cubed ", t)
     t = re.sub(r"\^\s?(\d+)", r" to the \1 ", t)
     # A dollar amount keeps its grouping even inside parentheses: "($12,500)".
-    t = re.sub(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?",
+    t = re.sub(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(\.\d+)?",
                lambda m: m.group(1).replace(",", "") + (m.group(2) or "") + " dollars", t)
     t = t.replace("%", " percent")
     t = _group_thousands(t)
@@ -197,12 +202,15 @@ def tokenize(text):
     t = re.sub(r"\b([a-z])\(", r"\1 of (", t)
     t = re.sub(r"(\d)([a-z])", r"\1 \2", t)
     # A hyphen becomes "minus" in an arithmetic position: after an operand
-    # (the operand rule above) and before a number, a variable or "(", or with
-    # nothing before it and a number or "(" after it. The sign pass then reads
-    # it exactly as it reads "\u2212". Between words a hyphen joins them, as in
-    # "twenty-one" and "y-intercept", and a dash in prose is punctuation.
+    # (the operand rule above) and before a number, a variable or "(";
+    # attached to a number or "(" after a space; or spaced or attached at the
+    # start or after "(", "=" or ",". The sign pass then reads it exactly as it
+    # reads "\u2212". Between words a hyphen joins them, as in "twenty-one" and
+    # "y-intercept", and a spaced dash in prose ("coming - 3 pizzas") is
+    # punctuation.
     t = AFTER_OPERAND_HYPHEN.sub(" minus ", t)
-    t = re.sub(r"(?:^|(?<=[\s(=,]))-\s*(?=[\d(])", " minus ", t)
+    t = re.sub(r"(?:^|(?<=[(=,])|(?<=\bequals))\s*-\s*(?=[\d(])", " minus ", t)
+    t = re.sub(r"(?<=\s)-(?=[\d(])", " minus ", t)
     t = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", t)
     # Written decimals stay one token; every other mark is a boundary.
     t = re.sub(r"(?<=\d)\.(?=\d)", "\0", t)

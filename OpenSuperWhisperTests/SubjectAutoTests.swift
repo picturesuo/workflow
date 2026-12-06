@@ -1132,6 +1132,35 @@ final class SubjectNotationTransportTests: XCTestCase {
         ))
     }
 
+    /// Review finding: a spoken "A per B" may be written "A/B" with its own
+    /// words or their abbreviations, and a currency word as its amount.
+    func testASpokenPerRateMayBeWrittenWithASlash() {
+        XCTAssertTrue(MathNotationGuard.isGrounded("I earn $25/hour", source: "I earn twenty five dollars per hour"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("I earn $30/hour", source: "I earn twenty five dollars per hour"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("We meet 3 times/week", source: "We meet 3 times per week"))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "The spring constant is 50 N/m", source: "The spring constant is fifty newtons per meter"
+        ))
+        XCTAssertTrue(MathNotationGuard.isGrounded("The dose is 5 mg/kg", source: "The dose is five milligrams per kilogram"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("The speed is 3 meters/second", source: "The speed is three meters per second"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("The speed is 3 meters/hour", source: "The speed is three meters per second"))
+    }
+
+    /// Review finding: a slash beside a symbol the reader cannot read is
+    /// still a division, while a path's slash is not.
+    func testADivisionBesideAnUnreadableOperandNeedsASpokenDivision() {
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 5! / 3!", source: "x equals five factorial plus three factorial"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("x = 5! / 3!", source: "x equals five factorial over three factorial"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 180° / 3", source: "x equals one hundred eighty degrees plus three"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("50% / 2", source: "fifty percent plus two"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("∂f/∂x", source: "partial f plus partial x"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("∂f/∂x", source: "partial f over partial x"))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "x = 3 / 4 and 5! / 3!", source: "x equals three over four and five factorial plus three factorial"
+        ))
+        XCTAssertTrue(MathNotationGuard.isGrounded("Open ../lib or src/.", source: "Use the src folder"))
+    }
+
     /// Review finding: "to the" before a direction is no power, while "to
     /// the fourth" still is.
     func testARateBeforeADirectionKeepsItsAbbreviation() {

@@ -105,7 +105,9 @@ enum MathNotationGuard {
 
     /// A written "/" or "÷" with the operands on either side of it.
     private struct WrittenDivision {
-        let pair: Division
+        /// Nil when an operand is a symbol the reader cannot read, as in
+        /// "5! / 3!" or "50% / 2".
+        let pair: Division?
         /// Checked elsewhere or not arithmetic: a compact "3/5" written in
         /// digits keeps the exact date and fraction token checks, and a
         /// common prose slash such as "yes / no" or "and/or" is punctuation.
@@ -114,18 +116,29 @@ enum MathNotationGuard {
 
     /// Every division the reply writes must be one the speaker said or wrote
     /// with the same two operands: "three over four" grounds "3 / 4", never
-    /// "6 / 7", "x/y" or a sign whose operands cannot be read. A sign before
-    /// an operand, as in "3 / −4", belongs to the minus check, not the pair.
-    /// Each entry grounds one written division; a spoken rate's spellings,
-    /// "m/s" or "m/sec", are one entry, so a rate is written at most once.
+    /// "6 / 7" or "x/y". A sign before an operand, as in "3 / −4", belongs to
+    /// the minus check, not the pair. Each entry grounds one written
+    /// division; a spoken rate's spellings, "m/s" or "m/sec", are one entry,
+    /// so a rate is written at most once. A division beside an operand the
+    /// reader cannot read, as in "5! / 3!", needs a spoken division left
+    /// over after the readable pairs, or one the source wrote the same way.
     private static func divisionsAreSpoken(_ cleaned: String, source: String) -> Bool {
-        var allowed = (spokenDivisions(in: source) + writtenDivisions(in: source).map(\.pair)).map { [$0] }
-            + unitRates(in: source).map(\.pairs)
-        for division in writtenDivisions(in: cleaned) where !division.isExempt {
-            guard let index = allowed.firstIndex(where: { $0.contains(division.pair) }) else { return false }
-            allowed.remove(at: index)
+        let sourceDivisions = writtenDivisions(in: source)
+        var allowed = sourceDivisions.compactMap(\.pair).map { [$0] } + unitRates(in: source).map(\.pairs)
+        var spoken = spokenDivisions(in: source)
+        let written = writtenDivisions(in: cleaned).filter { !$0.isExempt }
+        for division in written {
+            guard let pair = division.pair else { continue }
+            if let index = spoken.firstIndex(of: pair) {
+                spoken.remove(at: index)
+            } else if let index = allowed.firstIndex(where: { $0.contains(pair) }) {
+                allowed.remove(at: index)
+            } else {
+                return false
+            }
         }
-        return true
+        let unreadable = written.filter { $0.pair == nil }.count
+        return unreadable <= sourceDivisions.filter { $0.pair == nil && !$0.isExempt }.count + spoken.count
     }
 
     private static let superscriptDigits: [Character: Character] = [
@@ -269,9 +282,15 @@ enum MathNotationGuard {
                     && characters[(index + 1)..<atom.range.lowerBound].allSatisfy { " \t√−-+".contains($0) }
             }
             guard let left, let right else {
-                // A leading "/usr" or a trailing slash is no division; a bare
-                // "÷" still is, and can match nothing the speaker said.
-                if sign == "÷" { found.append(WrittenDivision(pair: Division(left: UUID().uuidString, right: "÷"), isExempt: false)) }
+                // A path's slash, "/usr", "~/Documents" or "src/", is attached
+                // to its path on one side and open on the other; any other
+                // slash or "÷" beside an unreadable operand is a division.
+                let before = index > 0 ? characters[index - 1] : nil
+                let after = index + 1 < characters.count ? characters[index + 1] : nil
+                let isOpen: (Character?) -> Bool = { $0 == nil || $0!.isWhitespace }
+                let leadsPath = left == nil && (isOpen(before) || before == "~" || before == ".") && !isOpen(after)
+                let endsPath = right == nil && (isOpen(after) || ".,;:!?)".contains(after!)) && !isOpen(before)
+                found.append(WrittenDivision(pair: nil, isExempt: sign == "/" && (leadsPath || endsPath)))
                 continue
             }
             let plain = !left.value.contains("^") && !right.value.contains("^")
@@ -300,9 +319,10 @@ enum MathNotationGuard {
         return word.lowercased()
     }
 
-    /// Unit abbreviations a rate the speaker said may be written with:
-    /// "meters per second" grounds "m/s", "meters per second squared" "m/s²"
-    /// and "square meters per second" "m²/s", never "x/y".
+    /// Abbreviations a spoken rate may also be written with: "meters per
+    /// second" grounds "m/s" as well as "meters/second", "meters per second
+    /// squared" "m/s²" and "square meters per second" "m²/s". Written
+    /// operands are compared lowercased, so "N" is "n".
     private static let unitAbbreviations: [String: [String]] = [
         "meter": ["m"], "meters": ["m"], "metre": ["m"], "metres": ["m"],
         "kilometer": ["km"], "kilometers": ["km"], "centimeter": ["cm"], "centimeters": ["cm"],
@@ -310,12 +330,25 @@ enum MathNotationGuard {
         "hour": ["h", "hr"], "hours": ["h", "hr"], "mile": ["mi"], "miles": ["mi"],
         "foot": ["ft"], "feet": ["ft"], "gram": ["g"], "grams": ["g"], "kilogram": ["kg"], "kilograms": ["kg"],
         "mole": ["mol"], "moles": ["mol"], "liter": ["l"], "liters": ["l"], "litre": ["l"], "litres": ["l"],
-        "milliliter": ["ml"], "milliliters": ["ml"],
+        "milliliter": ["ml"], "milliliters": ["ml"], "milligram": ["mg"], "milligrams": ["mg"],
+        "millimeter": ["mm"], "millimeters": ["mm"], "millisecond": ["ms"], "milliseconds": ["ms"],
+        "millimole": ["mmol"], "millimoles": ["mmol"],
+        "newton": ["n"], "newtons": ["n"], "joule": ["j"], "joules": ["j"], "kilojoule": ["kj"], "kilojoules": ["kj"],
+        "watt": ["w"], "watts": ["w"], "kilowatt": ["kw"], "kilowatts": ["kw"], "pascal": ["pa"], "pascals": ["pa"],
+        "kilopascal": ["kpa"], "kilopascals": ["kpa"], "volt": ["v"], "volts": ["v"], "amp": ["a"], "amps": ["a"],
+        "ampere": ["a"], "amperes": ["a"], "ohm": ["ω"], "ohms": ["ω"], "coulomb": ["c"], "coulombs": ["c"],
+        "hertz": ["hz"], "kelvin": ["k"], "calorie": ["cal"], "calories": ["cal"], "kilocalorie": ["kcal"],
+        "kilocalories": ["kcal"], "inch": ["in"], "inches": ["in"], "gallon": ["gal"], "gallons": ["gal"],
+        "pound": ["lb"], "pounds": ["lb", "lbs"], "ounce": ["oz"], "ounces": ["oz"],
+        "day": ["d"], "days": ["d"], "week": ["wk"], "weeks": ["wk"], "year": ["yr"], "years": ["yr"],
     ]
-    /// "[square|cubic] unit [squared|cubed] per [square|cubic] unit
-    /// [squared|cubed]".
+    /// A currency word may be written as its amount: "twenty five dollars per
+    /// hour" grounds "$25/hour".
+    private static let currencyWords: Set<String> = ["dollar", "dollars", "euro", "euros"]
+    /// "[square|cubic] A [squared|cubed] per [square|cubic] B
+    /// [squared|cubed]"; "per cent" is a percentage, not a rate.
     private static let spokenRatePattern = try! NSRegularExpression(
-        pattern: #"\b(?:(square|cubic)\s+)?(\p{L}+)(?:\s+(squared|cubed))?\s+per\s+(?:(square|cubic)\s+)?(\p{L}+)\b(?:\s+(squared|cubed)\b)?"#,
+        pattern: #"(?<![\p{L}\p{N}.])(?:(square|cubic)\s+)?([\p{L}\p{N}.]*[\p{L}\p{N}])(?:\s+(squared|cubed))?\s+per\s+(?!cent\b)(?:(square|cubic)\s+)?(\p{L}+)\b(?:\s+(squared|cubed)\b)?"#,
         options: [.caseInsensitive]
     )
     /// Any other power phrase after a rate, "per second to the power of
@@ -333,9 +366,19 @@ enum MathNotationGuard {
 
     private static func unitRates(in text: String) -> [UnitRate] {
         spokenRatePattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
-            guard let left = Range(match.range(at: 2), in: text), let right = Range(match.range(at: 5), in: text),
-                  let tops = unitAbbreviations[text[left].lowercased()],
-                  let bottoms = unitAbbreviations[text[right].lowercased()] else { return nil }
+            guard let left = Range(match.range(at: 2), in: text), let right = Range(match.range(at: 5), in: text)
+            else { return nil }
+            let top = text[left].lowercased()
+            let bottom = text[right].lowercased()
+            var tops = [operandValue(top)] + (unitAbbreviations[top] ?? [])
+            let bottoms = [operandValue(bottom)] + (unitAbbreviations[bottom] ?? [])
+            if currencyWords.contains(top),
+               let amount = SpokenNumberParser.occurrences(in: text).last(where: { number in
+                   number.range.upperBound <= left.lowerBound
+                       && text[number.range.upperBound..<left.lowerBound].allSatisfy(\.isWhitespace)
+               }) {
+                tops.append(amount.value)
+            }
             let rest = String(text[right.upperBound...])
             if Range(match.range(at: 6), in: text) == nil,
                otherPowerAfter.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)) != nil {
@@ -363,8 +406,8 @@ enum MathNotationGuard {
     /// The "square" and "cubic" powers of the spoken rates the reply newly
     /// writes as units; a rate the source already wrote lends nothing.
     private static func writtenUnitPrefixPowers(_ cleaned: String, source: String) -> Int {
-        var written = writtenDivisions(in: cleaned).map(\.pair)
-        for pair in writtenDivisions(in: source).map(\.pair) {
+        var written = writtenDivisions(in: cleaned).compactMap(\.pair)
+        for pair in writtenDivisions(in: source).compactMap(\.pair) {
             if let index = written.firstIndex(of: pair) { written.remove(at: index) }
         }
         return unitRates(in: source).reduce(0) { total, rate in

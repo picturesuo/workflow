@@ -265,7 +265,7 @@ class NumberReadingTests(unittest.TestCase):
         # Ordinary sentences with "less", "to the first" and an exclamation.
         for prose in ("There is less noise here.", "Walk to the first stop.", "We need 3!",
                       "We need 3! then call.", "We need 3. Choose 2 people.", "We need 3! 2 won't do.",
-                      "We need 3! Is one enough?"):
+                      "We need 3! Is one enough?", "We need 3! Is 1.5 enough?"):
             with self.subTest(prose=prose):
                 self.assertEqual(quantities(tokenize(prose))[1], [])
 
@@ -273,6 +273,11 @@ class NumberReadingTests(unittest.TestCase):
         # m17 with the factorial written and its result said.
         s = score([("Five factorial is one hundred twenty.", "5! is one hundred twenty.")])
         self.assertEqual((s["S"], s["D"], s["I"], s["operators"], s["operators_ok"]), (0, 0, 0, 1, 1))
+
+    def test_factorial_without_the_comma_before_the_next_clause(self):
+        # m17 as a recognizer might write it, with no comma before "and".
+        self.assertEqual(quantities(tokenize("5! is 120 and 10 choose 2 is 45")),
+                         (["5", "120", "10", "2", "45"], ["factorial", "choose"]))
 
     def test_a_dropped_choose_costs_an_operation(self):
         # m17's "ten choose two" written without the choose.

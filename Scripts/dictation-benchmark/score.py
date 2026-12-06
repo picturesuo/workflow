@@ -61,11 +61,13 @@ MARKS = {BOUNDARY, "(", ")"}
 # "negative 3"), so the number score keeps -3 apart from 3. See _is_operand.
 OPERANDS = {"squared", "cubed", "pi", "factorial"}
 NUMBER_WORDS = "|".join(sorted(set(UNITS) | set(TENS) | set(SCALES)))
-# A whole result after "is" or "equals": a numeral or a run of number words
-# that ends the clause, so "5! is 120, and" and "5! is one hundred twenty."
-# qualify but "We need 3! Is one enough?" does not.
-RESULT = (rf"(?:\(|(?:\d[\d.,]*|(?:{NUMBER_WORDS})(?:[\s-]+(?:{NUMBER_WORDS}|and|point))*)"
-          r"(?=\s*(?:$|[^\w\s])))")
+# A whole result after "is" or "equals": a whole numeral (its decimal point
+# and grouping commas included) or a run of number words, then the end, a
+# mark that is not part of the number, or "and" starting the next clause. So
+# "5! is 120 and 10 choose 2" and "5! is one hundred twenty." qualify, with or
+# without a comma, but "We need 3! Is one enough?" and "Is 1.5 enough?" do not.
+RESULT = (rf"(?:\(|(?:\d+(?:[.,]\d+)*(?![.,]?\d)|(?:{NUMBER_WORDS})(?:[\s-]+(?:{NUMBER_WORDS}|and|point))*)"
+          r"(?=\s*(?:$|[^\w\s]|and\b)))")
 # Lookbehinds must be fixed width, so each operand word gets its own.
 AFTER_OPERAND_HYPHEN = re.compile(
     "(?:" + "|".join([r"(?<=[\d)])", r"(?<=\b[a-z])"] + [rf"(?<=\b{w})" for w in sorted(OPERANDS)]) + ")"

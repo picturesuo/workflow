@@ -491,7 +491,11 @@ class SettingsViewModel: ObservableObject {
         downloadingModelName = model.name
         downloadProgress = 0.0
         
+        let modelInUse = SpeechModelChoice.whisper(filename: model.filename)
+        SpeechModelStorage.beginUse(modelInUse)
         downloadTask = Task { [self] in
+            // Held until the download itself returns, a cancelled one too.
+            defer { SpeechModelStorage.endUse(modelInUse) }
             do {
                 let filename = model.filename
                 
@@ -598,7 +602,11 @@ class SettingsViewModel: ObservableObject {
         
         var wasCancelled = false
         
+        let modelInUse = SpeechModelChoice.parakeet(version: model.version)
+        SpeechModelStorage.beginUse(modelInUse)
         downloadTask = Task { [self] in
+            // Held through download and load, until they return.
+            defer { SpeechModelStorage.endUse(modelInUse) }
             do {
                 let version: AsrModelVersion = model.version == "v2" ? .v2 : .v3
                 
@@ -794,19 +802,36 @@ extension SettingsViewModel {
         }.value
     }
 
-    /// Removes the listed models that are still unused, then refreshes what
-    /// the picker and the download list show. Nothing is removed while a
-    /// model downloads.
+    struct ModelInUse: LocalizedError {
+        let name: String
+        var errorDescription: String? { "\(name) is in use or downloading. Try again when it has finished." }
+    }
+
+    /// Removes the models the user confirmed, each only if it is still
+    /// unused, at the same place, and not in use by a download, an engine
+    /// load or a recognition, then refreshes what the picker and the
+    /// download list show. The remembered Whisper model changes only when
+    /// its file was removed.
     @MainActor
-    func removeUnusedSpeechModels(_ models: [SpeechModelStorage.InstalledModel]) async throws {
-        guard !isDownloading else { return }
+    func removeUnusedSpeechModels(_ confirmed: [SpeechModelStorage.InstalledModel]) async throws {
+        await refreshUnusedSpeechModels()
+        let stillUnused = unusedSpeechModels
         let current = currentSpeechModel
         var firstError: Error?
-        for model in models where model.choice != current {
+        for model in confirmed {
+            guard model.choice != current,
+                  stillUnused.contains(where: { $0.choice == model.choice && $0.location == model.location }) else {
+                continue
+            }
+            guard !SpeechModelStorage.isInUse(model.choice) else {
+                firstError = firstError ?? ModelInUse(name: model.name)
+                continue
+            }
             do {
                 try SpeechModelStorage.remove(model)
             } catch {
                 firstError = firstError ?? error
+                continue
             }
             // The remembered Whisper model is used again when the engine
             // switches back, so it falls back to the bundled one.

@@ -12,6 +12,8 @@ struct DictationSettingsView: View {
     @State private var showsMoreOptions = false
     @State private var downloadError: String?
     @State private var showRemoveModelsConfirmation = false
+    /// The models the confirmation names; Remove acts on exactly these.
+    @State private var modelsToRemove: [SpeechModelStorage.InstalledModel] = []
     @State private var removeError: String?
     @State private var meetingCleanupEnabled = AppPreferences.shared.meetingCleanupEnabled
 
@@ -40,10 +42,10 @@ struct DictationSettingsView: View {
             if !isDownloading { Task { await viewModel.refreshUnusedSpeechModels() } }
         }
         .alert("Remove Unused Speech Models?", isPresented: $showRemoveModelsConfirmation) {
-            Button("Remove \(unusedModelsSize)", role: .destructive) { removeUnusedModels() }
+            Button("Remove \(Self.totalSize(modelsToRemove))", role: .destructive) { removeUnusedModels() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(unusedModelsDetail) will be deleted from this Mac. The model in use stays, and you can download a removed model again under Download models.")
+            Text(Self.removalMessage(modelsToRemove))
         }
         .alert("A model could not be removed", isPresented: Binding(
             get: { removeError != nil },
@@ -299,7 +301,10 @@ struct DictationSettingsView: View {
             if !viewModel.unusedSpeechModels.isEmpty {
                 SettingsDivider()
                 SettingsRow(title: "Unused speech models", detail: unusedModelsDetail) {
-                    Button("Remove…") { showRemoveModelsConfirmation = true }
+                    Button("Remove…") {
+                        modelsToRemove = viewModel.unusedSpeechModels
+                        showRemoveModelsConfirmation = true
+                    }
                         .controlSize(.small)
                         .disabled(viewModel.isDownloading)
                         .accessibilityLabel("Remove unused speech models, \(unusedModelsSize)")
@@ -359,19 +364,42 @@ struct DictationSettingsView: View {
     }
 
     private var unusedModelsSize: String {
-        ByteCountFormatter.string(
-            fromByteCount: viewModel.unusedSpeechModels.reduce(0) { $0 + $1.bytes }, countStyle: .file
-        )
+        Self.totalSize(viewModel.unusedSpeechModels)
     }
 
-    var unusedModelsDetail: String {
-        viewModel.unusedSpeechModels
+    static func totalSize(_ models: [SpeechModelStorage.InstalledModel]) -> String {
+        ByteCountFormatter.string(fromByteCount: models.reduce(0) { $0 + $1.bytes }, countStyle: .file)
+    }
+
+    static func modelList(_ models: [SpeechModelStorage.InstalledModel]) -> String {
+        models
             .map { "\($0.name), \(ByteCountFormatter.string(fromByteCount: $0.bytes, countStyle: .file))" }
             .joined(separator: " · ")
     }
 
+    var unusedModelsDetail: String {
+        Self.modelList(viewModel.unusedSpeechModels)
+    }
+
+    /// Says which removed models WorkFlow can download again and which it
+    /// cannot, such as a Whisper file added by hand.
+    static func removalMessage(_ models: [SpeechModelStorage.InstalledModel]) -> String {
+        let again = models.filter { SpeechModelStorage.canDownloadAgain($0.choice) }
+        let lost = models.filter { !SpeechModelStorage.canDownloadAgain($0.choice) }
+        var parts = ["\(modelList(models)) will be deleted from this Mac. The model in use stays."]
+        if !again.isEmpty {
+            parts.append(lost.isEmpty
+                ? "You can download them again under Download models."
+                : "\(again.map(\.name).joined(separator: ", ")) can be downloaded again under Download models.")
+        }
+        if !lost.isEmpty {
+            parts.append("\(lost.map(\.name).joined(separator: ", ")) cannot be downloaded again from WorkFlow.")
+        }
+        return parts.joined(separator: " ")
+    }
+
     private func removeUnusedModels() {
-        let models = viewModel.unusedSpeechModels
+        let models = modelsToRemove
         Task {
             do {
                 try await viewModel.removeUnusedSpeechModels(models)
@@ -658,6 +686,9 @@ struct RecordingStorageSettingsView: View {
     @State private var compressNew = AppPreferences.shared.compressRecordings
     @State private var estimate: RecordingStore.CompressionEstimate?
     @State private var showConvertConfirmation = false
+    /// The estimate the confirmation shows; Convert rewrites exactly its
+    /// recordings, even if History changes while it is open.
+    @State private var confirmedEstimate: RecordingStore.CompressionEstimate?
     @State private var autoDeleteEnabled = AppPreferences.shared.autoDeleteRecordingsEnabled
     @State private var retentionDays = AppPreferences.shared.autoDeleteRecordingsAfterDays
     @State private var diskUsage: Int64 = 0
@@ -708,7 +739,10 @@ struct RecordingStorageSettingsView: View {
                             .controlSize(.small)
                     }
                 } else {
-                    Button("Convert…") { showConvertConfirmation = true }
+                    Button("Convert…") {
+                        confirmedEstimate = estimate
+                        showConvertConfirmation = true
+                    }
                         .controlSize(.small)
                         .disabled((estimate?.count ?? 0) == 0)
                         .accessibilityLabel("Convert uncompressed recordings to AAC")
@@ -767,9 +801,14 @@ struct RecordingStorageSettingsView: View {
                 refreshEstimate()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: RecordingStore.recordingsDidUpdateNotification)) { _ in
+            guard !compaction.conversion.isRunning else { return }
+            refreshEstimate()
+        }
         .alert(convertTitle, isPresented: $showConvertConfirmation) {
             Button("Convert") {
-                Task { await compaction.convertAll() }
+                let candidates = confirmedEstimate?.candidates ?? []
+                Task { await compaction.convert(candidates) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -843,21 +882,31 @@ struct RecordingStorageSettingsView: View {
         var parts: [String] = []
         if progress.total > 0 {
             parts.append("Converted \(countLabel(progress.converted, singular: "recording", plural: "recordings")), saving \(Self.bytes(progress.bytesSaved)).")
+            if progress.skipped > 0 {
+                parts.append("\(countLabel(progress.skipped, singular: "recording stayed", plural: "recordings stayed")) WAV: unreadable, or AAC was not smaller.")
+            }
+            if progress.unavailable > 0 {
+                parts.append("\(countLabel(progress.unavailable, singular: "recording was", plural: "recordings were")) busy or changed and left as is.")
+            }
         }
-        if estimate.count == 0 {
-            parts.append("Every recording is compressed.")
-        } else {
+        if estimate.count > 0 {
             parts.append("\(countLabel(estimate.count, singular: "recording", plural: "recordings")), \(Self.bytes(estimate.bytes)); about \(Self.bytes(estimate.estimatedBytes)) as AAC.")
+        }
+        if estimate.keptUncompressed > 0 {
+            parts.append("\(countLabel(estimate.keptUncompressed, singular: "recording stays", plural: "recordings stay")) WAV: more than two channels, unreadable, or too short to shrink.")
+        }
+        if estimate.count == 0, estimate.keptUncompressed == 0 {
+            parts.append("Every recording is compressed.")
         }
         return parts.joined(separator: " ")
     }
 
     private var convertTitle: String {
-        "Convert \(countLabel(estimate?.count ?? 0, singular: "Recording", plural: "Recordings"))?"
+        "Convert \(countLabel(confirmedEstimate?.count ?? 0, singular: "Recording", plural: "Recordings"))?"
     }
 
     private var convertMessage: String {
-        guard let estimate else { return "" }
+        guard let estimate = confirmedEstimate else { return "" }
         return "Their audio becomes AAC: about \(Self.bytes(estimate.estimatedBytes)) instead of \(Self.bytes(estimate.bytes)). Transcripts stay as they are. The uncompressed audio cannot be restored."
     }
 

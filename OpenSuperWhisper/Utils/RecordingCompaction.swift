@@ -1,9 +1,9 @@
 import Foundation
 
 /// Runs History's audio compression one recording at a time: on its own for
-/// recordings made since compression was turned on, and for every older
-/// uncompressed recording when the user asks in Settings. Work is chained so
-/// two passes never rewrite the same file at once.
+/// recordings made since compression was turned on, and for the recordings
+/// the user confirmed in Settings. Work is chained so two passes never
+/// rewrite the same file at once.
 @MainActor
 final class RecordingCompaction: ObservableObject {
     static let shared = RecordingCompaction(store: .shared, preferences: .shared)
@@ -12,6 +12,11 @@ final class RecordingCompaction: ObservableObject {
         var done = 0
         var total = 0
         var converted = 0
+        /// Recordings that stay WAV: unreadable now, or AAC not smaller.
+        var skipped = 0
+        /// Recordings deleted, playing, regenerating or changed meanwhile,
+        /// left as they were.
+        var unavailable = 0
         var bytesSaved: Int64 = 0
         var isRunning = false
     }
@@ -23,7 +28,15 @@ final class RecordingCompaction: ObservableObject {
     private let preferences: AppPreferences
     private var tail: Task<Void, Never>?
     private var conversionCancelled = false
-    private var pendingPass: Task<Void, Never>?
+    /// The settle timer of the one pending automatic pass.
+    private var pendingTimer: Task<Void, Never>?
+    /// An automatic pass is waiting in `tail` or running; History updates
+    /// meanwhile, its own included, ask for one more pass after it.
+    private var isPassQueued = false
+    private var passRequestedAgain = false
+    /// File names this launch found stay WAV, so later passes do not read
+    /// their headers again. A row's file name changes only when compressed.
+    private var staysUncompressed: Set<String> = []
     private var observer: NSObjectProtocol?
     /// History posts an update for each step of a dictation; a pass starts
     /// only once they have been quiet this long.
@@ -35,10 +48,12 @@ final class RecordingCompaction: ObservableObject {
         self.settleDelay = settleDelay
     }
 
-    /// At launch: removes half-written copies, starts the clock for "new"
-    /// recordings the first time, and compresses whatever finished since.
-    func start() {
-        store.removePartialCompressions()
+    /// At launch: finishes compressions the app quit in the middle of, starts
+    /// the clock for "new" recordings the first time, and compresses
+    /// whatever finished since. A recording becomes eligible when its
+    /// transcription or speech measurement finishes, which History announces.
+    func start() async {
+        await store.reconcileInterruptedCompressions()
         if preferences.compressRecordings, preferences.compressRecordingsSince == nil {
             preferences.compressRecordingsSince = Date()
         }
@@ -61,12 +76,23 @@ final class RecordingCompaction: ObservableObject {
     }
 
     func scheduleNewRecordingsPass() {
-        pendingPass?.cancel()
+        guard !isPassQueued else {
+            passRequestedAgain = true
+            return
+        }
+        pendingTimer?.cancel()
         let delay = settleDelay
-        pendingPass = Task { [weak self] in
+        pendingTimer = Task { [weak self] in
             try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            await self?.enqueue { [weak self] in await self?.compressNewRecordings() }
+            guard !Task.isCancelled, let self else { return }
+            self.pendingTimer = nil
+            self.isPassQueued = true
+            await self.enqueue { [weak self] in await self?.compressNewRecordings() }
+            self.isPassQueued = false
+            if self.passRequestedAgain {
+                self.passRequestedAgain = false
+                self.scheduleNewRecordingsPass()
+            }
         }
     }
 
@@ -74,27 +100,34 @@ final class RecordingCompaction: ObservableObject {
     func compressNewRecordings() async {
         guard preferences.compressRecordings, let since = preferences.compressRecordingsSince else { return }
         guard let rows = try? await store.compressibleRecordings(since: since) else { return }
-        for row in rows {
+        for row in rows where !staysUncompressed.contains(row.fileName) {
             guard preferences.compressRecordings else { return }
-            _ = await store.compressAudio(of: row)
+            if await store.compressAudio(of: row) == .skipped {
+                staysUncompressed.insert(row.fileName)
+            }
         }
     }
 
-    /// Converts every uncompressed recording in History, reporting progress
-    /// in `conversion`; returns when it has finished or been stopped.
-    func convertAll() async {
+    /// Converts the recordings Settings showed and the user confirmed, and
+    /// no others, reporting each as converted, skipped or unavailable in
+    /// `conversion`; returns when it has finished or been stopped.
+    func convert(_ candidates: [Recording]) async {
         guard !conversion.isRunning else { return }
         conversionCancelled = false
-        conversion = Progress(isRunning: true)
+        conversion = Progress(total: candidates.count, isRunning: true)
         await enqueue { [weak self] in
             guard let self else { return }
-            let rows = (try? await self.store.compressibleRecordings()) ?? []
-            self.conversion.total = rows.count
-            for row in rows {
+            for row in candidates {
                 if self.conversionCancelled { break }
-                if case .compressed(let before, let after) = await self.store.compressAudio(of: row) {
+                switch await self.store.compressAudio(of: row) {
+                case .compressed(let before, let after):
                     self.conversion.converted += 1
                     self.conversion.bytesSaved += before - after
+                case .skipped:
+                    self.conversion.skipped += 1
+                    self.staysUncompressed.insert(row.fileName)
+                case nil:
+                    self.conversion.unavailable += 1
                 }
                 self.conversion.done += 1
             }

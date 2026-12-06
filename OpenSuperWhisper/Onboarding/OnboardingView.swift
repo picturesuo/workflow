@@ -166,7 +166,10 @@ class OnboardingViewModel: ObservableObject {
     
     @MainActor
     private func downloadWhisperModel(model: OnboardingUnifiedModel, url: URL) async throws {
+        let modelInUse = SpeechModelChoice.whisper(filename: url.lastPathComponent)
+        SpeechModelStorage.beginUse(modelInUse)
         downloadTask = Task { [self] in
+            defer { SpeechModelStorage.endUse(modelInUse) }
             do {
                 let filename = url.lastPathComponent
                 
@@ -236,7 +239,10 @@ class OnboardingViewModel: ObservableObject {
     private func downloadParakeetModel(model: OnboardingUnifiedModel, version: String) async throws {
         var wasCancelled = false
         
+        let modelInUse = SpeechModelChoice.parakeet(version: version)
+        SpeechModelStorage.beginUse(modelInUse)
         downloadTask = Task { [self] in
+            defer { SpeechModelStorage.endUse(modelInUse) }
             do {
                 let asrVersion: AsrModelVersion = version == "v2" ? .v2 : .v3
                 

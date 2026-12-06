@@ -5,10 +5,9 @@ import Foundation
 /// Rewrites a History recording kept as uncompressed PCM into AAC in an M4A
 /// file, about a seventh of the size.
 ///
-/// AAC was chosen over lossless formats only after Parakeet v3 recognized AAC
-/// copies of the held-out, synthetic and LibriSpeech benchmark corpora with no
-/// more word errors than the originals; `Scripts/dictation-benchmark` repeats
-/// that comparison with the `segmented-aac` variant.
+/// AAC ships only while Parakeet v3 makes no more word errors on AAC copies
+/// than on the originals; `Scripts/dictation-benchmark`'s `segmented-aac`
+/// variant measures that.
 enum RecordingAudioCompressor {
     /// Per channel. The encoder accepts 32 kbps for 16 kHz speech; 64 kbps
     /// is refused at that rate.
@@ -23,7 +22,8 @@ enum RecordingAudioCompressor {
     enum Outcome: Equatable {
         case compressed(bytesBefore: Int64, bytesAfter: Int64)
         /// The file is already compressed, has more channels than AAC is
-        /// given here, or is not audio this Mac can read.
+        /// given here, is not audio this Mac can read, or its AAC copy would
+        /// not be smaller.
         case skipped
     }
 
@@ -31,9 +31,8 @@ enum RecordingAudioCompressor {
         var errorDescription: String? { "The compressed copy did not match the recording's length." }
     }
 
-    /// Whether `url` holds linear PCM that `compress` would rewrite.
-    static func isCompressible(_ url: URL) -> Bool {
-        guard let file = try? AVAudioFile(forReading: url) else { return false }
+    /// Whether `file` holds linear PCM that `compress` would rewrite.
+    static func isCompressible(_ file: AVAudioFile) -> Bool {
         let format = file.fileFormat
         return format.streamDescription.pointee.mFormatID == kAudioFormatLinearPCM
             && format.channelCount <= maximumChannels
@@ -52,18 +51,23 @@ enum RecordingAudioCompressor {
     /// failure the partial copy is removed and `source` is untouched; the
     /// caller removes `source` only after it has recorded the new file.
     static func compress(_ source: URL, to destination: URL) throws -> Outcome {
-        guard isCompressible(source) else { return .skipped }
+        guard let input = try? AVAudioFile(forReading: source), isCompressible(input) else { return .skipped }
         let partial = destination.deletingLastPathComponent()
             .appendingPathComponent(destination.deletingPathExtension().lastPathComponent + partialSuffix)
         try? FileManager.default.removeItem(at: partial)
         do {
-            let input = try AVAudioFile(forReading: source)
             try encode(input, to: partial)
             let written = try AVAudioFile(forReading: partial)
             // AAC frames come in packets of 1024; the file's priming and
             // remainder are trimmed on reading, so lengths match exactly when
             // the encoder kept every sample.
             guard abs(written.length - input.length) <= 1 else { throw VerificationFailed() }
+            // The container's fixed cost outweighs the audio in a very short
+            // file; keeping the WAV then saves more and loses nothing.
+            guard fileSize(partial) < fileSize(source) else {
+                try? FileManager.default.removeItem(at: partial)
+                return .skipped
+            }
             if FileManager.default.fileExists(atPath: destination.path) {
                 try FileManager.default.removeItem(at: destination)
             }

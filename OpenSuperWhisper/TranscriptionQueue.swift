@@ -216,17 +216,14 @@ class TranscriptionQueue: ObservableObject {
     }
 
     func requeueRecording(_ recording: Recording) async {
+        // History's copy of the row may be older than its committed audio,
+        // which compression renames once; files come from the committed row.
+        let committed = (try? await recordingStore.recording(recording.id)) ?? recording
         let sourceURL: URL? = await Task.detached(priority: .userInitiated) {
-            // Either path may name a WAV that compression has just replaced.
-            if let existingSource = recording.sourceFileURL,
-               !existingSource.isEmpty,
-               let source = Recording.existingAudioURL(URL(fileURLWithPath: existingSource)) {
-                return source
-            }
-            return Recording.existingAudioURL(recording.url)
+            Self.existingAudio(of: committed)
         }.value
         
-        guard let sourceURL = sourceURL else {
+        guard var sourceURL = sourceURL else {
             // Never replace a transcript with this message; only a row with
             // nothing to keep says its audio is gone.
             guard recording.status == .failed || recording.transcription.isEmpty else { return }
@@ -248,6 +245,14 @@ class TranscriptionQueue: ObservableObject {
             status: .pending,
             isRegeneration: true
         )
+        // History's compression swaps a WAV for its AAC copy only on a
+        // settled row, so once the row is pending its committed audio can no
+        // longer change; a WAV resolved before the claim may already be gone.
+        if !FileManager.default.fileExists(atPath: sourceURL.path),
+           let claimed = try? await recordingStore.recording(recording.id),
+           let current = Self.existingAudio(of: claimed) {
+            sourceURL = current
+        }
 
         do {
             try await recordingStore.updateSourceFileURL(recording.id, sourceURL: sourceURL.path)
@@ -256,6 +261,19 @@ class TranscriptionQueue: ObservableObject {
         }
 
         startProcessingQueue()
+    }
+
+    /// The audio a regeneration reads: the row's queued source, else its own
+    /// History file, as the row last committed them.
+    nonisolated static func existingAudio(of recording: Recording) -> URL? {
+        if let existingSource = recording.sourceFileURL,
+           !existingSource.isEmpty,
+           FileManager.default.fileExists(atPath: existingSource) {
+            return URL(fileURLWithPath: existingSource)
+        } else if FileManager.default.fileExists(atPath: recording.url.path) {
+            return recording.url
+        }
+        return nil
     }
 
     /// The History text of a dictation whose transcription failed.
@@ -308,11 +326,13 @@ class TranscriptionQueue: ObservableObject {
             return
         }
 
-        let resolvedSource = await Task.detached(priority: .userInitiated) {
-            Recording.existingAudioURL(URL(fileURLWithPath: sourceURLString))
+        let sourceURL = URL(fileURLWithPath: sourceURLString)
+
+        let sourceExists = await Task.detached(priority: .userInitiated) {
+            FileManager.default.fileExists(atPath: sourceURL.path)
         }.value
         
-        guard let sourceURL = resolvedSource else {
+        guard sourceExists else {
             await recordingStore.updateRecordingProgressOnlySync(
                 recording.id,
                 transcription: "Source file not found",
@@ -370,10 +390,7 @@ class TranscriptionQueue: ObservableObject {
                     return
                 }
 
-                // Audio already in History's folder, such as a compressed
-                // recording being regenerated, stays where it is.
-                let finalURL = sourceURL.deletingLastPathComponent().standardizedFileURL
-                    == Recording.recordingsDirectory.standardizedFileURL ? sourceURL : recording.url
+                let finalURL = recording.url
                 try await Task.detached(priority: .userInitiated) {
                     try? FileManager.default.createDirectory(
                         at: Recording.recordingsDirectory,

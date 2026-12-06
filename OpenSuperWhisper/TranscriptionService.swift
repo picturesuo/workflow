@@ -25,7 +25,18 @@ class TranscriptionService: ObservableObject {
         }
     }
     
-    private var currentEngine: TranscriptionEngine?
+    private var currentEngine: TranscriptionEngine? {
+        didSet {
+            // The loaded engine holds its model until it is replaced, so
+            // Settings never removes it; see SpeechModelStorage's uses.
+            if let currentEngineChoice { SpeechModelStorage.endUse(currentEngineChoice) }
+            currentEngineChoice = currentEngine == nil ? nil : engineLoadChoice
+            if let currentEngineChoice { SpeechModelStorage.beginUse(currentEngineChoice) }
+        }
+    }
+    private var currentEngineChoice: SpeechModelChoice?
+    /// The model the newest engine load reads.
+    private var engineLoadChoice: SpeechModelChoice?
     private var engineLoadTask: Task<any TranscriptionEngine, Error>?
     private var engineLoadGeneration: UInt64 = 0
     private var transcriptionTask: TranscriptionTaskBox? = nil
@@ -57,6 +68,9 @@ class TranscriptionService: ObservableObject {
         currentEngine = nil
         engineLoadGeneration &+= 1
         let generation = engineLoadGeneration
+        let choice = SpeechModelStorage.engineChoice()
+        engineLoadChoice = choice
+        SpeechModelStorage.beginUse(choice)
         
         let task = Task.detached(priority: .userInitiated) { () throws -> any TranscriptionEngine in
             let engine: any TranscriptionEngine
@@ -71,6 +85,8 @@ class TranscriptionService: ObservableObject {
         engineLoadTask = task
 
         Task { [weak self] in
+            // Every load, a superseded one too, holds its model until it ends.
+            defer { SpeechModelStorage.endUse(choice) }
             do {
                 let engine = try await task.value
                 guard let self, self.engineLoadGeneration == generation else { return }
@@ -157,6 +173,11 @@ class TranscriptionService: ObservableObject {
         currentSegment = ""
 
         let engine = try await readyEngine()
+        // A recognition keeps its model even if the engine is replaced
+        // while it runs.
+        let modelInUse = currentEngineChoice
+        if let modelInUse { SpeechModelStorage.beginUse(modelInUse) }
+        defer { if let modelInUse { SpeechModelStorage.endUse(modelInUse) } }
         try Task.checkCancellation()
         transcriptionTask?.engine = engine
 

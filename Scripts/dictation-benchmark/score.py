@@ -48,17 +48,19 @@ SYMBOLS = [("\u2212", " minus "), ("+", " plus "), ("=", " equals "), ("\u00d7",
            ("*", " times "), ("\u00f7", " divided by "), ("\u00b2", " squared "), ("\u00b3", " cubed "),
            ("\u03c0", " pi "), ("\u221a", " square root of "), ("\u00b0", " degrees "), ("<", " less than "),
            (">", " greater than ")]
-# Words counted by the operator score after normalization.
-OPERATORS = {"plus", "minus", "times", "over", "divided", "equals", "squared", "cubed", "root", "factorial", "pi"}
+# The operator score names each operation once, however it was said or
+# written: "multiply" and "times" are one operation, "<" reads as "less than".
+OPERATORS = {"plus": "plus", "minus": "minus", "times": "times", "multiply": "times", "multiplied": "times",
+             "over": "over", "divided": "divided", "divide": "divided", "equals": "equals", "squared": "squared",
+             "cubed": "cubed", "root": "root", "factorial": "factorial", "pi": "pi", "greater": "greater", "less": "less"}
 BOUNDARY = "|"
+# After these a minus is subtraction; anywhere else it is a sign ("x equals
+# minus 3", "negative 3"), so the number score keeps -3 apart from 3.
+OPERANDS = {"squared", "cubed", "pi", "factorial"}
 
 
 def is_number(token):
-    return re.fullmatch(r"\d+(?:\.\d+)?", token) is not None
-
-
-def _spell_decimal(match):
-    return f"{match.group(1)} point {' '.join(match.group(2))}"
+    return re.fullmatch(r"-?\d+(?:\.\d+)?", token) is not None
 
 
 def _read_tokens(tokens):
@@ -78,21 +80,35 @@ def _read_tokens(tokens):
     return out
 
 
+def _single_digit(token):
+    return len(token) == 1 and token.isdigit()
+
+
 def _join_numbers(tokens):
-    """Decimals, negatives and digit strings read one digit at a time."""
+    """Spoken decimals, signs, coordinates and digit strings."""
     out, i = [], 0
     while i < len(tokens):
         t = tokens[i]
         nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
-        if t == "point" and is_number(nxt) and "." not in nxt:
-            # "2 point 5 8" is 2.58 and a bare "point 5" is 0.5: the first digit
-            # group after "point" may be any length, later ones are single digits.
+        if t == "point" and nxt.isdigit():
+            # Spoken only: written decimals arrive whole. "2 point 5 8" is 2.58
+            # and a bare "point 5" is 0.5; the first group after "point" may be
+            # any length, later ones are single digits.
             whole = out.pop() if out and out[-1].isdigit() else "0"
             frac, i = nxt, i + 2
             while i < len(tokens) and _single_digit(tokens[i]):
                 frac += tokens[i]; i += 1
             out.append(f"{whole}.{frac}")
             continue
+        if t == "comma" and out and is_number(out[-1]) and is_number(nxt):
+            # "one comma two" is the written pair "1, 2".
+            out.append(BOUNDARY); i += 1
+            continue
+        if t in ("negative", "minus") and is_number(nxt) and not nxt.startswith("-"):
+            before = next((w for w in reversed(out) if w != BOUNDARY), "")
+            if t == "negative" or not (is_number(before) or len(before) == 1 or before in OPERANDS):
+                out.append("-" + nxt); i += 2
+                continue
         if _single_digit(t):
             # Three or more digits said one at a time ("four four one", "two oh
             # four") are one number; two stay apart, since "one two" is as often
@@ -109,15 +125,9 @@ def _join_numbers(tokens):
             if len(run) >= 3:
                 out.append("".join(run)); i = j
                 continue
-        if t == "negative" and is_number(nxt):
-            t = "minus"
         out.append(t)
         i += 1
     return out
-
-
-def _single_digit(token):
-    return len(token) == 1 and token.isdigit()
 
 
 def normalize(text):
@@ -128,26 +138,31 @@ def normalize(text):
     t = re.sub(r"\^\s?2\b", " squared ", t)
     t = re.sub(r"\^\s?3\b", " cubed ", t)
     t = re.sub(r"\^\s?(\d+)", r" to the \1 ", t)
+    t = re.sub(r"(\d)!", r"\1 factorial ", t)
     t = re.sub(r"\$\s?([\d,\.]+)", r"\1 dollars", t)
     t = t.replace("%", " percent")
-    t = re.sub(r"(\d),(\d)", r"\1\2", t)
+    # Only thousands groups lose their comma, so "(1,2)" stays two numbers.
+    t = re.sub(r"(\d),(?=\d{3}(?!\d))", r"\1", t)
     t = re.sub(r"(\d+)(st|nd|rd|th)\b", r"\1", t)
     t = re.sub(r"(\d)\s*([ap])\.?\s?m\b\.?", r"\1 \2m ", t)
     t = re.sub(r"\b([ap])\.\s?m\.", r"\1m", t)
     t = re.sub(r"(\d):00\b", r"\1", t)
     t = re.sub(r"(\d):(\d\d)", r"\1 \2", t)
-    t = re.sub(r"(?<![\d.])(\d*)\.(\d+)", _spell_decimal, t)
+    t = re.sub(r"(?<![\d.])\.(\d)", r"0.\1", t)
     t = re.sub(r"(\d)\s*/\s*(\d)", r"\1 over \2", t)
     t = re.sub(r"\b([a-z])\(", r"\1 of (", t)
     t = re.sub(r"(\d)([a-z])", r"\1 \2", t)
-    # A hyphen is subtraction or a negative sign only beside a number or a
-    # one-letter variable, so "y-intercept" and "x-ray" keep theirs as a space.
+    # A hyphen is subtraction or a sign only beside a number or a one-letter
+    # variable; between words it joins them, as in "twenty-one" and
+    # "y-intercept", and a dash in prose is punctuation.
     t = re.sub(r"(?<=[\d)])\s*-\s*(?=\d|[a-z]\b|\()", " minus ", t)
     t = re.sub(r"\b([a-z])\s*-\s*(?=\d|[a-z]\b)", r"\1 minus ", t)
     t = re.sub(r"(?:^|(?<=[\s(=]))-(?=\d)", "minus ", t)
-    t = re.sub(r"\s-\s", " minus ", t)
-    t = re.sub(r"[^a-z0-9' ]+", f" {BOUNDARY} ", t)
-    t = t.replace("'", "")
+    t = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", t)
+    # Written decimals stay one token; every other mark is a boundary.
+    t = re.sub(r"(?<=\d)\.(?=\d)", "\0", t)
+    t = re.sub(r"[^a-z0-9'\0 ]+", f" {BOUNDARY} ", t)
+    t = t.replace("\0", ".").replace("'", "")
     toks = _join_numbers(words_to_digits(_read_tokens(t.split())))
     return [w for w in toks if w != BOUNDARY]
 
@@ -184,8 +199,19 @@ def _matched(ref, hyp):
 
 
 def quantities(tokens):
-    """The numbers and the operator words in normalized tokens."""
-    return [w for w in tokens if is_number(w)], [w for w in tokens if w in OPERATORS]
+    """The numbers and the operations in normalized tokens. A signed number
+    also counts a minus, and "to the N" counts a power."""
+    numbers, operations = [], []
+    for i, w in enumerate(tokens):
+        if is_number(w):
+            numbers.append(w)
+            if w.startswith("-"):
+                operations.append("minus")
+        elif w in OPERATORS:
+            operations.append(OPERATORS[w])
+        elif w == "to" and tokens[i + 1:i + 2] == ["the"] and i + 2 < len(tokens) and is_number(tokens[i + 2]):
+            operations.append("power")
+    return numbers, operations
 
 
 def score(pairs):

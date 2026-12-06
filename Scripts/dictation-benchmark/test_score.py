@@ -6,6 +6,7 @@ Run: python3 -I -m unittest discover -s Scripts/dictation-benchmark
 import csv
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -117,6 +118,7 @@ class ReportTests(unittest.TestCase):
             {"fixture": "m20", "cell": "run", "text": "Log base 2 of 32 = 6."},
             {"fixture": "e04", "cell": "run", "text": "The store has 20% off everything this weekend."},
         ], "--groups", heldout)
+        self.assertEqual(sorted(lines), ["run", "run/heldout/everyday", "run/heldout/math"])
         # m20: 3 numbers, 2 right and 6 extra; 1 operator (equals), right.
         self.assertIn("numbers 2/3 extra 1 operators 1/1 extra 0", lines["run/heldout/math"])
         # e04: 1 number, right; no operators.
@@ -127,7 +129,7 @@ class ReportTests(unittest.TestCase):
 class NumberReadingTests(unittest.TestCase):
     """The approved accuracy plan asks the scorer to read decimals, times and
     symbols the way they were said, so "2.5" is not an error against "two
-    point five" and a wrong number still is."""
+    point five" and a wrong number or operation still is."""
 
     # Said as two numbers, so the scorer reads two: "twelve fifty" is 12 50
     # and "one twenty Main Street" is 1 20.
@@ -138,28 +140,36 @@ class NumberReadingTests(unittest.TestCase):
             for row in sentences(table):
                 if row["id"] in self.SAID_AS_PAIRS:
                     continue
+                # The table writes 7:30 and 1/2; the scorer reads each side of
+                # a clock time or fraction as its own number.
+                written = [part for value in row["numbers"].split("|") if value for part in re.split(r"[:/]", value)]
                 with self.subTest(sentence=row["id"]):
-                    written = [n for value in row["numbers"].split("|") if value for n in quantities(normalize(value))[0]]
                     self.assertEqual(sorted(quantities(normalize(row["spoken"]))[0]), sorted(written))
 
     def test_digit_and_symbol_writing_matches_the_spoken_sentence(self):
+        # Sentence: (written form, numbers in it, operations in it), counted by hand.
         written = {
-            "m03": "Solve for y when 4y \u2212 7 = 21.",
-            "m08": "If the probability of heads is 1/2, the chance of 3 heads in a row is 1/8.",
-            "m22": "The sample variance is 2.5 and the standard deviation is about 1.58.",
-            "e01": "Can we move dinner to 7:30 on Friday? I already booked a table for 4.",
-            "e06": "Please call me back at extension 441 when you get a chance.",
-            "e08": "The meeting is on March 14th at 10 a.m. in room 204.",
-            "d02": "The equation 2x + 6 = 0 has one solution, x = -3.",
-            "d12": "The current through the resistor is 0.5 amps.",
+            "m03": ("Solve for y when 4y \u2212 7 = twenty-one.", 3, 2),
+            "m04": ("The slope between the points (1, 2) and (5,10) is 2.", 5, 0),
+            "m08": ("If the probability of heads is 1/2, the chance of 3 heads in a row is 1/8.", 5, 2),
+            "m17": ("5! is 120, and 10 choose 2 is 45.", 5, 1),
+            "m18": ("The wavelength is 300 nanometers, so the frequency is about 1 \u00d7 10^15 hertz.", 4, 2),
+            "m22": ("The sample variance is 2.5 and the standard deviation is about 1.58.", 2, 0),
+            "e01": ("Can we move dinner to 7:30 on Friday? I already booked a table for 4.", 3, 0),
+            "e06": ("Please call me back at extension 441 when you get a chance.", 1, 0),
+            "e08": ("The meeting is on March 14th at 10 a.m. in room 204.", 3, 0),
+            "d02": ("The equation 2x + 6 = 0 has one solution, x = -3.", 5, 4),
+            "d03": ("Multiply both sides by 5 and divide by 2.", 2, 2),
+            "d10": ("Let n be an integer > 2; prove n\u00b2 is greater than n.", 1, 3),
+            "d12": ("The current through the resistor is .5 amps.", 1, 0),
         }
         spoken = {row["id"]: row["spoken"] for table in ("heldout.tsv", "dev.tsv") for row in sentences(table)}
-        for key, text in written.items():
+        for key, (text, numbers, operations) in written.items():
             with self.subTest(sentence=key):
                 s = score([(spoken[key], text)])
                 self.assertEqual((s["S"], s["D"], s["I"]), (0, 0, 0), (normalize(spoken[key]), normalize(text)))
-                self.assertEqual((s["numbers_ok"], s["numbers_extra"]), (s["numbers"], 0))
-                self.assertEqual((s["operators_ok"], s["operators_extra"]), (s["operators"], 0))
+                self.assertEqual((s["numbers"], s["numbers_ok"], s["numbers_extra"]), (numbers, numbers, 0))
+                self.assertEqual((s["operators"], s["operators_ok"], s["operators_extra"]), (operations, operations, 0))
 
     def test_a_wrong_operator_is_an_error(self):
         # m03 has the numbers 4, 7, 21 and the operators minus, equals.
@@ -168,6 +178,12 @@ class NumberReadingTests(unittest.TestCase):
         self.assertEqual((s["numbers"], s["numbers_ok"], s["numbers_extra"]), (3, 3, 0))
         self.assertEqual((s["operators"], s["operators_ok"], s["operators_extra"]), (2, 1, 1))
 
+    def test_a_wrong_inequality_is_an_error(self):
+        # d10 has greater, squared, greater; "<" swaps the second.
+        s = score([("Let n be an integer greater than two; prove n squared is greater than n.",
+                    "Let n be an integer greater than 2; prove n\u00b2 is less than n.")])
+        self.assertEqual((s["operators"], s["operators_ok"], s["operators_extra"]), (3, 2, 1))
+
     def test_a_wrong_decimal_is_an_error(self):
         # m16 has the numbers 7.4 and 6.8; 6.3 is one wrong number, one word.
         s = score([("The pH of the solution dropped from seven point four to six point eight after adding the acid.",
@@ -175,10 +191,28 @@ class NumberReadingTests(unittest.TestCase):
         self.assertEqual((s["S"], s["D"], s["I"]), (1, 0, 0))
         self.assertEqual((s["numbers"], s["numbers_ok"], s["numbers_extra"]), (2, 1, 1))
 
+    def test_a_split_decimal_is_two_numbers(self):
+        # m22's 1.58 recognized as "1.5 8": one wrong number and one extra.
+        s = score([("about one point five eight", "about 1.5 8")])
+        self.assertEqual((s["S"], s["D"], s["I"]), (1, 0, 1))
+        self.assertEqual((s["numbers"], s["numbers_ok"], s["numbers_extra"]), (1, 0, 2))
+
+    def test_a_lost_sign_is_a_wrong_number(self):
+        # d11's determinant is -7; "7" drops the sign.
+        s = score([("The matrix has determinant negative seven.", "The matrix has determinant 7.")])
+        self.assertEqual((s["numbers"], s["numbers_ok"], s["numbers_extra"]), (1, 0, 1))
+        self.assertEqual((s["operators"], s["operators_ok"]), (1, 0))
+
     def test_digits_written_with_commas_stay_apart(self):
         # m19's vector "three comma four" written with three parts; joined
         # it would read as the one number 345.
-        self.assertEqual(quantities(normalize("the vector (3, 4, 5)"))[0], ["3", "4", "5"])
+        self.assertEqual(quantities(normalize("the vector (3,4,5)"))[0], ["3", "4", "5"])
+
+    def test_a_dash_in_prose_is_not_an_operation(self):
+        # e09 with a dash: no operation was said, so none is scored.
+        s = score([("I paid twelve fifty for lunch, which seems like a lot for a sandwich.",
+                    "I paid 12 50 for lunch - which seems like a lot for a sandwich.")])
+        self.assertEqual((s["S"], s["D"], s["I"], s["operators_extra"]), (0, 0, 0, 0))
 
 
 if __name__ == "__main__":

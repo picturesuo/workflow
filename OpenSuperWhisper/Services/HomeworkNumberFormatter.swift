@@ -157,8 +157,8 @@ enum HomeworkNumberFormatter {
     /// "four, seven, two, one": a digit read out beside another digit word,
     /// even across a comma, is part of a code, not a quantity. A
     /// parenthesized list is a point's coordinates, "plot (two, one, three)",
-    /// only when its own clause says so and names no code: "the access code
-    /// you should enter is (four, seven, two, one)" stays words.
+    /// only when the nearest label in its own clause names a point: "the
+    /// access code you should enter is (four, seven, two, one)" stays words.
     private static func listContext(of range: Range<String.Index>, in text: String) -> ListContext {
         let (previous, next) = neighbors(of: range, in: text, skippingCommas: true)
         guard SpokenNumberParser.digit(forWord: previous) != nil || SpokenNumberParser.digit(forWord: next) != nil
@@ -167,9 +167,11 @@ enum HomeworkNumberFormatter {
         guard before.filter({ $0 == "(" }).count > before.filter({ $0 == ")" }).count,
               let open = before.lastIndex(of: "(") else { return .code }
         let clauseStart = text[..<open].lastIndex(where: { ".!?;".contains($0) }).map(text.index(after:)) ?? text.startIndex
+        // The label nearest the list names it: "point number two at (…)" is a
+        // point, "the access code you should enter is (…)" a code.
         let clause = text[clauseStart..<open].split { !$0.isLetter }.map { $0.lowercased() }
-        if clause.contains(where: codeWords.contains) { return .code }
-        return clause.contains(where: coordinateWords.contains) ? .coordinates : .code
+        let label = clause.last { codeWords.contains($0) || coordinateWords.contains($0) }
+        return label.map(coordinateWords.contains) == true ? .coordinates : .code
     }
 
     /// Words before "one" that make it a pronoun: "the one", "each one".

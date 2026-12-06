@@ -329,6 +329,8 @@ final class MathDigitsTests: XCTestCase {
         )
         XCTAssertEqual(HomeworkNumberFormatter.format("The result is a number. Plot (two, one, three).", everyQuantity: true),
                        "The result is a number. Plot (2, 1, 3).")
+        XCTAssertEqual(HomeworkNumberFormatter.format("Plot point number two at (four, one, three).", everyQuantity: true),
+                       "Plot point number 2 at (4, 1, 3).")
         XCTAssertEqual(
             HomeworkNumberFormatter.format("The two students solved the equation. One, however, got x squared equals four.", everyQuantity: true),
             "The 2 students solved the equation. One, however, got x squared equals 4."
@@ -1029,6 +1031,11 @@ final class SubjectNotationTransportTests: XCTestCase {
         let (dropped, _) = await finalize(spoken, reply: "The acceleration is 3 m/s")
         XCTAssertEqual(dropped.selectedFilter?.customName, "Math & science")
         XCTAssertEqual(dropped.source, .rawFallback)
+        let area = "The area increases at three square meters per second squared"
+        let (squareMeters, _) = await finalize(area, reply: "The area increases at 3 m²/s²")
+        XCTAssertEqual(squareMeters.source, .ollama)
+        let (lostSquare, _) = await finalize(area, reply: "The area increases at 3 m/s²")
+        XCTAssertEqual(lostSquare.source, .rawFallback)
     }
 
     /// Review finding: a division keeps its grouping, and a single-letter
@@ -1038,6 +1045,8 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertEqual(ungrouped.source, .rawFallback)
         let (letters, _) = await finalize("a squared equals a plus b", reply: "a² = a/b")
         XCTAssertEqual(letters.source, .rawFallback)
+        let (power, _) = await finalize("x equals twelve over four plus two", reply: "x = 12 / (4 + 2)²")
+        XCTAssertEqual(power.source, .rawFallback)
     }
 
     /// Review finding: Everyday keeps a slash the speaker's words already had.
@@ -1061,6 +1070,9 @@ final class SubjectNotationTransportTests: XCTestCase {
     /// between words, and a compact date still has to match what was said.
     func testEverydayProseKeepsAWordSlashAndDatesStayExact() async {
         CustomCleanupFilterStore.select(.builtIn(.everyday), in: defaults)
+        let (sentenceEnd, _) = await finalize("Choose yes or no.", reply: "Choose yes/no.")
+        XCTAssertEqual(sentenceEnd.source, .ollama)
+        XCTAssertEqual(sentenceEnd.text, "Choose yes/no.")
         let (prose, _) = await finalize("Answer yes or no on the form.", reply: "Answer yes / no on the form.")
         XCTAssertEqual(prose.selectedFilter?.mode, .everyday)
         XCTAssertEqual(prose.source, .ollama)

@@ -29,7 +29,7 @@ enum MathNotationGuard {
         ),
         SpokenSymbol(
             written: pattern(#"[\^⁰¹²³⁴⁵⁶⁷⁸⁹]+"#),
-            spoken: pattern(#"\bsquared\b|\bcubed\b|\bto\s+the\s+(?:\w+\s+)?power\b|\bpower\s+of\b|\bexponent\b"#)
+            spoken: pattern(#"\bsquared\b|\bcubed\b|\b(?:square|cubic)\s+(?!roots?\b)(?=\p{L})|\bto\s+the\s+(?:\w+\s+)?power\b|\bpower\s+of\b|\bexponent\b"#)
         )
     ]
 
@@ -149,11 +149,14 @@ enum MathNotationGuard {
                 continue
             }
             let isCompact = lower == index && upper == index + 1
+            // "Choose yes/no." ends the sentence; the period is not the operand.
+            let wordLeft = rawLeft.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let wordRight = rawRight.trimmingCharacters(in: CharacterSet(charactersIn: "."))
             // Only whole words: "yes/no" is prose, while a single-letter
             // "a/b" could as well be a formula, so it needs the source.
-            let isProse = [rawLeft, rawRight].allSatisfy { $0.count >= 2 && $0.allSatisfy(\.isLetter) }
+            let isProse = [wordLeft, wordRight].allSatisfy { $0.count >= 2 && $0.allSatisfy(\.isLetter) }
                 && CleanupGuard.proseSlashWords.contains("\(left)/\(right)")
-            let isCompactNumber = isCompact && [rawLeft, rawRight].allSatisfy { $0.allSatisfy { $0.isNumber || $0 == "." } }
+            let isCompactNumber = isCompact && [wordLeft, wordRight].allSatisfy { $0.allSatisfy { $0.isNumber || $0 == "." } }
             found.append(WrittenDivision(
                 pair: Division(left: left, right: right),
                 isExempt: sign == "/" && (isProse || isCompactNumber)
@@ -180,12 +183,20 @@ enum MathNotationGuard {
         return String(characters[start..<end])
     }
 
+    /// The operand from `start`, with any power on a group: "(4 + 2)²" and
+    /// "(4 + 2)^2" are not "(4 + 2)".
     private static func operand(in characters: [Character], startingAt start: Int) -> String {
         if start < characters.count, characters[start] == "(" {
             var depth = 0
-            for end in start..<characters.count {
-                if characters[end] == "(" { depth += 1 }
-                if characters[end] == ")" { depth -= 1; if depth == 0 { return String(characters[start...end]) } }
+            for close in start..<characters.count {
+                if characters[close] == "(" { depth += 1 }
+                if characters[close] == ")" { depth -= 1 }
+                guard depth == 0 else { continue }
+                var end = close + 1
+                while end < characters.count, characters[end] == "^" || isOperandCharacter(characters[end]) && characters[end] != "." {
+                    end += 1
+                }
+                return String(characters[start..<end])
             }
             return ""
         }
@@ -208,8 +219,8 @@ enum MathNotationGuard {
     }
 
     /// Unit abbreviations a rate the speaker said may be written with:
-    /// "meters per second" grounds "m/s" and "meters per second squared"
-    /// grounds "m/s²", never "x/y".
+    /// "meters per second" grounds "m/s", "meters per second squared" "m/s²"
+    /// and "square meters per second" "m²/s", never "x/y".
     private static let unitAbbreviations: [String: [String]] = [
         "meter": ["m"], "meters": ["m"], "metre": ["m"], "metres": ["m"],
         "kilometer": ["km"], "kilometers": ["km"], "centimeter": ["cm"], "centimeters": ["cm"],
@@ -220,17 +231,27 @@ enum MathNotationGuard {
         "milliliter": ["ml"], "milliliters": ["ml"],
     ]
     private static let spokenRatePattern = try! NSRegularExpression(
-        pattern: #"\b(\p{L}+)\s+per\s+(\p{L}+)\b(?:\s+(squared|cubed)\b)?"#, options: [.caseInsensitive]
+        pattern: #"\b(?:(square|cubic)\s+)?(\p{L}+)(?:\s+(squared|cubed))?\s+per\s+(\p{L}+)\b(?:\s+(squared|cubed)\b)?"#,
+        options: [.caseInsensitive]
     )
 
     private static func spokenUnitRates(in text: String) -> [Division] {
         spokenRatePattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).flatMap { match -> [Division] in
-            guard let left = Range(match.range(at: 1), in: text), let right = Range(match.range(at: 2), in: text),
+            guard let left = Range(match.range(at: 2), in: text), let right = Range(match.range(at: 4), in: text),
                   let tops = unitAbbreviations[text[left].lowercased()],
                   let bottoms = unitAbbreviations[text[right].lowercased()] else { return [] }
-            // "per second squared" is s², never a plain s.
-            let power = Range(match.range(at: 3), in: text).map { text[$0].lowercased() == "squared" ? "²" : "³" } ?? ""
-            return tops.flatMap { top in bottoms.map { Division(left: top, right: $0 + power) } }
+            // "square meters" is m² and "per second squared" is s²; a power
+            // the speaker said is never dropped.
+            func power(_ groups: [Int]) -> String {
+                for group in groups {
+                    guard let range = Range(match.range(at: group), in: text) else { continue }
+                    return ["square", "squared"].contains(text[range].lowercased()) ? "²" : "³"
+                }
+                return ""
+            }
+            let topPower = power([1, 3])
+            let bottomPower = power([5])
+            return tops.flatMap { top in bottoms.map { Division(left: top + topPower, right: $0 + bottomPower) } }
         }
     }
 

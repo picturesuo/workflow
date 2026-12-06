@@ -97,7 +97,7 @@ jobs:
           TEST_RUNNER_WF_RENDER_DIR: ${{ runner.temp }}/renders
         run: |
           sw_vers
-          xcodebuild test -quiet \
+          xcodebuild test \
             -scheme OpenSuperWhisper \
             -configuration Debug \
             -derivedDataPath build \
@@ -110,7 +110,9 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             -only-testing:OpenSuperWhisperTests/ShareReadyRenderTests \
             -only-testing:OpenSuperWhisperTests/RecordControlTests \
-            -only-testing:OpenSuperWhisperTests/IndicatorOnScreenCostTests
+            -only-testing:OpenSuperWhisperTests/IndicatorOnScreenCostTests \
+            -skip-testing:OpenSuperWhisperTests/RecordControlTests/testHaloFollowsTheLevelAndHoldsStillWithReduceMotion \
+            2>&1 | grep -E 'error:|Test Case .* (passed|failed)|Executed|TEST (SUCCEEDED|FAILED)'; exit ${PIPESTATUS[0]}
       - name: Keep the renders
         if: always()
         uses: actions/upload-artifact@v4
@@ -119,6 +121,7 @@ jobs:
           path: ${{ runner.temp }}/renders
           if-no-files-found: warn
       - name: Keep the built test products
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-products

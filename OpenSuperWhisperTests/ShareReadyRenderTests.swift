@@ -495,6 +495,12 @@ final class RecordControlTests: XCTestCase {
     /// under either, the pill over a white page is the charcoal fill, and
     /// the Listening and Transcribing waveforms keep today's ivory bars,
     /// whose brightest (newest) bar is ivory at 0.7 over the fill.
+    ///
+    /// The fill is charcoal at `fillOpacity` over a thin material whose
+    /// offscreen color depends on the machine, so it is checked between its
+    /// two limits: opaque charcoal and charcoal over the white page. The pill
+    /// is found in the bitmap, because the width the capsule reports arrives
+    /// after an offscreen render returns.
     func testAccessibilitySettingsDrawTheCharcoalCapsule() throws {
         let viewModel = IndicatorViewModel(
             latestDictationGate: LatestDictationGate(),
@@ -515,28 +521,37 @@ final class RecordControlTests: XCTestCase {
             ("transcribing", .decoding, IndicatorWindow.horizontalPadding, 5),
         ]
         let ivory = resolved(BrandPalette.ivory, .dark)
+        let opaqueCharcoal = resolved(BrandPalette.charcoal, .dark)
+        let charcoalOverWhite = blend(opaqueCharcoal, over: .white, alpha: IndicatorWindow.fillOpacity)
         for (name, apply) in settings {
-            func draw(_ state: RecordingState) throws -> (NSBitmapImageRep, left: CGFloat) {
+            /// The bitmap, its pixels per point, and the pill's left edge in
+            /// points: the first dark pixel along the middle row.
+            func draw(_ state: RecordingState) throws -> (NSBitmapImageRep, scale: CGFloat, left: CGFloat) {
                 viewModel.state = state
-                var pillWidth: CGFloat = 0
-                let view = apply(AnyView(IndicatorWindow(viewModel: viewModel) { pillWidth = $0 }
-                    .environment(\.reduceMotionOverride, true)))
+                let view = apply(AnyView(IndicatorWindow(viewModel: viewModel).environment(\.reduceMotionOverride, true)))
                 let bitmap = try ShareReadyRenders.render(AnyView(view.background(Color.white)), size: size, scheme: .light)
                 ShareReadyRenders.save(bitmap, name: "indicator-\(name)-\(state)", in: self)
-                XCTAssertGreaterThan(pillWidth, 0, "\(name) \(state): the capsule reports its width")
-                return (bitmap, (size.width - pillWidth) / 2)
+                let scale = CGFloat(bitmap.pixelsWide) / size.width
+                let row = Int(size.height / 2 * scale)
+                let edge = try XCTUnwrap((0..<bitmap.pixelsWide).first {
+                    (bitmap.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB)?.brightnessComponent ?? 1) < 0.5
+                }, "\(name) \(state): no pill on the middle row")
+                return (bitmap, scale, CGFloat(edge) / scale)
             }
 
-            let (busy, busyLeft) = try draw(.busy)
+            let (busy, _, busyLeft) = try draw(.busy)
             // Inside the pill's rounded left end, before its first symbol.
             let fill = try XCTUnwrap(ShareReadyRenders.pixel(in: busy, at: CGPoint(x: busyLeft + 6, y: size.height / 2), viewSize: size.width))
-            let charcoal = blend(resolved(BrandPalette.charcoal, .dark), over: .white, alpha: IndicatorWindow.fillOpacity)
-            XCTAssertLessThan(distance(fill, charcoal), 0.08, "\(name): \(fill) is not the charcoal fill \(charcoal)")
+            XCTAssertEqual(fill.redComponent, fill.greenComponent, accuracy: 0.02, "\(name): \(fill) is not a neutral charcoal")
+            XCTAssertEqual(fill.greenComponent, fill.blueComponent, accuracy: 0.02, "\(name): \(fill) is not a neutral charcoal")
+            XCTAssertGreaterThanOrEqual(fill.brightnessComponent, opaqueCharcoal.brightnessComponent - 0.02,
+                                        "\(name): \(fill) is darker than opaque charcoal \(opaqueCharcoal)")
+            XCTAssertLessThanOrEqual(fill.brightnessComponent, charcoalOverWhite.brightnessComponent + 0.02,
+                                     "\(name): \(fill) is lighter than the charcoal fill over white \(charcoalOverWhite)")
 
             let newestBar = blend(ivory, over: fill, alpha: 0.7)
             for (wave, state, start, bars) in waves {
-                let (bitmap, left) = try draw(state)
-                let scale = CGFloat(bitmap.pixelsWide) / size.width
+                let (bitmap, scale, left) = try draw(state)
                 let row = Int(size.height / 2 * scale)
                 let from = Int((left + start) * scale), to = Int((left + start + IndicatorWaveform.width(bars: bars)) * scale)
                 let brightest = try XCTUnwrap((from...to).compactMap { bitmap.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB) }

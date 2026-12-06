@@ -3,6 +3,7 @@ the strings, not by calling the scorer's own alignment.
 
 Run: python3 -I -m unittest discover -s Scripts/dictation-benchmark
 """
+import csv
 import json
 import os
 import subprocess
@@ -10,8 +11,14 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from score import score  # noqa: E402
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from score import normalize, quantities, score  # noqa: E402
+
+
+def sentences(name):
+    with open(os.path.join(HERE, "numbers-vs-math", name), newline="") as f:
+        return list(csv.DictReader(f, delimiter="\t"))
 
 
 class EmptyReferenceTests(unittest.TestCase):
@@ -69,7 +76,7 @@ class OutOfRangeRateTests(unittest.TestCase):
 class ReportTests(unittest.TestCase):
     """Runs report.py as a user does and reads its printed line per cell."""
 
-    def report(self, refs, rows):
+    def report(self, refs, rows, *options):
         here = os.path.dirname(os.path.abspath(__file__))
         with tempfile.TemporaryDirectory() as folder:
             refs_path = os.path.join(folder, "refs.json")
@@ -79,7 +86,7 @@ class ReportTests(unittest.TestCase):
             with open(rows_path, "w") as f:
                 for row in rows:
                     f.write(json.dumps(row) + "\n")
-            done = subprocess.run([sys.executable, "-I", os.path.join(here, "report.py"), refs_path, rows_path],
+            done = subprocess.run([sys.executable, "-I", os.path.join(here, "report.py"), refs_path, rows_path, *options],
                                   capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         return {line.split()[0]: " ".join(line.split()) for line in done.stdout.splitlines()}
@@ -102,6 +109,76 @@ class ReportTests(unittest.TestCase):
         # (0.5 +- 1.96 * sqrt(0.125 + 0.2401)) / 2.9208 with centre
         # 1.4604 / 2.9208 = 0.5, giving 9.45% to 90.55%.
         self.assertIn("words 2 S 1 D 0 I 0 WER 50.00% (95% 9.45-90.55%)", lines["plain"])
+
+    def test_groups_split_cells_and_count_numbers(self):
+        heldout = os.path.join(HERE, "numbers-vs-math", "heldout.tsv")
+        refs = {"m20": "Log base two of thirty two equals five.", "e04": "The store has twenty percent off everything this weekend."}
+        lines = self.report(refs, [
+            {"fixture": "m20", "cell": "run", "text": "Log base 2 of 32 = 6."},
+            {"fixture": "e04", "cell": "run", "text": "The store has 20% off everything this weekend."},
+        ], "--groups", heldout)
+        # m20: 3 numbers, 2 right and 6 extra; 1 operator (equals), right.
+        self.assertIn("numbers 2/3 extra 1 operators 1/1 extra 0", lines["run/heldout/math"])
+        # e04: 1 number, right; no operators.
+        self.assertIn("numbers 1/1 extra 0 operators 0/0 extra 0", lines["run/heldout/everyday"])
+        self.assertIn("numbers 3/4 extra 1 operators 1/1 extra 0", lines["run"])
+
+
+class NumberReadingTests(unittest.TestCase):
+    """The approved accuracy plan asks the scorer to read decimals, times and
+    symbols the way they were said, so "2.5" is not an error against "two
+    point five" and a wrong number still is."""
+
+    # Said as two numbers, so the scorer reads two: "twelve fifty" is 12 50
+    # and "one twenty Main Street" is 1 20.
+    SAID_AS_PAIRS = {"e09", "d23"}
+
+    def test_every_sentence_reads_to_its_hand_written_numbers(self):
+        for table in ("heldout.tsv", "dev.tsv"):
+            for row in sentences(table):
+                if row["id"] in self.SAID_AS_PAIRS:
+                    continue
+                with self.subTest(sentence=row["id"]):
+                    written = [n for value in row["numbers"].split("|") if value for n in quantities(normalize(value))[0]]
+                    self.assertEqual(sorted(quantities(normalize(row["spoken"]))[0]), sorted(written))
+
+    def test_digit_and_symbol_writing_matches_the_spoken_sentence(self):
+        written = {
+            "m03": "Solve for y when 4y \u2212 7 = 21.",
+            "m08": "If the probability of heads is 1/2, the chance of 3 heads in a row is 1/8.",
+            "m22": "The sample variance is 2.5 and the standard deviation is about 1.58.",
+            "e01": "Can we move dinner to 7:30 on Friday? I already booked a table for 4.",
+            "e06": "Please call me back at extension 441 when you get a chance.",
+            "e08": "The meeting is on March 14th at 10 a.m. in room 204.",
+            "d02": "The equation 2x + 6 = 0 has one solution, x = -3.",
+            "d12": "The current through the resistor is 0.5 amps.",
+        }
+        spoken = {row["id"]: row["spoken"] for table in ("heldout.tsv", "dev.tsv") for row in sentences(table)}
+        for key, text in written.items():
+            with self.subTest(sentence=key):
+                s = score([(spoken[key], text)])
+                self.assertEqual((s["S"], s["D"], s["I"]), (0, 0, 0), (normalize(spoken[key]), normalize(text)))
+                self.assertEqual((s["numbers_ok"], s["numbers_extra"]), (s["numbers"], 0))
+                self.assertEqual((s["operators_ok"], s["operators_extra"]), (s["operators"], 0))
+
+    def test_a_wrong_operator_is_an_error(self):
+        # m03 has the numbers 4, 7, 21 and the operators minus, equals.
+        s = score([("Solve for y when four y minus seven equals twenty one.", "Solve for y when 4y + 7 = 21.")])
+        self.assertEqual((s["S"], s["D"], s["I"]), (1, 0, 0))
+        self.assertEqual((s["numbers"], s["numbers_ok"], s["numbers_extra"]), (3, 3, 0))
+        self.assertEqual((s["operators"], s["operators_ok"], s["operators_extra"]), (2, 1, 1))
+
+    def test_a_wrong_decimal_is_an_error(self):
+        # m16 has the numbers 7.4 and 6.8; 6.3 is one wrong number, one word.
+        s = score([("The pH of the solution dropped from seven point four to six point eight after adding the acid.",
+                    "The pH of the solution dropped from 7.4 to 6.3 after adding the acid.")])
+        self.assertEqual((s["S"], s["D"], s["I"]), (1, 0, 0))
+        self.assertEqual((s["numbers"], s["numbers_ok"], s["numbers_extra"]), (2, 1, 1))
+
+    def test_digits_written_with_commas_stay_apart(self):
+        # m19's vector "three comma four" written with three parts; joined
+        # it would read as the one number 345.
+        self.assertEqual(quantities(normalize("the vector (3, 4, 5)"))[0], ["3", "4", "5"])
 
 
 if __name__ == "__main__":

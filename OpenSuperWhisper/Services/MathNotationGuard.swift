@@ -37,8 +37,8 @@ enum MathNotationGuard {
         for (index, symbol) in spokenSymbols.enumerated() {
             let added = max(0, matches(symbol.written, in: cleaned) - matches(symbol.written, in: source))
             // "square meters per second" says the power of m²/s only through
-            // its unit, so only a recognized unit rate credits "square".
-            let unitPowers = index == spokenSymbols.count - 1 ? spokenUnitPrefixPowers(in: source) : 0
+            // its unit, so "square" pays only for a rate the reply writes.
+            let unitPowers = index == spokenSymbols.count - 1 ? writtenUnitPrefixPowers(cleaned, source: source) : 0
             guard added <= matches(symbol.spoken, in: source) + unitPowers else { return false }
         }
 
@@ -128,6 +128,7 @@ enum MathNotationGuard {
 
     private static let superscriptDigits: [Character: Character] = [
         "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+        "⁻": "-", "⁺": "+",
     ]
 
     /// One operand: a word or number, or a parenthesized group, with any
@@ -145,12 +146,22 @@ enum MathNotationGuard {
         (character.isLetter || character.isNumber) && superscriptDigits[character] == nil || character == "."
     }
 
+    /// Lowercased, without spaces, and with each run of superscripts as one
+    /// power: "x²³" is "x^23", the same as "x^23".
     private static func normalized(_ text: some Collection<Character>) -> String {
-        String(text.compactMap { character -> String? in
-            if character.isWhitespace { return nil }
-            if let digit = superscriptDigits[character] { return "^\(digit)" }
-            return String(character)
-        }.joined()).lowercased()
+        var result = ""
+        var inPower = false
+        for character in text where !character.isWhitespace {
+            if let digit = superscriptDigits[character] {
+                if !inPower { result += "^" }
+                result.append(digit)
+                inPower = true
+            } else {
+                result.append(character)
+                inPower = false
+            }
+        }
+        return result.lowercased()
     }
 
     /// A word or group starting at `start`, with its superscripts.
@@ -174,18 +185,29 @@ enum MathNotationGuard {
             guard !word.isEmpty else { return nil }
             value = operandValue(word)
         }
+        var power = ""
         while end < characters.count, let digit = superscriptDigits[characters[end]] {
-            value += "^\(digit)"
+            power.append(digit)
             end += 1
         }
+        if !power.isEmpty { value += "^" + power }
         return (end, value, word)
     }
 
+    /// Every operand, including those inside a group, so a sign within
+    /// "(3 / 4)" is checked against its own neighbors.
     private static func atoms(in characters: [Character]) -> [Atom] {
         var atoms: [Atom] = []
         var index = 0
         while index < characters.count {
             guard let found = base(in: characters, at: index) else { index += 1; continue }
+            if characters[index] == "(" {
+                let inner = Array(characters[(index + 1)..<(found.end - 1)])
+                atoms += self.atoms(in: inner).map { atom in
+                    Atom(range: (atom.range.lowerBound + index + 1)..<(atom.range.upperBound + index + 1),
+                         value: atom.value, word: atom.word)
+                }
+            }
             var end = found.end
             var value = found.value
             var caret = end
@@ -193,12 +215,18 @@ enum MathNotationGuard {
             if caret < characters.count, characters[caret] == "^" {
                 var exponent = caret + 1
                 while exponent < characters.count, characters[exponent] == " " || characters[exponent] == "\t" { exponent += 1 }
+                var sign = ""
+                if exponent < characters.count, "-−+".contains(characters[exponent]) {
+                    sign = characters[exponent] == "+" ? "+" : "-"
+                    exponent += 1
+                }
                 if exponent < characters.count, let power = base(in: characters, at: exponent) {
-                    value += "^" + power.value
+                    value += "^" + sign + power.value
                     end = power.end
                 } else {
-                    // A power that cannot be read matches nothing.
-                    value += "^?"
+                    // A power that cannot be read matches nothing, not even
+                    // another unreadable power.
+                    value += "^?" + UUID().uuidString
                     end = caret + 1
                 }
             }
@@ -272,9 +300,9 @@ enum MathNotationGuard {
         options: [.caseInsensitive]
     )
     /// Any other power phrase after a rate, "per second to the power of
-    /// two", is one the abbreviation table cannot write.
+    /// two" or "per second (squared)", is one the table cannot write.
     private static let otherPowerAfter = try! NSRegularExpression(
-        pattern: #"^\s+(?:to\s+the|raised|power)\b"#, options: [.caseInsensitive]
+        pattern: #"^[\s(\[,:;–—-]*(?:squared|cubed|to\s+the|raised|power)\b"#, options: [.caseInsensitive]
     )
 
     private struct UnitRate {
@@ -315,8 +343,15 @@ enum MathNotationGuard {
         unitRates(in: text).flatMap(\.pairs)
     }
 
-    private static func spokenUnitPrefixPowers(in text: String) -> Int {
-        unitRates(in: text).reduce(0) { $0 + $1.prefixPowers }
+    /// The "square" and "cubic" powers of the spoken rates the reply
+    /// actually writes as units.
+    private static func writtenUnitPrefixPowers(_ cleaned: String, source: String) -> Int {
+        var written = writtenDivisions(in: cleaned).map(\.pair)
+        return unitRates(in: source).reduce(0) { total, rate in
+            guard let index = written.firstIndex(where: rate.pairs.contains) else { return total }
+            written.remove(at: index)
+            return total + rate.prefixPowers
+        }
     }
 
     /// Spoken divisions, each side written as its value: "twenty five over

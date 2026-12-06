@@ -149,6 +149,9 @@ enum HomeworkNumberFormatter {
         "code", "pin", "passcode", "password", "number", "extension", "id", "zip", "combination",
     ]
 
+    /// Words that name one point, as in "point number two"; "graph number"
+    /// names a graph.
+    private static let pointWords: Set<String> = ["point", "points", "vertex", "vertices"]
     /// Words that make a parenthesized list a point's coordinates.
     private static let coordinateWords: Set<String> = [
         "point", "points", "coordinate", "coordinates", "vertex", "vertices", "plot", "graph", "vector", "pair",
@@ -174,7 +177,7 @@ enum HomeworkNumberFormatter {
         else { return .code }
         if coordinateWords.contains(clause[label]) { return .coordinates }
         // "point number two" numbers a point; it is not a code number.
-        return clause[label] == "number" && label > 0 && coordinateWords.contains(clause[label - 1]) ? .coordinates : .code
+        return clause[label] == "number" && label > 0 && pointWords.contains(clause[label - 1]) ? .coordinates : .code
     }
 
     /// Words before "one" that make it a pronoun: "the one", "each one".

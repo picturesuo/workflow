@@ -335,6 +335,8 @@ final class MathDigitsTests: XCTestCase {
             HomeworkNumberFormatter.format("Use the code at the end of the page: (four, seven, two, one).", everyQuantity: true),
             "Use the code at the end of the page: (four, seven, two, one)."
         )
+        XCTAssertEqual(HomeworkNumberFormatter.format("The graph number is (four, seven, two, one).", everyQuantity: true),
+                       "The graph number is (four, seven, two, one).")
         XCTAssertEqual(
             HomeworkNumberFormatter.format("The two students solved the equation. One, however, got x squared equals four.", everyQuantity: true),
             "The 2 students solved the equation. One, however, got x squared equals 4."
@@ -1070,6 +1072,24 @@ final class SubjectNotationTransportTests: XCTestCase {
             "The acceleration is 2 m/s", source: "The acceleration is two meters per second to the power of two"
         ))
         XCTAssertFalse(MathNotationGuard.isGrounded("The square frame is marked x²", source: "The square frame is marked x"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 12 / 2^-3 and y = 3", source: "x = 12 / 2^-2 and y = 3"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("x = 12 / 2²³", source: "x = 12 / 2^23"))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "The acceleration is 3 m/s", source: "The acceleration is three meters per second (squared)"
+        ))
+        XCTAssertTrue(MathNotationGuard.isGrounded("The flow is 3 m²/s", source: "The flow is three square meters per second"))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "The flow is three square meters per second and the label is x²",
+            source: "The flow is three square meters per second and the label is x"
+        ))
+    }
+
+    /// Review finding: a division inside parentheses is checked against its
+    /// own operands.
+    func testADivisionInsideAGroupNeedsItsOwnOperands() {
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = (3 / 4)", source: "x = (3 + 4)"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = (3 ÷ 4)", source: "x = (3 + 4)"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("x = (3 / 4)", source: "x equals (three over four)"))
     }
 
     /// Review finding: Everyday keeps a slash the speaker's words already had.

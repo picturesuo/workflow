@@ -559,7 +559,7 @@ final class RecordControlTests: XCTestCase {
             }
 
             /// The reference, after checking it sits where the pose's pill does.
-            func placedReference(left: CGFloat, start: CGFloat = 0, _ content: AnyView = AnyView(EmptyView()), _ pose: String) throws -> NSBitmapImageRep {
+            func placedReference(_ pose: String, left: CGFloat, start: CGFloat = 0, _ content: AnyView = AnyView(EmptyView())) throws -> NSBitmapImageRep {
                 let bitmap = try reference(left: left, start: start, content)
                 XCTAssertEqual(try pillLeft(bitmap, "\(name) \(pose) reference"), left, "\(name) \(pose): the reference pill is not at the pose's left edge")
                 return bitmap
@@ -588,11 +588,11 @@ final class RecordControlTests: XCTestCase {
             }
 
             let (busy, _, busyLeft) = try draw(.busy)
-            let busyFill = try fill(busy, left: busyLeft), busyReference = try fill(placedReference(left: busyLeft, "processing"), left: busyLeft)
+            let busyFill = try fill(busy, left: busyLeft), busyReference = try fill(placedReference("processing", left: busyLeft), left: busyLeft)
             XCTAssertLessThan(distance(busyFill, busyReference), 0.02, "\(name) processing: \(busyFill) is not the charcoal fill \(busyReference)")
             for (wave, state, start, bars, ivoryWave) in waves {
                 let (bitmap, scale, left) = try draw(state)
-                let master = try placedReference(left: left, start: start, ivoryWave, wave)
+                let master = try placedReference(wave, left: left, start: start, ivoryWave)
                 let poseFill = try fill(bitmap, left: left), masterFill = try fill(master, left: left)
                 XCTAssertLessThan(distance(poseFill, masterFill), 0.02, "\(name) \(wave): \(poseFill) is not the charcoal fill \(masterFill)")
                 let bar = try brightestBar(bitmap, scale: scale, from: left + start, bars: bars)

@@ -14,7 +14,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from score import normalize, quantities, score  # noqa: E402
+from score import normalize, quantities, score, tokenize  # noqa: E402
 
 
 def sentences(name):
@@ -144,7 +144,7 @@ class NumberReadingTests(unittest.TestCase):
                 # a clock time or fraction as its own number.
                 written = [part for value in row["numbers"].split("|") if value for part in re.split(r"[:/]", value)]
                 with self.subTest(sentence=row["id"]):
-                    self.assertEqual(sorted(quantities(normalize(row["spoken"]))[0]), sorted(written))
+                    self.assertEqual(sorted(quantities(tokenize(row["spoken"]))[0]), sorted(written))
 
     def test_digit_and_symbol_writing_matches_the_spoken_sentence(self):
         # Sentence: (written form, numbers in it, operations in it), counted by hand.
@@ -226,7 +226,8 @@ class NumberReadingTests(unittest.TestCase):
     def test_signed_coordinates_keep_both_signs(self):
         # A point with two negative parts, spoken and in two written spacings.
         spoken = "the point negative two comma negative three"
-        for written in ("the point (-2,-3)", "the point (-2, -3)"):
+        for written in ("the point (-2,-3)", "the point (-2, -3)", "the point (\u22122,\u22123)",
+                        "the point minus two comma minus three"):
             with self.subTest(written=written):
                 s = score([(spoken, written)])
                 self.assertEqual((s["S"], s["D"], s["I"]), (0, 0, 0))
@@ -235,14 +236,22 @@ class NumberReadingTests(unittest.TestCase):
     def test_commas_inside_a_point_are_separators(self):
         # Grouping commas belong to whole numbers outside a point: 12,500 is
         # one number, (1,234) and (2.5,800) are two each.
-        self.assertEqual(quantities(normalize("12,500 people at (1,234) and (2.5,800)"))[0],
+        self.assertEqual(quantities(tokenize("12,500 people at (1,234) and (2.5,800)"))[0],
                          ["12500", "1", "234", "2.5", "800"])
+        self.assertEqual(quantities(tokenize("( 1,234) and (-1,234)"))[0], ["1", "234", "-1", "234"])
+        # The synthetic corpus's numbers sentence: a comma right after 12,500.
+        self.assertEqual(quantities(tokenize("the budget is $12,500, about 15% over plan"))[0], ["12500", "15"])
+
+    def test_parentheses_keep_numbers_apart(self):
+        self.assertEqual(quantities(tokenize("3 (4) 5"))[0], ["3", "4", "5"])
+        self.assertEqual(quantities(tokenize("(x + 1) - 3")), (["1", "3"], ["plus", "minus"]))
 
     def test_prose_words_are_not_operations(self):
         # Ordinary sentences with "less", "to the first" and an exclamation.
-        for prose in ("There is less noise here.", "Walk to the first stop.", "We need 3!"):
+        for prose in ("There is less noise here.", "Walk to the first stop.", "We need 3!",
+                      "We need 3! then call.", "We need 3. Choose 2 people."):
             with self.subTest(prose=prose):
-                self.assertEqual(quantities(normalize(prose))[1], [])
+                self.assertEqual(quantities(tokenize(prose))[1], [])
 
     def test_a_dropped_choose_costs_an_operation(self):
         # m17's "ten choose two" written without the choose.
@@ -253,7 +262,7 @@ class NumberReadingTests(unittest.TestCase):
     def test_digits_written_with_commas_stay_apart(self):
         # m19's vector "three comma four" written with three parts; joined
         # it would read as the one number 345.
-        self.assertEqual(quantities(normalize("the vector (3,4,5)"))[0], ["3", "4", "5"])
+        self.assertEqual(quantities(tokenize("the vector (3,4,5)"))[0], ["3", "4", "5"])
 
     def test_a_dash_in_prose_is_not_an_operation(self):
         # e09 with a dash: no operation was said, so none is scored.

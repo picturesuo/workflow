@@ -54,6 +54,7 @@ OPERATORS = {"plus": "plus", "minus": "minus", "times": "times", "multiply": "ti
              "over": "over", "divided": "divided", "divide": "divided", "equals": "equals", "squared": "squared",
              "cubed": "cubed", "root": "root", "factorial": "factorial", "pi": "pi"}
 BOUNDARY = "|"
+MARKS = {BOUNDARY, "(", ")"}
 # After these a minus is subtraction; anywhere else it is a sign ("x equals
 # minus 3", "negative 3"), so the number score keeps -3 apart from 3.
 OPERANDS = {"squared", "cubed", "pi", "factorial"}
@@ -127,19 +128,44 @@ def _join_numbers(tokens):
     while i < len(out):
         t, nxt = out[i], out[i + 1] if i + 1 < len(out) else ""
         before = signed[-1] if signed else ""
-        # A boundary before the sign ("(-2, -3)") makes it a sign, not subtraction.
+        # Subtraction needs a left operand right before it: a number, a
+        # variable, "squared" or a closing parenthesis. After a boundary
+        # ("(-2, -3)"), an opening parenthesis or a word, it is a sign.
         if t in ("negative", "minus") and is_number(nxt) and not nxt.startswith("-") and (
-                t == "negative" or not (is_number(before) or len(before) == 1 or before in OPERANDS)):
+                t == "negative" or not _is_operand(before)):
             signed.append("-" + nxt); i += 2
         else:
             signed.append(t); i += 1
     return signed
 
 
-def normalize(text):
-    # "5! is 120" is a factorial; "We need 3!" ends a sentence. Decided before
-    # lowercasing, so a capital after "!" still marks a new sentence.
-    t = re.sub(r"(\d)!(?=\s*[a-z0-9=+*/\u00d7\u2212(-])", r"\1 factorial ", text)
+def _is_operand(token):
+    return is_number(token) or (len(token) == 1 and token.isalpha()) or token in OPERANDS or token == ")"
+
+
+def _group_thousands(t):
+    """Drops thousands commas from whole numbers outside parentheses, where a
+    comma separates the parts of a point: "$12,500," is 12500, while "(1,234)",
+    "( 1,234)" and "(2.5,800)" keep two numbers."""
+    out, depth = [], 0
+    for piece in re.split(r"([()])", t):
+        if piece == "(":
+            depth += 1
+        elif piece == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            piece = re.sub(r"(?<![\d.])\d{1,3}(?:,\d{3})+(?!\d)", lambda m: m.group().replace(",", ""), piece)
+        out.append(piece)
+    return "".join(out)
+
+
+def tokenize(text):
+    """normalize() with its boundaries kept: "|" for punctuation and "(" ")"
+    for groups. quantities() reads these so a phrase never spans a sentence."""
+    # "!" is a factorial only before more of the expression: an operator, a
+    # number, or "is" or "equals" and a number, as in "5! is 120".
+    t = re.sub(r"(\d)!(?=\s*(?:[=+*/\u00d7\u00f7\u2212-]|\d|(?:is|equals)\s+[\d(]))", r"\1 factorial ",
+               text, flags=re.IGNORECASE)
     t = t.lower()
     t = t.replace("\u2019", "'")
     for symbol, words in SYMBOLS:
@@ -149,9 +175,7 @@ def normalize(text):
     t = re.sub(r"\^\s?(\d+)", r" to the \1 ", t)
     t = re.sub(r"\$\s?([\d,\.]+)", r"\1 dollars", t)
     t = t.replace("%", " percent")
-    # Only a whole number's thousands groups lose their commas, so "(1,2)",
-    # "(1,234)" and "(2.5,800)" keep their parts apart.
-    t = re.sub(r"(?<![\d.,(])\d{1,3}(?:,\d{3})+(?![\d,])", lambda m: m.group().replace(",", ""), t)
+    t = _group_thousands(t)
     t = re.sub(r"(\d+)(st|nd|rd|th)\b", r"\1", t)
     t = re.sub(r"(\d)\s*([ap])\.?\s?m\b\.?", r"\1 \2m ", t)
     t = re.sub(r"\b([ap])\.\s?m\.", r"\1m", t)
@@ -171,12 +195,16 @@ def normalize(text):
     t = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", t)
     # Written decimals stay one token; every other mark is a boundary.
     t = re.sub(r"(?<=\d)\.(?=\d)", "\0", t)
-    # Parentheses only group, so "(x + 1) - 3" stays a subtraction.
-    t = re.sub(r"[()]", " ", t)
-    t = re.sub(r"[^a-z0-9'\0 ]+", f" {BOUNDARY} ", t)
+    # Parentheses stay tokens until signs are read, so "3 (4) 5" stays three
+    # numbers and "(x + 1) - 3" stays a subtraction.
+    t = re.sub(r"([()])", r" \1 ", t)
+    t = re.sub(r"[^a-z0-9'\0() ]+", f" {BOUNDARY} ", t)
     t = t.replace("\0", ".").replace("'", "")
-    toks = _join_numbers(words_to_digits(_read_tokens(t.split())))
-    return [w for w in toks if w != BOUNDARY]
+    return _join_numbers(words_to_digits(_read_tokens(t.split())))
+
+
+def normalize(text):
+    return [w for w in tokenize(text) if w not in MARKS]
 
 def align(ref, hyp):
     n, m = len(ref), len(hyp)
@@ -204,8 +232,9 @@ def wilson(k, n, z=1.96):
     return (max(0, c - h), min(1, c + h))
 
 def _matched(ref, hyp):
-    """In-order match: the longest run of ref's items hyp keeps in the same
-    order, and hyp's items beyond those. Swapped endpoints keep one of two.
+    """In-order match: the length of the longest subsequence common to ref
+    and hyp (matches may skip items on either side), and hyp's items outside
+    it. Swapped endpoints keep one of two; the other counts as extra.
     Not align(): its edit distance scores a swap as two substitutions, with
     no item matched."""
     best = [0] * (len(hyp) + 1)
@@ -218,7 +247,8 @@ def _matched(ref, hyp):
 
 
 def quantities(tokens):
-    """The numbers and the operations in normalized tokens. A signed number
+    """The numbers and the operations in tokenize() output, whose boundaries
+    keep a phrase inside one sentence or group. A signed number
     also counts a minus; "greater than" and "less than" count as comparisons,
     and "to the N" and "N choose K" count only after a number or a variable."""
     numbers, operations = [], []
@@ -232,10 +262,9 @@ def quantities(tokens):
             operations.append(OPERATORS[w])
         elif w in ("greater", "less") and nxt == "than":
             operations.append(w)
-        elif w == "to" and nxt == "the" and i + 2 < len(tokens) and is_number(tokens[i + 2]) and (
-                is_number(prev) or len(prev) == 1):
+        elif w == "to" and nxt == "the" and i + 2 < len(tokens) and is_number(tokens[i + 2]) and _is_operand(prev):
             operations.append("power")
-        elif w == "choose" and (is_number(prev) or len(prev) == 1) and (is_number(nxt) or len(nxt) == 1):
+        elif w == "choose" and _is_operand(prev) and (is_number(nxt) or (len(nxt) == 1 and nxt.isalpha())):
             operations.append("choose")
     return numbers, operations
 
@@ -248,14 +277,15 @@ def score(pairs):
     has words, and wer95 is None then and when errors outnumber words.
 
     The number and operator score is per utterance and in order: numbers
-    counts the reference's numbers, numbers_ok how many of them the hypothesis
-    has in the same order, numbers_extra the hypothesis's numbers beyond those; operators the
-    same for OPERATORS words."""
+    counts the reference's numbers, numbers_ok the longest subsequence of them
+    the hypothesis has in the same order, and numbers_extra the hypothesis's
+    numbers outside that subsequence, a reordered one included; operators the
+    same for the operations quantities() reads."""
     tot = collections.Counter(); first = last = n = edges = empty = empty_words = 0
     for ref, hyp in pairs:
         r, h = normalize(ref), normalize(hyp)
         ops = align(r, h); tot += ops; tot["N"] += len(r); n += 1
-        (rn, ro), (hn, ho) = quantities(r), quantities(h)
+        (rn, ro), (hn, ho) = quantities(tokenize(ref)), quantities(tokenize(hyp))
         ok, extra = _matched(rn, hn); tot["numbers"] += len(rn); tot["numbers_ok"] += ok; tot["numbers_extra"] += extra
         ok, extra = _matched(ro, ho); tot["operators"] += len(ro); tot["operators_ok"] += ok; tot["operators_extra"] += extra
         if not r:

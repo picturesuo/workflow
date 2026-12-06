@@ -684,6 +684,73 @@ final class SpeechModelStorageTests: XCTestCase {
     }
 }
 
+/// Opt-in probe of the approved plan's idle-memory bar (the installed app
+/// idled at 98 MB before this work, and it must not grow): History
+/// compression's observer, after a burst of History updates, holds no more
+/// memory and does no work while nothing changes. Footprint and CPU time can
+/// move without a code change, so it runs alone when compaction changes:
+/// pass `TEST_RUNNER_WF_IDLE_PROBE=1` and `-only-testing` this class.
+@MainActor
+final class RecordingCompactionIdleTests: XCTestCase {
+    private func cpuSeconds() -> Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        func seconds(_ time: timeval) -> Double { Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000 }
+        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
+    }
+
+    func testABurstOfHistoryUpdatesLeavesNoGrowthAndNoWorkAtIdle() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["WF_IDLE_PROBE"] == "1", "Set TEST_RUNNER_WF_IDLE_PROBE=1")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowIdle-\(UUID().uuidString)")
+        let directory = folder.appendingPathComponent("recordings")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try RecordingStore(
+            database: DatabaseQueue(path: folder.appendingPathComponent("history.sqlite").path),
+            recordingsDirectory: directory, cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
+        )
+        // 50 settled recordings too short to shrink: every pass must decide
+        // again whether to read them, the costliest idle History there is.
+        for _ in 0..<50 {
+            let id = UUID()
+            let fileName = AudioRecorder.recordingFileName(id: id)
+            _ = try SpeechAudioReaderTests.write([[Float](repeating: 0.1, count: 800)], to: directory.appendingPathComponent(fileName))
+            try await store.addRecordingSync(Recording(
+                id: id, timestamp: Date(), fileName: fileName,
+                transcription: "short", duration: 0.05, status: .completed, progress: 1
+            ))
+        }
+        let preferences = AppPreferences.shared
+        let saved = (preferences.compressRecordings, preferences.compressRecordingsSince)
+        defer { (preferences.compressRecordings, preferences.compressRecordingsSince) = saved }
+        preferences.compressRecordings = true
+        preferences.compressRecordingsSince = .distantPast
+        // What this test host spends idle with no compaction running.
+        let quietStart = cpuSeconds()
+        try await Task.sleep(for: .seconds(10))
+        let quietCPU = cpuSeconds() - quietStart
+        let compaction = RecordingCompaction(store: store, preferences: preferences, settleDelay: .milliseconds(200))
+        await compaction.start()
+        try await Task.sleep(for: .seconds(3))
+        let baseline = FootprintSampler.footprint()
+
+        for _ in 0..<1_000 {
+            NotificationCenter.default.post(name: RecordingStore.recordingsDidUpdateNotification, object: nil)
+        }
+        try await Task.sleep(for: .seconds(3))
+        let idleStart = cpuSeconds()
+        try await Task.sleep(for: .seconds(10))
+        let idleCPU = cpuSeconds() - idleStart
+        let after = FootprintSampler.footprint()
+
+        let growth = Int64(after) - Int64(baseline)
+        print("idle probe: footprint \(baseline) -> \(after) bytes (\(growth)); CPU over 10 s idle \(quietCPU) s before, \(idleCPU) s after")
+        XCTAssertLessThan(growth, 2_000_000, "Footprint after the burst, in bytes over the baseline")
+        XCTAssertLessThan(idleCPU, quietCPU + 0.1, "CPU seconds over 10 s of idle, against the same idle before compaction started")
+        XCTAssertEqual(try await store.compressibleRecordings().count, 50, "Short recordings stay WAV")
+    }
+}
+
 /// Renders History storage offscreen over a private on-disk History, so the
 /// count and size Settings shows before converting can be read back.
 @MainActor

@@ -116,11 +116,13 @@ enum MathNotationGuard {
     /// with the same two operands: "three over four" grounds "3 / 4", never
     /// "6 / 7", "x/y" or a sign whose operands cannot be read. A sign before
     /// an operand, as in "3 / −4", belongs to the minus check, not the pair.
+    /// Each entry grounds one written division; a spoken rate's spellings,
+    /// "m/s" or "m/sec", are one entry, so a rate is written at most once.
     private static func divisionsAreSpoken(_ cleaned: String, source: String) -> Bool {
-        var allowed = spokenDivisions(in: source) + spokenUnitRates(in: source)
-            + writtenDivisions(in: source).map(\.pair)
+        var allowed = (spokenDivisions(in: source) + writtenDivisions(in: source).map(\.pair)).map { [$0] }
+            + unitRates(in: source).map(\.pairs)
         for division in writtenDivisions(in: cleaned) where !division.isExempt {
-            guard let index = allowed.firstIndex(of: division.pair) else { return false }
+            guard let index = allowed.firstIndex(where: { $0.contains(division.pair) }) else { return false }
             allowed.remove(at: index)
         }
         return true
@@ -181,8 +183,11 @@ enum MathNotationGuard {
             value = normalized(characters[start..<end])
         } else {
             while end < characters.count, isWordCharacter(characters[end]) { end += 1 }
-            word = String(characters[start..<end]).trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            guard !word.isEmpty else { return nil }
+            // A sentence's final period is punctuation; a leading one is a
+            // decimal point: ".5" is 0.5, never 5.
+            word = String(String(characters[start..<end]).reversed().drop { $0 == "." }.reversed())
+            guard word.contains(where: { $0 != "." }) else { return nil }
+            if word.first == ".", word.dropFirst().first?.isNumber == true { word = "0" + word }
             value = operandValue(word)
         }
         var power = ""
@@ -201,13 +206,16 @@ enum MathNotationGuard {
         var index = 0
         while index < characters.count {
             guard let found = base(in: characters, at: index) else { index += 1; continue }
-            if characters[index] == "(" {
-                let inner = Array(characters[(index + 1)..<(found.end - 1)])
+            func addInner(_ open: Int, _ found: (end: Int, value: String, word: String)) {
+                guard characters[open] == "(" else { return }
+                let close = characters[open..<found.end].lastIndex(of: ")") ?? found.end
+                let inner = Array(characters[(open + 1)..<close])
                 atoms += self.atoms(in: inner).map { atom in
-                    Atom(range: (atom.range.lowerBound + index + 1)..<(atom.range.upperBound + index + 1),
+                    Atom(range: (atom.range.lowerBound + open + 1)..<(atom.range.upperBound + open + 1),
                          value: atom.value, word: atom.word)
                 }
             }
+            addInner(index, found)
             var end = found.end
             var value = found.value
             var caret = end
@@ -221,6 +229,7 @@ enum MathNotationGuard {
                     exponent += 1
                 }
                 if exponent < characters.count, let power = base(in: characters, at: exponent) {
+                    addInner(exponent, power)
                     value += "^" + sign + power.value
                     end = power.end
                 } else {
@@ -252,7 +261,7 @@ enum MathNotationGuard {
             guard let left, let right else {
                 // A leading "/usr" or a trailing slash is no division; a bare
                 // "÷" still is, and can match nothing the speaker said.
-                if sign == "÷" { found.append(WrittenDivision(pair: Division(left: "", right: "÷"), isExempt: false)) }
+                if sign == "÷" { found.append(WrittenDivision(pair: Division(left: UUID().uuidString, right: "÷"), isExempt: false)) }
                 continue
             }
             let plain = !left.value.contains("^") && !right.value.contains("^")
@@ -302,7 +311,7 @@ enum MathNotationGuard {
     /// Any other power phrase after a rate, "per second to the power of
     /// two" or "per second (squared)", is one the table cannot write.
     private static let otherPowerAfter = try! NSRegularExpression(
-        pattern: #"^[\s(\[,:;–—-]*(?:squared|cubed|to\s+the|raised|power)\b"#, options: [.caseInsensitive]
+        pattern: #"^[\s(\[,–—-]*(?:squared|cubed|to\s+the\b|raised\s+to\b|power\s+of\b)"#, options: [.caseInsensitive]
     )
 
     private struct UnitRate {
@@ -339,14 +348,13 @@ enum MathNotationGuard {
         }
     }
 
-    private static func spokenUnitRates(in text: String) -> [Division] {
-        unitRates(in: text).flatMap(\.pairs)
-    }
-
-    /// The "square" and "cubic" powers of the spoken rates the reply
-    /// actually writes as units.
+    /// The "square" and "cubic" powers of the spoken rates the reply newly
+    /// writes as units; a rate the source already wrote lends nothing.
     private static func writtenUnitPrefixPowers(_ cleaned: String, source: String) -> Int {
         var written = writtenDivisions(in: cleaned).map(\.pair)
+        for pair in writtenDivisions(in: source).map(\.pair) {
+            if let index = written.firstIndex(of: pair) { written.remove(at: index) }
+        }
         return unitRates(in: source).reduce(0) { total, rate in
             guard let index = written.firstIndex(where: rate.pairs.contains) else { return total }
             written.remove(at: index)

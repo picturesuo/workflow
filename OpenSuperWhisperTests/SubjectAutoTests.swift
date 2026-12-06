@@ -337,6 +337,8 @@ final class MathDigitsTests: XCTestCase {
         )
         XCTAssertEqual(HomeworkNumberFormatter.format("The graph number is (four, seven, two, one).", everyQuantity: true),
                        "The graph number is (four, seven, two, one).")
+        XCTAssertEqual(HomeworkNumberFormatter.format("The point number is (four, seven, two, one).", everyQuantity: true),
+                       "The point number is (four, seven, two, one).")
         XCTAssertEqual(
             HomeworkNumberFormatter.format("The two students solved the equation. One, however, got x squared equals four.", everyQuantity: true),
             "The 2 students solved the equation. One, however, got x squared equals 4."
@@ -409,8 +411,11 @@ private final class EchoProvider: TranscriptCleanupProviding {
 /// production queue, Auto and History. It needs the cached model, or
 /// `WF_ALLOW_MODEL_DOWNLOAD=1` to download it, and the voices; without
 /// them it skips, unless one of those two variables asked for the run, when
-/// it fails. Set `WF_SUBJECT_OUT` to also write what Parakeet heard as
-/// `recognized-parakeet-v3.tsv`, the fixture above.
+/// it fails. Set `WF_SUBJECT_OUT` to also write what Parakeet heard in the
+/// shape of `recognized-parakeet-v3.tsv`, the fixture above. That fixture
+/// holds the recognize-first texts of the same 50 clips, voices and spoken
+/// sentences from the Parakeet v3 baseline in
+/// `Scripts/dictation-benchmark/numbers-vs-math/baseline-parakeet-v3.jsonl`.
 /// `recognized-whisper-tiny-en.tsv` came from the same clips through
 /// whisper-cli with the repository's ggml-tiny.en.bin on one thread.
 @MainActor
@@ -1090,6 +1095,31 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertFalse(MathNotationGuard.isGrounded("x = (3 / 4)", source: "x = (3 + 4)"))
         XCTAssertFalse(MathNotationGuard.isGrounded("x = (3 ÷ 4)", source: "x = (3 + 4)"))
         XCTAssertTrue(MathNotationGuard.isGrounded("x = (3 / 4)", source: "x equals (three over four)"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 2^(3 / 4)", source: "x = 2^(3 + 4)"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 2^(3 ÷ 4)", source: "x = 2^(3 + 4)"))
+    }
+
+    /// Review finding: a leading decimal point is part of the number.
+    func testALeadingDecimalPointIsKept() {
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 12 / 5", source: "x = 12 / .5"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("x = 12 / .5", source: "x equals twelve over zero point five"))
+    }
+
+    /// Review finding: one spoken rate grounds one written rate, a rate the
+    /// source already wrote lends no power, and a later clause about power
+    /// leaves a plain rate alone.
+    func testEachSpokenRateIsWrittenOnceWithOnlyItsOwnPower() {
+        let speed = "The speed is 3 meters per second and the length is 4 meters"
+        XCTAssertFalse(MathNotationGuard.isGrounded("The speed is 3 m/s and the length is 4 m/sec", source: speed))
+        XCTAssertTrue(MathNotationGuard.isGrounded("The speed is 3 m/sec and the length is 4 meters", source: speed))
+        let rates = "The rate is 3 m²/s. Another rate is five square meters per second. The label is x."
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "The rate is 3 m²/s. Another rate is five square meters per second. The label is x².", source: rates
+        ))
+        XCTAssertTrue(MathNotationGuard.isGrounded("The rate is 3 m²/s. Another rate is 5 m²/s. The label is x.", source: rates))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "The speed is 3 m/s; power is 10 watts", source: "The speed is 3 meters per second; power is 10 watts"
+        ))
     }
 
     /// Review finding: Everyday keeps a slash the speaker's words already had.

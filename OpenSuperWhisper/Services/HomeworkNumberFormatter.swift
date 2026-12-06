@@ -176,8 +176,11 @@ enum HomeworkNumberFormatter {
         guard let label = clause.lastIndex(where: { codeWords.contains($0) || coordinateWords.contains($0) })
         else { return .code }
         if coordinateWords.contains(clause[label]) { return .coordinates }
-        // "point number two" numbers a point; it is not a code number.
-        return clause[label] == "number" && label > 0 && pointWords.contains(clause[label - 1]) ? .coordinates : .code
+        // "point number two at (…)" locates a numbered point; "the point
+        // number is (…)" gives an identifier.
+        let numbersAPoint = clause[label] == "number" && label > 0 && pointWords.contains(clause[label - 1])
+            && label + 1 < clause.count && SpokenNumberParser.isCardinalWord(clause[label + 1])
+        return numbersAPoint ? .coordinates : .code
     }
 
     /// Words before "one" that make it a pronoun: "the one", "each one".

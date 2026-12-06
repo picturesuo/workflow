@@ -151,7 +151,7 @@ enum HomeworkNumberFormatter {
 
     /// Words that make a parenthesized list a point's coordinates.
     private static let coordinateWords: Set<String> = [
-        "point", "points", "coordinate", "coordinates", "vertex", "vertices", "plot", "graph", "vector", "pair", "at",
+        "point", "points", "coordinate", "coordinates", "vertex", "vertices", "plot", "graph", "vector", "pair",
     ]
 
     /// "four, seven, two, one": a digit read out beside another digit word,
@@ -170,8 +170,11 @@ enum HomeworkNumberFormatter {
         // The label nearest the list names it: "point number two at (…)" is a
         // point, "the access code you should enter is (…)" a code.
         let clause = text[clauseStart..<open].split { !$0.isLetter }.map { $0.lowercased() }
-        let label = clause.last { codeWords.contains($0) || coordinateWords.contains($0) }
-        return label.map(coordinateWords.contains) == true ? .coordinates : .code
+        guard let label = clause.lastIndex(where: { codeWords.contains($0) || coordinateWords.contains($0) })
+        else { return .code }
+        if coordinateWords.contains(clause[label]) { return .coordinates }
+        // "point number two" numbers a point; it is not a code number.
+        return clause[label] == "number" && label > 0 && coordinateWords.contains(clause[label - 1]) ? .coordinates : .code
     }
 
     /// Words before "one" that make it a pronoun: "the one", "each one".

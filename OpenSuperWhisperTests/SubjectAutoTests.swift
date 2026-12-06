@@ -332,6 +332,10 @@ final class MathDigitsTests: XCTestCase {
         XCTAssertEqual(HomeworkNumberFormatter.format("Plot point number two at (four, one, three).", everyQuantity: true),
                        "Plot point number 2 at (4, 1, 3).")
         XCTAssertEqual(
+            HomeworkNumberFormatter.format("Use the code at the end of the page: (four, seven, two, one).", everyQuantity: true),
+            "Use the code at the end of the page: (four, seven, two, one)."
+        )
+        XCTAssertEqual(
             HomeworkNumberFormatter.format("The two students solved the equation. One, however, got x squared equals four.", everyQuantity: true),
             "The 2 students solved the equation. One, however, got x squared equals 4."
         )
@@ -1045,8 +1049,27 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertEqual(ungrouped.source, .rawFallback)
         let (letters, _) = await finalize("a squared equals a plus b", reply: "a² = a/b")
         XCTAssertEqual(letters.source, .rawFallback)
-        let (power, _) = await finalize("x equals twelve over four plus two", reply: "x = 12 / (4 + 2)²")
-        XCTAssertEqual(power.source, .rawFallback)
+        let (movedPower, _) = await finalize("x = 12 / (4 + 2)^2", reply: "x = 12^2 / (4 + 2)")
+        XCTAssertEqual(movedPower.source, .rawFallback)
+        let (lostGroup, _) = await finalize("x = (4 + 2)^2 / 3", reply: "x = 4 + 2^2 / 3")
+        XCTAssertEqual(lostGroup.source, .rawFallback)
+    }
+
+    /// Review finding: a power belongs to its whole operand in every
+    /// spelling, and a unit keeps the power the speaker gave it.
+    func testPowersStayWithTheirOperandsAndUnits() {
+        XCTAssertTrue(MathNotationGuard.isGrounded("x = 12 / (4 + 2)²", source: "x = 12 / (4 + 2) ^ 2"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 12 / (4 + 2)", source: "x = 12 / (4 + 2) ^ 2"))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "The density is 3 g/cm³", source: "The density is three grams per cubic centimeter"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "The density is 3 g/cm", source: "The density is three grams per cubic centimeter"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "The acceleration is 2 m/s", source: "The acceleration is two meters per second to the power of two"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded("The square frame is marked x²", source: "The square frame is marked x"))
     }
 
     /// Review finding: Everyday keeps a slash the speaker's words already had.

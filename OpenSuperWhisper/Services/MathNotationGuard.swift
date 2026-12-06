@@ -29,14 +29,17 @@ enum MathNotationGuard {
         ),
         SpokenSymbol(
             written: pattern(#"[\^⁰¹²³⁴⁵⁶⁷⁸⁹]+"#),
-            spoken: pattern(#"\bsquared\b|\bcubed\b|\b(?:square|cubic)\s+(?!roots?\b)(?=\p{L})|\bto\s+the\s+(?:\w+\s+)?power\b|\bpower\s+of\b|\bexponent\b"#)
+            spoken: pattern(#"\bsquared\b|\bcubed\b|\bto\s+the\s+(?:\w+\s+)?power\b|\bpower\s+of\b|\bexponent\b"#)
         )
     ]
 
     static func isGrounded(_ cleaned: String, source: String) -> Bool {
-        for symbol in spokenSymbols {
+        for (index, symbol) in spokenSymbols.enumerated() {
             let added = max(0, matches(symbol.written, in: cleaned) - matches(symbol.written, in: source))
-            guard added <= matches(symbol.spoken, in: source) else { return false }
+            // "square meters per second" says the power of m²/s only through
+            // its unit, so only a recognized unit rate credits "square".
+            let unitPowers = index == spokenSymbols.count - 1 ? spokenUnitPrefixPowers(in: source) : 0
+            guard added <= matches(symbol.spoken, in: source) + unitPowers else { return false }
         }
 
         let addedRoots = max(0, count("√", in: cleaned) - count("√", in: source))
@@ -123,99 +126,131 @@ enum MathNotationGuard {
         return true
     }
 
-    private static let superscripts = CharacterSet(charactersIn: "⁰¹²³⁴⁵⁶⁷⁸⁹")
+    private static let superscriptDigits: [Character: Character] = [
+        "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+    ]
 
-    private static func isOperandCharacter(_ character: Character) -> Bool {
-        character.isLetter || character.isNumber || character == "."
-            || character.unicodeScalars.allSatisfy { superscripts.contains($0) }
+    /// One operand: a word or number, or a parenthesized group, with any
+    /// power written after it, as in "x²", "(4 + 2)^2" or "(4 + 2) ^ 2".
+    private struct Atom {
+        let range: Range<Int>
+        /// "(4+2)^2" for all three spellings of that power.
+        let value: String
+        /// The bare word without a sentence period, for prose and dates.
+        let word: String
+    }
+
+    private static func isWordCharacter(_ character: Character) -> Bool {
+        // "²" is a number to Swift but a power here.
+        (character.isLetter || character.isNumber) && superscriptDigits[character] == nil || character == "."
+    }
+
+    private static func normalized(_ text: some Collection<Character>) -> String {
+        String(text.compactMap { character -> String? in
+            if character.isWhitespace { return nil }
+            if let digit = superscriptDigits[character] { return "^\(digit)" }
+            return String(character)
+        }.joined()).lowercased()
+    }
+
+    /// A word or group starting at `start`, with its superscripts.
+    private static func base(in characters: [Character], at start: Int) -> (end: Int, value: String, word: String)? {
+        var end = start
+        var value: String
+        var word = ""
+        if characters[start] == "(" {
+            var depth = 0
+            while end < characters.count {
+                if characters[end] == "(" { depth += 1 }
+                if characters[end] == ")" { depth -= 1 }
+                end += 1
+                if depth == 0 { break }
+            }
+            guard depth == 0 else { return nil }
+            value = normalized(characters[start..<end])
+        } else {
+            while end < characters.count, isWordCharacter(characters[end]) { end += 1 }
+            word = String(characters[start..<end]).trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            guard !word.isEmpty else { return nil }
+            value = operandValue(word)
+        }
+        while end < characters.count, let digit = superscriptDigits[characters[end]] {
+            value += "^\(digit)"
+            end += 1
+        }
+        return (end, value, word)
+    }
+
+    private static func atoms(in characters: [Character]) -> [Atom] {
+        var atoms: [Atom] = []
+        var index = 0
+        while index < characters.count {
+            guard let found = base(in: characters, at: index) else { index += 1; continue }
+            var end = found.end
+            var value = found.value
+            var caret = end
+            while caret < characters.count, characters[caret] == " " || characters[caret] == "\t" { caret += 1 }
+            if caret < characters.count, characters[caret] == "^" {
+                var exponent = caret + 1
+                while exponent < characters.count, characters[exponent] == " " || characters[exponent] == "\t" { exponent += 1 }
+                if exponent < characters.count, let power = base(in: characters, at: exponent) {
+                    value += "^" + power.value
+                    end = power.end
+                } else {
+                    // A power that cannot be read matches nothing.
+                    value += "^?"
+                    end = caret + 1
+                }
+            }
+            atoms.append(Atom(range: index..<end, value: value, word: found.word))
+            index = end
+        }
+        return atoms
     }
 
     private static func writtenDivisions(in text: String) -> [WrittenDivision] {
         let characters = Array(text)
+        let operands = atoms(in: characters)
         var found: [WrittenDivision] = []
         for (index, sign) in characters.enumerated() where sign == "/" || sign == "÷" {
-            var lower = index
-            while lower > 0, characters[lower - 1] == " " || characters[lower - 1] == "\t" { lower -= 1 }
-            var upper = index + 1
-            while upper < characters.count, " \t√−-+".contains(characters[upper]) { upper += 1 }
-            let rawLeft = operand(in: characters, endingAt: lower)
-            let rawRight = operand(in: characters, startingAt: upper)
-            let left = operandValue(rawLeft)
-            let right = operandValue(rawRight)
-            if left.isEmpty || right.isEmpty {
+            let left = operands.last { atom in
+                atom.range.upperBound <= index
+                    && characters[atom.range.upperBound..<index].allSatisfy { $0 == " " || $0 == "\t" }
+            }
+            let right = operands.first { atom in
+                atom.range.lowerBound > index
+                    && characters[(index + 1)..<atom.range.lowerBound].allSatisfy { " \t√−-+".contains($0) }
+            }
+            guard let left, let right else {
                 // A leading "/usr" or a trailing slash is no division; a bare
                 // "÷" still is, and can match nothing the speaker said.
                 if sign == "÷" { found.append(WrittenDivision(pair: Division(left: "", right: "÷"), isExempt: false)) }
                 continue
             }
-            let isCompact = lower == index && upper == index + 1
-            // "Choose yes/no." ends the sentence; the period is not the operand.
-            let wordLeft = rawLeft.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            let wordRight = rawRight.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let plain = !left.value.contains("^") && !right.value.contains("^")
+            let isCompact = left.range.upperBound == index && right.range.lowerBound == index + 1
             // Only whole words: "yes/no" is prose, while a single-letter
             // "a/b" could as well be a formula, so it needs the source.
-            let isProse = [wordLeft, wordRight].allSatisfy { $0.count >= 2 && $0.allSatisfy(\.isLetter) }
-                && CleanupGuard.proseSlashWords.contains("\(left)/\(right)")
-            let isCompactNumber = isCompact && [wordLeft, wordRight].allSatisfy { $0.allSatisfy { $0.isNumber || $0 == "." } }
+            let isProse = plain && [left.word, right.word].allSatisfy { $0.count >= 2 && $0.allSatisfy(\.isLetter) }
+                && CleanupGuard.proseSlashWords.contains("\(left.word.lowercased())/\(right.word.lowercased())")
+            let isCompactNumber = plain && isCompact
+                && [left.word, right.word].allSatisfy { !$0.isEmpty && $0.allSatisfy { $0.isNumber || $0 == "." } }
             found.append(WrittenDivision(
-                pair: Division(left: left, right: right),
+                pair: Division(left: left.value, right: right.value),
                 isExempt: sign == "/" && (isProse || isCompactNumber)
             ))
         }
         return found
     }
 
-    /// The operand before `end`: a word, or a whole parenthesized group, so
-    /// "12 / (4 + 2)" divides by "(4+2)", never by 4.
-    private static func operand(in characters: [Character], endingAt end: Int) -> String {
-        if end > 0, characters[end - 1] == ")" {
-            var depth = 0
-            var start = end - 1
-            while start >= 0 {
-                if characters[start] == ")" { depth += 1 }
-                if characters[start] == "(" { depth -= 1; if depth == 0 { return String(characters[start..<end]) } }
-                start -= 1
-            }
-            return ""
-        }
-        var start = end
-        while start > 0, isOperandCharacter(characters[start - 1]) { start -= 1 }
-        return String(characters[start..<end])
-    }
-
-    /// The operand from `start`, with any power on a group: "(4 + 2)²" and
-    /// "(4 + 2)^2" are not "(4 + 2)".
-    private static func operand(in characters: [Character], startingAt start: Int) -> String {
-        if start < characters.count, characters[start] == "(" {
-            var depth = 0
-            for close in start..<characters.count {
-                if characters[close] == "(" { depth += 1 }
-                if characters[close] == ")" { depth -= 1 }
-                guard depth == 0 else { continue }
-                var end = close + 1
-                while end < characters.count, characters[end] == "^" || isOperandCharacter(characters[end]) && characters[end] != "." {
-                    end += 1
-                }
-                return String(characters[start..<end])
-            }
-            return ""
-        }
-        var end = start
-        while end < characters.count, isOperandCharacter(characters[end]) { end += 1 }
-        return String(characters[start..<end])
-    }
-
-    /// An operand as its value: "four", "4" and "4." are all 4, "4.5" stays
-    /// whole, a power stays on its base, and a group keeps its contents
-    /// without spaces.
-    private static func operandValue(_ raw: String) -> String {
-        if raw.hasPrefix("(") { return raw.filter { !$0.isWhitespace }.lowercased() }
-        let token = raw.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        if let number = SpokenNumberParser.occurrences(in: token).first,
-           token[number.range].count == token.count {
+    /// A word as its value: "four", "4" and "4." are all 4, and "4.5" stays
+    /// whole.
+    private static func operandValue(_ word: String) -> String {
+        if let number = SpokenNumberParser.occurrences(in: word).first,
+           word[number.range].count == word.count {
             return number.value
         }
-        return token.lowercased()
+        return word.lowercased()
     }
 
     /// Unit abbreviations a rate the speaker said may be written with:
@@ -230,29 +265,58 @@ enum MathNotationGuard {
         "mole": ["mol"], "moles": ["mol"], "liter": ["l"], "liters": ["l"], "litre": ["l"], "litres": ["l"],
         "milliliter": ["ml"], "milliliters": ["ml"],
     ]
+    /// "[square|cubic] unit [squared|cubed] per [square|cubic] unit
+    /// [squared|cubed]".
     private static let spokenRatePattern = try! NSRegularExpression(
-        pattern: #"\b(?:(square|cubic)\s+)?(\p{L}+)(?:\s+(squared|cubed))?\s+per\s+(\p{L}+)\b(?:\s+(squared|cubed)\b)?"#,
+        pattern: #"\b(?:(square|cubic)\s+)?(\p{L}+)(?:\s+(squared|cubed))?\s+per\s+(?:(square|cubic)\s+)?(\p{L}+)\b(?:\s+(squared|cubed)\b)?"#,
         options: [.caseInsensitive]
     )
+    /// Any other power phrase after a rate, "per second to the power of
+    /// two", is one the abbreviation table cannot write.
+    private static let otherPowerAfter = try! NSRegularExpression(
+        pattern: #"^\s+(?:to\s+the|raised|power)\b"#, options: [.caseInsensitive]
+    )
 
-    private static func spokenUnitRates(in text: String) -> [Division] {
-        spokenRatePattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).flatMap { match -> [Division] in
-            guard let left = Range(match.range(at: 2), in: text), let right = Range(match.range(at: 4), in: text),
+    private struct UnitRate {
+        let pairs: [Division]
+        let prefixPowers: Int
+    }
+
+    private static func unitRates(in text: String) -> [UnitRate] {
+        spokenRatePattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
+            guard let left = Range(match.range(at: 2), in: text), let right = Range(match.range(at: 5), in: text),
                   let tops = unitAbbreviations[text[left].lowercased()],
-                  let bottoms = unitAbbreviations[text[right].lowercased()] else { return [] }
+                  let bottoms = unitAbbreviations[text[right].lowercased()] else { return nil }
+            let rest = String(text[right.upperBound...])
+            if Range(match.range(at: 6), in: text) == nil,
+               otherPowerAfter.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)) != nil {
+                return nil
+            }
             // "square meters" is m² and "per second squared" is s²; a power
             // the speaker said is never dropped.
             func power(_ groups: [Int]) -> String {
                 for group in groups {
                     guard let range = Range(match.range(at: group), in: text) else { continue }
-                    return ["square", "squared"].contains(text[range].lowercased()) ? "²" : "³"
+                    return ["square", "squared"].contains(text[range].lowercased()) ? "^2" : "^3"
                 }
                 return ""
             }
             let topPower = power([1, 3])
-            let bottomPower = power([5])
-            return tops.flatMap { top in bottoms.map { Division(left: top + topPower, right: $0 + bottomPower) } }
+            let bottomPower = power([4, 6])
+            let prefixes = [1, 4].filter { match.range(at: $0).location != NSNotFound }.count
+            return UnitRate(
+                pairs: tops.flatMap { top in bottoms.map { Division(left: top + topPower, right: $0 + bottomPower) } },
+                prefixPowers: prefixes
+            )
         }
+    }
+
+    private static func spokenUnitRates(in text: String) -> [Division] {
+        unitRates(in: text).flatMap(\.pairs)
+    }
+
+    private static func spokenUnitPrefixPowers(in text: String) -> Int {
+        unitRates(in: text).reduce(0) { $0 + $1.prefixPowers }
     }
 
     /// Spoken divisions, each side written as its value: "twenty five over

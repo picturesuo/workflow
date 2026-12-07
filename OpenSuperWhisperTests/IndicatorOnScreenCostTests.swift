@@ -35,8 +35,10 @@ import XCTest
 /// capture taken outside the test can photograph or record it.
 ///
 /// With WF_CAPSULE_SELF_CAPTURE=1 the probe photographs each pose itself
-/// (`<pose>.png`) and keeps 24 frames a second of the spring cycles
-/// (`spring-frames/`). A process may capture its own windows without the
+/// (`<pose>.png`), keeps 24 frames a second of the spring cycles
+/// (`spring-frames/`), and photographs Recording cut short every quarter
+/// second for 2 s after it replaces a settled Listening capsule in place
+/// over each page (`cut-short-in-place-*.png`). A process may capture its own windows without the
 /// Screen Recording grant; without it, other apps' windows drop out of the
 /// image, which is harmless here because the page and the capsule, both
 /// this process's, cover the whole rectangle. The window server composites
@@ -212,6 +214,35 @@ final class IndicatorOnScreenCostTests: XCTestCase {
                 }
             }
         }
+
+        // A warning message shown in place, the way a dictation ends in one:
+        // the capsule settles over a page while listening, then switches to
+        // the message without moving. The product dismisses a message after
+        // 2 s, so the frames cover that life.
+        var messageFrames: [[String: Any]] = []
+        if selfCapture, poseSeconds > 0 {
+            let rect = Self.topLeftRect(of: backdrop, on: screen)
+            for left in [true, false] {
+                session.state = .recording
+                placeCapsule(overLeftHalf: left)
+                spin(poseSeconds)
+                try assertUnobstructed(panel, on: backdrop)
+                session.state = .recordingCutShort
+                let switched = ProcessInfo.processInfo.systemUptime
+                var frames: [(Double, CGImage)] = []
+                for offset in [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0] {
+                    spin(max(0, switched + offset - ProcessInfo.processInfo.systemUptime))
+                    let taken = ProcessInfo.processInfo.systemUptime - switched
+                    frames.append((taken, try XCTUnwrap(Self.captureOwnWindows(in: rect), "No in-place capture")))
+                }
+                try assertUnobstructed(panel, on: backdrop)
+                for (taken, image) in frames {
+                    let name = String(format: "cut-short-in-place-over-%@-%.2fs", left ? "white" : "dark", taken)
+                    try Self.writePNG(image, to: out.appendingPathComponent("\(name).png"))
+                    messageFrames.append(["name": name, "secondsAfterSwitch": taken])
+                }
+            }
+        }
         unlink(poseMarker.path)
         feed.stop()
 
@@ -231,6 +262,7 @@ final class IndicatorOnScreenCostTests: XCTestCase {
             "listeningOnScreen": listening,
             "springs": springs,
             "poses": poses,
+            "messageInPlace": messageFrames,
         ]
         let data = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: out.appendingPathComponent("cost.json"), options: .atomic)

@@ -37,7 +37,7 @@ import XCTest
 /// With WF_CAPSULE_SELF_CAPTURE=1 the probe photographs each pose itself
 /// (`<pose>.png`), keeps 24 frames a second of the spring cycles
 /// (`spring-frames/`), and photographs Recording cut short every quarter
-/// second for 2 s after it replaces a settled Listening capsule in place
+/// second for 2 s after it replaces a settled Transcribing capsule in place
 /// over each page (`cut-short-in-place-*.png`). A process may capture its own windows without the
 /// Screen Recording grant; without it, other apps' windows drop out of the
 /// image, which is harmless here because the page and the capsule, both
@@ -216,14 +216,14 @@ final class IndicatorOnScreenCostTests: XCTestCase {
         }
 
         // A warning message shown in place, the way a dictation ends in one:
-        // the capsule settles over a page while listening, then switches to
-        // the message without moving. The product dismisses a message after
-        // 2 s, so the frames cover that life.
+        // the capsule settles over a page while transcribing, then switches
+        // to the message without moving, as finishDecoding does. The product
+        // dismisses a message after 2 s, so the frames cover that life.
         var messageFrames: [[String: Any]] = []
         if selfCapture, poseSeconds > 0 {
             let rect = Self.topLeftRect(of: backdrop, on: screen)
             for left in [true, false] {
-                session.state = .recording
+                session.state = .decoding
                 placeCapsule(overLeftHalf: left)
                 spin(poseSeconds)
                 try assertUnobstructed(panel, on: backdrop)

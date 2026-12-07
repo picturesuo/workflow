@@ -114,7 +114,9 @@ final class ShareReadyRenderTests: XCTestCase {
     }
 
     /// Every message the floating indicator can show, drawn over a light and
-    /// a dark document so the capsule reads the way it will beside a caret.
+    /// a dark document. Where the capsule is charcoal this is how it reads
+    /// beside a caret; on macOS 26 its Liquid Glass is drawn only on screen,
+    /// so these show the words and bars without the glass.
     func testIndicatorStates() throws {
         let viewModel = IndicatorViewModel(
             latestDictationGate: LatestDictationGate(),
@@ -442,6 +444,173 @@ final class RecordControlTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(contrast(clock, capsule), 4.5, "capsule clock")
             let dot = resolved(ThemePalette.signalText(.dark), .dark)
             XCTAssertGreaterThanOrEqual(contrast(dot, capsule), 3, "the listening dot stays visible")
+        }
+    }
+
+    // MARK: Liquid Glass capsule
+
+    /// The approved plan: Liquid Glass on macOS 26 and later; macOS 14 and
+    /// 15, Reduce Transparency and Increase Contrast keep the charcoal pill.
+    func testCapsuleSurfaceFollowsTheOSAndAccessibilitySettings() {
+        XCTAssertEqual(CapsuleSurface.resolve(glassAvailable: true, reduceTransparency: false, increaseContrast: false), .glass)
+        XCTAssertEqual(CapsuleSurface.resolve(glassAvailable: true, reduceTransparency: true, increaseContrast: false), .charcoal,
+                       "Reduce Transparency keeps a solid surface")
+        XCTAssertEqual(CapsuleSurface.resolve(glassAvailable: true, reduceTransparency: false, increaseContrast: true), .charcoal,
+                       "Increase Contrast keeps a solid surface")
+        XCTAssertEqual(CapsuleSurface.resolve(glassAvailable: false, reduceTransparency: false, increaseContrast: false), .charcoal,
+                       "macOS 14 and 15 have no Liquid Glass")
+        let hasGlass = ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0))
+        XCTAssertEqual(CapsuleSurface.glassAvailable, hasGlass)
+    }
+
+    /// A palette model of the System glass look over the plan's two worst
+    /// pages, not a render: offscreen drawing cannot show Liquid Glass. It
+    /// assumes what the real panel must be seen to do on screen, that the
+    /// glass takes a light appearance over a white page and a dark one over
+    /// a black page and its frost over a flat page is close to the page. The
+    /// words follow that appearance; the dot and the warning symbol do not,
+    /// so they are checked in both appearances on both pages and on the
+    /// dark glass as photographed on screen.
+    func testGlassCapsulePaletteKeepsContrastOverWhiteAndBlackPages() {
+        let ink = CapsuleInk.glass
+        for (page, scheme) in [(NSColor.white, ColorScheme.light), (NSColor.black, ColorScheme.dark)] {
+            let words = resolved(ink.words, scheme)
+            let wordsOnPage = blend(words, over: page, alpha: words.alphaComponent)
+            XCTAssertGreaterThanOrEqual(contrast(wordsOnPage, page), 7, "glass words over the \(scheme) page")
+            let clock = resolved(ink.clock, scheme)
+            XCTAssertGreaterThanOrEqual(contrast(blend(clock, over: page, alpha: clock.alphaComponent), page), 4.5,
+                                        "glass clock over the \(scheme) page")
+            let warning = resolved(ink.cautionWords, scheme)
+            XCTAssertGreaterThanOrEqual(contrast(blend(warning, over: page, alpha: warning.alphaComponent), page), 7,
+                                        "glass warning words over the \(scheme) page")
+            for appearance in [ColorScheme.light, .dark] {
+                XCTAssertGreaterThanOrEqual(contrast(resolved(ink.dot, appearance), page), 3,
+                                            "the listening dot over the \(scheme) page in \(appearance) mode")
+                XCTAssertGreaterThanOrEqual(contrast(resolved(ink.caution, appearance), page), 3,
+                                            "the warning symbol over the \(scheme) page in \(appearance) mode")
+            }
+        }
+        // The dark glass is lighter than a black page: photographed on screen
+        // (macOS 26.6) over a #1E1F22 editor page, the glass behind Recording
+        // cut short read rgb(29, 29, 31) at every frame from 0.25 s to 2 s.
+        let darkGlass = NSColor(srgbRed: 29 / 255, green: 29 / 255, blue: 31 / 255, alpha: 1)
+        for appearance in [ColorScheme.light, .dark] {
+            XCTAssertGreaterThanOrEqual(contrast(resolved(ink.dot, appearance), darkGlass), 3,
+                                        "the listening dot on the dark glass in \(appearance) mode")
+            XCTAssertGreaterThanOrEqual(contrast(resolved(ink.caution, appearance), darkGlass), 3,
+                                        "the warning symbol on the dark glass in \(appearance) mode")
+        }
+    }
+
+    /// Reduce Transparency and Increase Contrast reach the drawn capsule:
+    /// under either, the pill over a white page is the charcoal fill, and
+    /// the Listening and Transcribing waveforms keep today's ivory bars.
+    ///
+    /// Each pose is compared with a reference drawn on the same machine,
+    /// under the same setting and at the same pixel position, the way the
+    /// charcoal capsule was drawn before Liquid Glass: charcoal at 0.82 over
+    /// the thin material, typed here so a change to the capsule's own
+    /// opacity is caught, with the waveform views in ivory. The renderer's
+    /// blending of the faded bars does not follow a simple alpha model
+    /// closely enough to tell ivory bars from bars dimmed by 0.88, so the
+    /// bars are compared with drawn ones, not computed. The pill is found in
+    /// the bitmap, because the width the capsule reports arrives after an
+    /// offscreen render returns.
+    func testAccessibilitySettingsDrawTheCharcoalCapsule() throws {
+        let viewModel = IndicatorViewModel(
+            latestDictationGate: LatestDictationGate(),
+            transcriptionService: TranscriptionService(engine: ControlledTranscriptionEngine { _ in })
+        )
+        defer { viewModel.cleanup() }
+        for _ in 0..<InputLevelMeter.historyLength { InputLevelMeter.shared.push(1) }
+        viewModel.recordingStartedAt = Date().addingTimeInterval(-7)
+        let size = IndicatorWindow.windowSize
+        let settings: [(String, (AnyView) -> AnyView)] = [
+            ("reduce-transparency", { AnyView($0.environment(\._accessibilityReduceTransparency, true)) }),
+            ("increase-contrast", { AnyView($0.environment(\._colorSchemeContrast, .increased)) }),
+        ]
+        // Where each state's waveform starts inside the pill, its bars, and
+        // the same waveform view in ivory.
+        let waves: [(String, RecordingState, CGFloat, Int, AnyView)] = [
+            ("listening", .recording, IndicatorWindow.horizontalPadding + RecordingIndicator.diameter + IndicatorWindow.spacing,
+             InputLevelMeter.historyLength, AnyView(LiveIndicatorWaveform(color: BrandPalette.ivory))),
+            ("transcribing", .decoding, IndicatorWindow.horizontalPadding, 5, AnyView(IndicatorProcessingWave(color: BrandPalette.ivory))),
+        ]
+        let shape = Capsule(style: .continuous)
+        for (name, apply) in settings {
+            func render(_ view: AnyView) throws -> NSBitmapImageRep {
+                try ShareReadyRenders.render(AnyView(apply(AnyView(view.environment(\.reduceMotionOverride, true)))
+                    .background(Color.white)), size: size, scheme: .light)
+            }
+
+            /// The reference pill with its left edge at `left`, holding
+            /// `content` from `start` inside it.
+            func reference(left: CGFloat, start: CGFloat = 0, _ content: AnyView = AnyView(EmptyView())) throws -> NSBitmapImageRep {
+                try render(AnyView(
+                    ZStack(alignment: .leading) {
+                        shape.fill(BrandPalette.charcoal.opacity(0.82))
+                            .background { shape.fill(Material.thinMaterial) }
+                            .environment(\.colorScheme, .dark)
+                        content.padding(.leading, start)
+                    }
+                    .frame(width: IndicatorWindow.cardSize.width, height: IndicatorWindow.cardSize.height)
+                    .offset(x: left)
+                    .frame(width: size.width, height: size.height, alignment: .leading)
+                ))
+            }
+
+            /// The first dark pixel along the middle row, in points.
+            func pillLeft(_ bitmap: NSBitmapImageRep, _ label: String) throws -> CGFloat {
+                let scale = CGFloat(bitmap.pixelsWide) / size.width
+                let row = Int(size.height / 2 * scale)
+                let edge = try XCTUnwrap((0..<bitmap.pixelsWide).first {
+                    (bitmap.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB)?.brightnessComponent ?? 1) < 0.5
+                }, "\(label): no pill on the middle row")
+                return CGFloat(edge) / scale
+            }
+
+            /// The reference, after checking it sits where the pose's pill does.
+            func placedReference(_ pose: String, left: CGFloat, start: CGFloat = 0, _ content: AnyView = AnyView(EmptyView())) throws -> NSBitmapImageRep {
+                let bitmap = try reference(left: left, start: start, content)
+                XCTAssertEqual(try pillLeft(bitmap, "\(name) \(pose) reference"), left, "\(name) \(pose): the reference pill is not at the pose's left edge")
+                return bitmap
+            }
+
+            /// The pose's bitmap, its pixels per point, and the pill's left
+            /// edge in points: the first dark pixel along the middle row.
+            func draw(_ state: RecordingState) throws -> (NSBitmapImageRep, scale: CGFloat, left: CGFloat) {
+                viewModel.state = state
+                let bitmap = try render(AnyView(IndicatorWindow(viewModel: viewModel)))
+                ShareReadyRenders.save(bitmap, name: "indicator-\(name)-\(state)", in: self)
+                return (bitmap, CGFloat(bitmap.pixelsWide) / size.width, try pillLeft(bitmap, "\(name) \(state)"))
+            }
+
+            /// Inside the pill's rounded left end, before its first symbol.
+            func fill(_ bitmap: NSBitmapImageRep, left: CGFloat) throws -> NSColor {
+                try XCTUnwrap(ShareReadyRenders.pixel(in: bitmap, at: CGPoint(x: left + 6, y: size.height / 2), viewSize: size.width))
+            }
+
+            /// The brightest pixel along the middle row of a waveform.
+            func brightestBar(_ bitmap: NSBitmapImageRep, scale: CGFloat, from start: CGFloat, bars: Int) throws -> NSColor {
+                let row = Int(size.height / 2 * scale)
+                let from = Int(start * scale), to = Int((start + IndicatorWaveform.width(bars: bars)) * scale)
+                return try XCTUnwrap((from...to).compactMap { bitmap.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB) }
+                    .max { $0.brightnessComponent < $1.brightnessComponent })
+            }
+
+            let (busy, _, busyLeft) = try draw(.busy)
+            let busyFill = try fill(busy, left: busyLeft), busyReference = try fill(placedReference("processing", left: busyLeft), left: busyLeft)
+            XCTAssertLessThan(distance(busyFill, busyReference), 0.02, "\(name) processing: \(busyFill) is not the charcoal fill \(busyReference)")
+            for (wave, state, start, bars, ivoryWave) in waves {
+                let (bitmap, scale, left) = try draw(state)
+                let master = try placedReference(wave, left: left, start: start, ivoryWave)
+                let poseFill = try fill(bitmap, left: left), masterFill = try fill(master, left: left)
+                XCTAssertLessThan(distance(poseFill, masterFill), 0.02, "\(name) \(wave): \(poseFill) is not the charcoal fill \(masterFill)")
+                let bar = try brightestBar(bitmap, scale: scale, from: left + start, bars: bars)
+                let masterBar = try brightestBar(master, scale: scale, from: left + start, bars: bars)
+                XCTAssertLessThan(distance(bar, masterBar), 0.02,
+                                  "\(name) \(wave): the brightest bar \(bar) is not today's ivory bar \(masterBar)")
+            }
         }
     }
 

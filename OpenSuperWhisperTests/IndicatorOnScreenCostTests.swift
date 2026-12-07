@@ -20,8 +20,8 @@ import XCTest
 /// A small backdrop window, half white page and half dark page, sits behind
 /// the capsule. The listening sample counts only when, at every check during
 /// it, the panel is in, settled and fully opaque, the whole capsule lies on
-/// the backdrop with no other window in front of it or between it and the
-/// backdrop (read from window bounds only), and Reduce Transparency and
+/// the backdrop, no other window lies over any part of the backdrop (read
+/// from window bounds only), and Reduce Transparency and
 /// Increase Contrast are off (the comparison is of the default capsule on
 /// each revision); and when both window server readings parse, come from the
 /// same process and do not go backwards. Otherwise the test fails and writes
@@ -325,11 +325,15 @@ final class IndicatorOnScreenCostTests: XCTestCase {
         }
         // Every on-screen window above the backdrop, which lies under the
         // capsule's higher level: the capsule itself must be among them, and
-        // no other may cross the capsule, in front of it or between it and
-        // the page. Only bounds, alpha and window numbers are read, and
+        // no other may cross the page, in front of it or between it and the
+        // capsule. The page, not only the capsule, because the glass samples
+        // the page around it and a window's shadow reaches past its bounds:
+        // a permission alert over the top of the page shaded the capsule
+        // below it. Only bounds, alpha and window numbers are read, and
         // nothing about other windows is kept or reported.
         let top = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
-        let cardTopLeft = CGRect(x: card.minX, y: top - card.maxY, width: card.width, height: card.height)
+        let page = backdrop.frame
+        let pageTopLeft = CGRect(x: page.minX, y: top - page.maxY, width: page.width, height: page.height)
         guard let above = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow, .excludeDesktopElements],
                                                      CGWindowID(backdrop.windowNumber)) as? [[String: Any]] else {
             throw ProbeError("The window list is unavailable, so the capsule's view of the page cannot be confirmed")
@@ -346,7 +350,7 @@ final class IndicatorOnScreenCostTests: XCTestCase {
                   let bounds = CGRect(dictionaryRepresentation: boundsInfo) else {
                 throw ProbeError("A window above the backdrop has no readable bounds")
             }
-            if bounds.intersects(cardTopLeft) {
+            if bounds.intersects(pageTopLeft) {
                 throw ProbeError("Another window crosses the capsule or the page behind it")
             }
         }

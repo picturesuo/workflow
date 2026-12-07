@@ -35,6 +35,11 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         /// the capture's count ran behind the file.
         let reportLagMilliseconds: Int
         let stopMilliseconds: Double
+        /// From the end of the speech before the release to the release, in
+        /// the finished file. The rule keeps the tail by design when this is
+        /// under about 0.33 s, since it needs 0.3 s of quiet before the audio
+        /// it sees.
+        let lastWordToReleaseMilliseconds: Int
         let expectedLastWord: String
         let text: String
     }
@@ -120,8 +125,13 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         }
     }
 
-    /// A person dictates each sentence on both paths, releasing the key after
-    /// it, and once on each path before its last word ends.
+    /// Skipped finished takes each path must show.
+    private static let skippedTakes = 3
+
+    /// A person dictates sentences on both paths, releasing the key after
+    /// each, until the path has `skippedTakes` skipped ones, then once before
+    /// the last word ends. A quick release keeps the tail by design, so after
+    /// a kept take the prompt asks for a short pause first.
     private func dictate() async throws {
         let name = KeyboardShortcuts.Name("liveMicStopTailTest", default: .init(.backtick, modifiers: .option))
         defer { KeyboardShortcuts.disable(name) }
@@ -133,28 +143,42 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
 
         for path in ["standard", "voiceProcessing"] {
             AppPreferences.shared.reduceBackgroundAudio = path == "voiceProcessing"
-            let takes = Self.sentences.map { ($0, true) } + [(Self.sentences[0], false)]
-            for (sentence, finish) in takes {
-                let prompt = finish
-                    ? "Hold Option backtick, say: \(sentence) Then let go."
-                    : "This time, let go while you are still saying the last word of: \(sentence)"
-                voice.speak(AVSpeechUtterance(string: prompt))
+            var skipped = 0
+            var finished = 0
+            var pause = false
+            func prompt(_ words: String) async throws {
+                voice.speak(AVSpeechUtterance(string: words))
                 while voice.isSpeaking { try await Task.sleep(nanoseconds: 50_000_000) }
                 while await keys.next() != true {}
-                let expected = finish ? StopTailBenchmarkTests.words(sentence).last ?? "" : ""
-                try await take(path: path, expectedLastWord: expected, meantInSpeech: !finish) {
+            }
+            while skipped < Self.skippedTakes, finished < 3 * Self.skippedTakes {
+                let sentence = Self.sentences[finished % Self.sentences.count]
+                try await prompt(pause ? "Hold Option backtick, say: \(sentence) Wait a moment, then let go."
+                                       : "Hold Option backtick, say: \(sentence) Then let go.")
+                let verdict = try await take(path: path, expectedLastWord: StopTailBenchmarkTests.words(sentence).last ?? "") {
                     while await keys.next() != false {}
                 } after: {}
+                finished += 1
+                if verdict == .skip { skipped += 1 }
+                pause = verdict != .skip
             }
+            XCTAssertGreaterThanOrEqual(skipped, Self.skippedTakes, "\(path): finished takes skipped the tail")
+            try await prompt("This time, let go while you are still saying the last word of: \(Self.sentences[0])")
+            try await take(path: path, expectedLastWord: "", meantInSpeech: true) {
+                while await keys.next() != false {}
+            } after: {}
         }
     }
 
     /// Records from now until `release` returns, stops, and judges the
     /// release against the finished recording. A take `meantInSpeech` must
     /// keep the tail; a kept one whose release did not land in speech fails
-    /// as a take to record again.
+    /// as a take to record again. A take with `expectedLastWord` may keep the
+    /// tail, as the rule does for a quick release or a sound at the release,
+    /// but its text must still end on that word.
+    @discardableResult
     private func take(path: String, expectedLastWord: String, meantInSpeech: Bool = false,
-                      release: () async throws -> Void, after: () -> Void) async throws {
+                      release: () async throws -> Void, after: () -> Void) async throws -> StopTailVerdict {
         let decider = Observing()
         let recorder = AudioRecorder(hardware: LiveRecordingHardware(), temporaryDirectory: scratch, stopTailDecider: decider)
         let id = UUID()
@@ -182,7 +206,9 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         rows.append(Row(path: path, release: kind, verdict: judged.1.code,
                         unwrittenMilliseconds: Int((judged.0.unwrittenSeconds * 1_000).rounded()),
                         reportLagMilliseconds: Int((lag * 1_000).rounded()),
-                        stopMilliseconds: stopSeconds * 1_000, expectedLastWord: expectedLastWord, text: text))
+                        stopMilliseconds: stopSeconds * 1_000,
+                        lastWordToReleaseMilliseconds: Int(((releaseInFile - lastEnd) * 1_000).rounded()),
+                        expectedLastWord: expectedLastWord, text: text))
 
         XCTAssertLessThan(lag, StopTailRule.maximumUnwrittenSeconds,
                           "\(path): the capture's count of delivered audio did not run behind the file")
@@ -199,12 +225,14 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
             XCTAssertNotEqual(judged.1, .skip, "\(path): a release while speaking kept the tail")
         }
         if !expectedLastWord.isEmpty {
-            XCTAssertEqual(kind, "finished", "\(path): the speech had ended before the release")
-            XCTAssertEqual(judged.1, .skip, "\(path): a release after the speech ended skipped the tail")
-            XCTAssertLessThan(stopSeconds, AudioRecorder.stopTailDuration)
+            if judged.1 == .skip {
+                XCTAssertEqual(kind, "finished", "\(path): a skipped release came after the speech ended")
+                XCTAssertLessThan(stopSeconds, AudioRecorder.stopTailDuration)
+            }
             XCTAssertEqual(StopTailBenchmarkTests.words(text).last, expectedLastWord, "\(path): the last word was kept")
         }
         try await Task.sleep(nanoseconds: 500_000_000)
+        return judged.1
     }
 
     /// Whether Silero, with no minimum speech length, hears speech in any

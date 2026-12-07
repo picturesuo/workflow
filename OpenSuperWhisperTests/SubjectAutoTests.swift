@@ -1266,6 +1266,43 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertFalse(MathNotationGuard.isGrounded("y = (x + 1)² / 2", source: "y equals the quantity x plus one squared over two"))
     }
 
+    /// Review finding: a left group with "±" or a dash still needs its
+    /// grouping said; a power belongs to a group only when said after
+    /// "close paren", on either side; an inner group at a group's edge reads
+    /// from inside; and unit words compare through their abbreviations.
+    func testDivisionGroupsPowersAndUnitsReadAsSaid() {
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = (3 ± 4)/2", source: "x equals three plus or minus four over two"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = (b ± c) / 2", source: "y equals b plus or minus c over two"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("x = (4 · 2)/3", source: "x equals four times two over three"))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "y = e^(−x²/(2σ²))", source: "y equals e to the power of negative x squared over two sigma squared"
+        ))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "x = (−b ± √(b² − 4ac)) / 2a",
+            source: "x equals negative b plus or minus the square root of the quantity b squared minus four a c, all over two a"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "x = (−b ± √(b² − 4ac)) / 2a",
+            source: "x equals negative b plus or minus the square root of b squared minus four a c over two a"
+        ))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "The density is 12 g / 4 mL", source: "The density is twelve grams over four milliliters"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "The density is 12 kg / 4 mL", source: "The density is twelve grams over four milliliters"
+        ))
+        XCTAssertTrue(MathNotationGuard.isGrounded("The density is g/mL", source: "The density is grams over milliliters"))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "y = 1 / (x + 1)²", source: "y equals one over open paren x plus one close paren squared"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "y = 1 / (x + 1)", source: "y equals one over open paren x plus one close paren squared"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "y = 1 / (x + 1)²", source: "y equals one over open paren x plus one close paren cubed"
+        ))
+    }
+
     /// Review finding: grouping and division cue words count only where
     /// they belong: "the quantity" in another clause groups nothing, and a
     /// "per" the reply still says pays for no slash.

@@ -640,7 +640,14 @@ enum DictationModeMenu {
         let autoItem = NSMenuItem(title: WritingFilterPicker.autoTitle, action: selectAuto, keyEquivalent: "")
         autoItem.target = target
         autoItem.state = isAuto ? .on : .off
-        autoItem.toolTip = "Picks a saved filter when two of its phrases come up; otherwise \(fallbackName)."
+        let mathName: String? = FilterAutoSettings.currentSubjectConfig(filters: filters).map {
+            switch $0.mathFilter {
+            case .builtIn(let mode, _): mode.displayName
+            case .custom(let filter): filter.name
+            }
+        }
+        autoItem.toolTip = (mathName.map { "Uses \($0) when a dictation clearly sounds like math; otherwise picks" } ?? "Picks")
+            + " a saved filter when two of its phrases come up and no other filter also has two; otherwise \(fallbackName)."
         menu.addItem(autoItem)
         menu.addItem(.separator())
         for mode in CleanupMode.allCases {

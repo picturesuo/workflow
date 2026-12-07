@@ -246,6 +246,9 @@ final class FilterCollectionStoreTests: XCTestCase {
         super.setUp()
         suiteName = "FilterCollectionStoreTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
+        // These cases are about trigger phrases and use clear calculus
+        // wording; the math check that runs before them has its own tests.
+        FilterAutoSettings.setRecognizesMath(false, in: defaults)
     }
 
     override func tearDown() {
@@ -424,6 +427,9 @@ final class FilterAutoPipelineTests: XCTestCase {
         super.setUp()
         suiteName = "FilterAutoPipelineTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
+        // These cases are about trigger phrases and use clear calculus
+        // wording; the math check that runs before them has its own tests.
+        FilterAutoSettings.setRecognizesMath(false, in: defaults)
         for filter in Fixtures.all { _ = try? CustomCleanupFilterStore.upsert(filter, in: defaults) }
     }
 
@@ -666,7 +672,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     private static let savedKeys = [
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey, "targetAppRulesData",
-        LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey,
+        LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey, FilterAutoSettings.recognizesMathKey,
     ]
     private var originals: [String: Any?] = [:]
     private var store: RecordingStore!
@@ -688,6 +694,9 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         }
         for filter in Fixtures.all { try CustomCleanupFilterStore.upsert(filter) }
         CustomCleanupFilterStore.select(.builtIn(.everyday))
+        // These cases are about trigger phrases and use clear calculus
+        // wording; the math check that runs before them has its own tests.
+        FilterAutoSettings.setRecognizesMath(false)
         store = try RecordingStore(
             database: DatabaseQueue(), recordingsDirectory: Recording.recordingsDirectory,
             cancelQueuedRecording: { _ in }, stopPlayback: { _ in }

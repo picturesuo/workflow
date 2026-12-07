@@ -54,6 +54,9 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
     /// A saved filter carries only what it learned itself, never a built-in
     /// mode's, and its saved instructions are never changed.
     let learned: [LearnedPreference]
+    /// Set only when Auto heard math and the person asked for every quantity
+    /// as digits: zero to nine become digits too ("three x" → "3 x").
+    private(set) var everyQuantityAsDigits = false
 
     init(
         mode: CleanupMode,
@@ -104,7 +107,15 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
     /// this Mac: built-in Homework always does, a saved filter when it says
     /// so, and either when it learned the person writes digits.
     var writesDigits: Bool {
-        (isCustom ? customWritesDigits : mode == .homework) || learned.contains { $0.kind == .digits }
+        everyQuantityAsDigits
+            || (isCustom ? customWritesDigits : mode == .homework) || learned.contains { $0.kind == .digits }
+    }
+
+    /// The same filter, writing every quantity as digits when asked.
+    func writingEveryQuantityAsDigits(_ on: Bool) -> CleanupFilterSnapshot {
+        var copy = self
+        copy.everyQuantityAsDigits = on
+        return copy
     }
 
     /// Whether cleanup may choose a number style, which also turns on the
@@ -226,6 +237,17 @@ enum CustomCleanupFilterStore {
     static let maximumFilters = 50
     static let maximumNameLength = 40
     static let maximumInstructionLength = 500
+
+    /// The filter Recognize math and science uses unless another is picked.
+    /// Its fixed identity lets Auto find it after the person edits or
+    /// renames it; once saved it is an ordinary filter.
+    static let mathStarter = CustomCleanupFilter(
+        id: UUID(uuidString: "4D415448-5343-4945-4E43-450000000001")!,
+        name: "Math & science",
+        baseMode: .homework,
+        instructions: "Write math and science in standard notation: symbols for operations, exponents, units and chemical formulas, for example “x squared plus three x minus ten equals zero” becomes “x² + 3x − 10 = 0”. Write a spoken fraction with a spaced slash: “three over four” becomes “3 / 4”. Keep every step and value that was said.",
+        writesDigits: true
+    )
 
     /// Starting points offered in the editor. They are ordinary filters once saved.
     static let examples: [CustomCleanupFilter] = [

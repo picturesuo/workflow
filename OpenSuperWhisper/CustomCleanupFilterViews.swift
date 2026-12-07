@@ -9,6 +9,10 @@ struct WritingFilterPreferences: DynamicProperty {
     @AppStorage(CustomCleanupFilterStore.dataKey) private var filtersData = Data()
     @AppStorage(FilterAutoSettings.enabledKey) private var autoEnabled = false
     @AppStorage(FilterAutoSettings.fallbackKey) private var autoFallbackTag = ""
+    @AppStorage(FilterAutoSettings.recognizesMathKey) private var recognizesMath = FilterAutoSettings.defaultRecognizesMath
+    @AppStorage(FilterAutoSettings.mathMarginKey) private var mathMargin = FilterAutoSettings.defaultSensitivity.rawValue
+    @AppStorage(FilterAutoSettings.mathFilterKey) private var mathFilterTag = MathFilterChoice.starterTag
+    @AppStorage(FilterAutoSettings.mathDigitsKey) private var mathDigits = FilterAutoSettings.defaultMathDigits
 
     var filters: [CustomCleanupFilter] {
         CustomCleanupFilterStore.filters(from: filtersData)
@@ -61,6 +65,65 @@ struct WritingFilterPreferences: DynamicProperty {
         )
     }
 
+    var recognizesMathBinding: Binding<Bool> {
+        Binding(
+            get: { recognizesMath },
+            set: { value in
+                FilterAutoSettings.setRecognizesMath(value)
+                NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+            }
+        )
+    }
+
+    var isRecognizingMath: Bool { autoEnabled && recognizesMath }
+
+    var sensitivityBinding: Binding<SubjectSignals.Sensitivity> {
+        Binding(
+            get: { SubjectSignals.Sensitivity(margin: mathMargin) },
+            set: { FilterAutoSettings.setSensitivity($0) }
+        )
+    }
+
+    /// The math filter as chosen, even after a chosen saved filter was
+    /// deleted: Auto then stops switching for math until another is picked,
+    /// so the settings say so instead of showing the starter.
+    var mathFilter: MathFilterChoice { MathFilterChoice(tag: mathFilterTag) }
+
+    var isMathFilterMissing: Bool {
+        if case .filter(.custom(let id)) = mathFilter { return !filters.contains { $0.id == id } }
+        return false
+    }
+
+    var mathFilterBinding: Binding<MathFilterChoice> {
+        Binding(
+            get: { mathFilter },
+            set: { value in
+                FilterAutoSettings.setMathFilter(value)
+                NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+            }
+        )
+    }
+
+    var mathDigitsBinding: Binding<Bool> {
+        Binding(
+            get: { mathDigits },
+            set: { FilterAutoSettings.setWritesEveryQuantityAsDigits($0) }
+        )
+    }
+
+    /// The math filter's name; the starter goes by its saved name once saved.
+    var mathFilterName: String {
+        if isMathFilterMissing { return Self.missingMathFilterName }
+        switch mathFilter {
+        case .starter:
+            return filters.first { $0.id == CustomCleanupFilterStore.mathStarter.id }?.name ?? CustomCleanupFilterStore.mathStarter.name
+        case .filter(let selection):
+            return name(of: selection)
+        }
+    }
+
+    static let missingMathFilterName = "a deleted filter"
+
     func name(of selection: CleanupFilterSelection) -> String {
         switch selection {
         case .builtIn(let mode): mode.displayName
@@ -76,7 +139,10 @@ struct WritingFilterPreferences: DynamicProperty {
     var selectionDescription: String {
         if autoEnabled {
             let unsure = name(of: autoFallback)
-            return "Auto: a saved filter is used when two of its phrases come up in a dictation; otherwise \(unsure)."
+            let math = !recognizesMath ? ""
+                : isMathFilterMissing ? "math and science are skipped until you pick another math filter; "
+                : "math and science use \(mathFilterName) first; "
+            return "Auto: \(math)a saved filter is used when two of its phrases come up in a dictation and no other filter also has two; otherwise \(unsure)."
         }
         switch selection {
         case .builtIn(let mode):
@@ -268,7 +334,7 @@ struct FilterTriggerField: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel(accessibilityLabel)
             }
-            Text("Optional. With Dictation mode set to Auto, this filter is used when two of these phrases come up in one dictation. Separate phrases with commas.")
+            Text("Optional. With Dictation mode set to Auto, this filter is used when two of these phrases come up in one dictation and no other filter also has two. With Recognize math and science on and its filter available, a dictation that clearly sounds like math goes to that filter instead. Separate phrases with commas.")
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -494,7 +560,7 @@ struct CustomCleanupFiltersCard: View {
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                         .help(filter.triggers.count >= FilterTriggers.minimumDistinctHits
-                              ? "Under Auto, used when two of these come up in one dictation"
+                              ? "Under Auto, used when two of these come up in one dictation, no other filter also has two, and the dictation does not go to the math filter"
                               : "Add one more phrase: Auto needs two of them in one dictation")
                         .accessibilityLabel("Auto phrases: \(filter.triggers.joined(separator: ", "))")
                 }

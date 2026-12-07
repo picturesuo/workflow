@@ -78,6 +78,12 @@ jobs:
             -only-testing:OpenSuperWhisperTests/FilterAssistantVoiceInputTests \
             -only-testing:OpenSuperWhisperTests/FilterAssistantLayoutTests \
             -only-testing:OpenSuperWhisperTests/HomeworkNumberFormattingTests \
+            -only-testing:OpenSuperWhisperTests/SubjectSignalsTests \
+            -only-testing:OpenSuperWhisperTests/SubjectAutoTests \
+            -only-testing:OpenSuperWhisperTests/MathDigitsTests \
+            -only-testing:OpenSuperWhisperTests/SubjectSettingsBindingTests \
+            -only-testing:OpenSuperWhisperTests/SubjectRegenerationTests \
+            -only-testing:OpenSuperWhisperTests/SubjectNotationTransportTests \
             -only-testing:OpenSuperWhisperTests/CustomFilterImmediacyTests \
             -only-testing:OpenSuperWhisperTests/CustomFilterDigitsChoiceTests \
             -only-testing:OpenSuperWhisperTests/RewriteOnlyContractTests \

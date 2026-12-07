@@ -787,7 +787,7 @@ enum CleanupGuard {
     }
 
     /// Prose that happens to contain a slash.
-    private static let proseSlashWords: Set<String> = [
+    static let proseSlashWords: Set<String> = [
         "and/or", "either/or", "he/she", "him/her", "his/her", "s/he", "w/o",
         "n/a", "yes/no", "on/off", "a/b", "i/o"
     ]

@@ -437,7 +437,7 @@ class TranscriptionQueue: ObservableObject {
                                     learned: isRegeneration
                                         ? LearnedPreferenceStore.stillActive(capturedLearned, in: learningDefaults)
                                         : capturedLearned
-                                ),
+                                ).writingEveryQuantityAsDigits(current.cleanupFilterEveryQuantityAsDigits),
                                 current.cleanupFilterReason ?? .manual
                             )
                         }

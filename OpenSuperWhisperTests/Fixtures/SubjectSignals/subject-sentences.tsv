@@ -1,0 +1,81 @@
+id	set	label	voice	text	prototype_math	prototype_everyday	prototype_verdict
+d01	dev	math		Find the derivative of x cubed minus four x.	4	0	math
+d02	dev	math		The equation two x plus six equals zero has one solution, x equals negative three.	7.5	0	math
+d03	dev	math		Multiply both sides by five and divide by two.	3	0	math
+d04	dev	math		The density is mass over volume, so twelve grams over four cubic centimeters is three.	5	0	math
+d05	dev	math		Integrate from zero to one of x squared dx to get one third.	6	0	math
+d06	dev	math		The kinetic energy is one half m v squared.	5	0	math
+d07	dev	math		A right triangle with angle thirty degrees has a sine of one half.	4	0	math
+d08	dev	math		Convert fifty degrees Fahrenheit to Celsius using the formula.	4	0	math
+d09	dev	math		The molar mass of water is eighteen grams per mole.	5	0	math
+d10	dev	math		Let n be an integer greater than two; prove n squared is greater than n.	5	0	math
+d11	dev	math		The matrix has determinant negative seven.	3	0	math
+d12	dev	math		The current through the resistor is point five amps.	3	0	math
+d13	dev	math		Expand the quantity a plus b squared.	3	0	math
+d14	dev	math		The expected value of a fair die roll is three point five.	2	0	unsure
+d15	dev	math		The sum of the interior angles of a hexagon is seven hundred twenty degrees.	5	0	math
+d16	dev	everyday		I'll be there in ten minutes, traffic is bad.	0	1	everyday
+d17	dev	everyday		Can you pick up two gallons of milk and a dozen bagels?	0	3	everyday
+d18	dev	everyday		The dentist appointment is Thursday at three forty five.	0	2	everyday
+d19	dev	everyday		I think we spent about sixty dollars on gas this week.	0	3	everyday
+d20	dev	everyday		My sister is turning thirty in May.	0	1	everyday
+d21	dev	everyday		We have twelve people coming, so order three large pizzas.	0	1	everyday
+d22	dev	everyday		The movie starts at nine fifteen, want to grab food first?	0	1	everyday
+d23	dev	everyday		Text me the address, I think it's one twenty Main Street.	0	3	everyday
+d24	dev	everyday		I only slept five hours last night.	0	0	everyday
+d25	dev	everyday		The sale ends Sunday and everything is forty percent off.	0	4	everyday
+d26	dev	everyday		Our team won three to one in the final.	0	1	everyday
+d27	dev	everyday		The hotel is two hundred dollars a night, which is too much.	0	3	everyday
+d28	dev	everyday		I need to return the shoes within thirty days.	0	0	everyday
+d29	dev	everyday		Remind me to call mom at eight tonight.	0	3	everyday
+d30	dev	everyday		The baby is eleven months old and almost walking.	0	1	everyday
+m01	heldout	math	Samantha	x squared plus three x minus ten equals zero, so factor it into x plus five times x minus two.	10.5	0	math
+m02	heldout	math	Daniel	The derivative of sine of x is cosine of x, and the integral of two x is x squared plus C.	9	0	math
+m03	heldout	math	Karen	Solve for y when four y minus seven equals twenty one.	5.5	0	math
+m04	heldout	math	Moira	The slope between the points one comma two and five comma ten is two.	2	0	unsure
+m05	heldout	math	Rishi	A car accelerates at three meters per second squared for eight seconds, so its velocity is twenty four meters per second.	5	0	math
+m06	heldout	math	Tessa	Two moles of hydrogen react with one mole of oxygen to make two moles of water.	5	0	math
+m07	heldout	math	Eddy (English (US))	The area of a circle with radius six is thirty six pi square centimeters.	5	0	math
+m08	heldout	math	Flo (English (US))	If the probability of heads is one half, the chance of three heads in a row is one eighth.	2	0	unsure
+m09	heldout	math	Samantha	The square root of one hundred forty four is twelve, and twelve cubed is one thousand seven hundred twenty eight.	4	0	math
+m10	heldout	math	Daniel	Ohm's law says voltage equals current times resistance, so two amps through six ohms gives twelve volts.	7	0	math
+m11	heldout	math	Karen	The mean of four, eight, and fifteen is nine, and the median is eight.	2	0	unsure
+m12	heldout	math	Moira	Simplify three over four plus one over six to eleven over twelve.	6.5	0	math
+m13	heldout	math	Rishi	The function f of x equals two x plus one has a y intercept of one.	8.5	0	math
+m14	heldout	math	Tessa	A force of fifty newtons on a ten kilogram mass gives an acceleration of five meters per second squared.	7	0	math
+m15	heldout	math	Eddy (English (US))	The limit as x approaches zero of sine x over x is one.	7.5	0	math
+m16	heldout	math	Flo (English (US))	The pH of the solution dropped from seven point four to six point eight after adding the acid.	3	0	math
+m17	heldout	math	Samantha	Five factorial is one hundred twenty, and ten choose two is forty five.	4	0	math
+m18	heldout	math	Daniel	The wavelength is three hundred nanometers, so the frequency is about one times ten to the fifteenth hertz.	6.5	0	math
+m19	heldout	math	Karen	The vector three comma four has a magnitude of five.	3	0	math
+m20	heldout	math	Moira	Log base two of thirty two equals five.	4	0	math
+m21	heldout	math	Rishi	The triangle has legs of five and twelve, so the hypotenuse is thirteen by the Pythagorean theorem.	5	0	math
+m22	heldout	math	Tessa	The sample variance is two point five and the standard deviation is about one point five eight.	3	0	math
+e01	heldout	everyday	Eddy (English (US))	Can we move dinner to seven thirty on Friday? I already booked a table for four.	0	2	everyday
+e02	heldout	everyday	Flo (English (US))	The concert tickets were eighty five dollars each, so I owe you one hundred seventy dollars.	0	6	everyday
+e03	heldout	everyday	Samantha	My flight lands at two fifteen in the afternoon, gate twenty three.	0	1	everyday
+e04	heldout	everyday	Daniel	The store has twenty percent off everything this weekend.	0	4	everyday
+e05	heldout	everyday	Karen	I ran six miles this morning in about fifty two minutes.	0	0	everyday
+e06	heldout	everyday	Moira	Please call me back at extension four four one when you get a chance.	0	1	everyday
+e07	heldout	everyday	Rishi	We need three dozen eggs and two cups of sugar for the bake sale.	0	2	everyday
+e08	heldout	everyday	Tessa	The meeting is on March fourteenth at ten a.m. in room two oh four.	0	3.5	everyday
+e09	heldout	everyday	Eddy (English (US))	I paid twelve fifty for lunch, which seems like a lot for a sandwich.	0	1	everyday
+e10	heldout	everyday	Flo (English (US))	My rent went up by one hundred fifty dollars a month starting in January.	0	4	everyday
+e11	heldout	everyday	Samantha	There were about forty people at the party, and half of them left by eleven.	0	1	everyday
+e12	heldout	everyday	Daniel	Our anniversary is June second, and this year it will be five years.	0	2	everyday
+e13	heldout	everyday	Karen	The package should arrive in three to five business days.	0	1	everyday
+e14	heldout	everyday	Moira	I got a ninety two on the history essay, which brings my grade up to an A minus.	0	2	everyday
+e15	heldout	everyday	Rishi	Let's split the bill four ways, so it comes to about thirty one dollars each.	0	2	everyday
+e16	heldout	everyday	Tessa	The kids have soccer practice at four and piano at six on Tuesdays.	0	2	everyday
+e17	heldout	everyday	Eddy (English (US))	I've been working here for two years and three months now.	0	0	everyday
+e18	heldout	everyday	Flo (English (US))	Turn left after the second light, and the house is number eighteen on the right.	0	0	everyday
+e19	heldout	everyday	Samantha	The battery is at fifteen percent, so I will charge it before we leave at nine.	0	1	everyday
+e20	heldout	everyday	Daniel	My grandmother turns ninety next week, and we are expecting twenty five relatives.	0	1	everyday
+e21	heldout	everyday	Karen	The game starts at eight, so let's meet at seven forty five outside the stadium.	0	2	everyday
+e22	heldout	everyday	Moira	I saved about two thousand dollars this year by cooking at home.	0	2	everyday
+a01	heldout	ambiguous-math	Rishi	If a train leaves at three and travels sixty miles per hour, how far does it go by five?	0	0	everyday
+a02	heldout	ambiguous-everyday	Tessa	The recipe doubles if you use four cups of flour instead of two.	0	1	everyday
+a03	heldout	ambiguous-math	Eddy (English (US))	Twenty percent of eighty is sixteen.	0	0	everyday
+a04	heldout	ambiguous-everyday	Flo (English (US))	My GPA went from three point two to three point six this semester.	0	2	everyday
+a05	heldout	ambiguous-math	Samantha	Half of the class scored above seventy, and the top score was ninety eight.	0	0	everyday
+a06	heldout	ambiguous-everyday	Daniel	Add two more chairs, because we now have ten guests plus the two of us.	0	2	everyday

@@ -241,7 +241,7 @@ final class StopTailBenchmarkTests: XCTestCase {
                     points.append(("speaking", utterance.start + share * (utterance.end - utterance.start), nil))
                 }
             }
-            for (arm, speechToNoise, _) in Self.arms {
+            for (arm, speechToNoise, _) in Self.noiseArms {
                 let samples = speechToNoise.map { StopTailNoise.mix(clean, speechToNoiseDecibels: $0) } ?? clean
                 for point in points {
                     // Whole samples: 479 unseen, 62 µs inside the 30 ms limit,
@@ -280,7 +280,7 @@ final class StopTailBenchmarkTests: XCTestCase {
                 }
             }
         }
-        for (arm, _, mustSkip) in Self.arms {
+        for (arm, _, mustSkip) in Self.noiseArms {
             for kind in ["finished", "onset", "speaking"] {
                 let count = counts["\(arm) \(kind)"] ?? Count()
                 print("stoptail \(arm) \(kind): releases=\(count.releases) skips=\(count.skips) losses=\(count.losses) missedOnsets=\(count.missedOnsets) unwritten=\(count.unwritten)")
@@ -297,7 +297,7 @@ final class StopTailBenchmarkTests: XCTestCase {
 
     /// Each arm's steady noise below the speech, in dB (nil is the file as
     /// recorded), and whether some finished release must skip the tail.
-    private static let arms: [(String, Float?, Bool)] = [("clean", nil, true), ("quiet-noise", 30, true),
+    private static let noiseArms: [(String, Float?, Bool)] = [("clean", nil, true), ("quiet-noise", 30, true),
                                                           ("edge-noise", 25, false), ("noise", 10, false)]
 #endif
 

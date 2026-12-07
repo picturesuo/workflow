@@ -312,19 +312,22 @@ final class IndicatorOnScreenCostTests: XCTestCase {
     }
 
     /// The window server's process and accumulated CPU, from
-    /// `ps -o pid=,comm=,time=` (time as m:ss.cc or h:mm:ss.cc).
+    /// `ps -o pid=,time=,comm=` (time as m:ss.cc or h:mm:ss.cc). `comm` comes
+    /// last because ps cuts a column that is not last to 16 characters, which
+    /// leaves the window server's path as "/System/Library/".
     private func windowServerReading() -> (pid: pid_t, cpuSeconds: Double)? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/ps")
-        process.arguments = ["-ax", "-o", "pid=,comm=,time="]
+        process.arguments = ["-ax", "-o", "pid=,time=,comm="]
         let pipe = Pipe()
         process.standardOutput = pipe
         guard (try? process.run()) != nil else { return nil }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        let line = String(decoding: data, as: UTF8.self).split(separator: "\n").first { $0.contains("/WindowServer ") }
+        let line = String(decoding: data, as: UTF8.self).split(separator: "\n").first { $0.hasSuffix("/WindowServer") }
         guard let fields = line?.split(separator: " "), fields.count >= 3,
-              let pid = pid_t(fields[0]), let time = fields.last else { return nil }
+              let pid = pid_t(fields[0]) else { return nil }
+        let time = fields[1]
         let parts = time.split(separator: ":", omittingEmptySubsequences: false).map { Double($0) }
         guard (2...3).contains(parts.count), !parts.contains(nil) else { return nil }
         return (pid, parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 })

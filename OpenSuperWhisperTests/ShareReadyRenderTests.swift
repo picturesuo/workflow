@@ -469,7 +469,8 @@ final class RecordControlTests: XCTestCase {
     /// glass takes a light appearance over a white page and a dark one over
     /// a black page and its frost over a flat page is close to the page. The
     /// words follow that appearance; the dot and the warning symbol do not,
-    /// so they are checked in both appearances on both pages.
+    /// so they are checked in both appearances on both pages and on the
+    /// dark glass as photographed on screen.
     func testGlassCapsulePaletteKeepsContrastOverWhiteAndBlackPages() {
         let ink = CapsuleInk.glass
         for (page, scheme) in [(NSColor.white, ColorScheme.light), (NSColor.black, ColorScheme.dark)] {
@@ -488,6 +489,16 @@ final class RecordControlTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(contrast(resolved(ink.caution, appearance), page), 3,
                                             "the warning symbol over the \(scheme) page in \(appearance) mode")
             }
+        }
+        // The dark glass is lighter than a black page: photographed on screen
+        // (macOS 26.6) over a #1E1F22 editor page, the glass behind Recording
+        // cut short read rgb(29, 29, 31) at every frame from 0.25 s to 2 s.
+        let darkGlass = NSColor(srgbRed: 29 / 255, green: 29 / 255, blue: 31 / 255, alpha: 1)
+        for appearance in [ColorScheme.light, .dark] {
+            XCTAssertGreaterThanOrEqual(contrast(resolved(ink.dot, appearance), darkGlass), 3,
+                                        "the listening dot on the dark glass in \(appearance) mode")
+            XCTAssertGreaterThanOrEqual(contrast(resolved(ink.caution, appearance), darkGlass), 3,
+                                        "the warning symbol on the dark glass in \(appearance) mode")
         }
     }
 

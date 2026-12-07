@@ -732,16 +732,19 @@ struct CapsuleInk {
     )
 
     /// On glass the words use the primary label color, which the glass
-    /// flips with what is behind it. The accents cannot flip, so they use
-    /// the mid-tone light-mode signal and caution colors, which keep 3:1
-    /// against both a white and a black page; warning words stay primary
-    /// because no amber reaches 4.5:1 on both.
+    /// flips with what is behind it. The accents cannot flip, so they are
+    /// mid-tones that keep 3:1 against both the light frost and the dark
+    /// glass. On screen over a dark editor page the glass draws about
+    /// rgb(29, 29, 31), lighter than black, where the light-mode caution
+    /// brown measured 2.9:1; this brighter amber keeps 4:1 there and over
+    /// white. Warning words stay primary because no amber reaches 4.5:1 on
+    /// both.
     static let glass = CapsuleInk(
         words: Color.primary,
         clock: Color.primary.opacity(IndicatorWindow.glassClockOpacity),
         waveform: Color.primary,
         dot: ThemePalette.signal(.light),
-        caution: ThemePalette.caution(.light),
+        caution: Color(red: 186 / 255, green: 102 / 255, blue: 0 / 255),
         cautionWords: Color.primary
     )
 

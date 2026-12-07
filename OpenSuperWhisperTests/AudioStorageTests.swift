@@ -353,7 +353,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
         let outcome = await store.compressAudio(of: recording)
 
         guard case .compressed = outcome else { return XCTFail("\(String(describing: outcome))") }
-        let row = try XCTUnwrap(try await rows().first)
+        let current = try await rows().first
+        let row = try XCTUnwrap(current)
         XCTAssertEqual(row.transcription, "And so my fellow Americans, ask not what your country can do for you.")
         XCTAssertEqual(row.fileName, aac(recording))
         XCTAssertEqual(row.sourceFileURL, row.url.path)
@@ -374,7 +375,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
         let queuedOutcome = await store.compressAudio(of: queued)
         XCTAssertNil(queuedOutcome, "A queued row's audio is about to be transcribed")
         XCTAssertEqual(try files(), [queued.fileName, measuring.fileName, playingRow.fileName].sorted())
-        XCTAssertEqual(try await rows().map(\.fileName).sorted(), [queued.fileName, measuring.fileName, playingRow.fileName].sorted())
+        let current = try await rows().map(\.fileName).sorted()
+        XCTAssertEqual(current, [queued.fileName, measuring.fileName, playingRow.fileName].sorted())
     }
 
     func testPlaybackStartedWhileTheCopyIsWrittenKeepsTheWAV() async throws {
@@ -392,7 +394,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
         XCTAssertNil(outcome)
         XCTAssertEqual(hardware.playbacks.last?.url.lastPathComponent, recording.fileName)
         XCTAssertEqual(try files(), [recording.fileName])
-        XCTAssertEqual(try await rows().first?.fileName, recording.fileName)
+        let current = try await rows().first?.fileName
+        XCTAssertEqual(current, recording.fileName)
     }
 
     func testACopyLostAfterStagingLeavesTheRowAndWAV() async throws {
@@ -407,7 +410,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
         let outcome = await compression.value
         XCTAssertNil(outcome)
         XCTAssertEqual(try files(), [recording.fileName])
-        let row = try XCTUnwrap(try await rows().first)
+        let current = try await rows().first
+        let row = try XCTUnwrap(current)
         XCTAssertEqual(row.fileName, recording.fileName)
         XCTAssertEqual(row.transcription, "keep me")
     }
@@ -437,7 +441,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
 
         await compaction.start()
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(try await rows().first?.fileName, recording.fileName, "Not rewritten while it plays")
+        let current = try await rows().first?.fileName
+        XCTAssertEqual(current, recording.fileName, "Not rewritten while it plays")
 
         // It plays to its end; nothing else in History changes.
         hardware.playbacks.last?.finishPlaying()
@@ -473,7 +478,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
             guard let row = try await self.store.recording(id) else { return false }
             return !row.isPending && !queue.isProcessing
         }
-        return try XCTUnwrap(try await store.recording(id))
+        let stored = try await store.recording(id)
+        return try XCTUnwrap(stored)
     }
 
     private func assertHeardJFK(_ row: Recording, file: StaticString = #filePath, line: UInt = #line) {
@@ -490,7 +496,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
         try await gate.waitUntilHeld()
 
         await queue.requeueRecording(recording)
-        XCTAssertEqual(try await store.recording(recording.id)?.sourceFileURL, directory.appendingPathComponent(recording.fileName).path,
+        let stored = try await store.recording(recording.id)?.sourceFileURL
+        XCTAssertEqual(stored, directory.appendingPathComponent(recording.fileName).path,
                        "Claimed with the file it resolved")
         gate.open()
 
@@ -515,7 +522,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
 
         await queue.requeueRecording(recording)
 
-        XCTAssertEqual(try await store.recording(recording.id)?.sourceFileURL, directory.appendingPathComponent(aac(recording)).path)
+        let stored = try await store.recording(recording.id)?.sourceFileURL
+        XCTAssertEqual(stored, directory.appendingPathComponent(aac(recording)).path)
         let row = try await settled(recording.id, queue: queue)
         assertHeardJFK(row)
         XCTAssertEqual(row.fileName, aac(recording))
@@ -535,13 +543,15 @@ final class RecordingCompressionStoreTests: XCTestCase {
         let refused = await store.compressAudio(of: original)
         XCTAssertNil(refused)
         XCTAssertEqual(try files(), [original.fileName])
-        XCTAssertEqual(try await store.recording(original.id)?.fileName, original.fileName)
+        let stored = try await store.recording(original.id)?.fileName
+        XCTAssertEqual(stored, original.fileName)
         importGate.open()
         await importing.value
         let outcome = await store.compressAudio(of: original)
 
         guard case .compressed = outcome else { return XCTFail("\(String(describing: outcome))") }
-        let imported = try XCTUnwrap(try await rows().first { $0.id != original.id })
+        let current = try await rows().first { $0.id != original.id }
+        let imported = try XCTUnwrap(current)
         ids.append(imported.id)
         XCTAssertEqual(imported.fileName, "\(imported.id.uuidString).wav")
         let row = try await settled(imported.id, queue: queue)
@@ -558,7 +568,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
 
         XCTAssertNil(outcome)
         XCTAssertEqual(try files(), [recording.fileName, reader.fileName].sorted())
-        XCTAssertEqual(try await store.recording(recording.id)?.fileName, recording.fileName)
+        let stored = try await store.recording(recording.id)?.fileName
+        XCTAssertEqual(stored, recording.fileName)
     }
 
     func testAFileAlreadyAtTheCopysNameIsLeftAsItIs() async throws {
@@ -571,7 +582,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
         XCTAssertNil(outcome)
         XCTAssertEqual(try Data(contentsOf: existing), Data("not this compression's".utf8))
         XCTAssertEqual(try files(), [recording.fileName, aac(recording)].sorted())
-        XCTAssertEqual(try await store.recording(recording.id)?.fileName, recording.fileName)
+        let stored = try await store.recording(recording.id)?.fileName
+        XCTAssertEqual(stored, recording.fileName)
     }
 
     // A quit in the middle of a compression.
@@ -591,7 +603,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
         await store.reconcileInterruptedCompressions()
 
         XCTAssertEqual(try files(), [recording.fileName])
-        XCTAssertEqual(try await rows().first?.fileName, recording.fileName)
+        let current = try await rows().first?.fileName
+        XCTAssertEqual(current, recording.fileName)
     }
 
     func testAQuitBeforeTheWAVIsRemovedKeepsTheAAC() async throws {
@@ -765,7 +778,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
 
         // While the confirmation is open: one counted row is deleted, one new
         // row arrives, and History's updates count again.
-        let deleted = try XCTUnwrap(try await store.recording(try XCTUnwrap(shown.candidates.first).id))
+        let stored = try await store.recording(try XCTUnwrap(shown.candidates.first).id)
+        let deleted = try XCTUnwrap(stored)
         try await store.deleteRecordingSync(deleted)
         let arrived = try await addRow("arrived after the count", daysAgo: 1)
         await compaction.refreshEstimate().value

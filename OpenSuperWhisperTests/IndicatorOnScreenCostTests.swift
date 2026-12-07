@@ -89,7 +89,10 @@ final class IndicatorOnScreenCostTests: XCTestCase {
             styleMask: [.borderless], backing: .buffered, defer: false
         )
         backdrop.isReleasedWhenClosed = false
-        backdrop.level = .floating
+        // Above the Dock's level (20), where macOS keeps a transparent window
+        // over the whole screen, and just under the capsule's status-bar
+        // level, so no window lies between the page and the glass.
+        backdrop.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue - 1)
         backdrop.ignoresMouseEvents = true
         backdrop.contentView = NSHostingView(rootView: BackdropPages())
         defer { backdrop.orderOut(nil) }

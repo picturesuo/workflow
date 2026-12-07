@@ -67,9 +67,30 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         "Remember to water the plants before you leave.",
     ]
 
-    private var rows: [Row] = []
     private var engine: FluidAudioEngine!
     private var scratch: URL!
+    private var rowsFile: URL?
+
+    /// What a take showed: the decision's verdict, or why it must be taken
+    /// again without judging the change.
+    private enum Outcome: Equatable {
+        case judged(StopTailVerdict)
+        case retake(String)
+    }
+
+    /// Printed and saved as each take ends, so a run that stops early keeps them.
+    private func record(_ row: Row) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let line = String(decoding: try encoder.encode(row), as: UTF8.self)
+        print("livemic \(line)")
+        guard let rowsFile else { return }
+        if !FileManager.default.fileExists(atPath: rowsFile.path) { FileManager.default.createFile(atPath: rowsFile.path, contents: nil) }
+        let handle = try FileHandle(forWritingTo: rowsFile)
+        defer { try? handle.close() }
+        handle.seekToEndOfFile()
+        handle.write(Data((line + "\n").utf8))
+    }
 
     func testAdaptiveTailWithTheRealMicrophone() async throws {
         let environment = ProcessInfo.processInfo.environment
@@ -86,20 +107,12 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         addTeardownBlock { await MainActor.run { AppPreferences.shared.reduceBackgroundAudio = saved } }
         engine = FluidAudioEngine()
         try await engine.initialize()
+        rowsFile = environment["WF_BENCH_OUT"].map { URL(fileURLWithPath: $0).appendingPathComponent("livemic-\(mode).jsonl") }
 
         switch mode {
         case "played": try await played()
         case "dictate": try await dictate()
         default: XCTFail("WF_LIVE_MIC is played or dictate")
-        }
-
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let lines = try rows.map { String(decoding: try encoder.encode($0), as: UTF8.self) }
-        lines.forEach { print("livemic \($0)") }
-        if let out = environment["WF_BENCH_OUT"] {
-            try (lines.joined(separator: "\n") + "\n").write(to: URL(fileURLWithPath: out).appendingPathComponent("livemic-\(mode).jsonl"),
-                                                             atomically: true, encoding: .utf8)
         }
     }
 
@@ -113,7 +126,7 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         let onset = try XCTUnwrap(detected.intervals.first?.start)
         for at in [nil, 0.0, 0.05, 0.1, 0.2] as [Double?] {
             let player = try AVAudioPlayer(contentsOf: speech)
-            try await take(path: "standard", expectedLastWord: at == nil ? "country" : "", meantInSpeech: (at ?? 0) >= 0.1) {
+            let outcome = try await take(path: "standard", expectedLastWord: at == nil ? "country" : "", meantInSpeech: (at ?? 0) >= 0.1) {
                 try await Task.sleep(nanoseconds: 500_000_000)
                 player.play()
                 let played = ContinuousClock.now
@@ -122,6 +135,7 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
             } after: {
                 player.stop()
             }
+            if case .retake(let why) = outcome { XCTFail("standard: played take at \(at.map { "\($0) s" } ?? "the end"): \(why)") }
         }
     }
 
@@ -151,34 +165,47 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
                 while voice.isSpeaking { try await Task.sleep(nanoseconds: 50_000_000) }
                 while await keys.next() != true {}
             }
-            while skipped < Self.skippedTakes, finished < 3 * Self.skippedTakes {
+            var again = false
+            var attempts = 0
+            while skipped < Self.skippedTakes, finished < 3 * Self.skippedTakes, attempts < 5 * Self.skippedTakes {
+                attempts += 1
                 let sentence = Self.sentences[finished % Self.sentences.count]
-                try await prompt(pause ? "Hold Option backtick, say: \(sentence) Wait a moment, then let go."
-                                       : "Hold Option backtick, say: \(sentence) Then let go.")
-                let verdict = try await take(path: path, expectedLastWord: StopTailBenchmarkTests.words(sentence).last ?? "") {
+                let lead = again ? "Once more. " : ""
+                try await prompt(pause ? "\(lead)Hold Option backtick, say: \(sentence) Wait a moment, then let go."
+                                       : "\(lead)Hold Option backtick, say: \(sentence) Then let go.")
+                let outcome = try await take(path: path, expectedLastWord: StopTailBenchmarkTests.words(sentence).last ?? "") {
                     while await keys.next() != false {}
                 } after: {}
+                guard case .judged(let verdict) = outcome else { again = true; continue }
+                again = false
                 finished += 1
                 if verdict == .skip { skipped += 1 }
                 pause = verdict != .skip
             }
             XCTAssertGreaterThanOrEqual(skipped, Self.skippedTakes, "\(path): finished takes skipped the tail")
-            try await prompt("This time, let go while you are still saying the last word of: \(Self.sentences[0])")
-            try await take(path: path, expectedLastWord: "", meantInSpeech: true) {
-                while await keys.next() != false {}
-            } after: {}
+            var judged = false
+            for attempt in 0..<4 where !judged {
+                try await prompt("\(attempt > 0 ? "Once more. " : "")This time, let go while you are still saying the last word of: \(Self.sentences[0])")
+                let outcome = try await take(path: path, expectedLastWord: "", meantInSpeech: true) {
+                    while await keys.next() != false {}
+                } after: {}
+                if case .judged = outcome { judged = true }
+            }
+            XCTAssertTrue(judged, "\(path): a release while speaking was recorded")
         }
     }
 
     /// Records from now until `release` returns, stops, and judges the
-    /// release against the finished recording. A take `meantInSpeech` must
-    /// keep the tail; a kept one whose release did not land in speech fails
-    /// as a take to record again. A take with `expectedLastWord` may keep the
-    /// tail, as the rule does for a quick release or a sound at the release,
-    /// but its text must still end on that word.
-    @discardableResult
+    /// release against the finished recording. Only a skip can lose a word,
+    /// so only a skip fails the change: a take `meantInSpeech` that skipped,
+    /// or a take with `expectedLastWord` that skipped and lost it. A take
+    /// with `expectedLastWord` may keep the tail, as the rule does for a
+    /// quick release or a sound at the release. A take too short to keep,
+    /// with no speech, kept with other last words than the sentence's, or
+    /// meant to land in speech but released after it, is taken again: the
+    /// tail was kept as before this change, so the take says nothing about it.
     private func take(path: String, expectedLastWord: String, meantInSpeech: Bool = false,
-                      release: () async throws -> Void, after: () -> Void) async throws -> StopTailVerdict {
+                      release: () async throws -> Void, after: () -> Void) async throws -> Outcome {
         let decider = Observing()
         let recorder = AudioRecorder(hardware: LiveRecordingHardware(), temporaryDirectory: scratch, stopTailDecider: decider)
         let id = UUID()
@@ -192,18 +219,27 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         let stopped = released.duration(to: .now)
         after()
         let stopSeconds = Double(stopped.components.seconds) + Double(stopped.components.attoseconds) / 1e18
-        let recording = try XCTUnwrap(url, "\(path): a recording was kept")
+        guard let recording = url else {
+            print("livemic retake \(path): the take was too short to keep")
+            try await Task.sleep(nanoseconds: 500_000_000)
+            return .retake("too short to keep")
+        }
         let judged = try XCTUnwrap(decider.last, "\(path): the decision ran")
 
         let length = Double(try AVAudioFile(forReading: recording).length) / 16_000
         let releaseInFile = length - stopSeconds
         let speech = try await SileroSpeechDetector().detectSpeech(in: recording).intervals
+        guard !speech.isEmpty else {
+            print("livemic retake \(path): no speech in the take")
+            try await Task.sleep(nanoseconds: 500_000_000)
+            return .retake("no speech")
+        }
         let lastEnd = speech.filter { $0.start < releaseInFile }.map(\.end).max() ?? 0
         let speaking = try await Self.speechAt(releaseInFile, in: recording)
         let kind = speaking ? "speaking" : lastEnd <= releaseInFile - StopTailRule.requiredSilenceSeconds ? "finished" : "between"
         let text = try await engine.transcribeAudio(url: recording, settings: Settings())
         let lag = releaseInFile - judged.0.releaseSeconds
-        rows.append(Row(path: path, release: kind, verdict: judged.1.code,
+        try record(Row(path: path, release: kind, verdict: judged.1.code,
                         unwrittenMilliseconds: Int((judged.0.unwrittenSeconds * 1_000).rounded()),
                         reportLagMilliseconds: Int((lag * 1_000).rounded()),
                         stopMilliseconds: stopSeconds * 1_000,
@@ -212,6 +248,7 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
 
         XCTAssertLessThan(lag, StopTailRule.maximumUnwrittenSeconds,
                           "\(path): the capture's count of delivered audio did not run behind the file")
+        try await Task.sleep(nanoseconds: 500_000_000)
         if meantInSpeech {
             // A skip here is a failure whatever the recording shows: once
             // skipped, the recording ends at the release, so the detector
@@ -219,20 +256,24 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
             if judged.1 == .skip {
                 XCTFail("\(path): a release meant to land in speech skipped the tail; a word may be cut: \"\(text)\"")
             } else if !speaking {
-                XCTFail("\(path): retake: the release meant to land in speech came \(Int((releaseInFile - lastEnd) * 1_000)) ms after it")
+                print("livemic retake \(path): the release meant to land in speech came \(Int((releaseInFile - lastEnd) * 1_000)) ms after it")
+                return .retake("released after the speech")
             }
         } else if speaking {
             XCTAssertNotEqual(judged.1, .skip, "\(path): a release while speaking kept the tail")
         }
         if !expectedLastWord.isEmpty {
+            let kept = StopTailBenchmarkTests.words(text).last == expectedLastWord
             if judged.1 == .skip {
                 XCTAssertEqual(kind, "finished", "\(path): a skipped release came after the speech ended")
                 XCTAssertLessThan(stopSeconds, AudioRecorder.stopTailDuration)
+                XCTAssertTrue(kept, "\(path): a skipped tail kept the last word \"\(expectedLastWord)\": \"\(text)\"")
+            } else if !kept {
+                print("livemic retake \(path): the kept take ends otherwise than the sentence: \"\(text)\"")
+                return .retake("other last words")
             }
-            XCTAssertEqual(StopTailBenchmarkTests.words(text).last, expectedLastWord, "\(path): the last word was kept")
         }
-        try await Task.sleep(nanoseconds: 500_000_000)
-        return judged.1
+        return .judged(judged.1)
     }
 
     /// Whether Silero, with no minimum speech length, hears speech in any

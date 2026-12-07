@@ -427,6 +427,8 @@ final class FinishedFolderSession: ObservableObject {
             }
             scheduleAutomaticLearn()
         } catch {
+            // The next change tries History again instead of keeping this answer.
+            lastMatched = nil
             pending = pending.map { file in
                 var value = file
                 if value.state == .reading { value.state = .unreadable("History could not be read.") }

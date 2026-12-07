@@ -14,7 +14,7 @@ enum CleanupConnectionWarmer {
     static let timeout: TimeInterval = 5
 
     private static let lock = NSLock()
-    private static var inFlight: Set<URL> = []
+    private static var inFlight: [URL: URLSessionDataTask] = [:]
 
     /// The scheme and host of the selected provider's cleanup endpoint, as
     /// cleanup itself validates it. Nil for an address cleanup refuses and
@@ -68,22 +68,49 @@ enum CleanupConnectionWarmer {
     /// cleanup sessions allow two connections per host, so one warm-up
     /// leaves the other free for a cleanup request that cannot wait for it.
     static func warm(_ origin: URL, on session: URLSession, completion: (@Sendable () -> Void)? = nil) {
-        guard lock.withLock({ inFlight.insert(origin).inserted }) else { return }
         var request = URLRequest(url: origin, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = "HEAD"
         request.httpShouldHandleCookies = false
+        let holder = TaskHolder()
         let task = session.dataTask(with: request) { _, _, _ in
-            _ = lock.withLock { inFlight.remove(origin) }
+            // A later warm-up to the same origin may have replaced this one.
+            lock.withLock { if inFlight[origin] === holder.task { inFlight[origin] = nil } }
             completion?()
         }
+        holder.task = task
+        guard lock.withLock({ () -> Bool in
+            guard inFlight[origin] == nil else { return false }
+            inFlight[origin] = task
+            return true
+        }) else { return }
         task.priority = URLSessionTask.lowPriority
         task.delegate = NoRedirects.shared
         task.resume()
     }
 
+    /// Cancels a warm-up still on its way to `url`'s origin. Cleanup calls
+    /// this before it sends: a warm-up that has not finished by then is
+    /// stalled, and URLSession queues a request behind a connection still
+    /// being opened to the same origin rather than open another, so the
+    /// cleanup request would wait for the warm-up's timeout.
+    static func cancelWarmUp(before url: URL?) {
+        guard let url, let host = url.host?.lowercased() else { return }
+        var components = URLComponents()
+        components.scheme = url.scheme?.lowercased()
+        components.host = host
+        components.port = url.port
+        components.path = "/"
+        guard let origin = components.url else { return }
+        lock.withLock { inFlight[origin] }?.cancel()
+    }
+
     private static func isOnThisMac(_ host: String) -> Bool {
         let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         return bare == "localhost" || bare.hasSuffix(".localhost") || bare == "::1" || bare.hasPrefix("127.")
+    }
+
+    private final class TaskHolder: @unchecked Sendable {
+        weak var task: URLSessionDataTask?
     }
 
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {

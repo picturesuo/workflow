@@ -5,17 +5,18 @@ import Foundation
 /// which keeps a last word released together with the key.
 ///
 /// The tail is skipped only when the speech already ended before the key
-/// came up, the audio on disk reaches the release, and two independent
-/// signals agree: the Silero speech detector hears no speech at the end of
-/// it, and that stretch is no louder than the recording's quietest moments.
-/// Anything uncertain keeps the tail, so the result is never worse than
-/// always keeping it.
+/// came up, the audio on disk reaches the release, and two checks both pass
+/// on its last 0.3 s: the Silero speech detector gives every window there a
+/// speech probability below the level at which it ends speech, and that
+/// stretch is no louder than the recording's quietest moments. Each check
+/// alone can keep the tail; anything uncertain keeps it, so the result is
+/// never worse than always keeping it.
 enum StopTailVerdict: Equatable {
     case skip
     case keep(Reason)
 
     enum Reason: String {
-        /// The detector or the loudness heard speech near the end.
+        /// The detector or the loudness heard speech in the last 0.3 s.
         case speech
         /// The audio on disk did not reach the release before the tail ended.
         case unwritten
@@ -70,10 +71,23 @@ enum StopTailRule {
     /// Loudness is compared over 20 ms frames.
     static let frameSamples = 320
 
-    /// Seconds of silence after the last speech interval, up to `analyzedSeconds`.
-    static func trailingSilence(_ intervals: [SpeechInterval], analyzedSeconds: TimeInterval) -> TimeInterval {
-        let lastSpeechEnd = intervals.map(\.end).filter(\.isFinite).max() ?? 0
-        return max(0, analyzedSeconds - min(max(lastSpeechEnd, 0), analyzedSeconds))
+    /// Silero's speech probability at or above this is speech still going
+    /// on: whisper.cpp ends a speech segment only once the probability
+    /// falls below its 0.5 threshold minus 0.15.
+    static let speechProbabilityLimit: Float = 0.35
+
+    /// Windows of `SileroSpeechDetector.windowSamples` covering the last
+    /// `requiredSilenceSeconds`.
+    static var trailingWindows: Int {
+        let window = Double(SileroSpeechDetector.windowSamples)
+        return Int((requiredSilenceSeconds * sampleRate / window).rounded(.up))
+    }
+
+    /// The samples handed to the detector: the analyzed audio less its first
+    /// `count % windowSamples`, so the last window ends on the last sample
+    /// instead of being zero-padded.
+    static func detectorInput(_ samples: [Float]) -> [Float] {
+        Array(samples.dropFirst(samples.count % SileroSpeechDetector.windowSamples))
     }
 
     /// Whether the last `requiredSilenceSeconds` of `samples` is no louder
@@ -102,14 +116,19 @@ enum StopTailRule {
         return nil
     }
 
-    /// The verdict once `keepBeforeDetection` passed, from what the detector heard.
-    static func verdict(afterDetecting intervals: [SpeechInterval], in audio: StopTailAudio) -> StopTailVerdict {
-        let analyzed = Double(audio.samples.count) / sampleRate
-        return trailingSilence(intervals, analyzedSeconds: analyzed) >= requiredSilenceSeconds ? .skip : .keep(.speech)
+    /// The verdict once `keepBeforeDetection` passed, from Silero's
+    /// per-window probabilities for `detectorInput(audio.samples)`. These
+    /// are read directly, with no minimum speech length, because whisper.cpp's
+    /// segments drop speech at the end of the audio that began less than
+    /// 250 ms earlier: the first syllables of a word cut off by the release.
+    static func verdict(afterProbabilities probabilities: [Float]) -> StopTailVerdict {
+        guard probabilities.count >= trailingWindows else { return .keep(.tooShort) }
+        let highest = probabilities.suffix(trailingWindows).max() ?? 1
+        return highest < speechProbabilityLimit ? .skip : .keep(.speech)
     }
 
-    static func verdict(for audio: StopTailAudio, speech intervals: [SpeechInterval]) -> StopTailVerdict {
-        keepBeforeDetection(for: audio) ?? verdict(afterDetecting: intervals, in: audio)
+    static func verdict(for audio: StopTailAudio, probabilities: [Float]) -> StopTailVerdict {
+        keepBeforeDetection(for: audio) ?? verdict(afterProbabilities: probabilities)
     }
 }
 
@@ -138,8 +157,8 @@ final class SileroStopTailDecider: StopTailDeciding {
     func verdict(for audio: StopTailAudio) async -> StopTailVerdict {
         if let keep = StopTailRule.keepBeforeDetection(for: audio) { return keep }
         do {
-            let detection = try await detector.detectSpeech(inSamples: audio.samples)
-            return StopTailRule.verdict(afterDetecting: detection.intervals, in: audio)
+            let probabilities = try await detector.speechProbabilities(inSamples: StopTailRule.detectorInput(audio.samples))
+            return StopTailRule.verdict(afterProbabilities: probabilities)
         } catch {
             return .keep(.detectorUnavailable)
         }

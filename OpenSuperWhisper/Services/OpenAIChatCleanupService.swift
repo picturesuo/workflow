@@ -229,6 +229,7 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
 
         let session = session
         let preparedRequest = request
+        CleanupConnectionWarmer.cancelWarmUp(before: preparedRequest.url)
         let result = try await CleanupDeadline.run(seconds: timeout) {
             let (data, response) = try await session.data(for: preparedRequest)
             return CleanupHTTPResponse(data: data, response: response)

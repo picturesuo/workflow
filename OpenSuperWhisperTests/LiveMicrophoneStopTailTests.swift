@@ -1,26 +1,41 @@
 import AVFoundation
+import KeyboardShortcuts
 import XCTest
 @testable import OpenSuperWhisper
 
 /// Opt-in check of the adaptive stop tail with the real microphone, in the
 /// test host, whose launch skips credential migration and the adoption of
-/// leftover recordings. It skips unless `WF_LIVE_MIC` is set. The speech is
-/// the repository's public `jfk.wav`, played through the speakers while the
-/// real recorder captures it on both capture paths (the standard recorder,
-/// and voice processing); recordings go to a scratch folder deleted at the
-/// end. It needs only microphone access for the test host.
+/// leftover recordings. It needs microphone access for the test host, and
+/// keeps its recordings in a scratch folder deleted at the end. Set
+/// `WF_LIVE_MIC` to a mode:
+/// - played: plays the repository's `jfk.wav` aloud through the speakers and
+///   records it on the standard capture path. Voice processing removes what
+///   the Mac plays, so this mode cannot test that path.
+/// - dictate: a person dictates on both capture paths. A spoken prompt names
+///   each sentence; the person holds Option-backtick, says it, and lets go,
+///   so the key's own sound lands in the recording as it does in WorkFlow.
+///   Quit WorkFlow first, since it listens for the same keys.
+/// Every release is judged afterwards against the finished recording: where
+/// the detector hears speech in it, and where the release falls in it.
 @MainActor
 final class LiveMicrophoneStopTailTests: XCTestCase {
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
 
     private struct Row: Encodable {
         let path: String
-        /// finished: released after the sentence ended; onset: released 40 ms
-        /// after speech began, while that audio is still in the capture's buffers.
+        /// finished: the speech had ended at least 0.3 s before the release;
+        /// speaking: speech was under way 30 ms before it; between: neither.
         let release: String
         let verdict: String
+        /// Audio the microphone had delivered by the release but the file
+        /// lacked when the decision read it.
         let unwrittenMilliseconds: Int
+        /// Where the release falls in the finished file (its length less the
+        /// stop's duration) less where the capture reported it: positive when
+        /// the capture's count ran behind the file.
+        let reportLagMilliseconds: Int
         let stopMilliseconds: Double
+        let expectedLastWord: String
         let text: String
     }
 
@@ -41,60 +56,36 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         }
     }
 
-    func testAdaptiveTailWithTheRealMicrophoneOnBothCapturePaths() async throws {
+    private static let sentences = [
+        "Please send the report to the whole team by Friday.",
+        "The meeting moved to the small room on the third floor.",
+        "Remember to water the plants before you leave.",
+    ]
+
+    private var rows: [Row] = []
+    private var engine: FluidAudioEngine!
+    private var scratch: URL!
+
+    func testAdaptiveTailWithTheRealMicrophone() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["WF_LIVE_MIC"] != nil else { throw XCTSkip("Set TEST_RUNNER_WF_LIVE_MIC") }
+        guard let mode = environment["WF_LIVE_MIC"] else { throw XCTSkip("Set TEST_RUNNER_WF_LIVE_MIC to played or dictate") }
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             _ = await AVCaptureDevice.requestAccess(for: .audio)
         }
         try XCTSkipUnless(AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, "The test host has no microphone access")
 
-        let speech = Self.root.appendingPathComponent("jfk.wav")
-        let samples = try await StopTailBenchmarkTests.load(speech)
-        let detection = try await SileroSpeechDetector().detectSpeech(inSamples: samples)
-        let onset = try XCTUnwrap(detection.intervals.first?.start)
-        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowLiveMic-\(UUID().uuidString)")
+        scratch = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowLiveMic-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: scratch) }
+        addTeardownBlock { [scratch] in try? FileManager.default.removeItem(at: scratch!) }
         let saved = AppPreferences.shared.reduceBackgroundAudio
         addTeardownBlock { await MainActor.run { AppPreferences.shared.reduceBackgroundAudio = saved } }
-
-        let engine = FluidAudioEngine()
+        engine = FluidAudioEngine()
         try await engine.initialize()
-        var rows: [Row] = []
-        for path in ["standard", "voiceProcessing"] {
-            AppPreferences.shared.reduceBackgroundAudio = path == "voiceProcessing"
-            for release in ["finished", "onset"] {
-                let decider = Observing()
-                let recorder = AudioRecorder(hardware: LiveRecordingHardware(), temporaryDirectory: scratch, stopTailDecider: decider)
-                let id = UUID()
-                XCTAssertTrue(recorder.startRecording(sessionID: id, adaptiveStopTail: true))
-                let opened = Date().addingTimeInterval(5)
-                while !recorder.isRecording, Date() < opened { try await Task.sleep(nanoseconds: 10_000_000) }
-                XCTAssertTrue(recorder.isRecording, "\(path): the microphone opened")
-                try await Task.sleep(nanoseconds: 500_000_000)
-                let player = try AVAudioPlayer(contentsOf: speech)
-                player.play()
-                let played = ContinuousClock.now
-                let at = release == "finished" ? player.duration + 0.6 : onset + 0.04
-                try await Task.sleep(until: played + .milliseconds(Int(at * 1_000)), clock: .continuous)
-                let released = ContinuousClock.now
-                let url = await recorder.stopRecording(sessionID: id)
-                let stopped = released.duration(to: .now)
-                let stopMilliseconds = Double(stopped.components.seconds) * 1_000 + Double(stopped.components.attoseconds) / 1e15
-                player.stop()
-                var text = ""
-                if let url { text = try await engine.transcribeAudio(url: url, settings: Settings()) }
-                let judged = decider.last
-                rows.append(Row(path: path, release: release, verdict: judged?.1.code ?? "none",
-                                unwrittenMilliseconds: judged.map { Int(($0.0.unwrittenSeconds * 1_000).rounded()) } ?? -1,
-                                stopMilliseconds: stopMilliseconds, text: text))
-                if release == "onset" {
-                    XCTAssertNotEqual(judged?.1, .skip, "\(path): a release just after speech began kept the tail")
-                    XCTAssertGreaterThanOrEqual(stopMilliseconds, AudioRecorder.stopTailDuration * 1_000 - 5)
-                }
-                try await Task.sleep(nanoseconds: 500_000_000)
-            }
+
+        switch mode {
+        case "played": try await played()
+        case "dictate": try await dictate()
+        default: XCTFail("WF_LIVE_MIC is played or dictate")
         }
 
         let encoder = JSONEncoder()
@@ -102,8 +93,105 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         let lines = try rows.map { String(decoding: try encoder.encode($0), as: UTF8.self) }
         lines.forEach { print("livemic \($0)") }
         if let out = environment["WF_BENCH_OUT"] {
-            try (lines.joined(separator: "\n") + "\n").write(to: URL(fileURLWithPath: out).appendingPathComponent("livemic.jsonl"),
+            try (lines.joined(separator: "\n") + "\n").write(to: URL(fileURLWithPath: out).appendingPathComponent("livemic-\(mode).jsonl"),
                                                              atomically: true, encoding: .utf8)
         }
+    }
+
+    /// `jfk.wav` played aloud on the standard path: released well after it
+    /// ends, and at four points around the start of its speech.
+    private func played() async throws {
+        AppPreferences.shared.reduceBackgroundAudio = false
+        let speech = Self.root.appendingPathComponent("jfk.wav")
+        let detected = try await SileroSpeechDetector().detectSpeech(in: speech)
+        let onset = try XCTUnwrap(detected.intervals.first?.start)
+        for at in [nil, 0.0, 0.05, 0.1, 0.2] as [Double?] {
+            let player = try AVAudioPlayer(contentsOf: speech)
+            try await take(path: "standard", expectedLastWord: at == nil ? "country" : "") {
+                try await Task.sleep(nanoseconds: 500_000_000)
+                player.play()
+                let played = ContinuousClock.now
+                try await Task.sleep(until: played + .milliseconds(Int((at.map { onset + $0 } ?? player.duration + 0.6) * 1_000)),
+                                     clock: .continuous)
+            } after: {
+                player.stop()
+            }
+        }
+    }
+
+    /// A person dictates each sentence on both paths, releasing the key after
+    /// it, and once on each path before its last word ends.
+    private func dictate() async throws {
+        let name = KeyboardShortcuts.Name("liveMicStopTailTest", default: .init(.backtick, modifiers: .option))
+        defer { KeyboardShortcuts.disable(name) }
+        let pressed = AsyncStream<Bool>.makeStream()
+        KeyboardShortcuts.onKeyDown(for: name) { pressed.continuation.yield(true) }
+        KeyboardShortcuts.onKeyUp(for: name) { pressed.continuation.yield(false) }
+        var keys = pressed.stream.makeAsyncIterator()
+        let voice = AVSpeechSynthesizer()
+
+        for path in ["standard", "voiceProcessing"] {
+            AppPreferences.shared.reduceBackgroundAudio = path == "voiceProcessing"
+            let takes = Self.sentences.map { ($0, true) } + [(Self.sentences[0], false)]
+            for (sentence, finish) in takes {
+                let prompt = finish
+                    ? "Hold Option backtick, say: \(sentence) Then let go."
+                    : "This time, let go while you are still saying the last word of: \(sentence)"
+                voice.speak(AVSpeechUtterance(string: prompt))
+                while voice.isSpeaking { try await Task.sleep(nanoseconds: 50_000_000) }
+                while await keys.next() != true {}
+                let expected = finish ? StopTailBenchmarkTests.words(sentence).last ?? "" : ""
+                try await take(path: path, expectedLastWord: expected) {
+                    while await keys.next() != false {}
+                } after: {}
+            }
+        }
+    }
+
+    /// Records from now until `release` returns, stops, and judges the
+    /// release against the finished recording.
+    private func take(path: String, expectedLastWord: String,
+                      release: () async throws -> Void, after: () -> Void) async throws {
+        let decider = Observing()
+        let recorder = AudioRecorder(hardware: LiveRecordingHardware(), temporaryDirectory: scratch, stopTailDecider: decider)
+        let id = UUID()
+        XCTAssertTrue(recorder.startRecording(sessionID: id, adaptiveStopTail: true))
+        let opened = Date().addingTimeInterval(5)
+        while !recorder.isRecording, Date() < opened { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(recorder.isRecording, "\(path): the microphone opened")
+        try await release()
+        let released = ContinuousClock.now
+        let url = await recorder.stopRecording(sessionID: id)
+        let stopped = released.duration(to: .now)
+        after()
+        let stopSeconds = Double(stopped.components.seconds) + Double(stopped.components.attoseconds) / 1e18
+        let recording = try XCTUnwrap(url, "\(path): a recording was kept")
+        let judged = try XCTUnwrap(decider.last, "\(path): the decision ran")
+
+        let length = Double(try AVAudioFile(forReading: recording).length) / 16_000
+        let releaseInFile = length - stopSeconds
+        let speech = try await SileroSpeechDetector().detectSpeech(in: recording).intervals
+        let lastEnd = speech.filter { $0.start < releaseInFile }.map(\.end).max() ?? 0
+        let speaking = speech.contains { $0.start < releaseInFile - StopTailRule.maximumUnwrittenSeconds && $0.end >= releaseInFile - StopTailRule.maximumUnwrittenSeconds }
+        let kind = speaking ? "speaking" : lastEnd <= releaseInFile - StopTailRule.requiredSilenceSeconds ? "finished" : "between"
+        let text = try await engine.transcribeAudio(url: recording, settings: Settings())
+        let lag = releaseInFile - judged.0.releaseSeconds
+        rows.append(Row(path: path, release: kind, verdict: judged.1.code,
+                        unwrittenMilliseconds: Int((judged.0.unwrittenSeconds * 1_000).rounded()),
+                        reportLagMilliseconds: Int((lag * 1_000).rounded()),
+                        stopMilliseconds: stopSeconds * 1_000, expectedLastWord: expectedLastWord, text: text))
+
+        XCTAssertLessThan(lag, StopTailRule.maximumUnwrittenSeconds,
+                          "\(path): the capture's count of delivered audio did not run behind the file")
+        if kind == "speaking" {
+            XCTAssertNotEqual(judged.1, .skip, "\(path): a release while speaking kept the tail")
+        }
+        if !expectedLastWord.isEmpty {
+            XCTAssertEqual(kind, "finished", "\(path): the speech had ended before the release")
+            XCTAssertEqual(judged.1, .skip, "\(path): a release after the speech ended skipped the tail")
+            XCTAssertLessThan(stopSeconds, AudioRecorder.stopTailDuration)
+            XCTAssertEqual(StopTailBenchmarkTests.words(text).last, expectedLastWord, "\(path): the last word was kept")
+        }
+        try await Task.sleep(nanoseconds: 500_000_000)
     }
 }

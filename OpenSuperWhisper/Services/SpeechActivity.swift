@@ -124,10 +124,15 @@ final class SileroSpeechDetector: SpeechDetecting {
         return try await model.detect(samples)
     }
 
-    /// Speech in samples already in memory, 16 kHz mono.
-    func detectSpeech(inSamples samples: [Float]) async throws -> SpeechDetection {
-        try await model.detect(samples)
+    /// Silero's speech probability for each `windowSamples` window of
+    /// `samples` (16 kHz mono), with no minimum speech length: a word that
+    /// began only a few windows before the end still reads as speech.
+    func speechProbabilities(inSamples samples: [Float]) async throws -> [Float] {
+        try await model.probabilities(samples)
     }
+
+    /// Samples Silero v5 judges at once at 16 kHz (32 ms).
+    static let windowSamples = 512
 
     /// Loads the model now, so the first detection does not wait for it.
     func prepare() async {
@@ -167,6 +172,17 @@ final class SileroSpeechDetector: SpeechDetecting {
                 },
                 analyzedSeconds: Double(samples.count) / Self.sampleRate
             )
+        }
+
+        func probabilities(_ samples: [Float]) throws -> [Float] {
+            let gate = ProcessExitGate.shared
+            try load()
+            guard let probabilities = context?.speechProbabilities(in: samples),
+                  probabilities.count == (samples.count + SileroSpeechDetector.windowSamples - 1) / SileroSpeechDetector.windowSamples
+            else {
+                throw gate.isExiting ? SpeechDetectionError.processExiting : SpeechDetectionError.detectionFailed
+            }
+            return probabilities
         }
     }
 }

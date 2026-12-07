@@ -1,4 +1,5 @@
 import AVFoundation
+import Network
 import XCTest
 @testable import OpenSuperWhisper
 
@@ -155,14 +156,16 @@ final class StopTailRecorderTests: XCTestCase {
 
 /// The rule on its own inputs, with no detector.
 final class StopTailRuleTests: XCTestCase {
+    private let quiet = [Float](repeating: 0.02, count: 46)
+
     private func audio(seconds: Double, unwritten: Double, level: Float = 0) -> StopTailAudio {
         StopTailAudio(samples: [Float](repeating: level, count: Int(seconds * 16_000)), totalSeconds: 10,
                       releaseSeconds: 10 + unwritten)
     }
 
     func testMoreThan30MillisecondsUnwrittenBeforeTheReleaseKeepsTheTail() {
-        XCTAssertEqual(StopTailRule.verdict(for: audio(seconds: 1.5, unwritten: 0.05), speech: []), .keep(.unwritten))
-        XCTAssertEqual(StopTailRule.verdict(for: audio(seconds: 1.5, unwritten: 0.02), speech: []), .skip)
+        XCTAssertEqual(StopTailRule.verdict(for: audio(seconds: 1.5, unwritten: 0.05), probabilities: quiet), .keep(.unwritten))
+        XCTAssertEqual(StopTailRule.verdict(for: audio(seconds: 1.5, unwritten: 0.02), probabilities: quiet), .skip)
     }
 
     /// A sound in the last few milliseconds, shorter than one 20 ms frame,
@@ -171,22 +174,39 @@ final class StopTailRuleTests: XCTestCase {
         var samples = [Float](repeating: 0.001, count: 24_000 + 100)
         for index in (samples.count - 100)..<samples.count { samples[index] = 0.3 }
         let audio = StopTailAudio(samples: samples, totalSeconds: 10, releaseSeconds: 10)
-        XCTAssertEqual(StopTailRule.verdict(for: audio, speech: []), .keep(.speech))
+        XCTAssertEqual(StopTailRule.verdict(for: audio, probabilities: quiet), .keep(.speech))
     }
 
     func testLessThanHalfASecondOnDiskKeepsTheTail() {
-        XCTAssertEqual(StopTailRule.verdict(for: audio(seconds: 0.4, unwritten: 0), speech: []), .keep(.tooShort))
+        XCTAssertEqual(StopTailRule.verdict(for: audio(seconds: 0.4, unwritten: 0), probabilities: quiet), .keep(.tooShort))
     }
 
-    func testSpeechEndingLessThan300MillisecondsBeforeTheEndKeepsTheTail() {
-        let speech = [SpeechInterval(start: 0.2, end: 1.25)]
-        XCTAssertEqual(StopTailRule.verdict(for: audio(seconds: 1.5, unwritten: 0), speech: speech), .keep(.speech))
-        let earlier = [SpeechInterval(start: 0.2, end: 1.15)]
-        XCTAssertEqual(StopTailRule.verdict(for: audio(seconds: 1.5, unwritten: 0), speech: earlier), .skip)
+    /// The last 0.3 s is ten 32 ms windows. Speech in any of them keeps the
+    /// tail, however briefly; speech only before them does not.
+    func testASpeechWindowInTheLast300MillisecondsKeepsTheTail() {
+        var lastWindow = quiet
+        lastWindow[lastWindow.count - 1] = 0.6
+        XCTAssertEqual(StopTailRule.verdict(afterProbabilities: lastWindow), .keep(.speech))
+        var tenthFromEnd = quiet
+        tenthFromEnd[tenthFromEnd.count - 10] = 0.36
+        XCTAssertEqual(StopTailRule.verdict(afterProbabilities: tenthFromEnd), .keep(.speech))
+        var eleventhFromEnd = quiet
+        eleventhFromEnd[eleventhFromEnd.count - 11] = 0.99
+        XCTAssertEqual(StopTailRule.verdict(afterProbabilities: eleventhFromEnd), .skip)
+    }
+
+    /// The detector judges whole 512-sample windows ending on the last sample.
+    func testTheDetectorSeesWholeWindowsEndingAtTheRelease() {
+        let samples = (0..<24_100).map(Float.init)
+        let input = StopTailRule.detectorInput(samples)
+        XCTAssertEqual(input.count, 24_064, "47 windows of 512")
+        XCTAssertEqual(input.last, 24_099)
     }
 }
 
-/// The real bundled Silero detector on real speech, `jfk.wav`.
+/// The real bundled Silero detector on real speech, `jfk.wav`: speech from
+/// about 0.3 s to 2.0 s ("And so my fellow Americans"), a pause to about
+/// 3.25 s, then "ask not".
 final class SileroStopTailTests: XCTestCase {
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
 
@@ -195,43 +215,105 @@ final class SileroStopTailTests: XCTestCase {
         return try XCTUnwrap(samples)
     }
 
+    private func window(_ samples: ArraySlice<Float>) -> [Float] {
+        Array(samples.suffix(Int(StopTailRule.analyzedSeconds * 16_000)))
+    }
+
+    /// The whole decision, detector and loudness, on audio ending at the release.
     private func verdict(_ samples: ArraySlice<Float>) async -> StopTailVerdict {
-        let window = samples.suffix(Int(StopTailRule.analyzedSeconds * 16_000))
-        let audio = StopTailAudio(samples: Array(window), totalSeconds: Double(samples.count) / 16_000,
+        let audio = StopTailAudio(samples: window(samples), totalSeconds: Double(samples.count) / 16_000,
                                   releaseSeconds: Double(samples.count) / 16_000)
         return await SileroStopTailDecider().verdict(for: audio)
     }
 
+    /// The detector's verdict alone, without the loudness check, so a test
+    /// shows what the detector hears.
+    private func detectorVerdict(_ samples: ArraySlice<Float>) async throws -> StopTailVerdict {
+        let input = StopTailRule.detectorInput(window(samples))
+        let probabilities = try await SileroSpeechDetector().speechProbabilities(inSamples: input)
+        return StopTailRule.verdict(afterProbabilities: probabilities)
+    }
+
     private func at(_ seconds: Double) -> Int { Int(seconds * 16_000) }
 
-    /// Released mid-word, in "fellow Americans" (jfk.wav, speech from about
-    /// 0.3 s to 2.0 s).
+    /// Released mid-word, in "fellow Americans".
     func testAReleaseMidWordKeepsTheTail() async throws {
         let samples = try await jfk()
         let verdict = await verdict(samples[0..<at(1.6)])
         XCTAssertEqual(verdict, .keep(.speech))
     }
 
-    /// Released in the pause after "Americans," which the speaker holds
-    /// from about 2.1 s to 3.25 s, before "ask not" (jfk.wav).
+    /// Released in the pause after "Americans".
     func testAReleaseInAPauseSkipsTheTail() async throws {
         let samples = try await jfk()
         let verdict = await verdict(samples[0..<at(3.1)])
         XCTAssertEqual(verdict, .skip)
     }
 
-    /// The same pause with the start of the next words, "ask not", spoken
-    /// 14 dB softer in its last 200 ms: a soft word keeps the tail. At 14 dB
-    /// down the word is still about 14 dB above this clip's background
-    /// noise; 26 dB down it sits within 2 dB of the noise, where no speech
-    /// is left to keep.
+    /// Released 150 ms into "ask", a word begun too recently for
+    /// whisper.cpp's 250 ms minimum speech length: the detector alone keeps
+    /// the tail.
+    func testAWordBegunJustBeforeTheReleaseKeepsTheTail() async throws {
+        let samples = try await jfk()
+        let verdict = try await detectorVerdict(samples[0..<at(3.4)])
+        XCTAssertEqual(verdict, .keep(.speech))
+    }
+
+    /// The pause, ending in the first 200 ms of "ask" spoken softer. 6 dB
+    /// down the detector alone keeps the tail (its highest probability there
+    /// was 0.39); 10 and 14 dB down only the loudness check hears it. 20 dB
+    /// down, about 8 dB above this clip's noise, neither does, and the
+    /// recognizer is not checked at that level here.
     func testASoftWordAtTheEndOfAPauseKeepsTheTail() async throws {
         let samples = try await jfk()
-        var released = Array(samples[0..<at(3.1)])
-        let soft = samples[at(3.3)..<at(3.5)].map { $0 * 0.2 }
-        released.replaceSubrange((released.count - soft.count)..<released.count, with: soft)
-        let verdict = await verdict(released[...])
-        XCTAssertEqual(verdict, .keep(.speech))
+        func released(downDecibels: Float) -> ArraySlice<Float> {
+            var released = Array(samples[0..<at(3.1)])
+            let gain = powf(10, -downDecibels / 20)
+            let soft = samples[at(3.25)..<at(3.45)].map { $0 * gain }
+            released.replaceSubrange((released.count - soft.count)..<released.count, with: soft)
+            return released[...]
+        }
+        let whole = await verdict(released(downDecibels: 14))
+        XCTAssertEqual(whole, .keep(.speech))
+        let detector = try await detectorVerdict(released(downDecibels: 6))
+        XCTAssertEqual(detector, .keep(.speech))
+    }
+
+    /// In a room noisy enough to hide a word from the loudness check (steady
+    /// noise 10 dB below the speech), a release 150 ms into "ask" keeps the
+    /// tail, and a release in the pause still skips it.
+    func testInANoisyRoomAWordBegunJustBeforeTheReleaseKeepsTheTail() async throws {
+        let noisy = StopTailNoise.mix(try await jfk(), speechToNoiseDecibels: 10)
+        let inWord = await verdict(noisy[0..<at(3.4)])
+        XCTAssertEqual(inWord, .keep(.speech))
+        let inPause = await verdict(noisy[0..<at(3.1)])
+        XCTAssertEqual(inPause, .skip)
+    }
+}
+
+/// Repeatable steady noise for testing the stop decision in a noisy room.
+enum StopTailNoise {
+    /// `samples` with white noise added `speechToNoiseDecibels` below the
+    /// power of its speech (20 ms frames within 20 dB of the loudest), from a
+    /// fixed seed so every run hears the same noise.
+    static func mix(_ samples: [Float], speechToNoiseDecibels: Float) -> [Float] {
+        let frames = stride(from: 0, to: samples.count - 319, by: 320).map { start in
+            samples[start..<(start + 320)].reduce(0) { $0 + $1 * $1 } / 320
+        }
+        let loudest = frames.max() ?? 0
+        let speech = frames.filter { $0 >= loudest / 100 }
+        let speechPower = speech.isEmpty ? 0 : speech.reduce(0, +) / Float(speech.count)
+        let noiseRMS = sqrtf(speechPower / powf(10, speechToNoiseDecibels / 10))
+        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+        func uniform() -> Float {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return (Float(state >> 40) + 0.5) / Float(1 << 24)
+        }
+        return samples.map { sample in
+            // Box-Muller: a normal draw from two uniform ones.
+            let normal = sqrtf(-2 * logf(uniform())) * cosf(2 * .pi * uniform())
+            return sample + noiseRMS * normal
+        }
     }
 }
 
@@ -382,6 +464,30 @@ final class CleanupConnectionWarmerTests: XCTestCase {
         await press()
         XCTAssertEqual(warmed.value, [.bedrock], "The app's rule turns cleanup off: nothing is sent")
     }
+
+    /// A warm-up that never finishes its TLS handshake does not hold up the
+    /// cleanup request sent after it to the same address on the same
+    /// provider session. The stand-in server on this Mac stalls the first
+    /// connection and closes every later one at once, so cleanup fails within
+    /// milliseconds unless its request waits behind the stalled warm-up,
+    /// which would take the warm-up's 5 s timeout.
+    func testAStalledWarmUpDoesNotDelayTheCleanupRequestBehindIt() async throws {
+        let server = try StallingServer()
+        defer { server.stop() }
+        let base = "https://127.0.0.1:\(server.port)/v1"
+        let service = OpenAIChatCleanupService(providerID: .openAICompatible, baseURL: base, modelID: "stand-in",
+                                               apiKey: "placeholder", timeout: 15)
+
+        CleanupConnectionWarmer.warm(try XCTUnwrap(URL(string: "https://127.0.0.1:\(server.port)/")),
+                                     on: OpenAIChatCleanupService.sharedSession)
+        try await server.waitForConnections(1)
+        let started = ContinuousClock.now
+        _ = try? await service.clean(transcript: "A stand-in dictation.", systemPrompt: "Return the text.")
+        let elapsed = started.duration(to: .now)
+
+        XCTAssertGreaterThanOrEqual(server.connections, 2, "The cleanup request opened a connection of its own")
+        XCTAssertLessThan(elapsed, .seconds(2), "The cleanup request did not wait for the stalled warm-up")
+    }
 }
 
 private final class Locked<Value>: @unchecked Sendable {
@@ -396,5 +502,52 @@ private final class Locked<Value>: @unchecked Sendable {
 
     func mutate(_ change: (inout Value) -> Void) {
         lock.withLock { change(&stored) }
+    }
+}
+
+/// A TCP server on this Mac that holds its first connection open without
+/// answering, so a TLS handshake there never ends, and closes each later
+/// connection as soon as it arrives.
+private final class StallingServer: @unchecked Sendable {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "stalling-server")
+    private let lock = NSLock()
+    private var accepted: [NWConnection] = []
+
+    init() throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { state in
+            if case .ready = state { ready.signal() }
+        }
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            let first = self.lock.withLock { () -> Bool in
+                self.accepted.append(connection)
+                return self.accepted.count == 1
+            }
+            connection.start(queue: self.queue)
+            if !first { connection.forceCancel() }
+        }
+        listener.start(queue: queue)
+        guard ready.wait(timeout: .now() + 5) == .success else { throw URLError(.cannotConnectToHost) }
+    }
+
+    var port: UInt16 { listener.port?.rawValue ?? 0 }
+    var connections: Int { lock.withLock { accepted.count } }
+
+    func waitForConnections(_ count: Int) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while connections < count {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
+    func stop() {
+        listener.cancel()
+        lock.withLock { accepted.forEach { $0.forceCancel() } }
     }
 }

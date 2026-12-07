@@ -70,6 +70,22 @@ public class MyWhisperVadContext {
             return result
         } ?? nil
     }
+
+    /// Silero's speech probability for each window of `samples`, in order,
+    /// before any minimum-length or padding rule. A last window shorter than
+    /// the model's is zero-padded by whisper.cpp. Nil when detection fails or
+    /// the process is exiting.
+    public func speechProbabilities(in samples: [Float]) -> [Float]? {
+        guard let vctx = vctx else { return nil }
+
+        return ProcessExitGate.shared.run { () -> [Float]? in
+            let ok = samples.withUnsafeBufferPointer { buffer in
+                whisper_vad_detect_speech(vctx, buffer.baseAddress, Int32(buffer.count))
+            }
+            guard ok, let probs = whisper_vad_probs(vctx) else { return nil }
+            return Array(UnsafeBufferPointer(start: probs, count: Int(whisper_vad_n_probs(vctx))))
+        } ?? nil
+    }
 }
 
 // MARK: - Wrapper Class

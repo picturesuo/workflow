@@ -7,12 +7,13 @@ import XCTest
 /// and no transcript, so providers refuse it unbilled; one mode runs per test
 /// process, so each starts with no open connection.
 ///
-/// Modes, with `WF_LIVE_WARM_PROVIDER` (bedrock, anthropic or openAI) and
-/// `WF_LIVE_WARM_GAP` (seconds of recording between key down and the request):
+/// Modes, with `WF_LIVE_WARM_PROVIDER` (bedrock, anthropic or openai, the
+/// provider's stored value) and `WF_LIVE_WARM_GAP` (seconds of recording
+/// between key down and the request):
 /// - warm: the dictation start hook, then the cleanup request after the gap
 /// - cold: the same request after the gap with no warm-up
-/// - offline: the hook toward a host that does not resolve, then the request
-/// - stalled: the hook toward an address that never answers, then the request
+/// A warm-up that stalls at the provider's own address and session is
+/// covered without the network by `CleanupConnectionWarmerTests`.
 final class CleanupWarmLiveTests: XCTestCase {
     private struct Row: Encodable {
         let mode: String
@@ -60,32 +61,21 @@ final class CleanupWarmLiveTests: XCTestCase {
         let gap = Double(environment["WF_LIVE_WARM_GAP"] ?? "") ?? 3
         let route = try Self.cleanupRoute(provider)
         let prefs = AppPreferences.shared
-        let saved = (prefs.cleanupProviderID, prefs.bedrockRegion, prefs.bedrockModelID, prefs.openAICompatibleBaseURL)
+        let saved = (prefs.cleanupProviderID, prefs.bedrockRegion, prefs.bedrockModelID)
         defer {
             prefs.cleanupProviderID = saved.0
             prefs.bedrockRegion = saved.1
             prefs.bedrockModelID = saved.2
-            prefs.openAICompatibleBaseURL = saved.3
         }
         prefs.bedrockRegion = BedrockCleanupConfiguration.defaultRegion
         prefs.bedrockModelID = BedrockCleanupConfiguration.defaultModelID
 
+        guard ["warm", "cold"].contains(mode) else { throw XCTSkip("WF_LIVE_WARM is warm or cold") }
         // The hook warms the provider the latest cleanup reached; a stand-in
         // provider marks it ready without a key or a request.
-        let warmed: CleanupProviderID
-        switch mode {
-        case "offline":
-            warmed = .openAICompatible
-            prefs.openAICompatibleBaseURL = "https://workflow-warm-check.invalid/v1"
-        case "stalled":
-            warmed = .openAICompatible
-            prefs.openAICompatibleBaseURL = "https://10.255.255.1/v1"
-        default:
-            warmed = provider
-        }
-        prefs.cleanupProviderID = warmed.rawValue
+        prefs.cleanupProviderID = provider.rawValue
         let pipeline = TranscriptCleanupPipeline(
-            isEnabled: { true }, providerResolver: { ReadyProvider(providerID: warmed) },
+            isEnabled: { true }, providerResolver: { ReadyProvider(providerID: provider) },
             vocabularyProvider: { [] }, appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in },
             connectionWarmer: CleanupConnectionWarmer.warmIfSelected
@@ -96,10 +86,8 @@ final class CleanupWarmLiveTests: XCTestCase {
         var presses = 0
         if mode != "cold" {
             let pressed = Date()
-            for _ in 0..<(mode == "stalled" ? 3 : 1) {
-                pipeline.warmConnectionIfRequested(targetBundleID: nil)
-                presses += 1
-            }
+            pipeline.warmConnectionIfRequested(targetBundleID: nil)
+            presses = 1
             hookMilliseconds = Date().timeIntervalSince(pressed) * 1_000
         }
         try await Task.sleep(nanoseconds: UInt64(gap * 1_000_000_000))

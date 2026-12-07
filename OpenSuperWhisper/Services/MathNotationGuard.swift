@@ -96,17 +96,17 @@ enum MathNotationGuard {
     /// A spoken operand, read after its spoken numbers are digits: a number,
     /// a letter, a Greek letter's name or a function's, up to six in a row
     /// ("4 a c", "2 pi", "delta x", "sine x", "G m 1 m 2"), or any one word.
-    private static let operandWord = #"\b(?:\d+(?:\.\d+)?|[a-z]|alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega|sine|cosine|tangent|secant|cosecant|cotangent|sin|cos|tan|sec|csc|cot|log|ln)\b"#
+    private static let operandWord = #"\b(?:\d+(?:\.\d+)?|[a-z]|alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega|sine|cosine|tangent|secant|cosecant|cotangent|sin|cos|tan|sec|csc|cot|log|ln|sub|naught|nought)\b"#
     private static let operandPhrase = operandWord + #"(?:\s+"# + operandWord + #"){0,5}"#
     private static let powerWord =
         #"(?:\d+|[a-z]|(?:negative|minus)\s+\w+|one|two|three|four|five|six|seven|eight|nine|ten|half|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|nth|\p{L}+ieth)\b"#
     private static let operandPower = #"(?:\s+(squared|cubed)\b|\s+((?:to\s+the|raised\s+to(?:\s+the)?)\s+(?:power\s+of\s+)?"# + powerWord + #"(?:\s+power\b)?))?"#
     private static let saidGroup = #"(?:paren(?:thesis|theses)?|parens|bracket)"#
-    /// "[the quantity|open paren …] A [power][ close paren][, all]
+    /// "[the quantity|open paren …] A [power][ close paren [power]][, all]
     /// over|divided by|slash [the quantity|open paren][the square root of] B
     /// [power]".
     private static let spokenDivisionPattern = try! NSRegularExpression(
-        pattern: "(" + operandPhrase + #"|[\p{L}\p{N}.)]+)"# + operandPower + #"(\s+close\s+"# + saidGroup + ")?"
+        pattern: "(" + operandPhrase + #"|[\p{L}\p{N}.)]+)"# + operandPower + #"(\s+close\s+"# + saidGroup + ")?" + operandPower
             + #"[\s,]+(all\s+)?(?:over|divided\s+by|slash)\s+(?:(?:negative|minus)\s+)?(the\s+quantity\s+|open\s+"# + saidGroup
             + #"\s+)?(?:(?:the\s+)?square\s+root\s+of\s+)?("#
             + operandPhrase + #"|[\p{L}\p{N}(][\p{L}\p{N}.]*)"# + operandPower,
@@ -118,6 +118,7 @@ enum MathNotationGuard {
         "theta": "θ", "iota": "ι", "kappa": "κ", "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ",
         "omicron": "ο", "pi": "π", "rho": "ρ", "sigma": "σ", "tau": "τ", "upsilon": "υ", "phi": "φ",
         "chi": "χ", "psi": "ψ", "omega": "ω",
+        "sub": "", "naught": "0", "nought": "0",
         "sine": "sin", "cosine": "cos", "tangent": "tan", "secant": "sec", "cosecant": "csc", "cotangent": "cot",
     ]
     private static let clauseStart = try! NSRegularExpression(pattern: #"[.;!?]"#)
@@ -171,6 +172,9 @@ enum MathNotationGuard {
         let leftParts: [String]
         let rightParts: [String]
         let groupHasSum: Bool
+        /// A left group holding a sum or difference must be said grouped;
+        /// "(sin x)/x" reads the same as "sin x/x".
+        let leftNeedsGrouping: Bool
         /// Checked elsewhere or not arithmetic: a compact "3/5" written in
         /// digits keeps the exact date and fraction token checks, and a
         /// common prose slash such as "yes / no" or "and/or" is punctuation.
@@ -211,7 +215,7 @@ enum MathNotationGuard {
             let rights = [pair.right] + division.rightRun.indices.map { division.rightRun[...$0].joined() }
             if let index = spoken.firstIndex(where: { said in
                 lefts.contains { operand(said.left, matches: $0) } && rights.contains { operand(said.right, matches: $0) }
-                    && (division.leftParts.isEmpty || said.groupsLeft) && (division.rightParts.isEmpty || said.groupsRight)
+                    && (!division.leftNeedsGrouping || said.groupsLeft) && (division.rightParts.isEmpty || said.groupsRight)
             }) {
                 spoken.remove(at: index)
             } else if let index = rates.firstIndex(where: { $0.contains(pair) || $0.contains(edges) }),
@@ -397,18 +401,55 @@ enum MathNotationGuard {
             return atom.value.split(separator: ".", omittingEmptySubsequences: false).enumerated()
                 .flatMap { index, piece in (index > 0 ? ["."] : []) + (piece.isEmpty ? [] : [String(piece)]) }
         }
-        func run(from atom: Atom, forward: Bool) -> [String] {
-            var current: Atom? = atom
-            // A group without a power of its own reads on from inside it.
-            if atom.word.isEmpty, let close = atom.value.last, groupClosers.values.contains(close) {
-                current = forward ? next(after: atom.range.lowerBound + 1) : previous(before: atom.range.upperBound - 1)
-            }
+        /// A group's closing sign and the power written after it, "" for none.
+        func groupClose(_ atom: Atom) -> (close: Int, power: String)? {
+            guard atom.word.isEmpty, groupClosers[characters[atom.range.lowerBound]] != nil,
+                  let end = base(in: characters, at: atom.range.lowerBound)?.end,
+                  let close = characters[atom.range.lowerBound..<end].lastIndex(where: { groupClosers.values.contains($0) })
+            else { return nil }
+            return (close, String(atom.value.dropFirst(normalized(characters[atom.range.lowerBound...close]).count)))
+        }
+        /// The operands inside a group without a power of its own, read from
+        /// one edge, and whether they fill it: "x" fills "(x)", while "1"
+        /// leaves "x +" of "(x + 1)".
+        func inside(_ atom: Atom, forward: Bool) -> (tokens: [String], fills: Bool)? {
+            guard let group = groupClose(atom), group.power.isEmpty else { return nil }
+            let inner = walk(
+                from: forward ? next(after: atom.range.lowerBound + 1) : previous(before: group.close), forward: forward
+            )
+            guard let last = inner.last else { return ([], false) }
+            let fills = forward ? characters[last.range.upperBound..<group.close].allSatisfy(isSpace)
+                : characters[(atom.range.lowerBound + 1)..<last.range.lowerBound].allSatisfy(isSpace)
+            return (inner.tokens, fills)
+        }
+        /// Operands separated only by spaces, starting at `start`; a group
+        /// its operands fill reads as those operands, so "sin(x)" is "sin x".
+        func walk(from start: Atom?, forward: Bool) -> (tokens: [String], last: Atom?) {
+            var current = start
             var found: [String] = []
+            var last: Atom?
             while let atom = current, found.count < 12 {
-                found = forward ? found + tokens(atom) : tokens(atom) + found
+                let read = inside(atom, forward: true).flatMap { $0.fills ? $0.tokens : nil } ?? tokens(atom)
+                found = forward ? found + read : read + found
+                last = atom
                 current = forward ? next(after: atom.range.upperBound) : previous(before: atom.range.lowerBound)
             }
-            return found
+            return (found, last)
+        }
+        func run(from atom: Atom, forward: Bool) -> [String] {
+            // "(x + 1)² / 2" reads "x + 1", then the power said after
+            // "close paren".
+            if !forward, let group = groupClose(atom), !group.power.isEmpty {
+                return walk(from: previous(before: group.close), forward: false).tokens + [")" + group.power]
+            }
+            // A group without a power of its own reads on from inside it,
+            // and on past it when its operands fill it: "sin(x) / x".
+            guard let inner = inside(atom, forward: forward) else { return walk(from: atom, forward: forward).tokens }
+            guard inner.fills else { return inner.tokens }
+            let outer = walk(
+                from: forward ? next(after: atom.range.upperBound) : previous(before: atom.range.lowerBound), forward: forward
+            ).tokens
+            return forward ? inner.tokens + outer : outer + inner.tokens
         }
         var found: [WrittenDivision] = []
         for (index, sign) in characters.enumerated() where sign == "/" || sign == "÷" {
@@ -431,6 +472,7 @@ enum MathNotationGuard {
                 let endsPath = right == nil && (isOpen(after) || ".,;:!?)".contains(after!)) && !isOpen(before)
                 found.append(WrittenDivision(
                     pair: nil, edges: nil, leftRun: [], rightRun: [], leftParts: [], rightParts: [], groupHasSum: false,
+                    leftNeedsGrouping: false,
                     isExempt: sign == "/" && (leadsPath || endsPath)
                 ))
                 continue
@@ -460,6 +502,7 @@ enum MathNotationGuard {
             let leftEdge = edge(left, last: true)
             let rightEdge = edge(right, last: false)
             let groups = [left, right].filter { $0.word.isEmpty }.map { String(characters[$0.range]) }
+            let hasSum: (String) -> Bool = { $0.contains { "+-−/÷".contains($0) } }
             found.append(WrittenDivision(
                 pair: Division(left: left.value, right: right.value),
                 edges: Division(left: leftEdge.value, right: rightEdge.value),
@@ -467,7 +510,8 @@ enum MathNotationGuard {
                 rightRun: run(from: right, forward: true),
                 leftParts: leftEdge.parts.map(\.value),
                 rightParts: rightEdge.parts.map(\.value),
-                groupHasSum: groups.contains { $0.contains { "+-−/÷".contains($0) } },
+                groupHasSum: groups.contains(where: hasSum),
+                leftNeedsGrouping: !leftEdge.parts.isEmpty && hasSum(String(characters[left.range])),
                 isExempt: sign == "/" && (isProse || isCompactNumber)
             ))
         }
@@ -610,7 +654,7 @@ enum MathNotationGuard {
         while start < length,
               let match = spokenDivisionPattern.firstMatch(in: text, range: NSRange(location: start, length: length - start)),
               let left = Range(match.range(at: 1), in: text),
-              let right = Range(match.range(at: 7), in: text) {
+              let right = Range(match.range(at: 9), in: text) {
             // "the quantity x plus one over two" groups the left side when
             // said earlier in the same clause.
             let before = NSRange(location: 0, length: match.range(at: 1).location)
@@ -618,13 +662,15 @@ enum MathNotationGuard {
             let saysQuantity = theQuantity.firstMatch(
                 in: text, range: NSRange(location: clause, length: match.range(at: 1).location - clause)
             ) != nil
+            // A power said after "close paren" is the group's: ")^2".
+            let groupPower = power(match, 5, 6)
             found.append(SpokenDivision(
-                left: written(left) + power(match, 2, 3),
-                right: written(right) + power(match, 8, 9),
-                groupsLeft: [4, 5].contains { match.range(at: $0).location != NSNotFound } || saysQuantity,
-                groupsRight: match.range(at: 6).location != NSNotFound
+                left: written(left) + power(match, 2, 3) + (groupPower.isEmpty ? "" : ")" + groupPower),
+                right: written(right) + power(match, 10, 11),
+                groupsLeft: [4, 7].contains { match.range(at: $0).location != NSNotFound } || saysQuantity,
+                groupsRight: match.range(at: 8).location != NSNotFound
             ))
-            start = match.range(at: 7).location
+            start = match.range(at: 9).location
         }
         return found
     }

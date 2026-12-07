@@ -1239,6 +1239,33 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertFalse(MathNotationGuard.isGrounded("∫ 1/y dx", source: "the integral of one over x d x"))
     }
 
+    /// Review finding: a function applied to parentheses reads like the
+    /// same function said aloud, a subscript may be said with "sub" or
+    /// "naught", a left group without a sum needs no grouping words, and a
+    /// power said after "close paren" belongs to the group.
+    func testASpokenOperandReadsFunctionCallsSubscriptsAndGroupPowers() {
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = sin(x)/x", source: "y equals sine x over x"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = sin(y)/x", source: "y equals sine x over x"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = log(x) / log(2)", source: "y equals log x over log two"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = log(x) / log(3)", source: "y equals log x over log two"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = x / sin(x)", source: "y equals x over sine x"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = x / cos(x)", source: "y equals x over sine x"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("t = d / v₀", source: "t equals d over v sub zero"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("t = d / v₀", source: "t equals d over v naught"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("t = d / v₁", source: "t equals d over v naught"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("B = μ₀I/(2πr)", source: "B equals mu naught I over two pi r"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("B = μ₀I/(2πx)", source: "B equals mu naught I over two pi r"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = (sin x)/x", source: "y equals sine x over x"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 12 / (4 · 2)", source: "x equals twelve over four times two"))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "y = (x + 1)² / 2", source: "y equals open paren x plus one close paren squared over two"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "y = (x + 1)² / 2", source: "y equals open paren x plus one close paren over two"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = (x + 1)² / 2", source: "y equals the quantity x plus one squared over two"))
+    }
+
     /// Review finding: grouping and division cue words count only where
     /// they belong: "the quantity" in another clause groups nothing, and a
     /// "per" the reply still says pays for no slash.

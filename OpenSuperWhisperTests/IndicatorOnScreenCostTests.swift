@@ -33,6 +33,16 @@ import XCTest
 /// not a drag). Each pose writes `pose.json` (its name and screen rectangle,
 /// top-left origin) and holds for WF_CAPSULE_POSE_SECONDS, so a screen
 /// capture taken outside the test can photograph or record it.
+///
+/// With WF_CAPSULE_SELF_CAPTURE=1 the probe photographs each pose itself
+/// (`<pose>.png`) and keeps 24 frames a second of the spring cycles
+/// (`spring-frames/`). A process may capture its own windows without the
+/// Screen Recording grant; without it, other apps' windows drop out of the
+/// image, which is harmless here because the page and the capsule, both
+/// this process's, cover the whole rectangle. The window server composites
+/// the glass in such a capture, while an offscreen render does not draw it.
+/// Frame capture adds work during the spring, so a self-capture run's
+/// spring counts are not comparable with a run without it.
 @MainActor
 final class IndicatorOnScreenCostTests: XCTestCase {
     private var defaults: UserDefaults!
@@ -74,6 +84,7 @@ final class IndicatorOnScreenCostTests: XCTestCase {
         let measureSeconds = Double(environment["WF_CAPSULE_MEASURE_SECONDS"] ?? "") ?? 30
         let poseSeconds = Double(environment["WF_CAPSULE_POSE_SECONDS"] ?? "") ?? 0
         let springCycles = Int(environment["WF_CAPSULE_SPRING_CYCLES"] ?? "") ?? 0
+        let selfCapture = environment["WF_CAPSULE_SELF_CAPTURE"] == "1"
         switch environment["WF_CAPSULE_APPEARANCE"] {
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
@@ -144,6 +155,18 @@ final class IndicatorOnScreenCostTests: XCTestCase {
         // Show and hide, sampling the spring as the window server draws it.
         var springs: [[String: Any]] = []
         if springCycles > 0 { try writePose("spring", backdrop: backdrop, screen: screen, to: out) }
+        let springFrames = FrameStore()
+        var frameTimer: Timer?
+        if selfCapture, springCycles > 0 {
+            let rect = Self.topLeftRect(of: backdrop, on: screen)
+            let timer = Timer(timeInterval: 1.0 / 24, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    if let image = Self.captureOwnWindows(in: rect) { springFrames.images.append(image) }
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            frameTimer = timer
+        }
         for cycle in 0..<springCycles {
             manager.stopForce()
             let hide = sampleOpacity(of: panel, for: 0.6)
@@ -155,7 +178,15 @@ final class IndicatorOnScreenCostTests: XCTestCase {
             springs.append(["cycle": cycle, "hide": hide, "appear": appear])
             spin(0.4)
         }
+        frameTimer?.invalidate()
         if springCycles > 0 { try assertUnobstructed(panel, on: backdrop) }
+        if selfCapture, springCycles > 0 {
+            let folder = out.appendingPathComponent("spring-frames", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for (index, image) in springFrames.images.enumerated() {
+                try Self.writePNG(image, to: folder.appendingPathComponent(String(format: "%04d.png", index)))
+            }
+        }
 
         // Poses for photographs.
         var poses: [String] = []
@@ -172,6 +203,12 @@ final class IndicatorOnScreenCostTests: XCTestCase {
                     poses.append(pose)
                     try writePose(pose, backdrop: backdrop, screen: screen, to: out)
                     spin(poseSeconds)
+                    if selfCapture {
+                        try assertUnobstructed(panel, on: backdrop)
+                        let image = try XCTUnwrap(Self.captureOwnWindows(in: Self.topLeftRect(of: backdrop, on: screen)),
+                                                  "No capture of \(pose)")
+                        try Self.writePNG(image, to: out.appendingPathComponent("\(pose).png"))
+                    }
                 }
             }
         }
@@ -344,13 +381,33 @@ final class IndicatorOnScreenCostTests: XCTestCase {
         return getloadavg(&load, 3) > 0 ? load[0] : -1
     }
 
+    /// Screen captures take a top-left origin; Cocoa's is bottom-left.
+    private static func topLeftRect(of window: NSWindow, on screen: NSScreen) -> CGRect {
+        let frame = window.frame
+        return CGRect(x: frame.minX, y: screen.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    /// CGWindowListCreateImage is unavailable to Swift in the macOS 15 and
+    /// later SDKs but still exported, and unlike ScreenCaptureKit it captures
+    /// the caller's own windows without the Screen Recording grant.
+    private static func captureOwnWindows(in rect: CGRect) -> CGImage? {
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let create = unsafeBitCast(symbol, to: CreateImage.self)
+        // kCGWindowListOptionOnScreenOnly, no window, kCGWindowImageDefault.
+        return create(rect, 1, 0, 0)?.takeRetainedValue()
+    }
+
+    private static func writePNG(_ image: CGImage, to url: URL) throws {
+        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try data.write(to: url, options: .atomic)
+    }
+
     private func writePose(_ name: String, backdrop: NSWindow, screen: NSScreen, to out: URL) throws {
-        // Screen captures take a top-left origin; Cocoa's is bottom-left.
-        let top = screen.frame.maxY
-        let frame = backdrop.frame
+        let rect = Self.topLeftRect(of: backdrop, on: screen)
         let pose: [String: Any] = [
             "name": name,
-            "x": Int(frame.minX), "y": Int(top - frame.maxY), "width": Int(frame.width), "height": Int(frame.height),
+            "x": Int(rect.minX), "y": Int(rect.minY), "width": Int(rect.width), "height": Int(rect.height),
         ]
         let data = try JSONSerialization.data(withJSONObject: pose)
         try data.write(to: out.appendingPathComponent("pose.json"), options: .atomic)
@@ -366,6 +423,11 @@ final class IndicatorOnScreenCostTests: XCTestCase {
         while !condition(), Date() < deadline { spin(0.02) }
         return condition()
     }
+}
+
+@MainActor
+private final class FrameStore {
+    var images: [CGImage] = []
 }
 
 private struct ProbeError: Error, CustomStringConvertible {

@@ -89,7 +89,10 @@ final class IndicatorOnScreenCostTests: XCTestCase {
             styleMask: [.borderless], backing: .buffered, defer: false
         )
         backdrop.isReleasedWhenClosed = false
-        backdrop.level = .floating
+        // Just under the capsule's status-bar level, so the backdrop sits
+        // above full-screen overlays some apps keep on screen (seen at window
+        // layer 20), which would otherwise lie between the page and the glass.
+        backdrop.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue - 1)
         backdrop.ignoresMouseEvents = true
         backdrop.contentView = NSHostingView(rootView: BackdropPages())
         defer { backdrop.orderOut(nil) }

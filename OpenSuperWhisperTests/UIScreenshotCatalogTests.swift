@@ -1291,8 +1291,24 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 pending.choose(pendingFolder)
                 host.settle(0.4, timeout: 8) { !pending.isChecking && pending.pending.count == 3 }
                 try capture("files-waiting", host, note: "Badge \(pending.badgeCount); a newer file teaches the draft's dictation")
-                pending.forgetFolder()
             }
+            // The narrowest Settings sheet is 600 points wide, leaving a
+            // 544-point pane; the card keeps the same 20-point surround.
+            try withHost(card(pending), width: 584, scheme: scheme, background: background) { host in
+                host.settle(0.3)
+                try capture("files-waiting-narrow", host, note: "544-point pane of a 600-point Settings sheet; badge \(pending.badgeCount)")
+            }
+            // The badges drawn from the session itself, as the app shows them.
+            let sheet = CGSize(width: 600, height: 560)
+            try shot(SettingsView(selection: .constant(.personalize), credentials: Catalog.credentials(), size: sheet, finishedFolder: pending),
+                     screen: "finished-folder", state: "settings-sheet-badge", scheme: scheme, size: sheet, background: nil,
+                     family: CatalogFamily.other, view: "SettingsView",
+                     method: "SettingsView(selection:credentials:size:finishedFolder:) observing the session with files waiting",
+                     note: "Badge \(pending.badgeCount)", settle: 0.6)
+            try windowShot("main-window-settings-badge", screen: "finished-folder", size: CGSize(width: 560, height: 720), scheme: scheme,
+                           view: "ContentView", method: "ContentView(viewModel:permissionsManager:finishedFolder:) observing the session with files waiting",
+                           note: "Badge \(pending.badgeCount)", finishedFolder: pending)
+            pending.forgetFolder()
 
             resetSuite()
             CustomCleanupFilterStore.save([labFilter], to: defaults)
@@ -1580,7 +1596,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                             scripted: Bool = false, waitForHistory: Bool = true,
                             beforeShow: ((DatabaseQueue) throws -> Void)? = nil,
                             view: String = "ContentView", method: String = "ContentView(viewModel:permissionsManager:) over an in-memory store",
-                            note: String = "",
+                            note: String = "", finishedFolder: FinishedFolderSession? = nil,
                             prepare: ((CatalogWindow) throws -> Bool)? = nil,
                             finish: ((CatalogWindow) -> Void)? = nil) throws {
         let (database, store) = try CatalogWindow.makeStore()
@@ -1596,7 +1612,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         let window = CatalogWindow.make(
             database: database, store: store, rowCount: rows.count, size: size, scheme: scheme, suite: suite,
             permissions: permissions, engine: engine, scripted: scripted, waitForHistory: waitForHistory,
-            regeneratingID: regeneratingID
+            regeneratingID: regeneratingID, finishedFolder: finishedFolder
         )
         defer { window.close() }
         do {
@@ -1966,7 +1982,7 @@ private final class CatalogWindow {
 
     static func make(database: DatabaseQueue, store: RecordingStore, rowCount: Int, size: CGSize, scheme: ColorScheme,
                      suite: UserDefaults, permissions: PermissionsManager?, engine: CatalogEngine, scripted: Bool,
-                     waitForHistory: Bool, regeneratingID: UUID?) -> CatalogWindow {
+                     waitForHistory: Bool, regeneratingID: UUID?, finishedFolder: FinishedFolderSession? = nil) -> CatalogWindow {
         let service = TranscriptionService(engine: engine)
         let queue = TranscriptionQueue(
             transcriptionService: service,
@@ -1986,7 +2002,8 @@ private final class CatalogWindow {
             : ContentViewModel(transcriptionService: service, transcriptionQueue: queue, recordingStore: store)
         let content = ContentView(
             viewModel: model,
-            permissionsManager: permissions ?? PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true)
+            permissionsManager: permissions ?? PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
+            finishedFolder: finishedFolder
         )
         .tint(ThemePalette.controlTint)
         .environment(\.colorScheme, scheme)

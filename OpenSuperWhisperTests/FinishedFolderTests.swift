@@ -50,10 +50,15 @@ private final class RecordingLearningChat: CleanupChatCompleting {
     let providerID: CleanupProviderID = .ollama
     private(set) var requests: [ProviderChatRequest] = []
     var failure: Error?
+    /// Answers this many requests, then fails every later one with `failure`.
+    var failAfter: Int?
+    /// Keeps each request waiting until its task is cancelled.
+    var holds = false
 
     func complete(_ request: ProviderChatRequest) async throws -> CleanupProviderResult {
         requests.append(request)
-        if let failure { throw failure }
+        if let failure, requests.count > (failAfter ?? 0) { throw failure }
+        while holds { try await Task.sleep(nanoseconds: 10_000_000) }
         let message = request.messages.last?.content ?? ""
         let line = try! NSRegularExpression(pattern: #"^(\d+) \[(\w+)\] ….*«(.*)» → «(.*)»"#, options: [.anchorsMatchLines])
         var preferences: [String] = []
@@ -75,6 +80,17 @@ private final class RecordingLearningChat: CleanupChatCompleting {
     }
 
     var sentText: String { requests.map { $0.messages.map(\.content).joined(separator: "\n") }.joined(separator: "\n") }
+
+    /// Every edit line sent, without its per-request number.
+    var sentEdits: [String] {
+        let line = try! NSRegularExpression(pattern: #"^\d+ (\[\w+\] ….*«.*» → «.*».*)$"#, options: [.anchorsMatchLines])
+        return requests.flatMap { request -> [String] in
+            let message = request.messages.last?.content ?? ""
+            return line.matches(in: message, range: NSRange(message.startIndex..., in: message)).map {
+                String(message[Range($0.range(at: 1), in: message)!])
+            }
+        }
+    }
 }
 
 private func makeFolder(_ name: String = #function) throws -> URL {
@@ -239,11 +255,14 @@ final class FinishedFolderSessionTests: XCTestCase {
         // Saved while WorkFlow runs: only the file system event finds it.
         try write(Finished.notebookNewer, to: folder, "Essay final.txt")
         try write("A grocery list that was never dictated: apples, bread, and oat milk for the week.", to: folder, "list.txt")
-        try await wait("the new files to be matched") { session.pending.count == 2 && settled(session) }
+        // A Word document that is not a Word archive, as a half-copied file is.
+        try write("PK? not really a document", to: folder, "report.docx")
+        try await wait("the new files to be matched") { session.pending.count == 3 && settled(session) }
 
         let essay = try XCTUnwrap(session.pending.first { $0.file.name == "Essay final.txt" })
         XCTAssertEqual(essay.state, .matched(FinishedFolderMatch.FileResult(dictations: 1, supersededDictations: 0, edits: 1)))
         XCTAssertEqual(session.pending.first { $0.file.name == "list.txt" }?.state, .noMatch)
+        XCTAssertEqual(session.pending.first { $0.file.name == "report.docx" }?.state, .unreadable("report.docx could not be read."))
         XCTAssertEqual(session.badgeCount, 1, "Only the file that matched a dictation is badged")
         XCTAssertTrue(chat.requests.isEmpty, "Checking sends nothing")
     }
@@ -292,6 +311,50 @@ final class FinishedFolderSessionTests: XCTestCase {
                       "An edit the provider never classified is not marked reviewed")
     }
 
+    /// The first request is answered and the second fails: every file stays
+    /// listed, and the next Learn sends only what the failed request held.
+    func testAProviderFailingMidwayKeepsEveryFilePendingAndTheNextLearnSendsOnlyTheRest() async throws {
+        try write(Finished.notebookNewer, to: folder, "final.txt")
+        try write(Finished.titrationFinished, to: folder, "Lab/titration.txt")
+        let session = session()
+        session.choose(folder)
+        try await wait("the files to be matched") { session.badgeCount == 2 && settled(session) }
+        chat.failure = URLError(.timedOut)
+        chat.failAfter = 1
+
+        session.learn()
+        try await wait("Learn to fail on the second request") { settled(session) && session.errorMessage != nil }
+        XCTAssertEqual(chat.requests.count, 2)
+        XCTAssertEqual(Set(session.pending.map(\.file.name)), ["final.txt", "titration.txt"], "No file is marked learned by a Learn that failed")
+        XCTAssertEqual(session.badgeCount, 2)
+
+        chat.failure = nil
+        session.learn()
+        try await wait("the next Learn") { session.pending.isEmpty && settled(session) }
+        XCTAssertNil(session.errorMessage)
+        XCTAssertEqual(chat.requests.count, 3, "Only the request that failed is sent again")
+    }
+
+    func testCancellingLearnLeavesEveryFilePendingAndLearnsNothing() async throws {
+        try write(Finished.notebookNewer, to: folder, "final.txt")
+        let session = session()
+        session.choose(folder)
+        try await wait("the file to be matched") { session.badgeCount == 1 && settled(session) }
+        chat.holds = true
+
+        session.learn()
+        try await wait("the request to reach the provider") { chat.requests.count == 1 }
+        session.cancel()
+        try await wait("Learn to stop") { settled(session) && !session.isLearning }
+
+        XCTAssertEqual(session.errorMessage, "Cancelled. The files stay listed, so Learn can try them again.")
+        XCTAssertEqual(session.pending.map(\.file.name), ["final.txt"])
+        XCTAssertEqual(session.badgeCount, 1)
+        XCTAssertTrue(LearnedPreferenceStore.load(from: defaults).isEmpty)
+        XCTAssertTrue(LearnedPreferenceStore.knownEvidence(for: .mode(.everyday), in: defaults).isEmpty,
+                      "A cancelled request is not marked reviewed")
+    }
+
     func testAskWaitsForTheClickAndLearnOnItsOwnRunsOnceTheFolderIsQuiet() async throws {
         let session = session(quietPeriod: 0.3)
         session.choose(folder)
@@ -307,6 +370,26 @@ final class FinishedFolderSessionTests: XCTestCase {
         try await wait("Learn on its own") { session.pending.isEmpty && settled(session) }
         XCTAssertEqual(chat.requests.count, 2, "Both pending files were learned without a click")
         XCTAssertEqual(session.badgeCount, 0)
+    }
+
+    /// Learn on its own waits for the folder to be quiet: a file saved again
+    /// and again sooner than the quiet period sends nothing until it stops.
+    func testLearnOnItsOwnWaitsWhileFilesAreStillChanging() async throws {
+        defaults.set(true, forKey: FinishedFolderSettings.learnAutomaticallyKey)
+        let session = session(quietPeriod: 0.8)
+        session.choose(folder)
+        try await wait("the empty folder's first check") { settled(session) }
+
+        let started = Date()
+        for save in 0..<8 {
+            let text = save.isMultiple(of: 2) ? Finished.notebookNewer : Finished.notebookNewer + " Still editing."
+            try write(text, to: folder, "final.txt")
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        XCTAssertGreaterThan(Date().timeIntervalSince(started), 1.6, "The saves outlast two quiet periods")
+        XCTAssertTrue(chat.requests.isEmpty, "Nothing is sent while the file keeps changing")
+
+        try await wait("Learn on its own once the folder is quiet") { chat.requests.count == 1 && session.pending.isEmpty && settled(session) }
     }
 
     func testLearnOnItsOwnNeverSendsWhileLearningIsOff() async throws {
@@ -351,7 +434,7 @@ final class FinishedFolderSessionTests: XCTestCase {
         second.learn()
         try await wait("the second Learn") { second.pending.isEmpty && settled(second) }
         XCTAssertEqual(chat.requests.count, 2)
-        let last = chat.requests[1].messages.map(\.content).joined()
+        let last = chat.requests.last?.messages.map(\.content).joined() ?? ""
         XCTAssertTrue(last.contains("«,» → «;»"), last)
         XCTAssertFalse(last.contains("«note book» → «notebook»"), "The already learned edit is not sent again")
     }
@@ -392,6 +475,9 @@ final class FinishedFolderSessionTests: XCTestCase {
         try await wait("the second Learn", timeout: 60) { settled(session) && !session.isLearning }
         XCTAssertNil(session.errorMessage)
         XCTAssertEqual(chat.requests.count, 14, "540 edits at 40 a request take 14 requests, none sent twice")
+        let edits = chat.sentEdits
+        XCTAssertEqual(edits.count, 540, "Every waiting edit is sent")
+        XCTAssertEqual(Set(edits).count, 540, "No edit is sent twice")
         XCTAssertTrue(session.pending.isEmpty, session.summary ?? "")
         XCTAssertEqual(session.badgeCount, 0)
     }
@@ -502,6 +588,12 @@ final class FinishedFolderSessionTests: XCTestCase {
             ))
         }
         try write(Finished.notebookNewer, to: folder, "final.txt")
+        // Three more finished files that match nothing, so every one is
+        // aligned against all of History.
+        for (index, topic) in ["the school play", "a kitchen remodel", "the club newsletter"].enumerated() {
+            let paragraph = (0..<12).map { "Week \($0 + 1) of \(topic) went to plan, and the next step is written up for everyone involved." }
+            try write(paragraph.joined(separator: " "), to: folder, "other-\(index).txt")
+        }
         let session = FinishedFolderSession(
             defaults: defaults, candidateProvider: { try await FinishedFolderSession.allHistory(in: store) },
             chatResolver: { [chat] in chat! }, budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.1
@@ -509,11 +601,24 @@ final class FinishedFolderSessionTests: XCTestCase {
         sessions.append(session)
         let started = Date()
         session.choose(folder)
-        try await wait("matching against 6,001 dictations", timeout: 60) { session.badgeCount == 1 && settled(session) }
+        // The main thread keeps running while History is read and matched:
+        // this loop runs on it, so a long pause between turns means the
+        // match blocked it.
+        var lastTurn = started
+        var longestPause: TimeInterval = 0
+        while !(session.pending.count == 4 && settled(session)) {
+            guard Date().timeIntervalSince(started) < 60 else { return XCTFail("Timed out matching against 6,001 dictations") }
+            try await Task.sleep(nanoseconds: 10_000_000)
+            longestPause = max(longestPause, Date().timeIntervalSince(lastTurn))
+            lastTurn = Date()
+        }
         let elapsed = Date().timeIntervalSince(started)
-        print("FinishedFolder all-history match: 6001 dictations, 1 file, \(String(format: "%.2f", elapsed)) s")
-        XCTAssertEqual(session.pending.first?.state, .matched(FinishedFolderMatch.FileResult(dictations: 1, supersededDictations: 0, edits: 1)),
+        print("FinishedFolder all-history match: 6001 dictations, 4 files, \(String(format: "%.2f", elapsed)) s; longest main-thread pause \(String(format: "%.2f", longestPause)) s")
+        XCTAssertEqual(session.pending.first { $0.file.name == "final.txt" }?.state,
+                       .matched(FinishedFolderMatch.FileResult(dictations: 1, supersededDictations: 0, edits: 1)),
                        "The oldest dictation, past the newest 5,000, still matches")
+        XCTAssertEqual(session.badgeCount, 1)
+        XCTAssertLessThan(longestPause, 0.5, "Matching runs off the main thread")
     }
 }
 

@@ -282,6 +282,7 @@ final class RecordingCompressionStoreTests: XCTestCase {
     private let hardware = ScriptedRecordingHardware()
     private var recorder: AudioRecorder!
     private var ids: [UUID] = []
+    private var queues: [TranscriptionQueue] = []
     private var directory: URL { Recording.recordingsDirectory }
 
     override func setUp() async throws {
@@ -295,6 +296,16 @@ final class RecordingCompressionStoreTests: XCTestCase {
     override func tearDown() async throws {
         gate.open()
         recorder?.stopPlaying()
+        // A queue still recognizing would write into the next test's History
+        // after this one's is deleted, and its detector would slow that test.
+        for queue in queues {
+            let stopped = try await eventually(600) { () async -> Bool in
+                if let current = queue.currentRecordingId { queue.cancelRecording(current) }
+                return !queue.isProcessing
+            }
+            XCTAssertTrue(stopped, "The test's queue stopped before its History was removed")
+        }
+        queues = []
         store = nil
         recorder = nil
         for file in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
@@ -476,7 +487,7 @@ final class RecordingCompressionStoreTests: XCTestCase {
     private func makeQueue() throws -> TranscriptionQueue {
         let engine = WhisperEngine()
         try engine.load(modelPath: repositoryRoot.appendingPathComponent("ggml-tiny.en.bin").path)
-        return TranscriptionQueue(
+        let queue = TranscriptionQueue(
             transcriptionService: TranscriptionService(engine: engine),
             recordingStore: store,
             cleanupPipeline: TranscriptCleanupPipeline(
@@ -489,11 +500,14 @@ final class RecordingCompressionStoreTests: XCTestCase {
                 failureRecorder: { _ in }
             )
         )
+        queues.append(queue)
+        return queue
     }
 
     private func settled(_ id: UUID, queue: TranscriptionQueue) async throws -> Recording {
-        // Whisper's first load takes about 20 s on a hosted CI runner.
-        let finished = try await eventually(180) { () async throws -> Bool in
+        // On a hosted runner the bundled detector in a Debug build made one
+        // recognition of jfk.wav take 110 s; locally it takes a few seconds.
+        let finished = try await eventually(600) { () async throws -> Bool in
             guard let row = try await self.store.recording(id) else { return false }
             return !row.isPending && !queue.isProcessing
         }
@@ -1213,10 +1227,19 @@ final class RecordingCompactionIdleTests: XCTestCase {
 /// count and size Settings shows before converting can be read back.
 @MainActor
 final class StorageSettingsRenderTests: XCTestCase {
+    private var folder: URL!
+    private var store: RecordingStore?
+
+    /// History's database is closed, by releasing its store, before its
+    /// folder is removed; SQLite reports a file unlinked while open otherwise.
+    override func tearDown() async throws {
+        store = nil
+        if let folder { try? FileManager.default.removeItem(at: folder) }
+    }
+
     func testUncompressedRecordingsShowTheirCountAndSize() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowStorageRender-\(UUID().uuidString)")
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowStorageRender-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
         let store = try RecordingStore(
             database: DatabaseQueue(path: folder.appendingPathComponent("history.sqlite").path),
             recordingsDirectory: folder, cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
@@ -1230,8 +1253,13 @@ final class StorageSettingsRenderTests: XCTestCase {
                 transcription: "dictation \(index)", duration: 11, status: .completed, progress: 1
             ))
         }
+        self.store = store
+        // The count is made by a main-actor task, which the synchronous render
+        // below never lets run, so it is counted here first.
+        let compaction = RecordingCompaction(store: store, preferences: .shared)
+        await compaction.refreshEstimate().value
         let view = SettingsGroup(title: "History storage") {
-            RecordingStorageSettingsView(store: store, compaction: RecordingCompaction(store: store, preferences: .shared))
+            RecordingStorageSettingsView(store: store, compaction: compaction)
         }
         .frame(width: 560)
         .padding(20)
@@ -1243,8 +1271,9 @@ final class StorageSettingsRenderTests: XCTestCase {
 
     /// Synchronous because it turns the run loop, which an async test may not.
     /// SwiftUI builds its accessibility tree for views made while a client is
-    /// attached, so the view is made and read inside it, as in
-    /// SettingsLayoutTests.
+    /// attached, so the view is made and read inside it. Text is read from
+    /// every element's label, title and value, as MainWindowPolishTests does:
+    /// on the hosted runner no element answered as static text with a label.
     private func render<V: View>(_ view: V, scheme: ColorScheme) throws {
         let size = CGSize(width: 600, height: 330)
         let (host, window, texts) = AccessibilityTree.withSwiftUITree { () -> (NSView, NSWindow, [String]) in
@@ -1258,11 +1287,12 @@ final class StorageSettingsRenderTests: XCTestCase {
             for _ in 0..<200 {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
                 host.layoutSubtreeIfNeeded()
-                texts = AccessibilityTree.labels(in: host, roles: [.staticText])
+                texts = MainWindowPolishTests.spokenText(in: host)
                 if texts.contains(where: { $0.hasPrefix("3 recordings") }) { break }
             }
             return (host, window, texts)
         }
+        defer { window.contentView = nil }
         XCTAssertTrue(texts.contains("3 recordings, 1.1 MB; about 140 KB as AAC."), "\(texts)")
         XCTAssertFalse(window.isVisible)
         if let directory = ProcessInfo.processInfo.environment["WORKFLOW_RENDER_DIR"] {

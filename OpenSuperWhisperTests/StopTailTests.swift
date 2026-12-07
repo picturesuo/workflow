@@ -158,9 +158,11 @@ final class StopTailRecorderTests: XCTestCase {
 final class StopTailRuleTests: XCTestCase {
     private let quiet = [Float](repeating: 0.02, count: 46)
 
-    private func audio(seconds: Double, unwritten: Double, level: Float = 0) -> StopTailAudio {
-        StopTailAudio(samples: [Float](repeating: level, count: Int(seconds * 16_000)), totalSeconds: 10,
-                      releaseSeconds: 10 + unwritten)
+    /// A word for the first 0.3 s, then a quiet room 40 dB below it.
+    private func audio(seconds: Double, unwritten: Double) -> StopTailAudio {
+        let count = Int(seconds * 16_000)
+        let samples = (0..<count).map { $0 < 4_800 ? Float(0.3) : 0.003 }
+        return StopTailAudio(samples: samples, totalSeconds: 10, releaseSeconds: 10 + unwritten)
     }
 
     func testMoreThan30MillisecondsUnwrittenBeforeTheReleaseKeepsTheTail() {
@@ -175,6 +177,23 @@ final class StopTailRuleTests: XCTestCase {
         for index in (samples.count - 100)..<samples.count { samples[index] = 0.3 }
         let audio = StopTailAudio(samples: samples, totalSeconds: 10, releaseSeconds: 10)
         XCTAssertEqual(StopTailRule.verdict(for: audio, probabilities: quiet), .keep(.speech))
+    }
+
+    /// Loudness vouches for a quiet end only where speech stood at least
+    /// 24 dB above the room's floor: with the word only 20 dB above it, or
+    /// no word in the 1.5 s at all, the tail is kept whatever the detector
+    /// says. Asked for by review, after Silero's probabilities for a word
+    /// begun in noise fell on either side of its limit on two Macs.
+    func testANoisyRoomKeepsTheTail() {
+        func audio(wordAboveFloorDecibels: Float?) -> StopTailAudio {
+            let floor: Float = 0.003
+            let word = wordAboveFloorDecibels.map { floor * powf(10, $0 / 20) } ?? floor
+            let samples = (0..<24_000).map { $0 < 4_800 ? word : floor }
+            return StopTailAudio(samples: samples, totalSeconds: 10, releaseSeconds: 10)
+        }
+        XCTAssertEqual(StopTailRule.verdict(for: audio(wordAboveFloorDecibels: 20), probabilities: quiet), .keep(.noisy))
+        XCTAssertEqual(StopTailRule.verdict(for: audio(wordAboveFloorDecibels: nil), probabilities: quiet), .keep(.noisy))
+        XCTAssertEqual(StopTailRule.verdict(for: audio(wordAboveFloorDecibels: 26), probabilities: quiet), .skip)
     }
 
     func testLessThanHalfASecondOnDiskKeepsTheTail() {
@@ -279,15 +298,21 @@ final class SileroStopTailTests: XCTestCase {
         XCTAssertEqual(detector, .keep(.speech))
     }
 
-    /// With steady noise 10 dB below the speech, the detector alone hears
-    /// "ask" begun 150 ms before the release and keeps the tail, and the
-    /// whole decision still skips it in the pause.
-    func testInANoisyRoomTheDetectorHearsAWordBegunJustBeforeTheRelease() async throws {
-        let noisy = StopTailNoise.mix(try await jfk(), speechToNoiseDecibels: 10)
-        let inWord = try await detectorVerdict(noisy[0..<at(3.4)])
-        XCTAssertEqual(inWord, .keep(.speech))
+    /// With steady noise 10 dB below the speech, "ask" begun 150 ms before
+    /// the release is about 12 dB above the noise, and Silero's probabilities
+    /// for it fell on either side of its limit on two Macs. The whole
+    /// decision keeps the tail there, and in the pause before it too. With
+    /// noise 30 dB below, the pause still skips it.
+    func testInANoisyRoomTheTailIsKept() async throws {
+        let jfk = try await jfk()
+        let noisy = StopTailNoise.mix(jfk, speechToNoiseDecibels: 10)
+        let inWord = await verdict(noisy[0..<at(3.4)])
+        XCTAssertNotEqual(inWord, .skip)
         let inPause = await verdict(noisy[0..<at(3.1)])
-        XCTAssertEqual(inPause, .skip)
+        XCTAssertEqual(inPause, .keep(.noisy))
+        let quietRoom = StopTailNoise.mix(jfk, speechToNoiseDecibels: 30)
+        let inQuietPause = await verdict(quietRoom[0..<at(3.1)])
+        XCTAssertEqual(inQuietPause, .skip)
     }
 }
 

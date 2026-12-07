@@ -9,8 +9,9 @@ import Foundation
 /// on its last 0.3 s: the Silero speech detector gives every window there a
 /// speech probability below the level at which it ends speech, and that
 /// stretch is no louder than the recording's quietest moments. Each check
-/// alone can keep the tail; anything uncertain keeps it, so the result is
-/// never worse than always keeping it.
+/// alone can keep the tail. The loudness check counts only in a quiet room,
+/// so a noisy one always keeps it; anything uncertain keeps it, so the
+/// result is never worse than always keeping it.
 enum StopTailVerdict: Equatable {
     case skip
     case keep(Reason)
@@ -18,6 +19,10 @@ enum StopTailVerdict: Equatable {
     enum Reason: String {
         /// The detector or the loudness heard speech in the last 0.3 s.
         case speech
+        /// Nothing in the analyzed audio stands well above the room's noise,
+        /// so loudness cannot show where a word begins: a noisy room, or a
+        /// pause longer than the analyzed audio.
+        case noisy
         /// The audio on disk did not reach the release before the tail ended.
         case unwritten
         /// Too little audio on disk to judge.
@@ -68,6 +73,14 @@ enum StopTailRule {
     /// tenth of the analyzed audio. Speech is usually 20 dB or more above
     /// that floor; a breath or a soft word the detector missed is not quiet.
     static let quietMarginDecibels: Float = 12
+    /// The loudest analyzed frame must be at least this far above the
+    /// quietest tenth, or the room counts as noisy and the tail is kept. A
+    /// word's first syllables can start about 12 dB under the loudest
+    /// speech, so in a room whose noise is closer than the quiet margin plus
+    /// that to the speech, an onset can hide under the margin; there only
+    /// Silero could hear it, and its probabilities near the limit differ
+    /// from one Mac to another.
+    static let minimumSpeechRangeDecibels: Float = 24
     /// Loudness is compared over 20 ms frames.
     static let frameSamples = 320
 
@@ -90,9 +103,18 @@ enum StopTailRule {
         Array(samples.dropFirst(samples.count % SileroSpeechDetector.windowSamples))
     }
 
-    /// Whether the last `requiredSilenceSeconds` of `samples` is no louder
-    /// than the quietest tenth of `samples` plus `quietMarginDecibels`.
-    static func endIsQuiet(_ samples: [Float]) -> Bool {
+    /// What the loudness of `samples` says about its end.
+    enum Loudness: Equatable {
+        /// The last `requiredSilenceSeconds` is no louder than the quietest
+        /// tenth plus `quietMarginDecibels`, in a quiet room.
+        case quietEnd
+        case loudEnd
+        /// The end is quiet, but the loudest frame is less than
+        /// `minimumSpeechRangeDecibels` above the quietest tenth.
+        case noisyRoom
+    }
+
+    static func loudness(_ samples: [Float]) -> Loudness {
         // Frames are laid from the end, so the last sample is always judged.
         let first = samples.count % frameSamples
         let energies = stride(from: first, to: samples.count - frameSamples + 1, by: frameSamples).map { start -> Float in
@@ -101,19 +123,24 @@ enum StopTailRule {
             return sum / Float(frameSamples)
         }
         let trailingFrames = Int((requiredSilenceSeconds * sampleRate).rounded(.up)) / frameSamples
-        guard energies.count > trailingFrames else { return false }
+        guard energies.count > trailingFrames else { return .loudEnd }
         let floor = max(energies.sorted()[energies.count / 10], 1e-9)
         let loudestEnd = energies.suffix(trailingFrames).max() ?? .infinity
-        return loudestEnd <= floor * powf(10, quietMarginDecibels / 10)
+        if loudestEnd > floor * powf(10, quietMarginDecibels / 10) { return .loudEnd }
+        let loudest = energies.max() ?? 0
+        return loudest >= floor * powf(10, minimumSpeechRangeDecibels / 10) ? .quietEnd : .noisyRoom
     }
 
     /// The keep that needs no detector: too much unwritten, too little
-    /// audio, or a loud end. Nil when only the detector can decide.
+    /// audio, a loud end or a noisy room. Nil when only the detector can decide.
     static func keepBeforeDetection(for audio: StopTailAudio) -> StopTailVerdict? {
         guard audio.unwrittenSeconds <= maximumUnwrittenSeconds else { return .keep(.unwritten) }
         guard Double(audio.samples.count) / sampleRate >= minimumAnalyzedSeconds else { return .keep(.tooShort) }
-        guard endIsQuiet(audio.samples) else { return .keep(.speech) }
-        return nil
+        switch loudness(audio.samples) {
+        case .loudEnd: return .keep(.speech)
+        case .noisyRoom: return .keep(.noisy)
+        case .quietEnd: return nil
+        }
     }
 
     /// The verdict once `keepBeforeDetection` passed, from Silero's

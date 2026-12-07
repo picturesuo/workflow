@@ -166,6 +166,29 @@ final class StopTailBenchmarkTests: XCTestCase {
         let tailText: String
         let skipText: String
         let lastWordKept: Bool
+        /// How far the clean file's last 40 ms before the audio the decision
+        /// saw stands above the quietest tenth of the 0.3 s before it.
+        let edgeRiseDecibels: Float
+        /// The last word changed and audible speech reached the decision's
+        /// audio: a cut word.
+        let lost: Bool
+    }
+
+    /// LibriSpeech pauses vary up to about 8 dB between 20 ms frames above
+    /// their quietest tenth; a word begun before the edge rises further.
+    private static let audibleRiseDecibels: Float = 10
+
+    private static func edgeRiseDecibels(_ samples: [Float], endingAt end: Int) -> Float {
+        let frame = 320
+        let start = max(0, end - 15 * frame)
+        let energies = stride(from: start, to: end - frame + 1, by: frame).map { index in
+            samples[index..<(index + frame)].reduce(Float(0)) { $0 + $1 * $1 } / Float(frame)
+        }
+        // Too little audio to judge counts as audible. Energies are floored
+        // so digital silence gives a finite rise, which JSON can hold.
+        guard energies.count > 2 else { return .greatestFiniteMagnitude }
+        let floor = max(energies.sorted()[energies.count / 10], 1e-10)
+        return 10 * log10f(max(energies.suffix(2).max() ?? 0, 1e-10) / floor)
     }
 
     /// Word start times, in seconds from the start of `samples`, from a
@@ -192,8 +215,12 @@ final class StopTailBenchmarkTests: XCTestCase {
     /// with the 250 ms tail, which for an onset ends where the next phrase
     /// begins. A loss is a skip whose last word differs from that
     /// reference's last word begun before the release, as Parakeet's word
-    /// timings place it. Onsets released after speech began more than 30 ms
-    /// earlier must keep the tail.
+    /// timings place it, where the clean file's last 40 ms before the
+    /// decision's audio ended rose audibly: Parakeet times some words up to
+    /// 180 ms before speech begins, and a recognition of trailing silence can
+    /// respell a word, so a changed word with no audible rise there is speech
+    /// after the decision's audio, counted apart. Onsets released after
+    /// speech began more than 30 ms earlier must keep the tail.
     func testSkippedTailsKeepEveryLastWord() async throws {
         let endOffsets = [-0.1, 0, 0.1, 0.2, 0.35]
         let onsetOffsets = [-0.1, 0, 0.1]
@@ -217,7 +244,16 @@ final class StopTailBenchmarkTests: XCTestCase {
             return try await service.transcribeAudio(url: url, settings: Settings())
         }
 
-        struct Count { var releases = 0, skips = 0, losses = 0, missedOnsets = 0, unwritten = 0 }
+        struct Count { var releases = 0, skips = 0, losses = 0, changedAfterSeen = 0, missedOnsets = 0, unwritten = 0 }
+        // A shard runs some arms of some files, so a run too long for one
+        // machine can be split; its coverage is then judged over all shards'
+        // rows, while every loss, missed onset and unwritten keep still fails it.
+        let environment = ProcessInfo.processInfo.environment
+        let armNames = environment["WF_BENCH_ARMS"].map { $0.split(separator: ",").map(String.init) }
+        let arms = Self.noiseArms.filter { armNames?.contains($0.0) ?? true }
+        XCTAssertEqual(arms.count, armNames?.count ?? Self.noiseArms.count, "Every named arm exists")
+        let shard = environment["WF_BENCH_SHARD"] == "1"
+
         var counts: [String: Count] = [:]
         for file in try fixtures(in: corpus) {
             let clean = try await Self.load(file)
@@ -244,7 +280,7 @@ final class StopTailBenchmarkTests: XCTestCase {
                     points.append(("speaking", utterance.start + share * (utterance.end - utterance.start), nil))
                 }
             }
-            for (arm, speechToNoise, _) in Self.noiseArms {
+            for (arm, speechToNoise, _) in arms {
                 let samples = speechToNoise.map { StopTailNoise.mix(clean, speechToNoiseDecibels: $0) } ?? clean
                 for point in points {
                     // Whole samples: 479 unseen, 62 µs inside the 30 ms limit,
@@ -260,7 +296,7 @@ final class StopTailBenchmarkTests: XCTestCase {
                     if verdict == .keep(.unwritten) { counts[key]!.unwritten += 1 }
                     var row = ReleaseRow(fixture: file.deletingPathExtension().lastPathComponent, arm: arm, kind: point.kind,
                                          release: point.release, verdict: verdict.code, wordsAfterRelease: 0,
-                                         tailText: "", skipText: "", lastWordKept: true)
+                                         tailText: "", skipText: "", lastWordKept: true, edgeRiseDecibels: 0, lost: false)
                     if verdict == .skip {
                         counts[key]!.skips += 1
                         if let began = point.speechBegan, point.release - began > unseen {
@@ -280,25 +316,27 @@ final class StopTailBenchmarkTests: XCTestCase {
                         let tailWords = Self.words(tailText)
                         let expected = tailWords.dropLast(min(after, tailWords.count)).last
                         let kept = expected == nil || Self.words(skipText).last == expected
-                        if !kept { counts[key]!.losses += 1 }
+                        let rise = Self.edgeRiseDecibels(clean, endingAt: seen)
+                        let lost = !kept && rise > Self.audibleRiseDecibels
+                        if lost { counts[key]!.losses += 1 } else if !kept { counts[key]!.changedAfterSeen += 1 }
                         row = ReleaseRow(fixture: row.fixture, arm: arm, kind: point.kind, release: point.release,
                                          verdict: verdict.code, wordsAfterRelease: after, tailText: tailText,
-                                         skipText: skipText, lastWordKept: kept)
+                                         skipText: skipText, lastWordKept: kept, edgeRiseDecibels: rise, lost: lost)
                     }
                     try Self.write(row, to: handle)
                 }
             }
         }
-        for (arm, _, mustSkip) in Self.noiseArms {
+        for (arm, _, mustSkip) in arms {
             for kind in ["finished", "onset", "speaking"] {
                 let count = counts["\(arm) \(kind)"] ?? Count()
-                print("stoptail \(arm) \(kind): releases=\(count.releases) skips=\(count.skips) losses=\(count.losses) missedOnsets=\(count.missedOnsets) unwritten=\(count.unwritten)")
+                print("stoptail \(arm) \(kind): releases=\(count.releases) skips=\(count.skips) losses=\(count.losses) changedAfterSeen=\(count.changedAfterSeen) missedOnsets=\(count.missedOnsets) unwritten=\(count.unwritten)")
                 XCTAssertEqual(count.unwritten, 0, "Every \(arm) \(kind) release reached the detector")
-                XCTAssertGreaterThan(count.releases, 0, "No \(arm) \(kind) releases were tried")
+                if !shard { XCTAssertGreaterThan(count.releases, 0, "No \(arm) \(kind) releases were tried") }
                 XCTAssertEqual(count.losses, 0, "A skipped tail changed the last word begun before a \(arm) \(kind) release")
                 XCTAssertEqual(count.missedOnsets, 0, "A \(arm) release after speech began skipped the tail")
             }
-            if mustSkip {
+            if mustSkip, !shard {
                 XCTAssertGreaterThan(counts["\(arm) finished"]?.skips ?? 0, 0, "No \(arm) finished release skipped the tail")
             }
         }

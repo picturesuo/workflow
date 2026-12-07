@@ -215,9 +215,10 @@ final class CompressedMeetingRecognitionTests: XCTestCase {
 
         let text = try await engine.transcribeAudio(url: meeting, settings: Settings()).lowercased()
 
-        // One match per copy of the sample; a phrase such as "do for you"
-        // would also match inside "do for your country".
-        XCTAssertEqual(text.components(separatedBy: "my fellow americans").count - 1, 2, text)
+        // Each copy's last words, once per copy, so a long-form path that
+        // dropped the meeting's final window fails. "do for you" alone would
+        // also match inside "do for your country".
+        XCTAssertEqual(text.components(separatedBy: "do for your country").count - 1, 2, text)
     }
 }
 

@@ -15,6 +15,15 @@ struct FinishedFolderCard: View {
     static let askOption = "Show a badge, learn when I click Learn"
     static let automaticOption = "Learn on its own"
 
+    /// "2 finished files to learn from", or empty for none. Kept out of the
+    /// views' expressions, where the nested conditionals were too slow for
+    /// the compiler to type-check on CI.
+    nonisolated static func waitingDescription(_ count: Int) -> String {
+        guard count > 0 else { return "" }
+        let files = count == 1 ? "file" : "files"
+        return "\(count) finished \(files) to learn from"
+    }
+
     init(session: FinishedFolderSession) {
         self.session = session
         _learnsAutomatically = AppStorage(wrappedValue: false, FinishedFolderSettings.learnAutomaticallyKey, store: session.defaults)

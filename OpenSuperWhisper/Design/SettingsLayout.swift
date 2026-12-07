@@ -50,7 +50,7 @@ struct SettingsPaneBar: View {
                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                 .help("\(pane.title) (⌘\(index + 1))")
                 .accessibilityLabel(pane.title)
-                .accessibilityValue(badges[pane].map { $0 > 0 ? "\($0) finished \($0 == 1 ? "file" : "files") to learn from" : "" } ?? "")
+                .accessibilityValue(FinishedFolderCard.waitingDescription(badges[pane] ?? 0))
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }

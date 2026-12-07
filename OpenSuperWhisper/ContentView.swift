@@ -1045,8 +1045,8 @@ struct MainToolbar: View {
 
                 ToolbarIconButton(
                     systemImage: "gearshape",
-                    help: settingsBadge > 0 ? "Settings: \(settingsBadge) finished \(settingsBadge == 1 ? "file" : "files") to learn from" : "Settings",
-                    accessibilityLabel: settingsBadge > 0 ? "Settings, \(settingsBadge) finished \(settingsBadge == 1 ? "file" : "files") to learn from" : "Settings",
+                    help: settingsBadge > 0 ? "Settings: " + FinishedFolderCard.waitingDescription(settingsBadge) : "Settings",
+                    accessibilityLabel: settingsBadge > 0 ? "Settings, " + FinishedFolderCard.waitingDescription(settingsBadge) : "Settings",
                     action: onSettings
                 )
                 .overlay(alignment: .topTrailing) {

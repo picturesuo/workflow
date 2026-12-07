@@ -1194,6 +1194,51 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertTrue(MathNotationGuard.isGrounded("Walk 3 / 2 to the east", source: "Walk three over two to the east"))
     }
 
+    /// Review finding: a spoken number is read whole, so "one over
+    /// twenty-five" is 1 / 25 and never 1 / 20.
+    func testASpokenDivisionReadsWholeNumbers() {
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = 1 / 25", source: "y equals one over twenty-five"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = 1 / 20", source: "y equals one over twenty-five"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = 25 / 4", source: "y equals twenty-five over four"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = 3 / 250", source: "y equals three over two hundred and fifty"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = 3 / 200", source: "y equals three over two hundred and fifty"))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "y = 3 / 1250", source: "y equals three over one thousand two hundred fifty"
+        ))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = x / 1000000", source: "y equals x over one million"))
+    }
+
+    /// Review finding: a spoken operand may be any run of written operands
+    /// next to the sign, read as written: a whole dotted name, a function's
+    /// abbreviation, subscript digits, a root, or a group said with
+    /// parentheses.
+    func testASpokenOperandMayBeAWrittenRun() {
+        XCTAssertTrue(MathNotationGuard.isGrounded("Go to github.com/picturesuo", source: "Go to github.com slash picturesuo"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("Open src/utils/index.ts", source: "Open src slash utils slash index.ts"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("Open src/utils/main.ts", source: "Open src slash utils slash index.ts"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("tan x = sin x / cos x", source: "tan x equals sine x over cosine x"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("tan x = sin x / tan x", source: "tan x equals sine x over cosine x"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("y = 1 / √2", source: "y equals one over the square root of two"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = 1 / √3", source: "y equals one over the square root of two"))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "m = (y₂ − y₁) / (x₂ − x₁)",
+            source: "m equals the quantity y two minus y one, all over the quantity x two minus x one"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded(
+            "m = (y₂ − y₁) / (x₂ − x₁)", source: "m equals y two minus y one over x two minus x one"
+        ))
+        XCTAssertTrue(MathNotationGuard.isGrounded("F = Gm₁m₂/r²", source: "F equals G m one m two over r squared"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("F = Gm₁m₂/r²", source: "F equals G m one m two over r"))
+        XCTAssertTrue(MathNotationGuard.isGrounded(
+            "y = (x + 1) / 2", source: "y equals open paren x plus one close paren over two"
+        ))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = (x + 1) / 2", source: "y equals x plus one over two"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("Take 3 / 4 a day", source: "Take three over four a day"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("Take 3 / 5 a day", source: "Take three over four a day"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("∫ 1/x dx", source: "the integral of one over x d x"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("∫ 1/y dx", source: "the integral of one over x d x"))
+    }
+
     /// Review finding: grouping and division cue words count only where
     /// they belong: "the quantity" in another clause groups nothing, and a
     /// "per" the reply still says pays for no slash.

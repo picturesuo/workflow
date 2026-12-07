@@ -76,7 +76,7 @@ final class RecordingAudioCompressorTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    func testSpeechBecomesAACAboutASeventhOfTheSizeWithEverySampleFrame() throws {
+    func testSpeechBecomesAACAboutAFifthOfTheSizeWithEverySampleFrame() throws {
         let source = folder.appendingPathComponent("take.wav")
         try FileManager.default.copyItem(at: jfk, to: source)
         let destination = folder.appendingPathComponent("take.m4a")
@@ -85,8 +85,8 @@ final class RecordingAudioCompressorTests: XCTestCase {
 
         guard case .compressed(let before, let after) = outcome else { return XCTFail("\(outcome)") }
         XCTAssertEqual(before, 352_078)
-        // 11 s at 32 kbps is 44,000 bytes of audio, plus the container.
-        XCTAssertLessThan(after, 50_000)
+        // 11 s at 48 kbps is 66,000 bytes of audio, plus the container.
+        XCTAssertLessThan(after, 72_000)
         let written = try AVAudioFile(forReading: destination)
         XCTAssertEqual(written.fileFormat.streamDescription.pointee.mFormatID, kAudioFormatMPEG4AAC)
         XCTAssertEqual(written.length, 176_000)
@@ -215,7 +215,9 @@ final class CompressedMeetingRecognitionTests: XCTestCase {
 
         let text = try await engine.transcribeAudio(url: meeting, settings: Settings()).lowercased()
 
-        XCTAssertEqual(text.components(separatedBy: "do for you").count - 1, 2, text)
+        // One match per copy of the sample; a phrase such as "do for you"
+        // would also match inside "do for your country".
+        XCTAssertEqual(text.components(separatedBy: "my fellow americans").count - 1, 2, text)
     }
 }
 
@@ -804,7 +806,8 @@ final class RecordingCompressionStoreTests: XCTestCase {
         let shown = try XCTUnwrap(compaction.estimate)
         XCTAssertEqual(shown.count, 3)
         XCTAssertEqual(shown.bytes, 3 * 352_078)
-        XCTAssertEqual(shown.estimatedBytes, 3 * (44_000 + 2_600))
+        // 11 s at 48 kbps is 66,000 bytes, plus 2,600 for the container.
+        XCTAssertEqual(shown.estimatedBytes, 3 * (66_000 + 2_600))
         XCTAssertEqual(shown.keptUncompressed, 2, "The unreadable and the short recording stay WAV")
         XCTAssertEqual(compaction.confirmConversion(), shown)
 
@@ -1156,6 +1159,16 @@ final class RecordingCompactionIdleTests: XCTestCase {
         return seconds(usage.ru_utime) + seconds(usage.ru_stime)
     }
 
+    /// Seconds since this test host process started.
+    static func processAge() -> TimeInterval {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return 0 }
+        let started = info.kp_proc.p_starttime
+        return Date().timeIntervalSince1970 - (Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000)
+    }
+
     func testABurstOfHistoryUpdatesLeavesNoGrowthAndNoWorkAtIdle() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["WF_IDLE_PROBE"] == "1", "Set TEST_RUNNER_WF_IDLE_PROBE=1")
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowIdle-\(UUID().uuidString)")
@@ -1186,9 +1199,22 @@ final class RecordingCompactionIdleTests: XCTestCase {
         defer { (preferences.compressRecordings, preferences.compressRecordingsSince) = saved }
         preferences.compressRecordings = true
         preferences.compressRecordingsSince = .distantPast
-        // This test host idle, before any compaction exists.
-        try await Task.sleep(for: .seconds(3))
-        let baseline = FootprintSampler.footprint()
+        // This test host idle, before any compaction exists. With no test
+        // code running, the host's footprint rose about 6.8 MB between 15 and
+        // 18 s after launch on an M-series Mac; a baseline taken before that
+        // charged it to compaction. It is taken once the host is 30 s old
+        // and three readings 3 s apart agree within 256 KB.
+        var readings: [UInt64] = []
+        var hostSettled = false
+        let settleDeadline = Date().addingTimeInterval(120)
+        while !hostSettled, Date() < settleDeadline {
+            try await Task.sleep(for: .seconds(3))
+            readings = Array((readings + [FootprintSampler.footprint()]).suffix(3))
+            hostSettled = Self.processAge() >= 30 && readings.count == 3
+                && readings.max()! - readings.min()! < 256 * 1024
+        }
+        XCTAssertTrue(hostSettled, "The host's footprint held steady before the baseline")
+        let baseline = readings.last!
         let quietStart = cpuSeconds()
         try await Task.sleep(for: .seconds(10))
         let quietCPU = cpuSeconds() - quietStart
@@ -1293,7 +1319,7 @@ final class StorageSettingsRenderTests: XCTestCase {
             return (host, window, texts)
         }
         defer { window.contentView = nil }
-        XCTAssertTrue(texts.contains("3 recordings, 1.1 MB; about 140 KB as AAC."), "\(texts)")
+        XCTAssertTrue(texts.contains("3 recordings, 1.1 MB; about 206 KB as AAC."), "\(texts)")
         XCTAssertFalse(window.isVisible)
         if let directory = ProcessInfo.processInfo.environment["WORKFLOW_RENDER_DIR"] {
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))

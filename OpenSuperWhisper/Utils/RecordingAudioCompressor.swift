@@ -3,15 +3,16 @@ import AVFoundation
 import Foundation
 
 /// Rewrites a History recording kept as uncompressed PCM into AAC in an M4A
-/// file, about a seventh of the size.
+/// file, about a fifth of the size.
 ///
 /// AAC ships only while Parakeet v3 makes no more word errors on AAC copies
 /// than on the originals; `Scripts/dictation-benchmark`'s `segmented-aac`
 /// variant measures that.
 enum RecordingAudioCompressor {
-    /// Per channel. The encoder accepts 32 kbps for 16 kHz speech; 64 kbps
-    /// is refused at that rate.
-    static let bitRatePerChannel: UInt32 = 32_000
+    /// Per channel. At 32 kbps Parakeet v3 made one more word error on the
+    /// held-out corpus than on the original WAVs; 48 kbps is the highest
+    /// rate the encoder accepts for 16 kHz speech, refusing 56 kbps and up.
+    static let bitRatePerChannel: UInt32 = 48_000
     /// AAC above two channels needs a channel layout the recorder never
     /// writes, so recordings with more channels stay uncompressed.
     static let maximumChannels: AVAudioChannelCount = 2

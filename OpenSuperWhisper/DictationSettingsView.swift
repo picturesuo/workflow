@@ -714,7 +714,7 @@ struct RecordingStorageSettingsView: View {
             SettingsDivider()
             SettingsToggleRow(
                 title: "Compress new recordings",
-                detail: "Keeps each recording as AAC once it is transcribed, about a seventh of the size. Transcripts are never changed.",
+                detail: "Keeps each recording as AAC once it is transcribed, about a fifth of the size. Transcripts are never changed.",
                 isOn: Binding(
                     get: { compressNew },
                     set: { value in

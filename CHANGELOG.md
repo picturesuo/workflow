@@ -4,7 +4,7 @@
 
 - Watch one Finished folder: new or changed files are matched against all of History on the Mac with a badge, one Learn teaches from every pending file with the newest copy of each dictation winning, Learn can wait for a click or run on its own, and words a saved filter's finished work uses far more than the rest of History are offered as Auto words to approve.
 - Let Auto recognize math and science dictations on the Mac and send them to a math filter, with a Math & science starter that writes every quantity as digits, a sensitivity choice, your own subject and everyday words, and the reason in History.
-- Keep new History recordings as AAC once transcribed (about a seventh of the WAV size), convert older recordings from Settings with their count and size shown, never touch a transcript while doing so, and remove unused speech models with their size from Settings.
+- Keep new History recordings as AAC once transcribed (about a fifth of the WAV size), convert older recordings from Settings with their count and size shown, never touch a transcript while doing so, and remove unused speech models with their size from Settings.
 - Protect active meetings and newer recordings from rejected or stale dictation shortcuts, and return canceled microphone connections to the ready state.
 - Keep older dictation completions from hiding a newer recording, and isolate queued transcription cancellation from other active dictations.
 - Preserve queued audio across interrupted saves, keep missing-audio items visible as failures, and cancel pending work after committed history deletion.

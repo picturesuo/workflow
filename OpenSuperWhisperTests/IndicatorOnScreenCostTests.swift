@@ -67,7 +67,10 @@ final class IndicatorOnScreenCostTests: XCTestCase {
             throw ProbeError("\(out.path) is not empty; give each run a new output folder")
         }
         let poseMarker = out.appendingPathComponent("pose.json")
-        defer { try? FileManager.default.removeItem(at: poseMarker) }
+        // unlink, not FileManager: a Swift error raised by `try?` inside this
+        // defer replaced the probe's own thrown error, so a failed run
+        // reported "pose.json couldn't be removed" instead of its cause.
+        defer { unlink(poseMarker.path) }
         let measureSeconds = Double(environment["WF_CAPSULE_MEASURE_SECONDS"] ?? "") ?? 30
         let poseSeconds = Double(environment["WF_CAPSULE_POSE_SECONDS"] ?? "") ?? 0
         let springCycles = Int(environment["WF_CAPSULE_SPRING_CYCLES"] ?? "") ?? 0
@@ -169,7 +172,7 @@ final class IndicatorOnScreenCostTests: XCTestCase {
                 }
             }
         }
-        try? FileManager.default.removeItem(at: poseMarker)
+        unlink(poseMarker.path)
         feed.stop()
 
         let result: [String: Any] = [

@@ -163,6 +163,7 @@ final class StopTailBenchmarkTests: XCTestCase {
         let skipText: String
         /// The edge measures from `edge(clean:arm:endingAt:room:)`.
         let edgeRiseDecibels: Float
+        let edgeOverRoomDecibels: Float
         let edgeOverNoiseDecibels: Float
         /// Speech the decision saw that it had to keep: a skip here is a cut word.
         let cutWord: Bool
@@ -175,10 +176,14 @@ final class StopTailBenchmarkTests: XCTestCase {
 
     /// The least speech a skip may not pass over, judged on the clean file
     /// in the last 40 ms the decision saw: one 20 ms frame at least
-    /// `cutRiseDecibels` above the pause before it and at least
-    /// `audibleOverNoiseDecibels` above the noise the arm added there. That
-    /// is a word begun 20 ms or more before the decision's audio ended, in
-    /// any kind of release. A word's start under the room's noise is not
+    /// `cutRiseDecibels` above the pause before it or above the file's room,
+    /// and at least `audibleOverNoiseDecibels` above the noise the arm added
+    /// there. That is a word begun 20 ms or more before the decision's audio
+    /// ended, in any kind of release. The room counts a word that follows
+    /// another without a pause: on the public LibriSpeech set, "so" seen at
+    /// libri-060s-1188 59.37 s rises 8.2 dB over the end of "ponds" before
+    /// it but stands 11 dB over the room. The pause before an utterance's
+    /// first word, a breath or room tone, stands 5 dB or less over the room. A word's start under the room's noise is not
     /// heard by the decision or the recognizer: on the public LibriSpeech
     /// set, libri-060s-1284 at 25.06 s shows 20 ms of a word 4.8 dB above
     /// the 30 dB arm's noise, which must keep, and 0.4 dB under the 25 dB
@@ -192,7 +197,7 @@ final class StopTailBenchmarkTests: XCTestCase {
     /// leaving out digital silence, which a gapped dictation puts between
     /// utterances and no room has; with fewer than three such frames it is
     /// `room`. Values are floored at 1e-10, so JSON can hold them.
-    private static func edge(clean: [Float], arm: [Float], endingAt end: Int, room: Float) -> (rise: Float, overNoise: Float) {
+    private static func edge(clean: [Float], arm: [Float], endingAt end: Int, room: Float) -> (rise: Float, overRoom: Float, overNoise: Float) {
         let frame = 320
         func energy(_ samples: [Float], _ start: Int, _ noise: Bool) -> Float {
             (start..<(start + frame)).reduce(Float(0)) { sum, index in
@@ -201,12 +206,13 @@ final class StopTailBenchmarkTests: XCTestCase {
             } / Float(frame)
         }
         let starts = stride(from: end - frame, through: max(0, end - 15 * frame), by: -frame).map { $0 }
-        guard starts.count >= 3 else { return (.greatestFiniteMagnitude, .greatestFiniteMagnitude) }
+        guard starts.count >= 3 else { return (.greatestFiniteMagnitude, .greatestFiniteMagnitude, .greatestFiniteMagnitude) }
         let edgeStart = starts.prefix(2).max { energy(clean, $0, false) < energy(clean, $1, false) }!
         let speech = max(energy(clean, edgeStart, false), 1e-10)
         let pause = starts.dropFirst(2).map { energy(clean, $0, false) }.filter { $0 > 0 }.sorted()
         let level = max(pause.count >= 3 ? pause[pause.count / 2] : room, 1e-10)
-        return (10 * log10f(speech / level), 10 * log10f(speech / max(energy(arm, edgeStart, true), 1e-10)))
+        return (10 * log10f(speech / level), 10 * log10f(speech / max(room, 1e-10)),
+                10 * log10f(speech / max(energy(arm, edgeStart, true), 1e-10)))
     }
 
     /// The quietest tenth of the file's 20 ms frames that are not digital silence.
@@ -343,12 +349,13 @@ final class StopTailBenchmarkTests: XCTestCase {
                     var count = Count(releases: 1)
                     if verdict == .keep(.unwritten) { count.unwritten = 1 }
                     var row = ReleaseRow(fixture: name, arm: arm, kind: point.kind, release: point.release, verdict: verdict.code,
-                                         tailText: "", skipText: "", edgeRiseDecibels: 0, edgeOverNoiseDecibels: 0,
+                                         tailText: "", skipText: "", edgeRiseDecibels: 0, edgeOverRoomDecibels: 0, edgeOverNoiseDecibels: 0,
                                          cutWord: false, referenceWords: -1, skipErrors: 0, tailErrors: 0)
                     if verdict == .skip {
                         count.skips = 1
                         let edge = Self.edge(clean: clean, arm: samples, endingAt: seen, room: room)
-                        let cut = edge.rise >= Self.cutRiseDecibels && edge.overNoise >= Self.audibleOverNoiseDecibels
+                        let cut = max(edge.rise, edge.overRoom) >= Self.cutRiseDecibels
+                            && edge.overNoise >= Self.audibleOverNoiseDecibels
                         if cut { count.cutWords = 1 }
                         let tailText = try await recognize(samples[0..<min(samples.count, released + Int(tail * rate))])
                         let skipText = try await recognize(samples[0..<seen])
@@ -367,13 +374,13 @@ final class StopTailBenchmarkTests: XCTestCase {
                         }
                         row = ReleaseRow(fixture: name, arm: arm, kind: point.kind, release: point.release, verdict: verdict.code,
                                          tailText: tailText, skipText: skipText, edgeRiseDecibels: edge.rise,
-                                         edgeOverNoiseDecibels: edge.overNoise, cutWord: cut,
+                                         edgeOverRoomDecibels: edge.overRoom, edgeOverNoiseDecibels: edge.overNoise, cutWord: cut,
                                          referenceWords: reference?.count ?? -1, skipErrors: skipErrors, tailErrors: tailErrors)
                         // The rule's own keep starts 4 dB above the pause, so
                         // a skip with a larger rise, or one less accurate than
                         // its tail, is printed for the proof read.
                         if cut || edge.rise > StopTailRule.risingMarginDecibels || skipErrors > tailErrors {
-                            notable.append("stoptail-read \(name) \(arm) \(point.kind) \(String(format: "%.2f", point.release)) rise=\(String(format: "%.1f", edge.rise)) overNoise=\(String(format: "%.1f", edge.overNoise)) cut=\(cut) skipErrors=\(skipErrors) tailErrors=\(tailErrors) | \(skipText.suffix(60)) | \(tailText.suffix(60))")
+                            notable.append("stoptail-read \(name) \(arm) \(point.kind) \(String(format: "%.2f", point.release)) rise=\(String(format: "%.1f", edge.rise)) overRoom=\(String(format: "%.1f", edge.overRoom)) overNoise=\(String(format: "%.1f", edge.overNoise)) cut=\(cut) skipErrors=\(skipErrors) tailErrors=\(tailErrors) | \(skipText.suffix(60)) | \(tailText.suffix(60))")
                         }
                     }
                     try Self.write(row, to: handle)

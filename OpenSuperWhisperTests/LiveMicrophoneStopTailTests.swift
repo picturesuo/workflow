@@ -151,8 +151,8 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
 
     /// Records from now until `release` returns, stops, and judges the
     /// release against the finished recording. A take `meantInSpeech` must
-    /// keep the tail; one whose release did not land in speech fails as a
-    /// take to record again.
+    /// keep the tail; a kept one whose release did not land in speech fails
+    /// as a take to record again.
     private func take(path: String, expectedLastWord: String, meantInSpeech: Bool = false,
                       release: () async throws -> Void, after: () -> Void) async throws {
         let decider = Observing()
@@ -187,9 +187,12 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         XCTAssertLessThan(lag, StopTailRule.maximumUnwrittenSeconds,
                           "\(path): the capture's count of delivered audio did not run behind the file")
         if meantInSpeech {
-            if speaking {
-                XCTAssertNotEqual(judged.1, .skip, "\(path): a release while speaking kept the tail")
-            } else {
+            // A skip here is a failure whatever the recording shows: once
+            // skipped, the recording ends at the release, so the detector
+            // can no longer tell a cut word from a late release.
+            if judged.1 == .skip {
+                XCTFail("\(path): a release meant to land in speech skipped the tail; a word may be cut: \"\(text)\"")
+            } else if !speaking {
                 XCTFail("\(path): retake: the release meant to land in speech came \(Int((releaseInFile - lastEnd) * 1_000)) ms after it")
             }
         } else if speaking {

@@ -7,6 +7,8 @@ import SwiftUI
 /// button, so Tab reaches it and Command with its number chooses it.
 struct SettingsPaneBar: View {
     @Binding var selection: SettingsPane
+    /// A count shown on a pane, such as finished files waiting to learn.
+    var badges: [SettingsPane: Int] = [:]
     @Environment(\.colorScheme) private var colorScheme
 
     static let height: CGFloat = 30
@@ -26,6 +28,9 @@ struct SettingsPaneBar: View {
                             .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
                             .lineLimit(1)
                             .fixedSize()
+                        if let count = badges[pane], count > 0 {
+                            CountBadge(count: count)
+                        }
                     }
                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                     .padding(.horizontal, WFSpace.md)
@@ -45,6 +50,7 @@ struct SettingsPaneBar: View {
                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                 .help("\(pane.title) (⌘\(index + 1))")
                 .accessibilityLabel(pane.title)
+                .accessibilityValue(badges[pane].map { $0 > 0 ? "\($0) finished \($0 == 1 ? "file" : "files") to learn from" : "" } ?? "")
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }

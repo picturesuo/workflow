@@ -1,0 +1,480 @@
+import GRDB
+import XCTest
+@testable import OpenSuperWhisper
+
+// The Finished folder (plan part "Learn from a finished folder"): a watched
+// folder whose new or changed files are matched on this Mac against all of
+// History with a badge, one Learn for every pending file with the newest
+// file winning each dictation, Learn asking first or running on its own, and
+// words over-represented in a filter's matched dictations offered as Auto
+// words for approval.
+
+/// Dictations as WorkFlow emitted them, and finished copies of each.
+private enum Finished {
+    static let notebookID = UUID()
+    static let titrationID = UUID()
+    static let labFilterID = UUID()
+
+    static let notebookEmitted = "I tried a new note book for my classes, and it made planning the week much easier than before."
+    /// An older finished copy: a semicolon instead of the comma.
+    static let notebookOlder = "I tried a new note book for my classes; and it made planning the week much easier than before."
+    /// A newer finished copy of the same dictation: the spelling fixed instead.
+    static let notebookNewer = "I tried a new notebook for my classes, and it made planning the week much easier than before."
+
+    static let titrationEmitted = "Basically the titration took about twenty minutes, and the solution turned pink right at the end point."
+    static let titrationFinished = "The titration took about twenty minutes, and the solution turned pink right at the end point."
+
+    static let labFilter = CustomCleanupFilter(
+        id: labFilterID, name: "Lab report", baseMode: .writing,
+        instructions: "Write in the past tense, like a lab notebook."
+    )
+
+    static func candidate(_ id: UUID, _ emitted: String, provenance: CorrectionProvenance, at seconds: TimeInterval) -> CorrectionCandidate {
+        CorrectionCandidate(
+            id: id, timestamp: Date(timeIntervalSince1970: seconds), emitted: emitted,
+            cleanupInput: emitted, recognizer: emitted, provenance: provenance
+        )
+    }
+
+    static var history: [CorrectionCandidate] {
+        [
+            candidate(notebookID, notebookEmitted, provenance: .mode(.everyday), at: 1_000),
+            candidate(titrationID, titrationEmitted, provenance: .filter(labFilterID), at: 2_000),
+        ]
+    }
+}
+
+/// A scripted classifier that records each request and names a preference
+/// kind for each edit line it recognizes.
+private final class RecordingLearningChat: CleanupChatCompleting {
+    let providerID: CleanupProviderID = .ollama
+    private(set) var requests: [ProviderChatRequest] = []
+    var failure: Error?
+
+    func complete(_ request: ProviderChatRequest) async throws -> CleanupProviderResult {
+        requests.append(request)
+        if let failure { throw failure }
+        let message = request.messages.last?.content ?? ""
+        let line = try! NSRegularExpression(pattern: #"^(\d+) \[(\w+)\] ….*«(.*)» → «(.*)»"#, options: [.anchorsMatchLines])
+        var preferences: [String] = []
+        for match in line.matches(in: message, range: NSRange(message.startIndex..., in: message)) {
+            let value = { (i: Int) in String(message[Range(match.range(at: i), in: message)!]) }
+            let number = value(1)
+            if value(4).contains(";") {
+                preferences.append(#"{"kind": "semicolon_join", "edits": [\#(number)]}"#)
+            } else if value(3).lowercased() == "note book" {
+                preferences.append(#"{"kind": "spelling", "edits": [\#(number)], "from": "note book", "to": "notebook"}"#)
+            } else if value(3).lowercased().hasPrefix("basically") {
+                preferences.append(#"{"kind": "remove_filler", "edits": [\#(number)], "word": "basically"}"#)
+            }
+        }
+        return CleanupProviderResult(
+            text: #"{"preferences": [\#(preferences.joined(separator: ", "))]}"#,
+            inputTokens: 40, outputTokens: 20, modelID: "scripted"
+        )
+    }
+
+    var sentText: String { requests.map { $0.messages.map(\.content).joined(separator: "\n") }.joined(separator: "\n") }
+}
+
+private func makeFolder(_ name: String = #function) throws -> URL {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("FinishedFolderTests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
+
+private func write(_ text: String, to folder: URL, _ name: String, modified: Date? = nil) throws {
+    let url = folder.appendingPathComponent(name)
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try text.write(to: url, atomically: true, encoding: .utf8)
+    if let modified {
+        try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
+    }
+}
+
+final class FinishedFolderMatchTests: XCTestCase {
+    func testNewestFileWinsWhenTwoFilesFinishTheSameDictation() {
+        let older = FinishedFile(url: URL(fileURLWithPath: "/f/older.txt"), relativePath: "older.txt",
+                                 modified: Date(timeIntervalSince1970: 10_000), size: 1)
+        let newer = FinishedFile(url: URL(fileURLWithPath: "/f/newer.txt"), relativePath: "newer.txt",
+                                 modified: Date(timeIntervalSince1970: 20_000), size: 1)
+        let match = FinishedFolderMatch.match(
+            [FinishedDocument(file: older, text: Finished.notebookOlder), FinishedDocument(file: newer, text: Finished.notebookNewer)],
+            candidates: Finished.history
+        )
+        XCTAssertEqual(match.owners[Finished.notebookID], "newer.txt")
+        XCTAssertEqual(match.files["newer.txt"]?.dictations, 1)
+        XCTAssertEqual(match.files["older.txt"]?.dictations, 0)
+        XCTAssertEqual(match.files["older.txt"]?.supersededDictations, 1)
+
+        let plan = CorrectionLearningPlan.make(
+            alignment: match.alignment, candidates: Finished.history, filters: [Finished.labFilter],
+            fallbackMode: .everyday, knownEvidence: [:]
+        )
+        XCTAssertEqual(plan.batch.map(\.final), ["notebook"], "Only the newer copy's edit is learned")
+    }
+
+    func testEditsFromSeveralFilesKeepOneOrderAndTeachTheirOwnTargets() {
+        let a = FinishedFile(url: URL(fileURLWithPath: "/f/a.txt"), relativePath: "a.txt", modified: Date(timeIntervalSince1970: 30_000), size: 1)
+        let b = FinishedFile(url: URL(fileURLWithPath: "/f/b.txt"), relativePath: "b.txt", modified: Date(timeIntervalSince1970: 20_000), size: 1)
+        let match = FinishedFolderMatch.match(
+            [FinishedDocument(file: a, text: Finished.notebookNewer), FinishedDocument(file: b, text: Finished.titrationFinished)],
+            candidates: Finished.history
+        )
+        XCTAssertEqual(match.matchedDictations, 2)
+        let positions = match.alignment.edits.map(\.documentPosition)
+        XCTAssertEqual(positions, positions.sorted())
+        XCTAssertEqual(Set(positions).count, positions.count, "Shifted positions never collide across files")
+        let plan = CorrectionLearningPlan.make(
+            alignment: match.alignment, candidates: Finished.history, filters: [Finished.labFilter],
+            fallbackMode: .everyday, knownEvidence: [:]
+        )
+        XCTAssertEqual(plan.unreviewedEdits, 2)
+        XCTAssertEqual(Set(plan.dictations.compactMap(\.scope.target).map(\.storageKey)),
+                       [LearningTarget.mode(.everyday).storageKey, LearningTarget.filter(Finished.labFilter).storageKey])
+    }
+
+    func testScannerKeepsSupportedDocumentsAndSkipsHiddenLockAndDeepFiles() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try write("Finished essay.", to: folder, "essay.txt", modified: Date(timeIntervalSince1970: 3_000))
+        try write("Notes in Markdown.", to: folder, "Biology/notes.md", modified: Date(timeIntervalSince1970: 4_000))
+        try write("hidden", to: folder, ".draft.txt")
+        try write("lock", to: folder, "~$essay.docx")
+        try write("not a document", to: folder, "photo.png")
+        try write("too deep", to: folder, "a/b/c/d/deep.txt")
+        try write("", to: folder, "empty.txt")
+
+        let files = try FinishedFolderScanner.scan(folder)
+        XCTAssertEqual(files.map(\.relativePath), ["Biology/notes.md", "essay.txt"], "Newest first, hidden, lock, deep, empty and image files skipped")
+    }
+}
+
+@MainActor
+final class FinishedFolderSessionTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private var suiteName = ""
+    private var folder: URL!
+    private var chat: RecordingLearningChat!
+    private var sessions: [FinishedFolderSession] = []
+
+    override func setUp() async throws {
+        suiteName = "FinishedFolderSessionTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        CustomCleanupFilterStore.save([Finished.labFilter], to: defaults)
+        folder = try makeFolder()
+        chat = RecordingLearningChat()
+    }
+
+    override func tearDown() async throws {
+        for session in sessions { session.forgetFolder() }
+        sessions = []
+        try? FileManager.default.removeItem(at: folder)
+        defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    private func session(history: [CorrectionCandidate] = Finished.history, quietPeriod: TimeInterval = 30) -> FinishedFolderSession {
+        let chat = chat!
+        let value = FinishedFolderSession(
+            defaults: defaults,
+            candidateProvider: { history },
+            chatResolver: { chat },
+            budgetProvider: { nil },
+            quietPeriod: quietPeriod,
+            settleDelay: 0.05,
+            watcherLatency: 0.1
+        )
+        sessions.append(value)
+        return value
+    }
+
+    private func wait(_ what: String, timeout: TimeInterval = 10, until condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { return XCTFail("Timed out waiting for \(what)") }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
+    private func settled(_ session: FinishedFolderSession) -> Bool {
+        !session.isChecking && !session.isLearning && !session.pending.contains { $0.state == .reading }
+    }
+
+    func testNewFileIsMatchedOnThisMacWithABadgeAndNothingSent() async throws {
+        let session = session()
+        session.choose(folder)
+        try await wait("the empty folder's first check") { settled(session) }
+        XCTAssertEqual(session.badgeCount, 0)
+
+        // Saved while WorkFlow runs: only the file system event finds it.
+        try write(Finished.notebookNewer, to: folder, "Essay final.txt")
+        try write("A grocery list that was never dictated: apples, bread, and oat milk for the week.", to: folder, "list.txt")
+        try await wait("the new files to be matched") { session.pending.count == 2 && settled(session) }
+
+        let essay = try XCTUnwrap(session.pending.first { $0.file.name == "Essay final.txt" })
+        XCTAssertEqual(essay.state, .matched(FinishedFolderMatch.FileResult(dictations: 1, supersededDictations: 0, edits: 1)))
+        XCTAssertEqual(session.pending.first { $0.file.name == "list.txt" }?.state, .noMatch)
+        XCTAssertEqual(session.badgeCount, 1, "Only the file that matched a dictation is badged")
+        XCTAssertTrue(chat.requests.isEmpty, "Checking sends nothing")
+    }
+
+    func testOneLearnTeachesEveryTargetFromAllPendingFilesWithTheNewestCopyWinning() async throws {
+        try write(Finished.notebookOlder, to: folder, "draft.txt", modified: Date(timeIntervalSince1970: 1_700_000_000))
+        try write(Finished.notebookNewer, to: folder, "final.txt", modified: Date(timeIntervalSince1970: 1_700_100_000))
+        try write(Finished.titrationFinished, to: folder, "Lab/titration.txt", modified: Date(timeIntervalSince1970: 1_700_050_000))
+        let session = session()
+        session.choose(folder)
+        try await wait("the folder's files to be matched") { session.pending.count == 3 && settled(session) }
+        XCTAssertEqual(session.badgeCount, 2, "draft.txt's only dictation is taught by final.txt")
+        XCTAssertTrue(chat.requests.isEmpty)
+
+        session.learn()
+        try await wait("Learn") { settled(session) && !session.isLearning }
+
+        XCTAssertNil(session.errorMessage)
+        XCTAssertEqual(chat.requests.count, 2, "One Learn sends one request for each mode or filter with new edits")
+        XCTAssertTrue(chat.sentText.contains("«note book» → «notebook»"), chat.sentText)
+        XCTAssertNil(chat.sentText.range(of: #"«[^»]*» → «[^»]*;[^»]*»"#, options: .regularExpression),
+                     "The older copy's semicolon edit is never sent")
+        XCTAssertTrue(chat.sentText.contains("Lab report"), "The titration dictation teaches the filter it was made with")
+        XCTAssertEqual(LearnedPreferenceStore.preferences(for: .mode(.everyday), in: defaults).map(\.kind), [.spelling])
+        XCTAssertEqual(LearnedPreferenceStore.preferences(for: .filter(Finished.labFilter), in: defaults).map(\.kind), [.removeFiller])
+        XCTAssertTrue(session.pending.isEmpty, "Every pending file is handled by the one Learn")
+        XCTAssertEqual(session.badgeCount, 0)
+        XCTAssertEqual(session.summary, "Found 2 dictations in 3 files and sent 2 requests (Everyday, Lab report); learned 2 new preferences.")
+    }
+
+    func testAFailedLearnKeepsEveryFilePendingAndLearnsNothing() async throws {
+        try write(Finished.notebookNewer, to: folder, "final.txt")
+        let session = session()
+        session.choose(folder)
+        try await wait("the file to be matched") { session.badgeCount == 1 && settled(session) }
+        chat.failure = URLError(.timedOut)
+
+        session.learn()
+        try await wait("Learn to fail") { settled(session) && session.errorMessage != nil }
+
+        XCTAssertEqual(session.errorMessage, "The provider did not answer in time. The files stay listed, so Learn can try them again.")
+        XCTAssertEqual(session.pending.map(\.file.name), ["final.txt"])
+        XCTAssertEqual(session.badgeCount, 1)
+        XCTAssertTrue(LearnedPreferenceStore.load(from: defaults).isEmpty)
+        XCTAssertTrue(LearnedPreferenceStore.knownEvidence(for: .mode(.everyday), in: defaults).isEmpty,
+                      "An edit the provider never classified is not marked reviewed")
+    }
+
+    func testAskWaitsForTheClickAndLearnOnItsOwnRunsOnceTheFolderIsQuiet() async throws {
+        let session = session(quietPeriod: 0.3)
+        session.choose(folder)
+        try await wait("the empty folder's first check") { settled(session) }
+
+        try write(Finished.notebookNewer, to: folder, "final.txt")
+        try await wait("the file to be matched") { session.badgeCount == 1 && settled(session) }
+        try await Task.sleep(nanoseconds: 800_000_000)
+        XCTAssertTrue(chat.requests.isEmpty, "Show a badge, learn when I click Learn: nothing is sent without the click")
+
+        defaults.set(true, forKey: FinishedFolderSettings.learnAutomaticallyKey)
+        try write(Finished.titrationFinished, to: folder, "titration.txt")
+        try await wait("Learn on its own") { session.pending.isEmpty && settled(session) }
+        XCTAssertEqual(chat.requests.count, 2, "Both pending files were learned without a click")
+        XCTAssertEqual(session.badgeCount, 0)
+    }
+
+    func testLearnOnItsOwnNeverSendsWhileLearningIsOff() async throws {
+        defaults.set(true, forKey: FinishedFolderSettings.learnAutomaticallyKey)
+        LearnedPreferenceStore.setLearningEnabled(false, in: defaults)
+        try write(Finished.notebookNewer, to: folder, "final.txt")
+        let session = session(quietPeriod: 0.1)
+        session.choose(folder)
+        try await Task.sleep(nanoseconds: 800_000_000)
+        XCTAssertTrue(session.pending.isEmpty, "With learning off the folder is not read")
+        XCTAssertEqual(session.badgeCount, 0)
+        XCTAssertTrue(chat.requests.isEmpty)
+    }
+
+    func testRelaunchRestoresTheFolderAndOnlyChangedWordsComeBack() async throws {
+        try write(Finished.notebookNewer, to: folder, "final.txt")
+        let first = session()
+        first.choose(folder)
+        try await wait("the file to be matched") { first.badgeCount == 1 && settled(first) }
+        first.learn()
+        try await wait("Learn") { first.pending.isEmpty && settled(first) }
+        XCTAssertEqual(chat.requests.count, 1)
+        first.stopWatching()
+
+        // A new session reads only saved preferences, as at relaunch.
+        let second = session()
+        second.start()
+        XCTAssertEqual(second.folderURL?.resolvingSymlinksInPath().path, folder.resolvingSymlinksInPath().path)
+        try await wait("the relaunch check") { settled(second) }
+        XCTAssertTrue(second.pending.isEmpty, "A learned file is not offered again")
+
+        // Saved again without changing a word.
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)],
+                                              ofItemAtPath: folder.appendingPathComponent("final.txt").path)
+        second.folderDidChange()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await wait("the touched file's check") { settled(second) }
+        XCTAssertTrue(second.pending.isEmpty, "A file saved with the same words is not pending")
+
+        try write(Finished.notebookNewer.replacingOccurrences(of: "classes, and", with: "classes; and"), to: folder, "final.txt")
+        try await wait("the changed file to be matched") { second.badgeCount == 1 && settled(second) }
+        second.learn()
+        try await wait("the second Learn") { second.pending.isEmpty && settled(second) }
+        XCTAssertEqual(chat.requests.count, 2)
+        let last = chat.requests[1].messages.map(\.content).joined()
+        XCTAssertTrue(last.contains("«,» → «;»"), last)
+        XCTAssertFalse(last.contains("«note book» → «notebook»"), "The already learned edit is not sent again")
+    }
+
+    func testAMissingFolderSaysSo() async throws {
+        let session = session()
+        session.choose(folder)
+        try await wait("the first check") { settled(session) }
+        try FileManager.default.removeItem(at: folder)
+        session.folderDidChange()
+        try await wait("the missing folder message") { session.folderProblem != nil }
+        XCTAssertEqual(session.folderProblem, "The Finished folder \(folder.lastPathComponent) is missing. Choose it again.")
+    }
+
+    func testMatchingCoversAllHistoryNotOnlyTheNewestFiveThousand() async throws {
+        let store = try RecordingStore(
+            database: DatabaseQueue(),
+            recordingsDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("FinishedFolderTests"),
+            cancelQueuedRecording: { _ in },
+            stopPlayback: { _ in }
+        )
+        let oldestID = UUID()
+        try await store.addRecordingSync(Recording(
+            id: oldestID, timestamp: Date(timeIntervalSince1970: 1_000), fileName: "\(oldestID).wav",
+            transcription: Finished.notebookEmitted, duration: 1, status: .completed, progress: 1, mode: .dictation
+        ))
+        let topics = ["budget", "garden", "recital", "invoice", "itinerary", "carpool", "lecture", "sprint"]
+        for index in 0..<6_000 {
+            let id = UUID()
+            let topic = topics[index % topics.count]
+            try await store.addRecordingSync(Recording(
+                id: id, timestamp: Date(timeIntervalSince1970: 2_000 + Double(index)), fileName: "\(id).wav",
+                transcription: "Reminder number \(index) about the \(topic): send the notes before the meeting on the next weekday.",
+                duration: 1, status: .completed, progress: 1, mode: .dictation
+            ))
+        }
+        try write(Finished.notebookNewer, to: folder, "final.txt")
+        let session = FinishedFolderSession(
+            defaults: defaults, candidateProvider: { try await store.learningCandidates(limit: .max) },
+            chatResolver: { [chat] in chat! }, budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.1
+        )
+        sessions.append(session)
+        let started = Date()
+        session.choose(folder)
+        try await wait("matching against 6,001 dictations", timeout: 60) { session.badgeCount == 1 && settled(session) }
+        let elapsed = Date().timeIntervalSince(started)
+        print("FinishedFolder all-history match: 6001 dictations, 1 file, \(String(format: "%.2f", elapsed)) s")
+        XCTAssertEqual(session.pending.first?.state, .matched(FinishedFolderMatch.FileResult(dictations: 1, supersededDictations: 0, edits: 1)),
+                       "The oldest dictation, past the newest 5,000, still matches")
+    }
+}
+
+final class AutoWordSuggesterTests: XCTestCase {
+    private let lab = Finished.labFilter
+    private let memo = CustomCleanupFilter(name: "Team memo", baseMode: .everyday, instructions: "Short and friendly.", triggers: ["standup"])
+
+    /// Lab dictations share "titration" and "burette"; everyday History
+    /// mentions neither. Every dictation uses "really" and "today".
+    private func history() -> (history: [CorrectionCandidate], labIDs: [UUID]) {
+        let lab = [
+            "We started the titration today and the burette was really hard to read at first.",
+            "The second titration went faster today because Professor Okafor showed us the burette trick.",
+            "Our titration today ended at twelve point four milliliters, really close to the expected value.",
+            "Cleaning the burette today took longer than the titration itself, really.",
+            "Today I wrote up the titration results for Okafor and really checked every number.",
+        ]
+        let everyday = (0..<40).map { index in
+            [
+                "Today I really need to pick up the groceries and call the dentist about Thursday.",
+                "The carpool is really late today, so tell the kids to wait inside.",
+                "Today the standup ran long because the release really slipped again.",
+                "Remind me today to really water the plants and pay the electric bill.",
+            ][index % 4]
+        }
+        var candidates: [CorrectionCandidate] = []
+        var labIDs: [UUID] = []
+        for (index, text) in lab.enumerated() {
+            let id = UUID()
+            labIDs.append(id)
+            candidates.append(Finished.candidate(id, text, provenance: .filter(self.lab.id), at: Double(index)))
+        }
+        for (index, text) in everyday.enumerated() {
+            candidates.append(Finished.candidate(UUID(), text, provenance: .mode(.everyday), at: 100 + Double(index)))
+        }
+        return (candidates, labIDs)
+    }
+
+    func testWordsTheFilterUsesFarMoreThanTheRestOfHistoryAreOffered() {
+        let (history, labIDs) = history()
+        let suggestions = AutoWordSuggester.suggestions(
+            filters: [lab, memo], matched: [lab.id: labIDs], history: history, dismissed: [:]
+        )
+        XCTAssertEqual(suggestions.map(\.word), ["titration", "burette"])
+        XCTAssertEqual(suggestions.first?.inFilter, 5)
+        XCTAssertEqual(suggestions.first?.filterDictations, 5)
+        XCTAssertEqual(suggestions.first?.elsewhereShare, 0)
+        // "today" and "really" are everywhere; "okafor" is a name; numbers are values.
+        XCTAssertFalse(suggestions.contains { ["today", "really", "okafor", "twelve"].contains($0.word) })
+    }
+
+    func testDismissedTakenAndFullFiltersGetNoOffer() {
+        let (history, labIDs) = history()
+        XCTAssertEqual(AutoWordSuggester.suggestions(
+            filters: [lab, memo], matched: [lab.id: labIDs], history: history, dismissed: [lab.id: ["titration"]]
+        ).map(\.word), ["burette"])
+
+        var takenElsewhere = memo
+        takenElsewhere.triggers = ["burette"]
+        XCTAssertEqual(AutoWordSuggester.suggestions(
+            filters: [lab, takenElsewhere], matched: [lab.id: labIDs], history: history, dismissed: [:]
+        ).map(\.word), ["titration"], "A phrase another filter uses is never offered")
+
+        var full = lab
+        full.triggers = ["one a", "two b", "three c", "four d", "five e", "six f", "seven g", "eight h"]
+        XCTAssertTrue(AutoWordSuggester.suggestions(
+            filters: [full], matched: [lab.id: labIDs], history: history, dismissed: [:]
+        ).isEmpty, "A filter with all eight phrases gets no offer")
+
+        XCTAssertTrue(AutoWordSuggester.suggestions(
+            filters: [lab], matched: [lab.id: Array(labIDs.prefix(2))], history: history, dismissed: [:]
+        ).isEmpty, "Two matched dictations are too few to say anything")
+    }
+
+    @MainActor
+    func testAddPutsTheWordInTheFiltersAutoPhrasesAndDismissNeverOffersItAgain() async throws {
+        let suite = "AutoWordSuggesterTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        CustomCleanupFilterStore.save([lab, memo], to: defaults)
+        let (history, labIDs) = history()
+        FinishedFolderSettings.recordMatched([lab.id: labIDs], in: defaults)
+        let session = FinishedFolderSession(defaults: defaults, candidateProvider: { history }, chatResolver: { throw URLError(.cancelled) })
+
+        session.refreshSuggestions()
+        for _ in 0..<200 where session.suggestions.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(session.suggestions.map(\.word), ["titration", "burette"])
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).first { $0.id == lab.id }?.triggers, [],
+                       "Nothing is added without a press")
+
+        session.add(try XCTUnwrap(session.suggestions.first { $0.word == "titration" }))
+        session.dismiss(try XCTUnwrap(session.suggestions.first { $0.word == "burette" }))
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).first { $0.id == lab.id }?.triggers, ["titration"])
+        XCTAssertTrue(session.suggestions.isEmpty)
+
+        session.refreshSuggestions()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(session.suggestions.isEmpty, "The added word is taken and the dismissed one is never offered again")
+
+        defaults.set(false, forKey: FinishedFolderSettings.suggestAutoWordsKey)
+        FinishedFolderSettings.recordMatched([lab.id: labIDs], in: defaults)
+        session.refreshSuggestions()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(session.suggestions.isEmpty, "Suggest Auto words off shows none")
+    }
+}

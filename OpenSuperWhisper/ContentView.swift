@@ -592,6 +592,7 @@ struct ContentView: View {
     @StateObject private var meetingController = MeetingSessionController.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var isSettingsPresented = false
+    @ObservedObject private var finishedFolder = FinishedFolderSession.shared
     @State private var settingsPane = SettingsPane.dictation
     @State private var showDeleteConfirmation = false
     @State private var showMeetingNamePrompt = false
@@ -662,7 +663,11 @@ struct ContentView: View {
                                 }
                             },
                             onDeleteAll: { showDeleteConfirmation = true },
-                            onSettings: { SettingsRequest.open() }
+                            onSettings: {
+                                // Files waiting to learn open where Learn is.
+                                SettingsRequest.open(pane: finishedFolder.badgeCount > 0 ? .personalize : nil)
+                            },
+                            settingsBadge: finishedFolder.badgeCount
                         )
                         .confirmationDialog(
                             "Delete All Recordings",
@@ -967,6 +972,8 @@ struct MainToolbar: View {
     let onMeeting: () -> Void
     let onDeleteAll: () -> Void
     let onSettings: () -> Void
+    /// Finished files that matched dictations and wait to learn.
+    var settingsBadge = 0
     @Environment(\.colorScheme) private var colorScheme
 
     struct MenuItem: Equatable {
@@ -1038,10 +1045,18 @@ struct MainToolbar: View {
 
                 ToolbarIconButton(
                     systemImage: "gearshape",
-                    help: "Settings",
-                    accessibilityLabel: "Settings",
+                    help: settingsBadge > 0 ? "Settings: \(settingsBadge) finished \(settingsBadge == 1 ? "file" : "files") to learn from" : "Settings",
+                    accessibilityLabel: settingsBadge > 0 ? "Settings, \(settingsBadge) finished \(settingsBadge == 1 ? "file" : "files") to learn from" : "Settings",
                     action: onSettings
                 )
+                .overlay(alignment: .topTrailing) {
+                    if settingsBadge > 0 {
+                        CountBadge(count: settingsBadge)
+                            .offset(x: 5, y: -3)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
             }
         }
         .padding(.leading, WFChrome.trafficLightInset)

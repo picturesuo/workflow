@@ -83,6 +83,7 @@ struct SettingsView: View {
     @StateObject private var learningSession = CorrectionLearningSession(
         mode: CustomCleanupFilterStore.currentSnapshot().mode
     )
+    @ObservedObject private var finishedFolder = FinishedFolderSession.shared
     @State private var previousModelURL: URL?
     private let fixedSize: CGSize?
 
@@ -106,7 +107,7 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsPaneBar(selection: $selection)
+            SettingsPaneBar(selection: $selection, badges: [.personalize: finishedFolder.badgeCount])
                 .padding(.top, WFSpace.lg)
                 .padding(.bottom, WFSpace.md)
                 .frame(maxWidth: .infinity)

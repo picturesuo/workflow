@@ -1149,6 +1149,8 @@ struct PersonalizationSettingsView: View {
     }
 
     let learningSession: CorrectionLearningSession?
+    /// Nil uses the one session that watches the folder while WorkFlow runs.
+    let finishedFolder: FinishedFolderSession?
 
     @State private var vocabulary = VocabularyStore.load()
     @State private var rules = TargetAppRuleStore.load()
@@ -1156,8 +1158,9 @@ struct PersonalizationSettingsView: View {
     @State private var selectedBundleID = ""
     @State private var archiveStatus = ""
 
-    init(learningSession: CorrectionLearningSession? = nil) {
+    init(learningSession: CorrectionLearningSession? = nil, finishedFolder: FinishedFolderSession? = nil) {
         self.learningSession = learningSession
+        self.finishedFolder = finishedFolder
     }
 
     var body: some View {
@@ -1166,6 +1169,9 @@ struct PersonalizationSettingsView: View {
                 title: "Personalize",
                 subtitle: "Teach WorkFlow how you write and the words you use."
             )
+            FinishedFolderCard(session: finishedFolder ?? .shared)
+                .padding(16)
+                .settingsSurface()
             CorrectionLearningCard(session: learningSession)
                 .padding(16)
                 .settingsSurface()

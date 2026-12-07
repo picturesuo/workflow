@@ -1210,6 +1210,162 @@ final class UIScreenshotCatalogTests: XCTestCase {
         resetSuite()
     }
 
+    // MARK: - Finished folder
+
+    func testFinishedFolder() throws {
+        let defaults = suite!
+        let labFilter = CustomCleanupFilter(name: "Lab report", baseMode: .writing, instructions: "Past tense, like a lab notebook.")
+        let notebook = UUID(), budget = UUID()
+        let notebookText = "I tried a new note book for my classes, and it made planning the week much easier than before."
+        let budgetText = "Basically the field trip budget covers the bus and lunch, and parents only pay for the museum tickets."
+        var history: [CorrectionCandidate] = [
+            CorrectionCandidate(id: notebook, timestamp: Date(timeIntervalSince1970: 1_000), emitted: notebookText,
+                                cleanupInput: notebookText, recognizer: notebookText, provenance: .mode(.everyday)),
+            CorrectionCandidate(id: budget, timestamp: Date(timeIntervalSince1970: 1_100), emitted: budgetText,
+                                cleanupInput: budgetText, recognizer: budgetText, provenance: .mode(.writing)),
+        ]
+        var labIDs: [UUID] = []
+        for (index, text) in [
+            "We started the titration and the burette was hard to read at first.",
+            "The second titration went faster because we rinsed the burette twice.",
+            "Our titration ended right where the expected value said it would.",
+            "Cleaning the burette took longer than the titration itself.",
+        ].enumerated() {
+            let id = UUID()
+            labIDs.append(id)
+            history.append(CorrectionCandidate(id: id, timestamp: Date(timeIntervalSince1970: 2_000 + Double(index)), emitted: text,
+                                               cleanupInput: text, recognizer: text, provenance: .filter(labFilter.id)))
+        }
+        for index in 0..<30 {
+            let text = ["Pick up the groceries and call the dentist about Thursday.", "The carpool is late, so tell the kids to wait inside."][index % 2]
+            history.append(CorrectionCandidate(id: UUID(), timestamp: Date(timeIntervalSince1970: 3_000 + Double(index)), emitted: text,
+                                               cleanupInput: text, recognizer: text, provenance: .mode(.everyday)))
+        }
+        let candidates = history
+        let method = "FinishedFolderCard(session:) on a real temporary folder, scripted History and provider"
+
+        func folder(_ files: [(String, String, TimeInterval)]) throws -> URL {
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("UIScreenshotCatalog-finished-\(UUID().uuidString)", isDirectory: true)
+                .appendingPathComponent("Finished", isDirectory: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            fixtureFiles.append(url.deletingLastPathComponent())
+            for (name, text, age) in files {
+                let file = url.appendingPathComponent(name)
+                try text.write(to: file, atomically: true, encoding: .utf8)
+                try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-age)], ofItemAtPath: file.path)
+            }
+            return url
+        }
+        let finishedFiles: [(String, String, TimeInterval)] = [
+            ("Essay final.txt", notebookText.replacingOccurrences(of: "note book", with: "notebook") + "\n\n"
+                + budgetText.replacingOccurrences(of: "bus and lunch", with: "bus and the lunch"), 600),
+            ("Essay draft.txt", notebookText.replacingOccurrences(of: "classes, and", with: "classes; and"), 7_200),
+            ("Grocery list.txt", "Apples, bread, oat milk and coffee filters for the week ahead.", 3_600),
+        ]
+        func session(chat: CatalogChat = CatalogChat(respond: Catalog.learningReply)) -> FinishedFolderSession {
+            FinishedFolderSession(defaults: defaults, candidateProvider: { candidates }, chatResolver: { chat },
+                                  budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
+        }
+        func card(_ session: FinishedFolderSession) -> AnyView {
+            AnyView(FinishedFolderCard(session: session).padding(16).settingsSurface().padding(20))
+        }
+
+        for scheme in schemes {
+            let background = ThemePalette.windowBackground(scheme)
+            func capture(_ state: String, _ host: CatalogHost, how: String? = nil, note: String = "") throws {
+                try recordNatural(host, screen: "finished-folder", state: state, scheme: scheme, family: CatalogFamily.other,
+                                  view: "FinishedFolderCard", method: how ?? method, note: note)
+            }
+
+            resetSuite()
+            try withHost(card(session()), width: 660, scheme: scheme, background: background) { host in
+                try capture("no-folder", host)
+            }
+
+            resetSuite()
+            CustomCleanupFilterStore.save([labFilter], to: defaults)
+            let pending = session()
+            let pendingFolder = try folder(finishedFiles)
+            try withHost(card(pending), width: 660, scheme: scheme, background: background) { host in
+                pending.choose(pendingFolder)
+                host.settle(0.4, timeout: 8) { !pending.isChecking && pending.pending.count == 3 }
+                try capture("files-waiting", host, note: "Badge \(pending.badgeCount); a newer file teaches the draft's dictation")
+                pending.forgetFolder()
+            }
+
+            resetSuite()
+            CustomCleanupFilterStore.save([labFilter], to: defaults)
+            let gate = CatalogGate()
+            let learning = session(chat: CatalogChat(gate: gate, respond: Catalog.learningReply))
+            let learningFolder = try folder(finishedFiles)
+            try withHost(card(learning), width: 660, scheme: scheme, background: background) { host in
+                learning.choose(learningFolder)
+                host.settle(0.4, timeout: 8) { !learning.isChecking && learning.pending.count == 3 }
+                learning.learn()
+                host.settle(0.3)
+                try capture("learning", host, how: method + "; learn() held at the provider")
+                gate.open()
+                host.settle(0.4, timeout: 8) { !learning.isLearning }
+                try capture("learned", host, how: method + "; learn() finished",
+                            note: learning.summary ?? learning.errorMessage ?? "none")
+                learning.forgetFolder()
+            }
+
+            resetSuite()
+            CustomCleanupFilterStore.save([labFilter], to: defaults)
+            FinishedFolderSettings.recordMatched([labFilter.id: labIDs], in: defaults)
+            let suggesting = session()
+            let emptyFolder = try folder([])
+            try withHost(card(suggesting), width: 660, scheme: scheme, background: background) { host in
+                suggesting.choose(emptyFolder)
+                host.settle(0.4, timeout: 8) { !suggesting.isChecking && !suggesting.suggestions.isEmpty }
+                try capture("suggested-auto-words", host, how: method + "; matched Lab report dictations seeded in defaults")
+                suggesting.forgetFolder()
+            }
+
+            resetSuite()
+            let failing = session(chat: CatalogChat(failure: URLError(.timedOut)))
+            let failingFolder = try folder(Array(finishedFiles.prefix(1)))
+            try withHost(card(failing), width: 660, scheme: scheme, background: background) { host in
+                failing.choose(failingFolder)
+                host.settle(0.4, timeout: 8) { !failing.isChecking && failing.badgeCount == 1 }
+                failing.learn()
+                host.settle(0.4, timeout: 8) { !failing.isLearning }
+                try capture("learn-failed", host, how: method + "; the provider timed out")
+                failing.forgetFolder()
+            }
+
+            resetSuite()
+            let missing = session()
+            let missingFolder = try folder([])
+            try withHost(card(missing), width: 660, scheme: scheme, background: background) { host in
+                missing.choose(missingFolder)
+                host.settle(0.3, timeout: 4) { !missing.isChecking }
+                try FileManager.default.removeItem(at: missingFolder)
+                missing.folderDidChange()
+                host.settle(0.4, timeout: 4) { missing.folderProblem != nil }
+                try capture("folder-missing", host, how: method + "; the folder was deleted")
+                missing.forgetFolder()
+            }
+
+            resetSuite()
+            try withHost(SettingsPaneBar(selection: .constant(.dictation), badges: [.personalize: 2]).padding(20),
+                         width: 560, scheme: scheme, background: background) { host in
+                try recordNatural(host, screen: "finished-folder", state: "settings-tab-badge", scheme: scheme, family: CatalogFamily.other,
+                                  view: "SettingsPaneBar", method: "SettingsPaneBar(selection:badges:) with 2 files waiting")
+            }
+            try withHost(MainToolbar(search: HistorySearch(onQuery: { _ in }), meetingLabel: "Start meeting", isMeetingRecording: false,
+                                     isMeetingAvailable: true, canDeleteAll: true, onMeeting: {}, onDeleteAll: {}, onSettings: {},
+                                     settingsBadge: 2),
+                         width: 560, scheme: scheme, background: background) { host in
+                try recordNatural(host, screen: "finished-folder", state: "toolbar-settings-badge", scheme: scheme, family: CatalogFamily.other,
+                                  view: "MainToolbar", method: "MainToolbar(settingsBadge: 2)")
+            }
+        }
+        resetSuite()
+    }
+
     // MARK: - Speaking summary
 
     func testSpeakingSummary() throws {

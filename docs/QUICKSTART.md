@@ -121,6 +121,12 @@ Edits that change a value or a negation are left out, and so is a word swapped f
 
 It can only match dictations that are still in History, and History saved before WorkFlow kept the original transcript is compared by its final text only. Learn uses your cleanup provider and sends only the short matched edits with a few words around each, never the whole document.
 
+### A Finished folder
+
+Instead of pasting each document, choose one **Finished folder** in the same pane and save finished work there. WorkFlow notices new or changed files while it runs and checks them on your Mac against all of History, not only the newest 5,000, then shows a badge on **Personalize** and on the settings button. Checking sends nothing. One **Learn** teaches from every waiting file; when two files hold the same dictation, the newer file's edits are the ones learned. Choose **Learn on its own** under **When a finished file appears** to skip the click: Learn then runs once the folder has been quiet for 30 seconds. A file saved again with the same words is not offered again. Only a short stamp of each learned file is kept, never its text.
+
+With **Suggest Auto words from finished work** on, words that a saved filter's matched dictations use far more than the rest of History are listed under **Suggested Auto words**. **Add** puts one in that filter's Auto phrases; **Dismiss** hides it for good. Nothing is added without a press.
+
 This is preference learning, not model training: no model is retrained. Preferences apply automatically to their mode or filter, and each one can be switched off or deleted; Regenerate never brings back one you removed.
 
 ## Questions stay questions

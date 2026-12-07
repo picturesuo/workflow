@@ -299,22 +299,9 @@ final class CorrectionLearningSession: ObservableObject {
             guard let target = plan.target, !plan.batch.isEmpty else { return .finished(report(.nothingNew), [], [], missing) }
             guard sending else { return .finished(report(.ready), [], [], missing) }
 
-            let provider = try chatResolver()
-            if provider.providerID == .bedrock, let budget = await budgetProvider(), budget.isExhausted {
-                throw CorrectionLearningError.budgetReached
-            }
-            try Task.checkCancellation()
-            let result = try await provider.complete(CorrectionLearningPrompt.request(target: target, edits: plan.batch))
-            FilterAssistantUsageStore.record(
-                providerID: provider.providerID,
-                modelID: result.modelID,
-                inputTokens: result.inputTokens,
-                outputTokens: result.outputTokens,
-                in: defaults
+            let validated = try await CorrectionLearningRequest.send(
+                plan.batch, for: target, chatResolver: chatResolver, budgetProvider: budgetProvider, defaults: defaults
             )
-            try Task.checkCancellation()
-            let proposals = try CorrectionLearningPrompt.parse(result.text)
-            let validated = CorrectionPreferenceValidator.validate(proposals, edits: plan.batch, target: target)
             var finished = report(validated.accepted.isEmpty ? .nothingQualified : .learned)
             finished.proposals = validated.outcomes
             finished.rejectedProposals = validated.rejected
@@ -329,5 +316,36 @@ final class CorrectionLearningSession: ObservableObject {
             let description = (error as? LocalizedError)?.errorDescription ?? "The request failed."
             return .failure(String(description.prefix(300)) + (error is CorrectionLearningError ? "" : " Nothing was learned."))
         }
+    }
+}
+
+/// One classification request for one mode or filter: the budget check, the
+/// request, usage recording, and validation. The pasted-document Learn and
+/// the Finished folder's Learn send exactly the same request.
+enum CorrectionLearningRequest {
+    @MainActor
+    static func send(
+        _ batch: [CorrectionEdit],
+        for target: LearningTarget,
+        chatResolver: () throws -> any CleanupChatCompleting,
+        budgetProvider: () async -> BedrockBudgetStatus?,
+        defaults: UserDefaults
+    ) async throws -> CorrectionPreferenceValidator.Result {
+        let provider = try chatResolver()
+        if provider.providerID == .bedrock, let budget = await budgetProvider(), budget.isExhausted {
+            throw CorrectionLearningError.budgetReached
+        }
+        try Task.checkCancellation()
+        let result = try await provider.complete(CorrectionLearningPrompt.request(target: target, edits: batch))
+        FilterAssistantUsageStore.record(
+            providerID: provider.providerID,
+            modelID: result.modelID,
+            inputTokens: result.inputTokens,
+            outputTokens: result.outputTokens,
+            in: defaults
+        )
+        try Task.checkCancellation()
+        let proposals = try CorrectionLearningPrompt.parse(result.text)
+        return CorrectionPreferenceValidator.validate(proposals, edits: batch, target: target)
     }
 }

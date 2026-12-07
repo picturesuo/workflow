@@ -29,7 +29,7 @@ The math, one real month, and plan terms are in the [quickstart](docs/QUICKSTART
 
 - **Time saved while you talk.** The main window shows this month's minutes saved and how many times faster than typing, counted from your estimated active speech, so pauses, thinking, and waiting for text aren't counted. The typing speed it compares with is in Settings.
 - **Custom filters and Auto.** Tell cleanup how a class, job, or app wants text written, in your own words or drafted with AI. Auto picks a filter from trigger phrases, and sends dictations that clearly sound like math or science to a math filter, on your Mac, with no extra request.
-- **Learn from finished writing.** Drop in a document you finished from your dictations and WorkFlow keeps small style preferences it can check against your edits, each one reversible.
+- **Learn from finished writing.** Drop in a document you finished from your dictations, or choose a Finished folder that WorkFlow watches, and it keeps small style preferences it can check against your edits, each one reversible. Words a filter's finished work keeps using are offered as Auto words for you to approve.
 - **Your own key, built in.** Native Amazon Bedrock, OpenAI, and Anthropic support, plus Azure OpenAI, local Ollama, or any OpenAI-compatible API.
 
 Cleanup rewrites what you said and never answers it, and a failed or unsafe rewrite gives you your original transcript. How each feature works is in the [quickstart](docs/QUICKSTART.md).
@@ -47,7 +47,7 @@ Bug reports and focused bug fixes are welcome; see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## Privacy
 
-Audio never leaves your Mac. With cleanup on, only transcript text goes to the one provider you pick. **Send** in Create with AI shares your request and any pasted example. **Learn** shares only the short matched edits with a few words around each, and **Check matches** shares nothing; the document itself is read on your Mac and not stored. New dictations keep their original transcript on your Mac until you delete them. Keys live in macOS Keychain, and credentials and transcripts are never logged.
+Audio never leaves your Mac. With cleanup on, only transcript text goes to the one provider you pick. **Send** in Create with AI shares your request and any pasted example. **Learn** shares only the short matched edits with a few words around each, and **Check matches** shares nothing, nor does checking a Finished folder; documents are read on your Mac and not stored. New dictations keep their original transcript on your Mac until you delete them. Keys live in macOS Keychain, and credentials and transcripts are never logged.
 
 ## Install
 

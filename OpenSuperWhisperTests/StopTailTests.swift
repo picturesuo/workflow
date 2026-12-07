@@ -305,6 +305,23 @@ final class SileroStopTailTests: XCTestCase {
         XCTAssertEqual(detector, .keep(.speech))
     }
 
+    /// The pause, ending in the first 60 ms of "ask" spoken 10 dB softer,
+    /// with noise 30 dB below the speech: a word begun just before the
+    /// release, as one on the public benchmark was cut there. Its end is
+    /// under the quiet margin, so the loudness check keeps the tail only
+    /// because the end rises above the pause, whatever the detector says.
+    func testAWordRisingOutOfAPauseKeepsTheTailWithoutTheDetector() async throws {
+        let samples = try await jfk()
+        var released = Array(samples[0..<at(3.1)])
+        let gain = powf(10, -10 / Float(20))
+        let onset = samples[at(3.25)..<(at(3.25) + 960)].map { $0 * gain }
+        released.replaceSubrange((released.count - onset.count)..<released.count, with: onset)
+        let noisy = StopTailNoise.mix(released, speechToNoiseDecibels: 30)
+        let audio = StopTailAudio(samples: window(noisy[...]), totalSeconds: Double(noisy.count) / 16_000,
+                                  releaseSeconds: Double(noisy.count) / 16_000)
+        XCTAssertEqual(StopTailRule.keepBeforeDetection(for: audio), .keep(.speech))
+    }
+
     /// With steady noise 10 dB below the speech, "ask" begun 150 ms before
     /// the release is about 12 dB above the noise, and Silero's probabilities
     /// for it fell on either side of its limit on two Macs. The whole

@@ -8,7 +8,8 @@ import Foundation
 /// came up, the audio on disk reaches the release, and two checks both pass
 /// on its last 0.3 s: the Silero speech detector gives every window there a
 /// speech probability below the level at which it ends speech, and that
-/// stretch is no louder than the recording's quietest moments. Each check
+/// stretch is no louder than the recording's quietest moments and does not
+/// rise at its very end, where a word just begun is still soft. Each check
 /// alone can keep the tail. The loudness check counts only in a quiet room,
 /// so a noisy one always keeps it; anything uncertain keeps it, so the
 /// result is never worse than always keeping it.
@@ -82,6 +83,17 @@ enum StopTailRule {
     /// Silero could hear it, and its probabilities near the limit differ
     /// from one Mac to another.
     static let minimumSpeechRangeDecibels: Float = 24
+    /// The last `risingFrames` may each be at most this much louder than
+    /// the median of the silent stretch before them. A word's first 60 ms
+    /// can still sit under the quiet margin: on the public benchmark, a word
+    /// begun 70 ms before the release in noise 30 dB below the speech rose
+    /// 8 to 10 dB above the rest of the pause yet stayed under the quiet
+    /// margin, and Silero missed it too. A recorded room's own tone also varies from
+    /// frame to frame, so this costs some skips: about 7% of the releases
+    /// that benchmark skipped before this check.
+    static let risingMarginDecibels: Float = 4
+    /// 60 ms ending on the last sample.
+    static let risingFrames = 3
     /// 100 ms: a click or a plosive into the microphone is shorter, so it
     /// cannot make a noisy room count as quiet.
     static let sustainedFrames = 5
@@ -110,7 +122,8 @@ enum StopTailRule {
     /// What the loudness of `samples` says about its end.
     enum Loudness: Equatable {
         /// The last `requiredSilenceSeconds` is no louder than the quietest
-        /// tenth plus `quietMarginDecibels`, in a quiet room.
+        /// tenth plus `quietMarginDecibels` and does not rise at its end, in
+        /// a quiet room.
         case quietEnd
         case loudEnd
         /// The end is quiet, but fewer than `sustainedFrames` frames stand
@@ -132,6 +145,10 @@ enum StopTailRule {
         let floor = max(sorted[energies.count / 10], 1e-9)
         let loudestEnd = energies.suffix(trailingFrames).max() ?? .infinity
         if loudestEnd > floor * powf(10, quietMarginDecibels / 10) { return .loudEnd }
+        let pause = energies.suffix(trailingFrames).dropLast(risingFrames).sorted()
+        let pauseLevel = max(pause[pause.count / 2], floor)
+        let end = energies.suffix(risingFrames).max() ?? .infinity
+        if end > pauseLevel * powf(10, risingMarginDecibels / 10) { return .loudEnd }
         let sustained = sorted[max(0, energies.count - sustainedFrames)]
         return sustained >= floor * powf(10, minimumSpeechRangeDecibels / 10) ? .quietEnd : .noisyRoom
     }

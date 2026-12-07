@@ -9,7 +9,8 @@ This reads every part's stoptail-<label>.jsonl and fails unless:
   - some finished release skipped the tail in clean and in quiet-noise;
   - no release was kept as unwritten, and no skip cut a word;
   - each arm's skips judged against reference text made no more word errors
-    than their tails, and some were judged.
+    than their tails, and some were judged in clean and quiet-noise, the arms
+    that must skip (at 10 dB below the speech the rule keeps every tail).
 It prints the counts per arm and kind, and every row the proof read checks:
 each cut word, each skip whose clean edge rose more than the rule's 4 dB, and
 each skip less accurate than its tail.
@@ -71,16 +72,16 @@ for arm in arms:
     print(f"{arm} all: " + " ".join(f"{f}={total[f]}" for f in fields) + f" files={len(files[arm])}")
     if len(files[arm]) != expected_files:
         failures.append(f"{arm} ran {len(files[arm])} files, not {expected_files}")
-    if total["judged"] == 0:
-        failures.append(f"no {arm} skip was judged against reference text")
     if total["skipErrors"] > total["tailErrors"]:
         failures.append(f"{arm} skips made {total['skipErrors']} word errors, their tails {total['tailErrors']}")
 for arm in ["clean", "quiet-noise"]:
     if count[(arm, "finished")]["skips"] == 0:
         failures.append(f"no {arm} finished release skipped the tail")
+    if sum(count[(arm, kind)]["judged"] for kind in kinds) == 0:
+        failures.append(f"no {arm} skip was judged against reference text")
 
 for row in sorted(read, key=lambda r: (r["fixture"], r["release"], r["arm"])):
-    print(f"read {row['fixture']} {row['arm']} {row['kind']} {row['release']:.2f} rise={row['edgeRiseDecibels']:.1f} "
+    print(f"read {row['fixture']} {row['arm']} {row['kind']} {row['release']:.2f} rise={row['edgeRiseDecibels']:.1f} overRoom={row['edgeOverRoomDecibels']:.1f} "
           f"overNoise={row['edgeOverNoiseDecibels']:.1f} cut={row['cutWord']} skipErrors={row['skipErrors']} "
           f"tailErrors={row['tailErrors']} | {row['skipText'][-60:]} | {row['tailText'][-60:]}")
 for failure in failures:

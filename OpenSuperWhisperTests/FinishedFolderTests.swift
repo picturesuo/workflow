@@ -116,21 +116,29 @@ final class FinishedFolderMatchTests: XCTestCase {
     }
 
     func testEditsFromSeveralFilesKeepOneOrderAndTeachTheirOwnTargets() {
+        // Both files' only edit removes the opening "Basically", so each sits
+        // at the very start of its own file.
+        let budgetID = UUID()
+        let budgetEmitted = "Basically the field trip budget covers the bus and lunch, and parents only pay for the museum tickets."
+        let budgetFinished = "The field trip budget covers the bus and lunch, and parents only pay for the museum tickets."
+        let candidates = Finished.history + [Finished.candidate(budgetID, budgetEmitted, provenance: .mode(.everyday), at: 3_000)]
         let a = FinishedFile(url: URL(fileURLWithPath: "/f/a.txt"), relativePath: "a.txt", modified: Date(timeIntervalSince1970: 30_000), size: 1)
         let b = FinishedFile(url: URL(fileURLWithPath: "/f/b.txt"), relativePath: "b.txt", modified: Date(timeIntervalSince1970: 20_000), size: 1)
         let match = FinishedFolderMatch.match(
-            [FinishedDocument(file: a, text: Finished.notebookNewer), FinishedDocument(file: b, text: Finished.titrationFinished)],
-            candidates: Finished.history
+            [FinishedDocument(file: a, text: budgetFinished), FinishedDocument(file: b, text: Finished.titrationFinished)],
+            candidates: candidates
         )
         XCTAssertEqual(match.matchedDictations, 2)
-        let positions = match.alignment.edits.map(\.documentPosition)
-        XCTAssertEqual(positions, positions.sorted())
-        XCTAssertEqual(Set(positions).count, positions.count, "Shifted positions never collide across files")
+        let edits = match.alignment.edits
+        XCTAssertEqual(edits.map(\.candidateID), [budgetID, Finished.titrationID], "The newer file's edits come first")
+        // The older file is joined after the newer one and a separator.
+        XCTAssertLessThan(edits[0].documentPosition, budgetFinished.count + 1)
+        XCTAssertGreaterThanOrEqual(edits[1].documentPosition, budgetFinished.count + 1)
         let plan = CorrectionLearningPlan.make(
-            alignment: match.alignment, candidates: Finished.history, filters: [Finished.labFilter],
+            alignment: match.alignment, candidates: candidates, filters: [Finished.labFilter],
             fallbackMode: .everyday, knownEvidence: [:]
         )
-        XCTAssertEqual(plan.unreviewedEdits, 2)
+        XCTAssertEqual(plan.unreviewedEdits, 2, "Neither edit hides the other")
         XCTAssertEqual(Set(plan.dictations.compactMap(\.scope.target).map(\.storageKey)),
                        [LearningTarget.mode(.everyday).storageKey, LearningTarget.filter(Finished.labFilter).storageKey])
     }
@@ -327,6 +335,46 @@ final class FinishedFolderSessionTests: XCTestCase {
         XCTAssertFalse(last.contains("«note book» → «notebook»"), "The already learned edit is not sent again")
     }
 
+    /// More new edits than the saved reviewed list holds (500 per mode):
+    /// the first Learn stops at its request limit, and the next one sends only
+    /// what is left and finishes.
+    func testABacklogLargerThanTheReviewedListFinishesInTheNextLearn() async throws {
+        func word(_ number: Int) -> String {
+            let letters = Array("bdfgklmnprstvz")
+            var value = number, result = ""
+            for _ in 0..<3 { result.append(letters[value % letters.count]); value /= letters.count }
+            return "ka" + result + "o"
+        }
+        var history: [CorrectionCandidate] = []
+        var finished: [String] = []
+        for index in 0..<540 {
+            let w = (0..<5).map { word(index * 5 + $0) }
+            let emitted = "On \(w[0]) the \(w[1]) group kept a note book about \(w[2]) and \(w[3]) near \(w[4])."
+            history.append(Finished.candidate(UUID(), emitted, provenance: .mode(.everyday), at: Double(index)))
+            finished.append(emitted.replacingOccurrences(of: "note book", with: "notebook"))
+        }
+        for part in 0..<6 {
+            try write(finished[(part * 90)..<((part + 1) * 90)].joined(separator: "\n"), to: folder, "past-\(part).txt",
+                      modified: Date(timeIntervalSince1970: 1_700_000_000 + Double(part)))
+        }
+        let session = session(history: history)
+        session.choose(folder)
+        try await wait("the backlog to be matched", timeout: 60) { session.badgeCount == 6 && settled(session) }
+
+        session.learn()
+        try await wait("the first Learn", timeout: 60) { settled(session) && !session.isLearning }
+        XCTAssertNil(session.errorMessage)
+        XCTAssertEqual(chat.requests.count, FinishedFolderSession.maximumRequests)
+        XCTAssertGreaterThan(session.badgeCount, 0, "Files with edits still to send stay listed")
+
+        session.learn()
+        try await wait("the second Learn", timeout: 60) { settled(session) && !session.isLearning }
+        XCTAssertNil(session.errorMessage)
+        XCTAssertEqual(chat.requests.count, 14, "540 edits at 40 a request take 14 requests, none sent twice")
+        XCTAssertTrue(session.pending.isEmpty, session.summary ?? "")
+        XCTAssertEqual(session.badgeCount, 0)
+    }
+
     func testAMissingFolderSaysSo() async throws {
         let session = session()
         session.choose(folder)
@@ -361,7 +409,7 @@ final class FinishedFolderSessionTests: XCTestCase {
         }
         try write(Finished.notebookNewer, to: folder, "final.txt")
         let session = FinishedFolderSession(
-            defaults: defaults, candidateProvider: { try await store.learningCandidates(limit: .max) },
+            defaults: defaults, candidateProvider: { try await FinishedFolderSession.allHistory(in: store) },
             chatResolver: { [chat] in chat! }, budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.1
         )
         sessions.append(session)
@@ -380,14 +428,16 @@ final class AutoWordSuggesterTests: XCTestCase {
     private let memo = CustomCleanupFilter(name: "Team memo", baseMode: .everyday, instructions: "Short and friendly.", triggers: ["standup"])
 
     /// Lab dictations share "titration" and "burette"; everyday History
-    /// mentions neither. Every dictation uses "really" and "today".
+    /// mentions neither. Every dictation uses "really" and "today". Three lab
+    /// dictations say "twelve" and two say "second", spoken numbers. Cleanup
+    /// headed every lab dictation "Procedure:", which was never spoken.
     private func history() -> (history: [CorrectionCandidate], labIDs: [UUID]) {
         let lab = [
             "We started the titration today and the burette was really hard to read at first.",
-            "The second titration went faster today because Professor Okafor showed us the burette trick.",
+            "The second titration went faster today because Professor Okafor showed us the burette trick, twelve minutes.",
             "Our titration today ended at twelve point four milliliters, really close to the expected value.",
-            "Cleaning the burette today took longer than the titration itself, really.",
-            "Today I wrote up the titration results for Okafor and really checked every number.",
+            "Cleaning the burette today took longer than the titration itself, really, a second time.",
+            "Today I wrote up the titration results for Okafor and really checked all twelve numbers.",
         ]
         let everyday = (0..<40).map { index in
             [
@@ -402,7 +452,10 @@ final class AutoWordSuggesterTests: XCTestCase {
         for (index, text) in lab.enumerated() {
             let id = UUID()
             labIDs.append(id)
-            candidates.append(Finished.candidate(id, text, provenance: .filter(self.lab.id), at: Double(index)))
+            candidates.append(CorrectionCandidate(
+                id: id, timestamp: Date(timeIntervalSince1970: Double(index)), emitted: "Procedure: " + text,
+                cleanupInput: text, recognizer: text, provenance: .filter(self.lab.id)
+            ))
         }
         for (index, text) in everyday.enumerated() {
             candidates.append(Finished.candidate(UUID(), text, provenance: .mode(.everyday), at: 100 + Double(index)))
@@ -419,8 +472,9 @@ final class AutoWordSuggesterTests: XCTestCase {
         XCTAssertEqual(suggestions.first?.inFilter, 5)
         XCTAssertEqual(suggestions.first?.filterDictations, 5)
         XCTAssertEqual(suggestions.first?.elsewhereShare, 0)
-        // "today" and "really" are everywhere; "okafor" is a name; numbers are values.
-        XCTAssertFalse(suggestions.contains { ["today", "really", "okafor", "twelve"].contains($0.word) })
+        // "today" and "really" are everywhere; "okafor" is a name; "twelve" and
+        // "second" are values; "procedure" was written by cleanup, never heard.
+        XCTAssertFalse(suggestions.contains { ["today", "really", "okafor", "twelve", "second", "procedure"].contains($0.word) })
     }
 
     func testDismissedTakenAndFullFiltersGetNoOffer() {

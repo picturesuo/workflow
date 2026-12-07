@@ -60,8 +60,21 @@ final class FinishedFolderSession: ObservableObject {
     private let settleDelay: TimeInterval
     private let watcherLatency: TimeInterval
 
-    /// Pending files' text, in memory only; never saved.
+    /// Pending files' text, in memory only; never saved. Files that matched
+    /// nothing are dropped from it.
     private var documents: [String: FinishedDocument] = [:]
+    /// Each pending file's alignment, by the file as read and the History it
+    /// was aligned against, so a refresh aligns only new or changed files.
+    private var aligned: [String: (file: FinishedFile, history: Int, alignment: CorrectionAlignment)] = [:]
+    /// The files and History the pending list was last matched from.
+    private var lastMatched: (files: [String: FinishedFile], history: Int)?
+    /// Edits sent while WorkFlow runs, by target. The saved reviewed list
+    /// keeps only the newest few hundred per target, so a large backlog
+    /// would otherwise push out and send again edits already classified.
+    private var sentThisRun: [String: Set<String>] = [:]
+    /// Suggestions were counted at least once; refreshes that bring nothing
+    /// new to match leave them as they are.
+    private var hasSuggested = false
     private var watcher: FinishedFolderWatcher?
     private var accessedURL: URL?
     private var refreshTask: Task<Void, Never>?
@@ -83,9 +96,7 @@ final class FinishedFolderSession: ObservableObject {
     ///     burst of saves is read once.
     init(
         defaults: UserDefaults = .standard,
-        candidateProvider: @escaping () async throws -> [CorrectionCandidate] = {
-            try await RecordingStore.shared.learningCandidates(limit: .max)
-        },
+        candidateProvider: @escaping () async throws -> [CorrectionCandidate] = { try await allHistory(in: .shared) },
         chatResolver: @escaping () throws -> any CleanupChatCompleting = { try CleanupProviderFactory.makeSelectedChat() },
         budgetProvider: @escaping () async -> BedrockBudgetStatus? = { await BedrockBudgetStatus.current() },
         filterProvider: (() -> [CustomCleanupFilter])? = nil,
@@ -107,6 +118,12 @@ final class FinishedFolderSession: ObservableObject {
             .sink { [weak self] _ in self?.preferencesChanged() }
     }
 
+    /// Every dictation in History, oldest included: the folder is not held to
+    /// the pasted Learn's newest 5,000.
+    nonisolated static func allHistory(in store: RecordingStore) async throws -> [CorrectionCandidate] {
+        try await store.learningCandidates(limit: .max)
+    }
+
     var destination: CleanupProviderDestination { CleanupProviderFactory.selectedDestination() }
     var learnsAutomatically: Bool { FinishedFolderSettings.learnsAutomatically(in: defaults) }
 
@@ -121,14 +138,16 @@ final class FinishedFolderSession: ObservableObject {
     /// Watches this folder from now on. Its files, past ones included, are
     /// checked against History.
     func choose(_ url: URL) {
+        let isSameFolder = savedFolderPath().map { $0 == Self.path(url) } ?? false
         do {
             defaults.set(try Self.bookmark(for: url), forKey: FinishedFolderSettings.bookmarkKey)
         } catch {
             folderProblem = "WorkFlow could not keep access to \(url.lastPathComponent). Choose the folder again."
             return
         }
-        // Stamps belong to the old folder's files.
-        FinishedFolderSettings.saveStamps([:], in: defaults)
+        // Stamps belong to the old folder's files. Choosing the same folder
+        // again, as every folder problem asks, keeps what it already learned.
+        if !isSameFolder { clearStamps() }
         summary = nil
         errorMessage = nil
         begin(url)
@@ -138,7 +157,7 @@ final class FinishedFolderSession: ObservableObject {
     func forgetFolder() {
         end()
         defaults.removeObject(forKey: FinishedFolderSettings.bookmarkKey)
-        FinishedFolderSettings.saveStamps([:], in: defaults)
+        clearStamps()
         folderURL = nil
         folderProblem = nil
         pending = []
@@ -153,12 +172,35 @@ final class FinishedFolderSession: ObservableObject {
         folderURL = nil
     }
 
+    private func clearStamps() {
+        FinishedFolderSettings.saveStamps([:], in: defaults)
+        FinishedFolderSettings.saveStamps([:], in: defaults, key: FinishedFolderSettings.unmatchedStampsKey)
+        documents = [:]
+        aligned = [:]
+        lastMatched = nil
+    }
+
+    private static func path(_ url: URL) -> String {
+        url.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    /// The saved folder's path, without reporting a problem if it is gone.
+    private func savedFolderPath() -> String? {
+        guard let data = defaults.data(forKey: FinishedFolderSettings.bookmarkKey) else { return nil }
+        var stale = false
+        let url = (try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &stale))
+            ?? (try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale))
+        return url.map(Self.path)
+    }
+
     private func begin(_ url: URL) {
         end()
         if url.startAccessingSecurityScopedResource() { accessedURL = url }
         folderURL = url
         folderProblem = nil
-        watcher = FinishedFolderWatcher(folder: url, latency: watcherLatency) { [weak self] in
+        watcher = FinishedFolderWatcher(folder: url, latency: watcherLatency) { [weak self] paths in
+            // .DS_Store writes, lock files and other files cannot change what a scan finds.
+            guard paths.isEmpty || paths.contains(where: { FinishedFolderScanner.mayMatter($0, below: url) }) else { return }
             Task { @MainActor in self?.folderDidChange() }
         }
         if watcher == nil { folderProblem = "WorkFlow could not watch \(url.lastPathComponent) for changes. Choose it again." }
@@ -229,9 +271,12 @@ final class FinishedFolderSession: ObservableObject {
         needsRefresh = false
         isChecking = true
         let stamps = FinishedFolderSettings.stamps(in: defaults)
+        let unmatched = FinishedFolderSettings.stamps(in: defaults, key: FinishedFolderSettings.unmatchedStampsKey)
         let known = documents
         refreshTask = Task { [weak self] in
-            let read = await Task.detached(priority: .utility) { Self.read(folder, stamps: stamps, known: known) }.value
+            let read = await Task.detached(priority: .utility) {
+                Self.read(folder, stamps: stamps, unmatched: unmatched, known: known)
+            }.value
             guard let self else { return }
             await self.finishRefresh(read, folder: folder)
         }
@@ -241,6 +286,8 @@ final class FinishedFolderSession: ObservableObject {
         var files: [FinishedFile] = []
         var documents: [String: FinishedDocument] = [:]
         var unreadable: [String: String] = [:]
+        /// Files that matched nothing before and have not changed since.
+        var unmatched: Set<String> = []
         /// Files whose date changed but whose words did not.
         var touched: [String: FinishedFileStamp] = [:]
         var isOverLimit = false
@@ -248,7 +295,8 @@ final class FinishedFolderSession: ObservableObject {
     }
 
     private nonisolated static func read(
-        _ folder: URL, stamps: [String: FinishedFileStamp], known: [String: FinishedDocument]
+        _ folder: URL, stamps: [String: FinishedFileStamp], unmatched: [String: FinishedFileStamp],
+        known: [String: FinishedDocument]
     ) -> ReadResult {
         var result = ReadResult()
         var isDirectory: ObjCBool = false
@@ -264,6 +312,10 @@ final class FinishedFolderSession: ObservableObject {
         }
         result.isOverLimit = result.files.count >= FinishedFolderScanner.maximumFiles
         for file in result.files where !file.isUnchanged(since: stamps[file.relativePath]) {
+            if file.isUnchanged(since: unmatched[file.relativePath]) {
+                result.unmatched.insert(file.relativePath)
+                continue
+            }
             if let document = known[file.relativePath], document.file == file {
                 result.documents[file.relativePath] = document
                 continue
@@ -299,44 +351,80 @@ final class FinishedFolderSession: ObservableObject {
         folderProblem = nil
         isOverFileLimit = read.isOverLimit
         var stamps = FinishedFolderSettings.stamps(in: defaults)
+        var unmatched = FinishedFolderSettings.stamps(in: defaults, key: FinishedFolderSettings.unmatchedStampsKey)
         stamps.merge(read.touched) { _, new in new }
         if !read.isOverLimit {
             // Files removed from the folder no longer need a stamp.
             let present = Set(read.files.map(\.relativePath))
             stamps = stamps.filter { present.contains($0.key) }
+            unmatched = unmatched.filter { present.contains($0.key) }
         }
         FinishedFolderSettings.saveStamps(stamps, in: defaults)
 
+        let previous = Dictionary(pending.map { ($0.id, $0.state) }, uniquingKeysWith: { first, _ in first })
         documents = read.documents
         let order = read.files.map(\.relativePath)
         pending = order.compactMap { path in
-            if let document = read.documents[path] { return PendingFile(file: document.file, state: .reading) }
-            if let message = read.unreadable[path], let file = read.files.first(where: { $0.relativePath == path }) {
-                return PendingFile(file: file, state: .unreadable(message))
-            }
+            guard let file = read.files.first(where: { $0.relativePath == path }) else { return nil }
+            if read.documents[path] != nil { return PendingFile(file: file, state: .reading) }
+            if read.unmatched.contains(path) { return PendingFile(file: file, state: .noMatch) }
+            if let message = read.unreadable[path] { return PendingFile(file: file, state: .unreadable(message)) }
             return nil
         }
+        let files = documents.mapValues(\.file)
+        if let lastMatched, lastMatched.files == files {
+            // Nothing to match changed, such as a file saved with the same words.
+            pending = pending.map { file in
+                guard file.state == .reading, let state = previous[file.id], state != .reading else { return file }
+                var value = file
+                value.state = state
+                return value
+            }
+            FinishedFolderSettings.saveStamps(unmatched, in: defaults, key: FinishedFolderSettings.unmatchedStampsKey)
+            return
+        }
         guard !documents.isEmpty else {
-            await updateSuggestions(history: nil, current: nil)
+            FinishedFolderSettings.saveStamps(unmatched, in: defaults, key: FinishedFolderSettings.unmatchedStampsKey)
+            lastMatched = (files, 0)
+            aligned = [:]
+            if !hasSuggested { await updateSuggestions(history: nil, current: nil) }
             return
         }
 
         let docs = Array(documents.values)
         do {
             let candidates = try await candidateProvider()
-            let match = await Task.detached(priority: .utility) { FinishedFolderMatch.match(docs, candidates: candidates) }.value
+            let history = await Task.detached(priority: .utility) { FinishedFolderMatch.historySignature(candidates) }.value
+            let reusable = aligned.compactMapValues { entry in
+                entry.history == history && files[entry.file.relativePath] == entry.file ? entry.alignment : nil
+            }
+            let match = await Task.detached(priority: .utility) {
+                FinishedFolderMatch.match(docs, candidates: candidates, aligned: reusable)
+            }.value
             guard folderURL == folder else { return }
+            aligned = [:]
             pending = pending.map { file in
                 guard file.state == .reading else { return file }
                 var value = file
                 if let result = match.files[file.id], result.dictations > 0 || result.supersededDictations > 0 {
                     value.state = .matched(result)
+                    if let alignment = match.fileAlignments[file.id] {
+                        aligned[file.id] = (file.file, history, alignment)
+                    }
                 } else {
+                    // Matched nothing: its text is let go, and it is not read
+                    // again until it changes.
                     value.state = .noMatch
+                    unmatched[file.id] = file.file.stamp(digest: documents[file.id].map { FinishedFolderScanner.digest($0.text) } ?? "")
+                    documents[file.id] = nil
                 }
                 return value
             }
-            await updateSuggestions(history: candidates, current: match)
+            FinishedFolderSettings.saveStamps(unmatched, in: defaults, key: FinishedFolderSettings.unmatchedStampsKey)
+            lastMatched = (documents.mapValues(\.file), history)
+            if reusable.count < docs.count || !hasSuggested {
+                await updateSuggestions(history: candidates, current: match)
+            }
             scheduleAutomaticLearn()
         } catch {
             pending = pending.map { file in
@@ -349,11 +437,25 @@ final class FinishedFolderSession: ObservableObject {
 
     /// Takes a file off the list until it changes again.
     func skip(_ file: PendingFile) {
-        var stamps = FinishedFolderSettings.stamps(in: defaults)
-        stamps[file.id] = file.file.stamp(digest: documents[file.id].map { FinishedFolderScanner.digest($0.text) } ?? "")
-        FinishedFolderSettings.saveStamps(stamps, in: defaults)
-        documents[file.id] = nil
+        stamp([file])
         pending.removeAll { $0.id == file.id }
+    }
+
+    /// Records these files as handled, so they come back only once their
+    /// words change.
+    private func stamp(_ files: [PendingFile]) {
+        var stamps = FinishedFolderSettings.stamps(in: defaults)
+        var unmatched = FinishedFolderSettings.stamps(in: defaults, key: FinishedFolderSettings.unmatchedStampsKey)
+        for file in files {
+            let digest = documents[file.id].map { FinishedFolderScanner.digest($0.text) } ?? unmatched[file.id]?.digest ?? ""
+            stamps[file.id] = file.file.stamp(digest: digest)
+            unmatched[file.id] = nil
+            documents[file.id] = nil
+            aligned[file.id] = nil
+        }
+        FinishedFolderSettings.saveStamps(stamps, in: defaults)
+        FinishedFolderSettings.saveStamps(unmatched, in: defaults, key: FinishedFolderSettings.unmatchedStampsKey)
+        lastMatched = nil
     }
 
     // MARK: - Learning
@@ -381,9 +483,10 @@ final class FinishedFolderSession: ObservableObject {
         let docs = files.compactMap { documents[$0.id] }
         let filters = filterProvider()
         let fallback = CustomCleanupFilterStore.currentSnapshot(in: defaults).mode
+        let cached = aligned
         learnTask = Task { [weak self] in
             guard let self else { return }
-            let outcome = await self.runLearn(docs: docs, filters: filters, fallback: fallback)
+            let outcome = await self.runLearn(docs: docs, cached: cached, filters: filters, fallback: fallback)
             self.isLearning = false
             self.progress = nil
             self.learnTask = nil
@@ -393,8 +496,10 @@ final class FinishedFolderSession: ObservableObject {
                 self.markLearned(files)
                 self.recordMatched(match, candidates: candidates)
                 await self.updateSuggestions(history: candidates, current: nil)
-            case .partial(let text):
+            case .partial(let text, let done):
                 self.summary = text
+                // Files whose every edit was sent are finished; the rest stay.
+                self.markLearned(files.filter { done.contains($0.id) })
             case .failure(let message):
                 self.errorMessage = message
                 self.autoLearnBlocked = true
@@ -410,12 +515,18 @@ final class FinishedFolderSession: ObservableObject {
 
     private enum LearnOutcome {
         case finished(String, FinishedFolderMatch, [CorrectionCandidate])
-        /// More edits than one Learn sends; the files stay pending.
-        case partial(String)
+        /// More edits than one Learn sends: the files whose edits were all
+        /// sent are done, and the rest stay pending.
+        case partial(String, done: Set<String>)
         case failure(String)
     }
 
-    private func runLearn(docs: [FinishedDocument], filters: [CustomCleanupFilter], fallback: CleanupMode) async -> LearnOutcome {
+    private func runLearn(
+        docs: [FinishedDocument],
+        cached: [String: (file: FinishedFile, history: Int, alignment: CorrectionAlignment)],
+        filters: [CustomCleanupFilter],
+        fallback: CleanupMode
+    ) async -> LearnOutcome {
         var requests = 0
         var added = 0
         var reinforced = 0
@@ -423,7 +534,13 @@ final class FinishedFolderSession: ObservableObject {
         do {
             let candidates = try await candidateProvider()
             try Task.checkCancellation()
-            let match = await Task.detached(priority: .userInitiated) { FinishedFolderMatch.match(docs, candidates: candidates) }.value
+            let match = await Task.detached(priority: .userInitiated) {
+                let history = FinishedFolderMatch.historySignature(candidates)
+                let reusable = cached.compactMapValues { entry in
+                    entry.history == history && docs.contains { $0.file == entry.file } ? entry.alignment : nil
+                }
+                return FinishedFolderMatch.match(docs, candidates: candidates, aligned: reusable)
+            }.value
             let fileCount = docs.count
             while true {
                 try Task.checkCancellation()
@@ -436,7 +553,11 @@ final class FinishedFolderSession: ObservableObject {
                 }.value
                 guard let target = plan.target, !plan.batch.isEmpty else { break }
                 guard requests < Self.maximumRequests else {
-                    return .partial("Learned from \(requests) requests; \(plan.unreviewedEdits) edits are left. Select Learn again to continue.")
+                    let left = Set(plan.items.filter { $0.disposition == .send || $0.disposition == .later }
+                        .compactMap { match.owners[$0.dictationID] })
+                    let done = Set(docs.map(\.file.relativePath)).subtracting(left)
+                    return .partial("Learned from \(requests) requests; \(plan.unreviewedEdits) edits are left. Select Learn again to continue.",
+                                    done: done)
                 }
                 progress = "Learning for \(target.phrase)…"
                 let validated = try await CorrectionLearningRequest.send(
@@ -446,6 +567,7 @@ final class FinishedFolderSession: ObservableObject {
                 // Learning switched off mid-flight discards the result.
                 guard LearnedPreferenceStore.isLearningEnabled(in: defaults) else { throw CorrectionLearningError.learningDisabled }
                 LearnedPreferenceStore.markReviewed(plan.batch.map(\.fingerprint), for: target, in: defaults)
+                sentThisRun[target.storageKey, default: []].formUnion(plan.batch.map(\.fingerprint))
                 if !validated.accepted.isEmpty {
                     let merge = LearnedPreferenceStore.merge(validated.accepted, into: target, in: defaults)
                     added += merge.added.count
@@ -455,7 +577,7 @@ final class FinishedFolderSession: ObservableObject {
                     }
                 }
                 requests += 1
-                targets.append(target.displayName)
+                if !targets.contains(target.displayName) { targets.append(target.displayName) }
             }
             return .finished(Self.summary(files: fileCount, match: match, requests: requests, added: added,
                                           reinforced: reinforced, targets: targets), match, candidates)
@@ -494,17 +616,13 @@ final class FinishedFolderSession: ObservableObject {
 
     private func knownEvidence(_ filters: [CustomCleanupFilter]) -> [String: Set<String>] {
         let targets = CleanupMode.allCases.map { LearningTarget.mode($0) } + filters.map { LearningTarget.filter($0) }
-        return Dictionary(targets.map { ($0.storageKey, LearnedPreferenceStore.knownEvidence(for: $0, in: defaults)) },
-                          uniquingKeysWith: { first, _ in first })
+        return Dictionary(targets.map {
+            ($0.storageKey, LearnedPreferenceStore.knownEvidence(for: $0, in: defaults).union(sentThisRun[$0.storageKey] ?? []))
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private func markLearned(_ files: [PendingFile]) {
-        var stamps = FinishedFolderSettings.stamps(in: defaults)
-        for file in files {
-            stamps[file.id] = file.file.stamp(digest: documents[file.id].map { FinishedFolderScanner.digest($0.text) } ?? "")
-            documents[file.id] = nil
-        }
-        FinishedFolderSettings.saveStamps(stamps, in: defaults)
+        stamp(files)
         let learned = Set(files.map(\.id))
         pending.removeAll { learned.contains($0.id) }
     }
@@ -528,6 +646,7 @@ final class FinishedFolderSession: ObservableObject {
     ///   - history: all of History, when already read.
     ///   - current: pending files' matches, which count before Learn too.
     private func updateSuggestions(history: [CorrectionCandidate]?, current: FinishedFolderMatch?) async {
+        hasSuggested = true
         guard FinishedFolderSettings.suggestsAutoWords(in: defaults) else {
             suggestions = []
             return

@@ -16,6 +16,9 @@ enum FinishedFolderSettings {
     static let learnAutomaticallyKey = "finishedFolderLearnAutomatically"
     static let suggestAutoWordsKey = "finishedFolderSuggestAutoWords"
     static let stampsKey = "finishedFolderStamps"
+    /// Stamps of files that matched no dictation, so they are not read and
+    /// aligned again until they change.
+    static let unmatchedStampsKey = "finishedFolderUnmatchedStamps"
     /// Dictations each saved filter matched in learned finished files, by
     /// filter id, newest last; what suggested Auto words are drawn from.
     static let matchedDictationsKey = "finishedFolderMatchedDictations"
@@ -31,13 +34,13 @@ enum FinishedFolderSettings {
         defaults.object(forKey: suggestAutoWordsKey) as? Bool ?? true
     }
 
-    static func stamps(in defaults: UserDefaults) -> [String: FinishedFileStamp] {
-        guard let data = defaults.data(forKey: stampsKey) else { return [:] }
+    static func stamps(in defaults: UserDefaults, key: String = stampsKey) -> [String: FinishedFileStamp] {
+        guard let data = defaults.data(forKey: key) else { return [:] }
         return (try? JSONDecoder().decode([String: FinishedFileStamp].self, from: data)) ?? [:]
     }
 
-    static func saveStamps(_ stamps: [String: FinishedFileStamp], in defaults: UserDefaults) {
-        defaults.set(try? JSONEncoder().encode(stamps), forKey: stampsKey)
+    static func saveStamps(_ stamps: [String: FinishedFileStamp], in defaults: UserDefaults, key: String = stampsKey) {
+        defaults.set(try? JSONEncoder().encode(stamps), forKey: key)
     }
 
     static func matchedDictations(in defaults: UserDefaults) -> [UUID: [UUID]] {
@@ -149,6 +152,22 @@ enum FinishedFolderScanner {
         files.sorted { ($0.modified, $1.relativePath) > ($1.modified, $0.relativePath) }
     }
 
+    /// Whether a change at this path can alter what a scan finds: a supported
+    /// document, or a folder that may hold some. Hidden files such as
+    /// .DS_Store, lock files and other files are ignored.
+    static func mayMatter(_ path: String, below folder: URL) -> Bool {
+        let url = URL(fileURLWithPath: path)
+        let base = folder.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let parts = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let inside = parts.count > base.count && Array(parts.prefix(base.count)) == base ? Array(parts.dropFirst(base.count)) : []
+        if inside.contains(where: { $0.hasPrefix(".") }) || url.lastPathComponent.hasPrefix("~$") { return false }
+        if DocumentTextExtractor.isSupported(url) { return true }
+        var isDirectory: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+        // A path that is gone may have been a folder of documents.
+        return !exists || isDirectory.boolValue
+    }
+
     static func digest(_ text: String) -> String {
         SHA256.hash(data: Data(text.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
@@ -175,18 +194,26 @@ struct FinishedFolderMatch: Equatable {
 
     var alignment = CorrectionAlignment()
     var files: [String: FileResult] = [:]
+    /// Each file's own alignment, before files are joined, so a later match
+    /// can reuse it for a file that did not change.
+    var fileAlignments: [String: CorrectionAlignment] = [:]
     /// Each matched dictation and the file that teaches it.
     var owners: [UUID: String] = [:]
 
     var matchedDictations: Int { owners.count }
 
-    static func match(_ documents: [FinishedDocument], candidates: [CorrectionCandidate]) -> FinishedFolderMatch {
+    /// - Parameter aligned: alignments of unchanged files against the same
+    ///   History, used instead of aligning those files again.
+    static func match(
+        _ documents: [FinishedDocument], candidates: [CorrectionCandidate], aligned: [String: CorrectionAlignment] = [:]
+    ) -> FinishedFolderMatch {
         var result = FinishedFolderMatch()
         var offset = 0
         let byPath = Dictionary(documents.map { ($0.file.relativePath, $0) }, uniquingKeysWith: { first, _ in first })
         for file in FinishedFolderScanner.newestFirst(documents.map(\.file)) {
             guard let document = byPath[file.relativePath] else { continue }
-            let alignment = CorrectionAligner.align(document: document.text, candidates: candidates)
+            let alignment = aligned[file.relativePath] ?? CorrectionAligner.align(document: document.text, candidates: candidates)
+            result.fileAlignments[file.relativePath] = alignment
             let found = alignment.matchedDictations
             let superseded = found.filter { result.owners[$0] != nil }
             let owned = found.subtracting(superseded)
@@ -211,6 +238,20 @@ struct FinishedFolderMatch: Equatable {
             offset += min(document.text.count, CorrectionAligner.maximumDocumentLength) + 1
         }
         return result
+    }
+}
+
+extension FinishedFolderMatch {
+    /// Changes whenever a dictation is added, removed or its text changes,
+    /// so an alignment is reused only against the same History.
+    static func historySignature(_ candidates: [CorrectionCandidate]) -> Int {
+        var hasher = Hasher()
+        for candidate in candidates {
+            hasher.combine(candidate.id)
+            hasher.combine(candidate.emitted)
+            hasher.combine(candidate.cleanupInput)
+        }
+        return hasher.finalize()
     }
 }
 
@@ -279,15 +320,16 @@ enum AutoWordSuggester {
         dismissed: [UUID: Set<String>]
     ) -> [AutoWordSuggestion] {
         guard !history.isEmpty else { return [] }
-        // Each dictation counts a word once.
+        // Auto matches trigger phrases against the transcript before cleanup,
+        // so words are counted there; each dictation counts a word once.
         var wordsByID: [UUID: Set<String>] = [:]
         var everywhere: [String: Int] = [:]
         for candidate in history {
-            let words = Set(FilterTriggers.words(candidate.emitted).filter(isEligible))
+            let words = Set(FilterTriggers.words(heard(candidate)).filter(isEligible))
             wordsByID[candidate.id] = words
             for word in words { everywhere[word, default: 0] += 1 }
         }
-        let emittedByID = Dictionary(history.map { ($0.id, $0.emitted) }, uniquingKeysWith: { first, _ in first })
+        let heardByID = Dictionary(history.map { ($0.id, heard($0)) }, uniquingKeysWith: { first, _ in first })
         let taken = Set(filters.flatMap(\.triggers).map(FilterTriggers.key))
 
         var result: [AutoWordSuggestion] = []
@@ -309,7 +351,7 @@ enum AutoWordSuggester {
                 let elsewhereShare = Double(elsewhere) / Double(max(rest, 1))
                 let ratio = share / (Double(elsewhere + 1) / Double(rest + 2))
                 guard ratio >= minimumRatio,
-                      !isName(word, in: ids.compactMap { emittedByID[$0] }) else { continue }
+                      !isName(word, in: ids.compactMap { heardByID[$0] }) else { continue }
                 ranked.append((AutoWordSuggestion(
                     filterID: filter.id, filterName: filter.name, word: word, inFilter: uses,
                     filterDictations: ids.count, elsewhereShare: elsewhereShare
@@ -321,13 +363,22 @@ enum AutoWordSuggester {
         return result
     }
 
+    /// The words Auto reads: the transcript cleanup was given, or the saved
+    /// text for older History that kept no transcript.
+    private static func heard(_ candidate: CorrectionCandidate) -> String {
+        candidate.cleanupInput ?? candidate.emitted
+    }
+
     /// Letters only, long enough to mean something, and not a word that
-    /// occurs in nearly any dictation. Numbers are values, never learned.
+    /// occurs in nearly any dictation. Numbers are values, never learned,
+    /// so spelled-out ones ("twelve", "hundred", "second") are left out too.
     static func isEligible(_ word: String) -> Bool {
         word.count >= minimumLetters
             && word.unicodeScalars.allSatisfy(CharacterSet.letters.contains)
             && !FilterTriggers.commonWords.contains(word)
             && !LearnedPreference.fillerWords.contains(word)
+            && !SpokenNumberParser.isCardinalWord(word)
+            && !SpokenNumberParser.isOrdinalWord(word)
     }
 
     /// A word written capitalized every time it appears mid-sentence is a
@@ -352,21 +403,24 @@ enum AutoWordSuggester {
 /// coalesced by FSEvents and delivered on the main queue.
 final class FinishedFolderWatcher {
     private var stream: FSEventStreamRef?
-    private let onChange: () -> Void
+    private let onChange: ([String]) -> Void
 
-    init?(folder: URL, latency: TimeInterval = 1.0, onChange: @escaping () -> Void) {
+    /// - Parameter onChange: receives the changed paths.
+    init?(folder: URL, latency: TimeInterval = 1.0, onChange: @escaping ([String]) -> Void) {
         self.onChange = onChange
         var context = FSEventStreamContext(
             version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil
         )
-        let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
+        let callback: FSEventStreamCallback = { _, info, _, paths, _, _ in
             guard let info else { return }
-            Unmanaged<FinishedFolderWatcher>.fromOpaque(info).takeUnretainedValue().onChange()
+            // With kFSEventStreamCreateFlagUseCFTypes the paths are a CFArray of CFString.
+            let changed = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] ?? []
+            Unmanaged<FinishedFolderWatcher>.fromOpaque(info).takeUnretainedValue().onChange(changed)
         }
         guard let stream = FSEventStreamCreate(
             kCFAllocatorDefault, callback, &context, [folder.path] as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency,
-            FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot)
+            FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot | kFSEventStreamCreateFlagUseCFTypes)
         ) else { return nil }
         self.stream = stream
         FSEventStreamSetDispatchQueue(stream, .main)

@@ -4,9 +4,10 @@ import Foundation
 
 // The Finished folder: one folder the person saves finished work into. New
 // or changed files there are read and matched against History on this Mac;
-// Learn then teaches from all of them at once. Files are never copied or
-// stored: only a stamp of each learned file (its date, size and a digest of
-// its text) is kept, so an unchanged file is not offered again.
+// Learn then teaches from all of them at once. Files are never copied and
+// their text is never saved: for each checked file only a stamp is kept (its
+// path in the folder, date, size and a short digest of its text), so an
+// unchanged file is not read or offered again.
 
 /// The Finished folder's saved choices.
 enum FinishedFolderSettings {

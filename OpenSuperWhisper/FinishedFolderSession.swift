@@ -346,6 +346,10 @@ final class FinishedFolderSession: ObservableObject {
             folderProblem = problem
             pending = []
             documents = [:]
+            // A folder that comes back, such as a drive plugged in again, is
+            // matched afresh rather than from states that were just cleared.
+            aligned = [:]
+            lastMatched = nil
             return
         }
         folderProblem = nil
@@ -372,10 +376,13 @@ final class FinishedFolderSession: ObservableObject {
             return nil
         }
         let files = documents.mapValues(\.file)
-        if let lastMatched, lastMatched.files == files {
+        let canReuse = pending.allSatisfy { file in
+            file.state != .reading || previous[file.id].map { $0 != .reading } == true
+        }
+        if let lastMatched, lastMatched.files == files, canReuse {
             // Nothing to match changed, such as a file saved with the same words.
             pending = pending.map { file in
-                guard file.state == .reading, let state = previous[file.id], state != .reading else { return file }
+                guard file.state == .reading, let state = previous[file.id] else { return file }
                 var value = file
                 value.state = state
                 return value

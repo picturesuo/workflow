@@ -143,6 +143,27 @@ final class FinishedFolderMatchTests: XCTestCase {
                        [LearningTarget.mode(.everyday).storageKey, LearningTarget.filter(Finished.labFilter).storageKey])
     }
 
+    /// Watcher events for files a scan never reads, such as Finder's
+    /// .DS_Store, do not start a check.
+    func testOnlyChangesAScanCouldSeeStartACheck() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try write("Finished essay.", to: folder, "essay.txt")
+        try write("x", to: folder, ".DS_Store")
+        try write("x", to: folder, "photo.png")
+        try write("x", to: folder, ".drafts/notes.txt")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Biology"), withIntermediateDirectories: true)
+        let path = { (name: String) in folder.appendingPathComponent(name).path }
+
+        XCTAssertTrue(FinishedFolderScanner.mayMatter(path("essay.txt"), below: folder))
+        XCTAssertTrue(FinishedFolderScanner.mayMatter(path("Biology"), below: folder), "A folder may hold documents")
+        XCTAssertTrue(FinishedFolderScanner.mayMatter(path("Gone"), below: folder), "A removed path may have been a folder of documents")
+        XCTAssertFalse(FinishedFolderScanner.mayMatter(path(".DS_Store"), below: folder))
+        XCTAssertFalse(FinishedFolderScanner.mayMatter(path("~$essay.docx"), below: folder))
+        XCTAssertFalse(FinishedFolderScanner.mayMatter(path("photo.png"), below: folder))
+        XCTAssertFalse(FinishedFolderScanner.mayMatter(path(".drafts/notes.txt"), below: folder))
+    }
+
     func testScannerKeepsSupportedDocumentsAndSkipsHiddenLockAndDeepFiles() throws {
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -383,6 +404,68 @@ final class FinishedFolderSessionTests: XCTestCase {
         session.folderDidChange()
         try await wait("the missing folder message") { session.folderProblem != nil }
         XCTAssertEqual(session.folderProblem, "The Finished folder \(folder.lastPathComponent) is missing. Choose it again.")
+    }
+
+    /// A folder that goes missing and comes back with the same files, such
+    /// as a drive unplugged and plugged in again, is matched again.
+    func testAFolderThatComesBackIsMatchedAgain() async throws {
+        let saved = Date(timeIntervalSince1970: 1_700_000_000)
+        try write(Finished.notebookNewer, to: folder, "final.txt", modified: saved)
+        let session = session()
+        session.choose(folder)
+        try await wait("the file to be matched") { session.badgeCount == 1 && settled(session) }
+
+        try FileManager.default.removeItem(at: folder)
+        session.folderDidChange()
+        try await wait("the missing folder message") { session.folderProblem != nil && settled(session) }
+        XCTAssertEqual(session.badgeCount, 0)
+
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try write(Finished.notebookNewer, to: folder, "final.txt", modified: saved)
+        session.folderDidChange()
+        try await wait("the returned folder to be matched") { session.folderProblem == nil && session.badgeCount == 1 && settled(session) }
+        XCTAssertTrue(session.canLearn)
+    }
+
+    /// A file that matched nothing is remembered by its stamp, so after a
+    /// relaunch it is listed without being read again.
+    func testAFileThatMatchedNothingIsNotReadAgainAfterRelaunch() async throws {
+        try write("A grocery list that was never dictated: apples, bread, and oat milk for the week.", to: folder, "list.txt")
+        let first = session()
+        first.choose(folder)
+        try await wait("the file to be checked") { first.pending.first?.state == .noMatch && settled(first) }
+        first.stopWatching()
+
+        // Unreadable now, with the same date and size: reading it would fail.
+        let url = folder.appendingPathComponent("list.txt")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path) }
+        let second = session()
+        second.start()
+        try await wait("the relaunch check") { !second.pending.isEmpty && settled(second) }
+        XCTAssertEqual(second.pending.first?.state, .noMatch)
+    }
+
+    /// History that could not be read is tried again at the next change,
+    /// even when no file changed.
+    func testHistoryIsReadAgainAfterAFailedCheck() async throws {
+        try write(Finished.notebookNewer, to: folder, "final.txt")
+        var attempts = 0
+        let session = FinishedFolderSession(
+            defaults: defaults,
+            candidateProvider: {
+                attempts += 1
+                if attempts == 1 { throw CocoaError(.fileReadUnknown) }
+                return Finished.history
+            },
+            chatResolver: { [chat] in chat! }, budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.1
+        )
+        sessions.append(session)
+        session.choose(folder)
+        try await wait("the failed check") { session.pending.first?.state == .unreadable("History could not be read.") && settled(session) }
+
+        session.folderDidChange()
+        try await wait("the second check") { session.badgeCount == 1 && settled(session) }
     }
 
     func testMatchingCoversAllHistoryNotOnlyTheNewestFiveThousand() async throws {

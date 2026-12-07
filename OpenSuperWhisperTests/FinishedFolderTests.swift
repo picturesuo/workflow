@@ -446,26 +446,37 @@ final class FinishedFolderSessionTests: XCTestCase {
         XCTAssertEqual(second.pending.first?.state, .noMatch)
     }
 
-    /// History that could not be read is tried again at the next change,
-    /// even when no file changed.
+    /// History that could not be read is tried again at the next change.
+    /// Here a matched file stays listed while a second file arrives during a
+    /// History failure and is then removed: the first file must come back
+    /// matched, not stay at the failure.
     func testHistoryIsReadAgainAfterAFailedCheck() async throws {
-        try write(Finished.notebookNewer, to: folder, "final.txt")
-        var attempts = 0
+        final class Switch { var failing = false }
+        let history = Switch()
+        try write(Finished.notebookNewer, to: folder, "final.txt", modified: Date(timeIntervalSince1970: 1_700_000_000))
         let session = FinishedFolderSession(
             defaults: defaults,
             candidateProvider: {
-                attempts += 1
-                if attempts == 1 { throw CocoaError(.fileReadUnknown) }
+                if history.failing { throw CocoaError(.fileReadUnknown) }
                 return Finished.history
             },
             chatResolver: { [chat] in chat! }, budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.1
         )
         sessions.append(session)
         session.choose(folder)
-        try await wait("the failed check") { session.pending.first?.state == .unreadable("History could not be read.") && settled(session) }
+        try await wait("the file to be matched") { session.badgeCount == 1 && settled(session) }
 
+        history.failing = true
+        try write(Finished.titrationFinished, to: folder, "lab.txt")
         session.folderDidChange()
-        try await wait("the second check") { session.badgeCount == 1 && settled(session) }
+        try await wait("the failed check") {
+            session.pending.count == 2 && session.pending.allSatisfy { $0.state == .unreadable("History could not be read.") } && settled(session)
+        }
+
+        history.failing = false
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("lab.txt"))
+        session.folderDidChange()
+        try await wait("the first file to be matched again") { session.badgeCount == 1 && session.pending.count == 1 && settled(session) }
     }
 
     func testMatchingCoversAllHistoryNotOnlyTheNewestFiveThousand() async throws {

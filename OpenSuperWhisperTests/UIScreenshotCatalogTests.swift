@@ -1292,7 +1292,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 host.settle(0.4, timeout: 8) { !pending.isChecking && pending.pending.count == 3 }
                 try capture("files-waiting", host, note: "Badge \(pending.badgeCount); a newer file teaches the draft's dictation")
             }
-            // The narrowest Settings sheet is 600 points wide, leaving a
+            // The narrowest Settings size the layout tests use is 600 points, leaving a
             // 544-point pane; the card keeps the same 20-point surround.
             try withHost(card(pending), width: 584, scheme: scheme, background: background) { host in
                 host.settle(0.3)

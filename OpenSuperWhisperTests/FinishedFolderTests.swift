@@ -54,6 +54,9 @@ private final class RecordingLearningChat: CleanupChatCompleting {
     var failAfter: Int?
     /// Keeps each request waiting until its task is cancelled.
     var holds = false
+    /// False answers every request with no preference, so an edit is known
+    /// afterwards only because it was marked reviewed.
+    var classifies = true
 
     func complete(_ request: ProviderChatRequest) async throws -> CleanupProviderResult {
         requests.append(request)
@@ -62,7 +65,7 @@ private final class RecordingLearningChat: CleanupChatCompleting {
         let message = request.messages.last?.content ?? ""
         let line = try! NSRegularExpression(pattern: #"^(\d+) \[(\w+)\] ….*«(.*)» → «(.*)»"#, options: [.anchorsMatchLines])
         var preferences: [String] = []
-        for match in line.matches(in: message, range: NSRange(message.startIndex..., in: message)) {
+        for match in line.matches(in: message, range: NSRange(message.startIndex..., in: message)) where classifies {
             let value = { (i: Int) in String(message[Range(match.range(at: i), in: message)!]) }
             let number = value(1)
             if value(4).contains(";") {
@@ -313,6 +316,8 @@ final class FinishedFolderSessionTests: XCTestCase {
 
     /// The first request is answered and the second fails: every file stays
     /// listed, and the next Learn sends only what the failed request held.
+    /// The answer teaches nothing, so only the first request's reviewed mark
+    /// keeps its edit from being sent again.
     func testAProviderFailingMidwayKeepsEveryFilePendingAndTheNextLearnSendsOnlyTheRest() async throws {
         try write(Finished.notebookNewer, to: folder, "final.txt")
         try write(Finished.titrationFinished, to: folder, "Lab/titration.txt")
@@ -321,6 +326,7 @@ final class FinishedFolderSessionTests: XCTestCase {
         try await wait("the files to be matched") { session.badgeCount == 2 && settled(session) }
         chat.failure = URLError(.timedOut)
         chat.failAfter = 1
+        chat.classifies = false
 
         session.learn()
         try await wait("Learn to fail on the second request") { settled(session) && session.errorMessage != nil }

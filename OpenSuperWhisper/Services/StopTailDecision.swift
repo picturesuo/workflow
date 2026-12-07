@@ -73,14 +73,18 @@ enum StopTailRule {
     /// tenth of the analyzed audio. Speech is usually 20 dB or more above
     /// that floor; a breath or a soft word the detector missed is not quiet.
     static let quietMarginDecibels: Float = 12
-    /// The loudest analyzed frame must be at least this far above the
-    /// quietest tenth, or the room counts as noisy and the tail is kept. A
+    /// The analyzed audio's loudest `sustainedFrames` must all be at least
+    /// this far above the quietest tenth, or the room counts as noisy and
+    /// the tail is kept. A
     /// word's first syllables can start about 12 dB under the loudest
     /// speech, so in a room whose noise is closer than the quiet margin plus
     /// that to the speech, an onset can hide under the margin; there only
     /// Silero could hear it, and its probabilities near the limit differ
     /// from one Mac to another.
     static let minimumSpeechRangeDecibels: Float = 24
+    /// 100 ms: a click or a plosive into the microphone is shorter, so it
+    /// cannot make a noisy room count as quiet.
+    static let sustainedFrames = 5
     /// Loudness is compared over 20 ms frames.
     static let frameSamples = 320
 
@@ -109,7 +113,7 @@ enum StopTailRule {
         /// tenth plus `quietMarginDecibels`, in a quiet room.
         case quietEnd
         case loudEnd
-        /// The end is quiet, but the loudest frame is less than
+        /// The end is quiet, but fewer than `sustainedFrames` frames stand
         /// `minimumSpeechRangeDecibels` above the quietest tenth.
         case noisyRoom
     }
@@ -124,11 +128,12 @@ enum StopTailRule {
         }
         let trailingFrames = Int((requiredSilenceSeconds * sampleRate).rounded(.up)) / frameSamples
         guard energies.count > trailingFrames else { return .loudEnd }
-        let floor = max(energies.sorted()[energies.count / 10], 1e-9)
+        let sorted = energies.sorted()
+        let floor = max(sorted[energies.count / 10], 1e-9)
         let loudestEnd = energies.suffix(trailingFrames).max() ?? .infinity
         if loudestEnd > floor * powf(10, quietMarginDecibels / 10) { return .loudEnd }
-        let loudest = energies.max() ?? 0
-        return loudest >= floor * powf(10, minimumSpeechRangeDecibels / 10) ? .quietEnd : .noisyRoom
+        let sustained = sorted[max(0, energies.count - sustainedFrames)]
+        return sustained >= floor * powf(10, minimumSpeechRangeDecibels / 10) ? .quietEnd : .noisyRoom
     }
 
     /// The keep that needs no detector: too much unwritten, too little

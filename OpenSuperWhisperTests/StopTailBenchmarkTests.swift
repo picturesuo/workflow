@@ -147,7 +147,8 @@ final class StopTailBenchmarkTests: XCTestCase {
     private struct ReleaseRow: Encodable {
         let fixture: String
         /// clean; quiet-noise: the same file with steady noise 30 dB below
-        /// its speech; noise: with steady noise 10 dB below it, a room noisy
+        /// its speech; edge-noise: 25 dB below, the noisiest room in which
+        /// the detector still decides; noise: 10 dB below, a room noisy
         /// enough that the decision keeps the tail.
         let arm: String
         /// finished: after a phrase, nothing said again before the tail ends;
@@ -182,7 +183,7 @@ final class StopTailBenchmarkTests: XCTestCase {
 
     /// Releases the key at offsets around every phrase end and next-phrase
     /// start, and inside each LibriSpeech utterance, on each file as recorded
-    /// and with steady noise at two levels. The decision sees the audio up to 479 samples
+    /// and with steady noise at three levels. The decision sees the audio up to 479 samples
     /// before each release, just inside the 30 ms the rule lets go unseen. Each skipped release
     /// is recognized from the start of the recording through the production
     /// transcription path twice: cut where the decision's audio ended, and
@@ -240,7 +241,7 @@ final class StopTailBenchmarkTests: XCTestCase {
                     points.append(("speaking", utterance.start + share * (utterance.end - utterance.start), nil))
                 }
             }
-            for (arm, speechToNoise) in Self.arms {
+            for (arm, speechToNoise, _) in Self.arms {
                 let samples = speechToNoise.map { StopTailNoise.mix(clean, speechToNoiseDecibels: $0) } ?? clean
                 for point in points {
                     // Whole samples: 479 unseen, 62 µs inside the 30 ms limit,
@@ -279,7 +280,7 @@ final class StopTailBenchmarkTests: XCTestCase {
                 }
             }
         }
-        for (arm, speechToNoise) in Self.arms {
+        for (arm, _, mustSkip) in Self.arms {
             for kind in ["finished", "onset", "speaking"] {
                 let count = counts["\(arm) \(kind)"] ?? Count()
                 print("stoptail \(arm) \(kind): releases=\(count.releases) skips=\(count.skips) losses=\(count.losses) missedOnsets=\(count.missedOnsets) unwritten=\(count.unwritten)")
@@ -288,14 +289,16 @@ final class StopTailBenchmarkTests: XCTestCase {
                 XCTAssertEqual(count.losses, 0, "A skipped tail changed the last word begun before a \(arm) \(kind) release")
                 XCTAssertEqual(count.missedOnsets, 0, "A \(arm) release after speech began skipped the tail")
             }
-            if speechToNoise ?? .infinity > 20 {
+            if mustSkip {
                 XCTAssertGreaterThan(counts["\(arm) finished"]?.skips ?? 0, 0, "No \(arm) finished release skipped the tail")
             }
         }
     }
 
-    /// Each arm's steady noise below the speech, in dB; nil is the file as recorded.
-    private static let arms: [(String, Float?)] = [("clean", nil), ("quiet-noise", 30), ("noise", 10)]
+    /// Each arm's steady noise below the speech, in dB (nil is the file as
+    /// recorded), and whether some finished release must skip the tail.
+    private static let arms: [(String, Float?, Bool)] = [("clean", nil, true), ("quiet-noise", 30, true),
+                                                          ("edge-noise", 25, false), ("noise", 10, false)]
 #endif
 
     // MARK: Stop timing

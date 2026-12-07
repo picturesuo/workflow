@@ -180,18 +180,25 @@ final class StopTailRuleTests: XCTestCase {
     }
 
     /// Loudness vouches for a quiet end only where speech stood at least
-    /// 24 dB above the room's floor: with the word only 20 dB above it, or
-    /// no word in the 1.5 s at all, the tail is kept whatever the detector
-    /// says. Asked for by review, after Silero's probabilities for a word
-    /// begun in noise fell on either side of its limit on two Macs.
+    /// 24 dB above the room's floor for 100 ms: with the word only 20 dB
+    /// above it, even beside a 20 ms click 30 dB above it, or with no word
+    /// in the 1.5 s at all, the tail is kept whatever the detector says.
+    /// Silero's probabilities for a word begun in noise fall on either side
+    /// of its limit from one Mac to another.
     func testANoisyRoomKeepsTheTail() {
-        func audio(wordAboveFloorDecibels: Float?) -> StopTailAudio {
+        func audio(wordAboveFloorDecibels: Float?, clickAboveFloorDecibels: Float? = nil) -> StopTailAudio {
             let floor: Float = 0.003
             let word = wordAboveFloorDecibels.map { floor * powf(10, $0 / 20) } ?? floor
-            let samples = (0..<24_000).map { $0 < 4_800 ? word : floor }
+            let click = clickAboveFloorDecibels.map { floor * powf(10, $0 / 20) }
+            let samples = (0..<24_000).map { index -> Float in
+                if let click, (8_000..<8_320).contains(index) { return click }
+                return index < 4_800 ? word : floor
+            }
             return StopTailAudio(samples: samples, totalSeconds: 10, releaseSeconds: 10)
         }
         XCTAssertEqual(StopTailRule.verdict(for: audio(wordAboveFloorDecibels: 20), probabilities: quiet), .keep(.noisy))
+        XCTAssertEqual(StopTailRule.verdict(for: audio(wordAboveFloorDecibels: 20, clickAboveFloorDecibels: 30), probabilities: quiet),
+                       .keep(.noisy))
         XCTAssertEqual(StopTailRule.verdict(for: audio(wordAboveFloorDecibels: nil), probabilities: quiet), .keep(.noisy))
         XCTAssertEqual(StopTailRule.verdict(for: audio(wordAboveFloorDecibels: 26), probabilities: quiet), .skip)
     }

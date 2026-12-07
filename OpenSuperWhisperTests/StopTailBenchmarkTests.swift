@@ -161,6 +161,8 @@ final class StopTailBenchmarkTests: XCTestCase {
         /// the unseen allowance: speech after the release, which no decision
         /// limited to audio before it can keep.
         let wordsAfterRelease: Int
+        /// The reference: the cut with the 250 ms tail, ended for an onset
+        /// at the next phrase's start.
         let tailText: String
         let skipText: String
         let lastWordKept: Bool
@@ -187,8 +189,9 @@ final class StopTailBenchmarkTests: XCTestCase {
     /// before each release, just inside the 30 ms the rule lets go unseen. Each skipped release
     /// is recognized from the start of the recording through the production
     /// transcription path twice: cut where the decision's audio ended, and
-    /// with the 250 ms tail. A loss is a skip whose last word differs from
-    /// the tail's last word begun before the release, as Parakeet's word
+    /// with the 250 ms tail, which for an onset ends where the next phrase
+    /// begins. A loss is a skip whose last word differs from that
+    /// reference's last word begun before the release, as Parakeet's word
     /// timings place it. Onsets released after speech began more than 30 ms
     /// earlier must keep the tail.
     func testSkippedTailsKeepEveryLastWord() async throws {
@@ -263,7 +266,13 @@ final class StopTailBenchmarkTests: XCTestCase {
                         if let began = point.speechBegan, point.release - began > unseen {
                             counts[key]!.missedOnsets += 1
                         }
-                        let tailCut = samples[0..<min(samples.count, Int((point.release + tail) * rate))]
+                        // The next phrase's first syllables in the tail come
+                        // back as a word Parakeet times before the release, so
+                        // an onset's reference stops at the phrase's mark:
+                        // speech from there on began after the release.
+                        let referenceEnd = min(point.release + tail,
+                                               point.speechBegan.map { max($0, Double(seen) / rate) } ?? .infinity)
+                        let tailCut = samples[0..<min(samples.count, Int((referenceEnd * rate).rounded()))]
                         let tailText = try await recognize(tailCut)
                         let skipText = try await recognize(samples[0..<seen])
                         let after = try await Self.wordStarts(tailCut, manager: timingManager)

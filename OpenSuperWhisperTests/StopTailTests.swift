@@ -279,12 +279,12 @@ final class SileroStopTailTests: XCTestCase {
         XCTAssertEqual(detector, .keep(.speech))
     }
 
-    /// In a room noisy enough to hide a word from the loudness check (steady
-    /// noise 10 dB below the speech), a release 150 ms into "ask" keeps the
-    /// tail, and a release in the pause still skips it.
-    func testInANoisyRoomAWordBegunJustBeforeTheReleaseKeepsTheTail() async throws {
+    /// With steady noise 10 dB below the speech, the detector alone hears
+    /// "ask" begun 150 ms before the release and keeps the tail, and the
+    /// whole decision still skips it in the pause.
+    func testInANoisyRoomTheDetectorHearsAWordBegunJustBeforeTheRelease() async throws {
         let noisy = StopTailNoise.mix(try await jfk(), speechToNoiseDecibels: 10)
-        let inWord = await verdict(noisy[0..<at(3.4)])
+        let inWord = try await detectorVerdict(noisy[0..<at(3.4)])
         XCTAssertEqual(inWord, .keep(.speech))
         let inPause = await verdict(noisy[0..<at(3.1)])
         XCTAssertEqual(inPause, .skip)

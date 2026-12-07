@@ -180,8 +180,8 @@ final class StopTailBenchmarkTests: XCTestCase {
 
     /// Releases the key at offsets around every phrase end and next-phrase
     /// start, and inside each LibriSpeech utterance, on each file as recorded
-    /// and with steady noise. The decision sees the audio up to 30 ms before
-    /// each release, the most the rule lets go unseen. Each skipped release
+    /// and with steady noise. The decision sees the audio up to 479 samples
+    /// before each release, just inside the 30 ms the rule lets go unseen. Each skipped release
     /// is recognized from the start of the recording through the production
     /// transcription path twice: cut where the decision's audio ended, and
     /// with the 250 ms tail. A loss is a skip whose last word differs from
@@ -194,6 +194,7 @@ final class StopTailBenchmarkTests: XCTestCase {
         let tail = AudioRecorder.stopTailDuration
         let unseen = StopTailRule.maximumUnwrittenSeconds
         let rate = 16_000.0
+        let unseenSamples = Int((unseen * rate).rounded()) - 1
         let service = TranscriptionService(engine: try await engine())
         let timingManager = AsrManager(config: .default, models: try await AsrModels.downloadAndLoad(version: .v3))
         let decider = SileroStopTailDecider()
@@ -210,7 +211,7 @@ final class StopTailBenchmarkTests: XCTestCase {
             return try await service.transcribeAudio(url: url, settings: Settings())
         }
 
-        struct Count { var releases = 0, skips = 0, losses = 0, missedOnsets = 0 }
+        struct Count { var releases = 0, skips = 0, losses = 0, missedOnsets = 0, unwritten = 0 }
         var counts: [String: Count] = [:]
         for file in try fixtures(in: corpus) {
             let clean = try await Self.load(file)
@@ -240,14 +241,17 @@ final class StopTailBenchmarkTests: XCTestCase {
             for arm in ["clean", "noise"] {
                 let samples = arm == "clean" ? clean : StopTailNoise.mix(clean, speechToNoiseDecibels: 10)
                 for point in points {
+                    // Whole samples: 479 unseen, 62 µs inside the 30 ms limit,
+                    // so rounding never pushes a release over it.
                     let released = Int((point.release * rate).rounded())
-                    let seen = Int(((point.release - unseen) * rate).rounded())
+                    let seen = released - unseenSamples
                     let start = max(0, seen - Int(StopTailRule.analyzedSeconds * rate))
                     let audio = StopTailAudio(samples: Array(samples[start..<seen]), totalSeconds: Double(seen) / rate,
                                               releaseSeconds: Double(released) / rate)
                     let verdict = await decider.verdict(for: audio)
                     let key = "\(arm) \(point.kind)"
                     counts[key, default: Count()].releases += 1
+                    if verdict == .keep(.unwritten) { counts[key]!.unwritten += 1 }
                     var row = ReleaseRow(fixture: file.deletingPathExtension().lastPathComponent, arm: arm, kind: point.kind,
                                          release: point.release, verdict: verdict.code, wordsAfterRelease: 0,
                                          tailText: "", skipText: "", lastWordKept: true)
@@ -276,7 +280,8 @@ final class StopTailBenchmarkTests: XCTestCase {
         for arm in ["clean", "noise"] {
             for kind in ["finished", "onset", "speaking"] {
                 let count = counts["\(arm) \(kind)"] ?? Count()
-                print("stoptail \(arm) \(kind): releases=\(count.releases) skips=\(count.skips) losses=\(count.losses) missedOnsets=\(count.missedOnsets)")
+                print("stoptail \(arm) \(kind): releases=\(count.releases) skips=\(count.skips) losses=\(count.losses) missedOnsets=\(count.missedOnsets) unwritten=\(count.unwritten)")
+                XCTAssertEqual(count.unwritten, 0, "Every \(arm) \(kind) release reached the detector")
                 XCTAssertGreaterThan(count.releases, 0, "No \(arm) \(kind) releases were tried")
                 XCTAssertEqual(count.losses, 0, "A skipped tail changed the last word begun before a \(arm) \(kind) release")
                 XCTAssertEqual(count.missedOnsets, 0, "A \(arm) release after speech began skipped the tail")

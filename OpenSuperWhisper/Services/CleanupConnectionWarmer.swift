@@ -64,9 +64,9 @@ enum CleanupConnectionWarmer {
         warm(origin, on: session(for: providerID))
     }
 
-    /// Sends one warm request to `origin`, unless one is already on its way:
-    /// cleanup sessions allow two connections per host, so one warm-up
-    /// leaves the other free for a cleanup request that cannot wait for it.
+    /// Sends one warm request to `origin`, unless one is already on its way,
+    /// so repeated presses never open more than one. Cleanup cancels one
+    /// still on its way; see `cancelWarmUp(before:)`.
     static func warm(_ origin: URL, on session: URLSession, completion: (@Sendable () -> Void)? = nil) {
         var request = URLRequest(url: origin, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = "HEAD"

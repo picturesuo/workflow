@@ -99,7 +99,8 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
     }
 
     /// `jfk.wav` played aloud on the standard path: released well after it
-    /// ends, and at four points around the start of its speech.
+    /// ends, and at four points around the start of its speech, of which the
+    /// last two, 0.1 s and 0.2 s in, are meant to land in speech.
     private func played() async throws {
         AppPreferences.shared.reduceBackgroundAudio = false
         let speech = Self.root.appendingPathComponent("jfk.wav")
@@ -107,7 +108,7 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         let onset = try XCTUnwrap(detected.intervals.first?.start)
         for at in [nil, 0.0, 0.05, 0.1, 0.2] as [Double?] {
             let player = try AVAudioPlayer(contentsOf: speech)
-            try await take(path: "standard", expectedLastWord: at == nil ? "country" : "") {
+            try await take(path: "standard", expectedLastWord: at == nil ? "country" : "", meantInSpeech: (at ?? 0) >= 0.1) {
                 try await Task.sleep(nanoseconds: 500_000_000)
                 player.play()
                 let played = ContinuousClock.now
@@ -141,7 +142,7 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
                 while voice.isSpeaking { try await Task.sleep(nanoseconds: 50_000_000) }
                 while await keys.next() != true {}
                 let expected = finish ? StopTailBenchmarkTests.words(sentence).last ?? "" : ""
-                try await take(path: path, expectedLastWord: expected) {
+                try await take(path: path, expectedLastWord: expected, meantInSpeech: !finish) {
                     while await keys.next() != false {}
                 } after: {}
             }
@@ -149,8 +150,10 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
     }
 
     /// Records from now until `release` returns, stops, and judges the
-    /// release against the finished recording.
-    private func take(path: String, expectedLastWord: String,
+    /// release against the finished recording. A take `meantInSpeech` must
+    /// keep the tail; one whose release did not land in speech fails as a
+    /// take to record again.
+    private func take(path: String, expectedLastWord: String, meantInSpeech: Bool = false,
                       release: () async throws -> Void, after: () -> Void) async throws {
         let decider = Observing()
         let recorder = AudioRecorder(hardware: LiveRecordingHardware(), temporaryDirectory: scratch, stopTailDecider: decider)
@@ -172,7 +175,7 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         let releaseInFile = length - stopSeconds
         let speech = try await SileroSpeechDetector().detectSpeech(in: recording).intervals
         let lastEnd = speech.filter { $0.start < releaseInFile }.map(\.end).max() ?? 0
-        let speaking = speech.contains { $0.start < releaseInFile - StopTailRule.maximumUnwrittenSeconds && $0.end >= releaseInFile - StopTailRule.maximumUnwrittenSeconds }
+        let speaking = try await Self.speechAt(releaseInFile, in: recording)
         let kind = speaking ? "speaking" : lastEnd <= releaseInFile - StopTailRule.requiredSilenceSeconds ? "finished" : "between"
         let text = try await engine.transcribeAudio(url: recording, settings: Settings())
         let lag = releaseInFile - judged.0.releaseSeconds
@@ -183,7 +186,13 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
 
         XCTAssertLessThan(lag, StopTailRule.maximumUnwrittenSeconds,
                           "\(path): the capture's count of delivered audio did not run behind the file")
-        if kind == "speaking" {
+        if meantInSpeech {
+            if speaking {
+                XCTAssertNotEqual(judged.1, .skip, "\(path): a release while speaking kept the tail")
+            } else {
+                XCTFail("\(path): retake: the release meant to land in speech came \(Int((releaseInFile - lastEnd) * 1_000)) ms after it")
+            }
+        } else if speaking {
             XCTAssertNotEqual(judged.1, .skip, "\(path): a release while speaking kept the tail")
         }
         if !expectedLastWord.isEmpty {
@@ -193,5 +202,17 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
             XCTAssertEqual(StopTailBenchmarkTests.words(text).last, expectedLastWord, "\(path): the last word was kept")
         }
         try await Task.sleep(nanoseconds: 500_000_000)
+    }
+
+    /// Whether Silero, with no minimum speech length, hears speech in any
+    /// 32 ms window of the finished recording within the 0.3 s before
+    /// `release`, the stretch the decision judges.
+    private static func speechAt(_ release: TimeInterval, in recording: URL) async throws -> Bool {
+        let samples = try await StopTailBenchmarkTests.load(recording)
+        let window = SileroSpeechDetector.windowSamples
+        let probabilities = try await SileroSpeechDetector().speechProbabilities(inSamples: samples)
+        let last = min(probabilities.count, Int(release * 16_000) / window)
+        let first = max(0, last - StopTailRule.trailingWindows)
+        return probabilities[first..<last].contains { $0 >= StopTailRule.speechProbabilityLimit }
     }
 }

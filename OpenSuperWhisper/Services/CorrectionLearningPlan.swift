@@ -113,7 +113,26 @@ struct CorrectionLearningPlan: Equatable, Sendable {
         knownEvidence: [String: Set<String>],
         maximumEdits: Int = CorrectionLearningPrompt.maximumEdits
     ) -> CorrectionLearningPlan {
-        let alignment = CorrectionAligner.align(document: document, candidates: candidates)
+        make(
+            alignment: CorrectionAligner.align(document: document, candidates: candidates),
+            candidates: candidates,
+            filters: filters,
+            fallbackMode: fallbackMode,
+            knownEvidence: knownEvidence,
+            maximumEdits: maximumEdits
+        )
+    }
+
+    /// The plan for an alignment already made, such as several finished
+    /// files joined with the newest file winning each dictation.
+    static func make(
+        alignment: CorrectionAlignment,
+        candidates: [CorrectionCandidate],
+        filters: [CustomCleanupFilter],
+        fallbackMode: CleanupMode,
+        knownEvidence: [String: Set<String>],
+        maximumEdits: Int = CorrectionLearningPrompt.maximumEdits
+    ) -> CorrectionLearningPlan {
         var plan = CorrectionLearningPlan()
         plan.matchedPassages = alignment.passages.count
         plan.ambiguousRegions = alignment.ambiguousRegions

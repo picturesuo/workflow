@@ -120,6 +120,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
         setupStatusBarItem()
         migrateLegacyCredentialsInBackground()
+        FinishedFolderSession.shared.start()
 
         // The WindowGroup window usually does not exist yet at this point:
         // SwiftUI creates it after applicationDidFinishLaunching, so it is

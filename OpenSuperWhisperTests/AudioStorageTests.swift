@@ -51,6 +51,20 @@ enum ParakeetFixture {
 private let jfk = repositoryRoot.appendingPathComponent("jfk.wav")
 
 final class RecordingAudioCompressorTests: XCTestCase {
+    /// A 16-bit mono 16 kHz WAV with only the 44-byte canonical header, as
+    /// many apps and recorders write it. AVAudioFile instead reserves about
+    /// 4 kB of header, so its short files are larger than their AAC copies.
+    static func canonicalWAV(frames: Int, to url: URL) throws -> URL {
+        func le<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        let dataBytes = UInt32(frames * 2)
+        var wav = Data("RIFF".utf8) + le(36 + dataBytes) + Data("WAVEfmt ".utf8)
+        wav += le(UInt32(16)) + le(UInt16(1)) + le(UInt16(1)) + le(UInt32(16_000)) + le(UInt32(32_000)) + le(UInt16(2)) + le(UInt16(16))
+        wav += Data("data".utf8) + le(dataBytes)
+        for _ in 0..<frames { wav += le(Int16(3_277)) }
+        try wav.write(to: url)
+        return url
+    }
+
     private var folder: URL!
 
     override func setUpWithError() throws {
@@ -101,24 +115,28 @@ final class RecordingAudioCompressorTests: XCTestCase {
 
     func testRecordingsWithMoreThanTwoChannelsStayUncompressed() throws {
         let source = folder.appendingPathComponent("four.wav")
-        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 4, interleaved: false)!
+        // AVAudioFormat has no default layout above two channels, so the
+        // file names one, as a multichannel interface's recording does.
+        let layout = try XCTUnwrap(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | 4))
         do {
             let file = try AVAudioFile(forWriting: source, settings: [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 4,
                 AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
+                AVChannelLayoutKey: Data(bytes: layout.layout, count: MemoryLayout<AudioChannelLayout>.size),
             ], commonFormat: .pcmFormatFloat32, interleaved: false)
-            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000)!
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 16_000))
             buffer.frameLength = 16_000
             try file.write(from: buffer)
         }
+        XCTAssertEqual(try AVAudioFile(forReading: source).fileFormat.channelCount, 4)
         XCTAssertEqual(try RecordingAudioCompressor.compress(source, to: folder.appendingPathComponent("four.m4a")), .skipped)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["four.wav"])
     }
 
     func testAFileTooShortForAACToBeSmallerStaysWAV() throws {
         // A twentieth of a second: 1,644 bytes of WAV.
-        let source = try SpeechAudioReaderTests.write(
-            [[Float](repeating: 0.1, count: 800)], to: folder.appendingPathComponent("blip.wav")
-        )
+        let source = try Self.canonicalWAV(frames: 800, to: folder.appendingPathComponent("blip.wav"))
+        XCTAssertEqual(RecordingAudioCompressor.fileSize(source), 1_644)
         let destination = folder.appendingPathComponent("blip.m4a")
 
         XCTAssertEqual(try RecordingAudioCompressor.compress(source, to: destination), .skipped)
@@ -474,10 +492,12 @@ final class RecordingCompressionStoreTests: XCTestCase {
     }
 
     private func settled(_ id: UUID, queue: TranscriptionQueue) async throws -> Recording {
-        _ = try await eventually { () async throws -> Bool in
+        // Whisper's first load takes about 20 s on a hosted CI runner.
+        let finished = try await eventually(180) { () async throws -> Bool in
             guard let row = try await self.store.recording(id) else { return false }
             return !row.isPending && !queue.isProcessing
         }
+        XCTAssertTrue(finished, "Recognition finished")
         let stored = try await store.recording(id)
         return try XCTUnwrap(stored)
     }
@@ -761,9 +781,7 @@ final class RecordingCompressionStoreTests: XCTestCase {
         let brokenRow = try await addRow("unreadable audio", daysAgo: 5, audio: broken)
         // A twentieth of a second: its WAV (1.6 kB) is smaller than an AAC
         // container alone.
-        let short = try SpeechAudioReaderTests.write(
-            [[Float](repeating: 0.1, count: 800)], to: folder.appendingPathComponent("short.wav")
-        )
+        let short = try RecordingAudioCompressorTests.canonicalWAV(frames: 800, to: folder.appendingPathComponent("short.wav"))
         let shortRow = try await addRow("short", daysAgo: 4, audio: short)
         let before = try await rows().map(\.transcription).sorted()
         let compaction = RecordingCompaction(store: store, preferences: .shared)
@@ -972,17 +990,19 @@ final class SpeechModelStorageTests: XCTestCase {
         let saved = (prefs.selectedEngine, prefs.fluidAudioModelVersion, prefs.selectedWhisperModelPath)
         defer { (prefs.selectedEngine, prefs.fluidAudioModelVersion, prefs.selectedWhisperModelPath) = saved }
         prefs.selectedEngine = "fluidaudio"
-        prefs.fluidAudioModelVersion = "v3"
+        // Versions of their own: the host app's shared engine may hold the
+        // real v3 for the whole run, which rightly hides it from the list.
+        prefs.fluidAudioModelVersion = "scratch-v3"
         prefs.selectedWhisperModelPath = base.path
         let settings = SettingsViewModel(
             credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),
-            speechModelRoots: roots([("v3", "Parakeet v3", v3), ("v2", "Parakeet v2", v2)], whisper: whisper)
+            speechModelRoots: roots([("scratch-v3", "Parakeet v3", v3), ("scratch-v2", "Parakeet v2", v2)], whisper: whisper)
         )
 
         await settings.refreshUnusedSpeechModels()
         let confirmed = settings.unusedSpeechModels
         XCTAssertEqual(Set(confirmed.map(\.choice)), [
-            .parakeet(version: "v2"), .whisper(filename: base.lastPathComponent),
+            .parakeet(version: "scratch-v2"), .whisper(filename: base.lastPathComponent),
             .whisper(filename: small.lastPathComponent), .whisper(filename: turbo.lastPathComponent)
         ], "Everything but the selected Parakeet v3")
 
@@ -994,7 +1014,7 @@ final class SpeechModelStorageTests: XCTestCase {
         defer { SpeechModelStorage.endUse(smallInUse) }
         try FileManager.default.removeItem(at: turbo)
         try writeWhisper(100_000, to: turbo)
-        prefs.fluidAudioModelVersion = "v2"
+        prefs.fluidAudioModelVersion = "scratch-v2"
 
         var thrown: Error?
         do { try await settings.removeUnusedSpeechModels(confirmed) } catch { thrown = error }
@@ -1003,7 +1023,7 @@ final class SpeechModelStorageTests: XCTestCase {
         XCTAssertEqual(Set(kept.map { "\($0.choice) \($0.reason)" }), [
             "\(smallInUse) \(SettingsViewModel.ModelsKept.Reason.inUse)",
             "\(SpeechModelChoice.whisper(filename: turbo.lastPathComponent)) \(SettingsViewModel.ModelsKept.Reason.changed)",
-            "\(SpeechModelChoice.parakeet(version: "v2")) \(SettingsViewModel.ModelsKept.Reason.selected)"
+            "\(SpeechModelChoice.parakeet(version: "scratch-v2")) \(SettingsViewModel.ModelsKept.Reason.selected)"
         ], "Each refused model is reported with why, and only those")
         XCTAssertFalse(FileManager.default.fileExists(atPath: base.path), "Unused and unchanged, so removed")
         XCTAssertTrue(FileManager.default.fileExists(atPath: small.path), "In use")
@@ -1013,7 +1033,7 @@ final class SpeechModelStorageTests: XCTestCase {
         XCTAssertEqual(prefs.selectedWhisperModelPath, whisper.appendingPathComponent(SpeechModelStorage.bundledWhisperFilename).path,
                        "The remembered Whisper model was the removed file, so it falls back to the bundled one")
         XCTAssertEqual(Set(settings.unusedSpeechModels.map(\.choice)), [
-            .parakeet(version: "v3"), .whisper(filename: turbo.lastPathComponent)
+            .parakeet(version: "scratch-v3"), .whisper(filename: turbo.lastPathComponent)
         ], "Listed again after removal: v3 is unused now, the busy model is hidden")
         XCTAssertEqual(settings.availableModels.map(\.lastPathComponent), [small, turbo].map(\.lastPathComponent).sorted(),
                        "The Whisper picker lists the same folder and no longer offers the removed file")
@@ -1031,26 +1051,28 @@ final class SpeechModelStorageTests: XCTestCase {
         let saved = (prefs.selectedEngine, prefs.fluidAudioModelVersion)
         defer { (prefs.selectedEngine, prefs.fluidAudioModelVersion) = saved }
         prefs.selectedEngine = "fluidaudio"
-        prefs.fluidAudioModelVersion = "v3"
+        // Versions of their own: the host app's shared engine may hold the
+        // real v3 for the whole run, which rightly hides it from the list.
+        prefs.fluidAudioModelVersion = "scratch-v3"
         let settings = SettingsViewModel(
             credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),
-            speechModelRoots: roots([("v3", "Parakeet v3", v3), ("v2", "Parakeet v2", v2)])
+            speechModelRoots: roots([("scratch-v3", "Parakeet v3", v3), ("scratch-v2", "Parakeet v2", v2)])
         )
         await settings.refreshUnusedSpeechModels()
         let confirmed = settings.unusedSpeechModels
-        XCTAssertEqual(confirmed.map(\.choice), [.parakeet(version: "v2")])
+        XCTAssertEqual(confirmed.map(\.choice), [.parakeet(version: "scratch-v2")])
 
-        prefs.fluidAudioModelVersion = "v2"
+        prefs.fluidAudioModelVersion = "scratch-v2"
         var thrown: Error?
         do { try await settings.removeUnusedSpeechModels(confirmed) } catch { thrown = error }
 
         XCTAssertEqual(thrown as? SettingsViewModel.ModelsKept, SettingsViewModel.ModelsKept(kept: [
-            .init(choice: .parakeet(version: "v2"), name: "Parakeet v2", reason: .selected)
+            .init(choice: .parakeet(version: "scratch-v2"), name: "Parakeet v2", reason: .selected)
         ]))
         XCTAssertEqual(thrown?.localizedDescription, "Parakeet v2 is now the selected model, so it was kept.")
         XCTAssertTrue(FileManager.default.fileExists(atPath: v2.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: v3.path))
-        XCTAssertEqual(settings.unusedSpeechModels.map(\.choice), [.parakeet(version: "v3")])
+        XCTAssertEqual(settings.unusedSpeechModels.map(\.choice), [.parakeet(version: "scratch-v3")])
     }
 
     @MainActor
@@ -1135,7 +1157,7 @@ final class RecordingCompactionIdleTests: XCTestCase {
         func addShortRecording() async throws -> Recording {
             let id = UUID()
             let fileName = AudioRecorder.recordingFileName(id: id)
-            _ = try SpeechAudioReaderTests.write([[Float](repeating: 0.1, count: 800)], to: directory.appendingPathComponent(fileName))
+            _ = try RecordingAudioCompressorTests.canonicalWAV(frames: 800, to: directory.appendingPathComponent(fileName))
             let recording = Recording(
                 id: id, timestamp: Date(), fileName: fileName,
                 transcription: "short", duration: 0.05, status: .completed, progress: 1
@@ -1215,27 +1237,38 @@ final class StorageSettingsRenderTests: XCTestCase {
         .padding(20)
 
         for scheme in [ColorScheme.light, .dark] {
-            let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
-            let size = CGSize(width: 600, height: 330)
-            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-            window.contentView = host
-            host.frame = NSRect(origin: .zero, size: size)
+            try render(view, scheme: scheme)
+        }
+    }
+
+    /// Synchronous because it turns the run loop, which an async test may not.
+    /// SwiftUI keeps its accessibility tree only while a client is attached,
+    /// so the client stays attached for the whole render, as in
+    /// SettingsLayoutTests.
+    private func render<V: View>(_ view: V, scheme: ColorScheme) throws {
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
+        let size = CGSize(width: 600, height: 330)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.contentView = host
+        host.frame = NSRect(origin: .zero, size: size)
+        let texts = AccessibilityTree.withSwiftUITree { () -> [String] in
             var texts: [String] = []
-            for _ in 0..<100 {
+            for _ in 0..<200 {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
                 host.layoutSubtreeIfNeeded()
-                texts = AccessibilityTree.withSwiftUITree { AccessibilityTree.labels(in: host, roles: [.staticText]) }
+                texts = AccessibilityTree.labels(in: host, roles: [.staticText])
                 if texts.contains(where: { $0.hasPrefix("3 recordings") }) { break }
             }
-            XCTAssertTrue(texts.contains("3 recordings, 1.1 MB; about 140 KB as AAC."), "\(texts)")
-            XCTAssertFalse(window.isVisible)
-            if let directory = ProcessInfo.processInfo.environment["WORKFLOW_RENDER_DIR"] {
-                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-                let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                try data.write(to: URL(fileURLWithPath: directory).appendingPathComponent("history-storage-\(scheme == .dark ? "dark" : "light").png"))
-            }
+            return texts
+        }
+        XCTAssertTrue(texts.contains("3 recordings, 1.1 MB; about 140 KB as AAC."), "\(texts)")
+        XCTAssertFalse(window.isVisible)
+        if let directory = ProcessInfo.processInfo.environment["WORKFLOW_RENDER_DIR"] {
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try data.write(to: URL(fileURLWithPath: directory).appendingPathComponent("history-storage-\(scheme == .dark ? "dark" : "light").png"))
         }
     }
 }

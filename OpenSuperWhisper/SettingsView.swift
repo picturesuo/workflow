@@ -83,17 +83,20 @@ struct SettingsView: View {
     @StateObject private var learningSession = CorrectionLearningSession(
         mode: CustomCleanupFilterStore.currentSnapshot().mode
     )
-    @ObservedObject private var finishedFolder = FinishedFolderSession.shared
+    @ObservedObject private var finishedFolder: FinishedFolderSession
     @State private var previousModelURL: URL?
     private let fixedSize: CGSize?
 
+    /// - Parameter finishedFolder: nil uses the shared Finished folder.
     init(
         selection: Binding<SettingsPane>,
         credentials: StoredCredentialStatus = .keychain,
-        size: CGSize? = nil
+        size: CGSize? = nil,
+        finishedFolder: FinishedFolderSession? = nil
     ) {
         _selection = selection
         _viewModel = StateObject(wrappedValue: SettingsViewModel(credentials: credentials))
+        _finishedFolder = ObservedObject(wrappedValue: finishedFolder ?? .shared)
         fixedSize = size
     }
 
@@ -160,7 +163,7 @@ struct SettingsView: View {
         case .cleanup:
             CleanupSettingsView(viewModel: viewModel) { selection = .providerCost }
         case .personalize:
-            PersonalizationSettingsView(learningSession: learningSession)
+            PersonalizationSettingsView(learningSession: learningSession, finishedFolder: finishedFolder)
         case .providerCost:
             ProviderCostSettingsView(viewModel: viewModel) { selection = .cleanup }
         }

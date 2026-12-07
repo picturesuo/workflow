@@ -592,7 +592,7 @@ struct ContentView: View {
     @StateObject private var meetingController = MeetingSessionController.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var isSettingsPresented = false
-    @ObservedObject private var finishedFolder = FinishedFolderSession.shared
+    @ObservedObject private var finishedFolder: FinishedFolderSession
     @State private var settingsPane = SettingsPane.dictation
     @State private var showDeleteConfirmation = false
     @State private var showMeetingNamePrompt = false
@@ -607,9 +607,11 @@ struct ContentView: View {
 
     /// Nil uses the shared services and live permission checks.
     @MainActor
-    init(viewModel: ContentViewModel? = nil, permissionsManager: PermissionsManager? = nil) {
+    init(viewModel: ContentViewModel? = nil, permissionsManager: PermissionsManager? = nil,
+         finishedFolder: FinishedFolderSession? = nil) {
         _viewModel = StateObject(wrappedValue: viewModel ?? ContentViewModel())
         _permissionsManager = StateObject(wrappedValue: permissionsManager ?? PermissionsManager())
+        _finishedFolder = ObservedObject(wrappedValue: finishedFolder ?? .shared)
     }
 
     private var currentShortcutDescription: String { Self.shortcutDescription() }
@@ -759,7 +761,7 @@ struct ContentView: View {
         }
         .fileDropHandler()
         .sheet(isPresented: $isSettingsPresented) {
-            SettingsView(selection: $settingsPane)
+            SettingsView(selection: $settingsPane, finishedFolder: finishedFolder)
         }
         .alert("Start meeting recording", isPresented: $showMeetingNamePrompt) {
             TextField("Meeting name", text: $meetingTitle)

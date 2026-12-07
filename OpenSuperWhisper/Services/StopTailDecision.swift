@@ -5,10 +5,11 @@ import Foundation
 /// which keeps a last word released together with the key.
 ///
 /// The tail is skipped only when the speech already ended before the key
-/// came up, and two independent signals agree: the Silero speech detector
-/// hears no speech at the end of what is on disk, and that stretch is no
-/// louder than the recording's quietest moments. Anything uncertain keeps
-/// the tail, so the result is never worse than always keeping it.
+/// came up, the audio on disk reaches the release, and two independent
+/// signals agree: the Silero speech detector hears no speech at the end of
+/// it, and that stretch is no louder than the recording's quietest moments.
+/// Anything uncertain keeps the tail, so the result is never worse than
+/// always keeping it.
 enum StopTailVerdict: Equatable {
     case skip
     case keep(Reason)
@@ -16,7 +17,7 @@ enum StopTailVerdict: Equatable {
     enum Reason: String {
         /// The detector or the loudness heard speech near the end.
         case speech
-        /// Too much of what the microphone delivered was not on disk yet.
+        /// The audio on disk did not reach the release before the tail ended.
         case unwritten
         /// Too little audio on disk to judge.
         case tooShort
@@ -35,14 +36,18 @@ enum StopTailVerdict: Equatable {
     }
 }
 
-/// The end of a recording as it stood on disk at key release.
+/// The end of a recording on disk, read after key release.
 struct StopTailAudio: Equatable {
     /// The last samples on disk, 16 kHz mono.
     let samples: [Float]
     /// Seconds of audio on disk in all.
     let totalSeconds: TimeInterval
-    /// Audio the microphone had delivered that was not on disk yet.
-    let unwrittenSeconds: TimeInterval
+    /// Seconds the microphone had delivered when the key came up, whether or
+    /// not they were on disk.
+    let releaseSeconds: TimeInterval
+
+    /// Audio up to the release that is not on disk, unseen by the decision.
+    var unwrittenSeconds: TimeInterval { max(0, releaseSeconds - totalSeconds) }
 }
 
 enum StopTailRule {
@@ -53,9 +58,11 @@ enum StopTailRule {
     static let minimumAnalyzedSeconds: TimeInterval = 0.5
     /// Silence needed after the last speech, ending where the disk ends.
     static let requiredSilenceSeconds: TimeInterval = 0.3
-    /// Audio not yet on disk is unseen; more than this keeps the tail. It is
-    /// still recorded, since the capture closes only after the verdict.
-    static let maximumUnwrittenSeconds: TimeInterval = 0.2
+    /// Audio up to the release that is not on disk yet is unseen; more than
+    /// this keeps the tail. It covers the voice-processing resampler's held
+    /// samples, too short to hold a word; a word spoken into a buffer the
+    /// microphone has not delivered is never judged unseen.
+    static let maximumUnwrittenSeconds: TimeInterval = 0.03
     /// The silent stretch may be at most this much louder than the quietest
     /// tenth of the analyzed audio. Speech is usually 20 dB or more above
     /// that floor; a breath or a soft word the detector missed is not quiet.
@@ -72,7 +79,9 @@ enum StopTailRule {
     /// Whether the last `requiredSilenceSeconds` of `samples` is no louder
     /// than the quietest tenth of `samples` plus `quietMarginDecibels`.
     static func endIsQuiet(_ samples: [Float]) -> Bool {
-        let energies = stride(from: 0, to: samples.count - frameSamples + 1, by: frameSamples).map { start -> Float in
+        // Frames are laid from the end, so the last sample is always judged.
+        let first = samples.count % frameSamples
+        let energies = stride(from: first, to: samples.count - frameSamples + 1, by: frameSamples).map { start -> Float in
             var sum: Float = 0
             for sample in samples[start..<(start + frameSamples)] { sum += sample * sample }
             return sum / Float(frameSamples)
@@ -84,14 +93,23 @@ enum StopTailRule {
         return loudestEnd <= floor * powf(10, quietMarginDecibels / 10)
     }
 
-    /// The verdict from what the detector heard in `audio.samples`.
-    static func verdict(for audio: StopTailAudio, speech intervals: [SpeechInterval]) -> StopTailVerdict {
+    /// The keep that needs no detector: too much unwritten, too little
+    /// audio, or a loud end. Nil when only the detector can decide.
+    static func keepBeforeDetection(for audio: StopTailAudio) -> StopTailVerdict? {
         guard audio.unwrittenSeconds <= maximumUnwrittenSeconds else { return .keep(.unwritten) }
+        guard Double(audio.samples.count) / sampleRate >= minimumAnalyzedSeconds else { return .keep(.tooShort) }
+        guard endIsQuiet(audio.samples) else { return .keep(.speech) }
+        return nil
+    }
+
+    /// The verdict once `keepBeforeDetection` passed, from what the detector heard.
+    static func verdict(afterDetecting intervals: [SpeechInterval], in audio: StopTailAudio) -> StopTailVerdict {
         let analyzed = Double(audio.samples.count) / sampleRate
-        guard analyzed >= minimumAnalyzedSeconds else { return .keep(.tooShort) }
-        guard trailingSilence(intervals, analyzedSeconds: analyzed) >= requiredSilenceSeconds,
-              endIsQuiet(audio.samples) else { return .keep(.speech) }
-        return .skip
+        return trailingSilence(intervals, analyzedSeconds: analyzed) >= requiredSilenceSeconds ? .skip : .keep(.speech)
+    }
+
+    static func verdict(for audio: StopTailAudio, speech intervals: [SpeechInterval]) -> StopTailVerdict {
+        keepBeforeDetection(for: audio) ?? verdict(afterDetecting: intervals, in: audio)
     }
 }
 
@@ -118,22 +136,12 @@ final class SileroStopTailDecider: StopTailDeciding {
     }
 
     func verdict(for audio: StopTailAudio) async -> StopTailVerdict {
-        if let early = StopTailRule.verdict(for: audio, speech: []).earlyKeep { return early }
+        if let keep = StopTailRule.keepBeforeDetection(for: audio) { return keep }
         do {
             let detection = try await detector.detectSpeech(inSamples: audio.samples)
-            return StopTailRule.verdict(for: audio, speech: detection.intervals)
+            return StopTailRule.verdict(afterDetecting: detection.intervals, in: audio)
         } catch {
             return .keep(.detectorUnavailable)
-        }
-    }
-}
-
-private extension StopTailVerdict {
-    /// A keep the detector cannot change: too much unwritten or too little audio.
-    var earlyKeep: StopTailVerdict? {
-        switch self {
-        case .keep(.unwritten), .keep(.tooShort): self
-        default: nil
         }
     }
 }

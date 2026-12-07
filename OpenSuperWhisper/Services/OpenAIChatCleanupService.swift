@@ -275,6 +275,12 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
     }
 
     private func endpointURL() throws -> URL {
+        try Self.endpointURL(providerID: providerID, baseURL: baseURL)
+    }
+
+    /// Where `providerID`'s requests go for the saved `baseURL`; throws for
+    /// an address cleanup refuses.
+    static func endpointURL(providerID: CleanupProviderID, baseURL: String) throws -> URL {
         if providerID == .azureOpenAI {
             return try Self.azureChatCompletionsURL(endpoint: baseURL)
         }
@@ -289,7 +295,7 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
             throw OpenAIChatCleanupError.invalidConfiguration("Enter a valid cleanup server URL.")
         }
 
-        if scheme != "https" && !(scheme == "http" && Self.isLocalBaseURL(trimmed)) {
+        if scheme != "https" && !(scheme == "http" && isLocalBaseURL(trimmed)) {
             throw OpenAIChatCleanupError.invalidConfiguration("Remote cleanup servers must use HTTPS. Plain HTTP is allowed only on this Mac.")
         }
 

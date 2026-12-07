@@ -157,7 +157,7 @@ class IndicatorViewModel: ObservableObject {
         // publishes isConnecting/isRecording, which the sinks above translate
         // into .connecting/.recording.
         let sessionID = UUID()
-        guard recorder.startRecording(sessionID: sessionID, completion: { [weak self] startError in
+        guard recorder.startRecording(sessionID: sessionID, adaptiveStopTail: true, completion: { [weak self] startError in
             guard startError != nil else { return }
             PerfSignpost.end(.triggerToMicLive, outcome: "failed")
             Task { @MainActor in

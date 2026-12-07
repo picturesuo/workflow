@@ -9,6 +9,9 @@ import XCTest
 /// unless `WF_BENCH_CORPUS` names a folder of 16 kHz WAV files, and uses the
 /// cached Parakeet v3 model and the bundled Silero detector. No microphone,
 /// playback, provider, pasteboard or keystroke is used.
+///
+/// The timing test also compiles against the default branch, with
+/// `-D WF_BEFORE`, so its "before" rows come from the code as it was there.
 @MainActor
 final class StopTailBenchmarkTests: XCTestCase {
     private var corpus: URL!
@@ -23,10 +26,16 @@ final class StopTailBenchmarkTests: XCTestCase {
         label = environment["WF_BENCH_LABEL"] ?? "run"
     }
 
-    private func fixtures() throws -> [URL] {
-        try FileManager.default.contentsOfDirectory(at: corpus, includingPropertiesForKeys: nil)
+    /// The WAV files in `folder`, which must number `WF_BENCH_EXPECT_FIXTURES`,
+    /// so a missing or emptied corpus fails instead of passing on nothing.
+    private func fixtures(in folder: URL) throws -> [URL] {
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "wav" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let expected = try XCTUnwrap(Int(ProcessInfo.processInfo.environment["WF_BENCH_EXPECT_FIXTURES"] ?? ""),
+                                     "Set TEST_RUNNER_WF_BENCH_EXPECT_FIXTURES to the corpus's WAV count")
+        XCTAssertEqual(files.count, expected, "WAV files in \(folder.lastPathComponent)")
+        return files
     }
 
     private func engine() async throws -> FluidAudioEngine {
@@ -61,6 +70,12 @@ final class StopTailBenchmarkTests: XCTestCase {
         Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 
+    /// The file as 16 kHz mono samples, decoded as recognition decodes it.
+    static func load(_ url: URL) async throws -> [Float] {
+        let samples = try await WhisperEngine().convertAudioToPCM(fileURL: url)
+        return try XCTUnwrap(samples)
+    }
+
     /// Words as the scorer compares them: lowercase letters, digits and apostrophes.
     static func words(_ text: String) -> [String] {
         text.lowercased()
@@ -83,6 +98,34 @@ final class StopTailBenchmarkTests: XCTestCase {
         return merged
     }
 
+    /// The utterances of a gapped LibriSpeech dictation, found from the runs
+    /// of exact digital silence its builder put between them
+    /// (`Scripts/dictation-benchmark/make-librispeech-long.py`), so they do
+    /// not depend on the speech detector under test. Empty for other files.
+    static func utterances(in samples: [Float]) -> [SpeechInterval] {
+        let rate = 16_000.0
+        let gap = Int(0.39 * rate)
+        var spans: [SpeechInterval] = []
+        var start = 0
+        var zeros = 0
+        for (index, sample) in samples.enumerated() {
+            if sample == 0 {
+                zeros += 1
+                continue
+            }
+            if zeros >= gap, index - zeros > start {
+                spans.append(SpeechInterval(start: Double(start) / rate, end: Double(index - zeros) / rate))
+                start = index
+            } else if zeros >= gap {
+                start = index
+            }
+            zeros = 0
+        }
+        guard !spans.isEmpty else { return [] }
+        spans.append(SpeechInterval(start: Double(start) / rate, end: Double(samples.count - zeros) / rate))
+        return spans
+    }
+
     private static func writeWAV(_ samples: ArraySlice<Float>, to url: URL) throws {
         let settings: [String: Any] = [
             AVFormatIDKey: Int(kAudioFormatLinearPCM), AVSampleRateKey: 16_000.0, AVNumberOfChannelsKey: 1,
@@ -97,18 +140,17 @@ final class StopTailBenchmarkTests: XCTestCase {
         try file.write(from: buffer)
     }
 
+#if !WF_BEFORE
     // MARK: Last words
 
     private struct ReleaseRow: Encodable {
         let fixture: String
-        let phrase: Int
-        /// finished: nothing is said again before the tail would end;
-        /// onset: the next phrase begins around the release.
+        /// finished: after a phrase, nothing said again before the tail ends;
+        /// onset: as the next phrase begins; speaking: inside an utterance,
+        /// marked from the corpus's construction, not by the detector.
         let kind: String
-        let offset: Double
         let release: Double
-        /// Verdict for each modeled unwritten lag, keyed by milliseconds.
-        let verdicts: [String: String]
+        let verdict: String
         let tailText: String
         let skipText: String
         let identical: Bool
@@ -116,17 +158,17 @@ final class StopTailBenchmarkTests: XCTestCase {
     }
 
     /// Releases the key at offsets around every phrase end and next-phrase
-    /// start. The decision sees the audio up to the release minus a modeled
-    /// unwritten lag; a skipped release keeps the audio up to the release,
-    /// a kept one 250 ms more. Each skipped release is recognized both ways.
+    /// start, and inside each LibriSpeech utterance. The decision sees the
+    /// audio up to the release, as the recorder waits for it to reach disk.
+    /// Each skipped release is recognized from the start of the recording
+    /// through the production transcription path twice: cut at the release,
+    /// and with the 250 ms tail. Any change to the last word is a loss.
     func testSkippedTailsKeepEveryLastWord() async throws {
-        let environment = ProcessInfo.processInfo.environment
-        let lags = (environment["WF_BENCH_LAGS"] ?? "0,0.1,0.2").split(separator: ",").compactMap { Double($0) }
         let endOffsets = [-0.1, 0, 0.1, 0.2, 0.35]
         let onsetOffsets = [-0.1, 0, 0.1]
         let tail = AudioRecorder.stopTailDuration
         let rate = 16_000.0
-        let engine = try await engine()
+        let service = TranscriptionService(engine: try await engine())
         let decider = SileroStopTailDecider()
         let handle = try output("stoptail")
         defer { try? handle.close() }
@@ -138,70 +180,77 @@ final class StopTailBenchmarkTests: XCTestCase {
             let url = scratch.appendingPathComponent(UUID().uuidString + ".wav")
             try Self.writeWAV(samples, to: url)
             defer { try? FileManager.default.removeItem(at: url) }
-            return try await engine.transcribeAudio(url: url, settings: Settings())
+            return try await service.transcribeAudio(url: url, settings: Settings())
         }
 
-        var finishedLosses = 0
-        for file in try fixtures() {
-            let samples = try AudioConverter().resampleAudioFile(file)
+        var counts: [String: (releases: Int, skips: Int, losses: Int)] = [:]
+        for file in try fixtures(in: corpus) {
+            let samples = try await Self.load(file)
             let duration = Double(samples.count) / rate
             let phrases = try await Self.phrases(in: samples)
-            var points: [(phrase: Int, kind: String, offset: Double, release: Double)] = []
+            var points: [(kind: String, release: Double)] = []
             for (index, phrase) in phrases.enumerated() {
                 let next = index + 1 < phrases.count ? phrases[index + 1].start : .infinity
                 for offset in endOffsets {
                     let release = phrase.end + offset
                     guard release + tail <= duration, next > release + tail else { continue }
-                    points.append((index, "finished", offset, release))
+                    points.append(("finished", release))
                 }
                 if next.isFinite {
                     for offset in onsetOffsets where next + offset + tail <= duration {
-                        points.append((index, "onset", offset, next + offset))
+                        points.append(("onset", next + offset))
                     }
                 }
             }
+            for utterance in Self.utterances(in: samples) {
+                for share in [0.3, 0.5, 0.7] {
+                    points.append(("speaking", utterance.start + share * (utterance.end - utterance.start)))
+                }
+            }
             for point in points {
-                var verdicts: [String: String] = [:]
-                for lag in lags {
-                    let seen = Int(((point.release - lag) * rate).rounded())
-                    let start = max(0, seen - Int(StopTailRule.analyzedSeconds * rate))
-                    let audio = StopTailAudio(samples: Array(samples[start..<max(start, seen)]),
-                                              totalSeconds: Double(seen) / rate, unwrittenSeconds: lag)
-                    verdicts[String(Int((lag * 1000).rounded()))] = await decider.verdict(for: audio).code
+                let seen = Int((point.release * rate).rounded())
+                let start = max(0, seen - Int(StopTailRule.analyzedSeconds * rate))
+                let audio = StopTailAudio(samples: Array(samples[start..<seen]), totalSeconds: Double(seen) / rate,
+                                          releaseSeconds: Double(seen) / rate)
+                let verdict = await decider.verdict(for: audio)
+                counts[point.kind, default: (0, 0, 0)].releases += 1
+                var row = ReleaseRow(fixture: file.deletingPathExtension().lastPathComponent, kind: point.kind,
+                                     release: point.release, verdict: verdict.code, tailText: "", skipText: "",
+                                     identical: true, lastWordKept: true)
+                if verdict == .skip {
+                    counts[point.kind]!.skips += 1
+                    let tailText = try await recognize(samples[0..<min(samples.count, Int((point.release + tail) * rate))])
+                    let skipText = try await recognize(samples[0..<seen])
+                    let tailWords = Self.words(tailText)
+                    let skipWords = Self.words(skipText)
+                    let kept = tailWords.last == skipWords.last
+                    if !kept { counts[point.kind]!.losses += 1 }
+                    row = ReleaseRow(fixture: row.fixture, kind: point.kind, release: point.release, verdict: verdict.code,
+                                     tailText: tailText, skipText: skipText, identical: tailWords == skipWords, lastWordKept: kept)
                 }
-                guard verdicts.values.contains("skipped") else {
-                    try Self.write(ReleaseRow(fixture: file.deletingPathExtension().lastPathComponent, phrase: point.phrase,
-                                              kind: point.kind, offset: point.offset, release: point.release, verdicts: verdicts,
-                                              tailText: "", skipText: "", identical: true, lastWordKept: true), to: handle)
-                    continue
-                }
-                // At least 4 s of context, starting in a pause, at most 14 s.
-                let tailEnd = point.release + tail
-                let contextStart = phrases.last { $0.start <= tailEnd - 4 }?.start ?? 0
-                let windowStart = max(0, contextStart - 0.2, tailEnd - 14)
-                let from = Int(windowStart * rate)
-                let tailText = try await recognize(samples[from..<min(samples.count, Int(tailEnd * rate))])
-                let skipText = try await recognize(samples[from..<Int(point.release * rate)])
-                let tailWords = Self.words(tailText)
-                let skipWords = Self.words(skipText)
-                let kept = tailWords.last == nil || tailWords.last == skipWords.last
-                if !kept, point.kind == "finished" { finishedLosses += 1 }
-                try Self.write(ReleaseRow(fixture: file.deletingPathExtension().lastPathComponent, phrase: point.phrase,
-                                          kind: point.kind, offset: point.offset, release: point.release, verdicts: verdicts,
-                                          tailText: tailText, skipText: skipText, identical: tailWords == skipWords,
-                                          lastWordKept: kept), to: handle)
+                try Self.write(row, to: handle)
             }
         }
-        XCTAssertEqual(finishedLosses, 0, "A skipped tail lost the last word of a finished phrase")
+        for kind in ["finished", "onset", "speaking"] {
+            let count = counts[kind] ?? (0, 0, 0)
+            XCTAssertGreaterThan(count.releases, 0, "No \(kind) releases were tried")
+            XCTAssertEqual(count.losses, 0, "A skipped tail changed the last word of a \(kind) release")
+            print("stoptail \(kind): releases=\(count.releases) skips=\(count.skips) losses=\(count.losses)")
+        }
+        XCTAssertGreaterThan(counts["finished"]?.skips ?? 0, 0, "No finished release skipped the tail")
+        XCTAssertLessThan(counts["speaking"]?.skips ?? 0, counts["speaking"]?.releases ?? 0,
+                          "Every release inside an utterance skipped the tail")
     }
+#endif
 
     // MARK: Stop timing
 
     private struct TimingRow: Encodable {
         let fixture: String
         let iteration: Int
-        /// before: no decider, the fixed tail; after: the Silero decider.
-        let build: String
+        /// before: the default branch's fixed tail; adaptive: this change;
+        /// stalled: this change with a detector that never answers.
+        let arm: String
         /// pause: released 0.5 s after the last phrase; speech: released inside it.
         let release: String
         let stopSeconds: Double
@@ -209,17 +258,45 @@ final class StopTailBenchmarkTests: XCTestCase {
         let text: String
     }
 
-    /// The real recorder stopping a capture that writes real speech at real
-    /// time, then the real dictation finish with cleanup off.
-    func testStopTimingWithAndWithoutTheDecider() async throws {
-        let iterations = Int(ProcessInfo.processInfo.environment["WF_BENCH_ITERATIONS"] ?? "") ?? 3
+#if WF_BEFORE
+    private static let arms = ["before"]
+#else
+    private static let arms = ["adaptive", "stalled"]
+#endif
+
+    private func recorder(_ arm: String, hardware: RecordingHardware, directory: URL) -> AudioRecorder {
+#if WF_BEFORE
+        AudioRecorder(hardware: hardware, temporaryDirectory: directory)
+#else
+        AudioRecorder(hardware: hardware, temporaryDirectory: directory,
+                      stopTailDecider: arm == "stalled" ? StalledStopTailDecider() : SileroStopTailDecider())
+#endif
+    }
+
+    private func start(_ recorder: AudioRecorder, sessionID: UUID, started: @escaping (URL) -> Void) -> Bool {
+#if WF_BEFORE
+        recorder.startRecording(sessionID: sessionID, started: started)
+#else
+        recorder.startRecording(sessionID: sessionID, adaptiveStopTail: true, started: started)
+#endif
+    }
+
+    /// The real recorder capturing real speech at real time with live
+    /// recognition from capture start, as a hotkey dictation runs, stopped
+    /// and finished through the real dictation path with cleanup off. Run it
+    /// in a default-branch build and in this change's build, interleaved.
+    func testStopToText() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let iteration = Int(environment["WF_BENCH_ITERATION"] ?? "") ?? 0
         let engine = try await engine()
         let service = TranscriptionService(engine: engine)
+        // Rows are this run's own in-memory database; deleting them takes
+        // their audio out of the shared test recordings folder too.
         let store = try RecordingStore(
-            database: DatabaseQueue(),
-            recordingsDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowStopBench-\(UUID().uuidString)"),
+            database: DatabaseQueue(), recordingsDirectory: Recording.recordingsDirectory,
             cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
         )
+        addTeardownBlock { try? await store.deleteAllRecordingsSync() }
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { false }, providerResolver: { throw CleanupProviderError.missingCredential("none") },
             vocabularyProvider: { [] }, appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
@@ -229,53 +306,71 @@ final class StopTailBenchmarkTests: XCTestCase {
         let handle = try output("stoptiming")
         defer { try? handle.close() }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowStopTiming-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: directory) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
 
-        for iteration in 0..<iterations {
-            for file in try fixtures() {
-                let samples = try AudioConverter().resampleAudioFile(file)
-                guard let last = try await Self.phrases(in: samples).last else { continue }
-                let duration = Double(samples.count) / 16_000
-                var releases: [(String, Double)] = [("speech", max(0.5, last.end - 0.4))]
-                if last.end + 0.5 + 0.05 <= duration { releases.append(("pause", last.end + 0.5)) }
-                for (release, at) in releases {
-                    for build in ["before", "after"] {
-                        let hardware = StreamingRecordingHardware(samples: samples)
-                        let recorder = AudioRecorder(hardware: hardware, temporaryDirectory: directory,
-                                                     stopTailDecider: build == "after" ? SileroStopTailDecider() : nil)
-                        let id = UUID()
-                        XCTAssertTrue(recorder.startRecording(sessionID: id))
-                        let opened = Date().addingTimeInterval(5)
-                        while hardware.startedAt == nil, Date() < opened { try await Task.sleep(nanoseconds: 2_000_000) }
-                        let started = try XCTUnwrap(hardware.startedAt)
-                        try await Task.sleep(until: started + .milliseconds(Int(at * 1000)), clock: .continuous)
-                        let released = ContinuousClock.now
-                        let url = await recorder.stopRecording(sessionID: id)
-                        let stopSeconds = Self.seconds(released.duration(to: .now))
-                        var delivered: (String, ContinuousClock.Instant)?
-                        if let url {
-                            let viewModel = IndicatorViewModel(
-                                latestDictationGate: gate, transcriptionService: service, recordingStore: store,
-                                cleanupPipeline: pipeline, delivery: { text in
-                                    delivered = (text, .now)
-                                    return .pasteSent
-                                }
-                            )
-                            await viewModel.finishDictation(audioAt: url, generation: gate.begin(), recordingStartedAt: Date(),
-                                                            stoppedAt: released)
-                            viewModel.cleanup()
+        var classes: Set<String> = []
+        for file in try fixtures(in: corpus) {
+            let samples = try await Self.load(file)
+            let phrases = try await Self.phrases(in: samples)
+            let last = try XCTUnwrap(phrases.last, "\(file.lastPathComponent) has no speech")
+            let duration = Double(samples.count) / 16_000
+            var releases: [(String, Double)] = [("speech", max(0.5, last.end - 0.4))]
+            if last.end + 0.5 + 0.05 <= duration { releases.append(("pause", last.end + 0.5)) }
+            for (release, at) in releases {
+                for arm in Self.arms {
+                    let hardware = StreamingRecordingHardware(samples: samples)
+                    let recorder = recorder(arm, hardware: hardware, directory: directory)
+                    let id = UUID()
+                    var live: LiveTranscription?
+                    XCTAssertTrue(start(recorder, sessionID: id) { url in
+                        live = service.beginLiveTranscription(audioAt: url, settings: Settings())
+                    })
+                    let opened = Date().addingTimeInterval(5)
+                    while hardware.startedAt == nil, Date() < opened { try await Task.sleep(nanoseconds: 2_000_000) }
+                    let started = try XCTUnwrap(hardware.startedAt)
+                    try await Task.sleep(until: started + .milliseconds(Int(at * 1000)), clock: .continuous)
+                    let released = ContinuousClock.now
+                    let stopped = await recorder.stopRecording(sessionID: id)
+                    let stopSeconds = Self.seconds(released.duration(to: .now))
+                    let url = try XCTUnwrap(stopped, "\(file.lastPathComponent) \(release) \(arm): no recording")
+                    var delivered: (text: String, at: ContinuousClock.Instant)?
+                    let viewModel = IndicatorViewModel(
+                        latestDictationGate: gate, transcriptionService: service, recordingStore: store,
+                        cleanupPipeline: pipeline, delivery: { text in
+                            delivered = (text, .now)
+                            return .pasteSent
                         }
-                        let end = delivered?.1 ?? .now
-                        try Self.write(TimingRow(fixture: file.deletingPathExtension().lastPathComponent, iteration: iteration,
-                                                 build: build, release: release, stopSeconds: stopSeconds,
-                                                 stopToTextSeconds: Self.seconds(released.duration(to: end)),
-                                                 text: delivered?.0 ?? ""), to: handle)
-                    }
+                    )
+                    await viewModel.finishDictation(audioAt: url, generation: gate.begin(), recordingStartedAt: Date(),
+                                                    stoppedAt: released, live: live)
+                    viewModel.cleanup()
+                    try await store.deleteAllRecordingsSync()
+                    let text = try XCTUnwrap(delivered, "\(file.lastPathComponent) \(release) \(arm): no text delivered")
+                    XCTAssertFalse(text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    classes.insert(release)
+                    try Self.write(TimingRow(fixture: file.deletingPathExtension().lastPathComponent, iteration: iteration,
+                                             arm: arm, release: release, stopSeconds: stopSeconds,
+                                             stopToTextSeconds: Self.seconds(released.duration(to: text.at)),
+                                             text: text.text), to: handle)
                 }
             }
         }
+        XCTAssertEqual(classes, ["speech", "pause"], "Both release classes were timed")
     }
 }
+
+#if !WF_BEFORE
+/// A detector that never answers within the tail, as one stuck behind a
+/// busy machine would.
+final class StalledStopTailDecider: StopTailDeciding {
+    func prepare() {}
+
+    func verdict(for audio: StopTailAudio) async -> StopTailVerdict {
+        try? await Task.sleep(nanoseconds: 10_000_000_000)
+        return .skip
+    }
+}
+#endif
 
 /// A microphone that delivers a fixed recording at real time in 100 ms
 /// buffers, like AVAudioRecorder writing behind the device. Its clock runs

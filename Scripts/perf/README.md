@@ -31,12 +31,13 @@ All times are milliseconds on a monotonic clock. p95 is nearest-rank, so with 11
 | `trigger_to_indicator_visible` | the same press | the indicator panel is ordered front, after the caret lookup (up to 150 ms) |
 | `cancel_after_start` | right after the press reached the main thread | `stopForce()` returned: how long the main thread waits on the recorder's queue to cancel a recording still starting |
 | `stop_to_delivered` | `startDecoding()` accepted the stop | delivery returned; ends `queued` or `no_audio` when nothing is delivered |
-| `stop_tail` | the recorder stop is requested | it returned, including the fixed 0.25 s tail |
+| `stop_tail` | the recorder stop is requested | it returned, including the stop tail: 0.25 s, or less when a hotkey dictation's speech had already ended at the release |
 | `finish_dictation` | `finishDictation` entry (the audio file is closed) | delivery returned |
 | `transcribe`, `cleanup`, `deliver` | the parts of `finish_dictation` | |
 | `history_open` | the History window is ordered in | the first page is assigned and SwiftUI and Core Animation have committed it |
 | `search_keystroke` | one search field change | that query's first page is committed; includes the 200 ms debounce by design, so the report also shows it minus 200 ms. `search_keystroke_clear` is clearing the field, which skips the debounce |
 
+- **Stop tail outcome:** each hotkey dictation's stop emits one `stop_tail_<outcome> unwritten_ms=<n>` event. `stop_tail_skipped` means the tail ended early. `stop_tail_kept_<reason>` means the whole 0.25 s ran: `speech`, `unwritten` (the file had not reached the release in time), `tooShort`, `unreadable`, `detectorUnavailable`, or `undecided` when the detector had not answered by then. `unwritten_ms` is how much audio before the release was still not on disk when the decision read it, or -1 when it never read it.
 - **Hangs >= 250 ms:** a background thread hands the main queue a block every 10 ms and counts the times the main thread took 250 ms or more to run it, with the longest stall, per section.
 - **Hitch ratio:** for the History sections, the window's display link (`NSWindow.displayLink`) reports each frame; a frame later than its predecessor's target adds the excess to the hitch time. Reported as hitch milliseconds per second.
 - **Cold launch:** process start (the kernel's start time) to `launch_ready` (end of `applicationDidFinishLaunching`), `launch_window_appeared` and `engine_ready` (the speech model loaded), for a Release build opened in the background. One warm-up launch, then 10.
@@ -44,7 +45,7 @@ All times are milliseconds on a monotonic clock. p95 is nearest-rank, so with 11
 ## What is substituted
 
 - **Microphone.** The press flows (`trigger_to_mic_live`, `trigger_to_indicator_visible`, `cancel_after_start`, and `stop_tail`/`stop_to_delivered` from a live stop) need the test host to have microphone access already. The suite only reads `AVCaptureDevice.authorizationStatus`; when it is `notDetermined` it skips those flows rather than raise the system prompt, because each run's bundle id is new to macOS privacy settings. Measuring them needs a stable test identity granted microphone access once by the owner.
-- **Speech.** The stop flows use the repository's public-domain `jfk.wav` (11 s) copied to a temporary file and handed to `IndicatorViewModel.finishDictation`, not live speech from the recorder. The fixed 0.25 s stop tail is therefore not in `finish_dictation`.
+- **Speech.** The stop flows use the repository's public-domain `jfk.wav` (11 s) copied to a temporary file and handed to `IndicatorViewModel.finishDictation`, not live speech from the recorder. The stop tail is therefore not in `finish_dictation`.
 - **Paste.** Delivery runs the app's real pasteboard code on a private named pasteboard, and the Cmd+V keystroke is replaced by a stub that reports success. The general pasteboard is never written and no keystroke is posted.
 - **Cloud cleanup.** `stop_cloud_stub` uses the production OpenAI provider code with a placeholder key, answered in process by a URLProtocol fixture that returns the transcript unchanged with no added latency. Real provider latency is not included.
 - **Windows.** The History window and the indicator panel are alpha 0 and ignore the mouse, and the app never activates, so the owner sees nothing. The compositor may treat an invisible window differently from a visible one, which affects the hitch ratio most.

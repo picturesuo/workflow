@@ -15,7 +15,10 @@ import XCTest
 /// run both with the same environment, and give each its own
 /// WF_CAPSULE_REVISION (required, written into the results) and output
 /// folder. WF_CAPSULE_APPEARANCE=light|dark sets the test app's appearance,
-/// so both runs can match.
+/// so both runs can match. WF_CAPSULE_PAGE_CENTER=x,y (screen points from
+/// the top left) moves the backdrop from the screen's center, to keep it
+/// clear of a window the probe must not cover or move, such as another
+/// app's alert.
 ///
 /// A small backdrop window, half white page and half dark page, sits behind
 /// the capsule. The listening sample counts only when, at every check during
@@ -96,8 +99,9 @@ final class IndicatorOnScreenCostTests: XCTestCase {
 
         // Backdrop: a white page on the left, a dark editor on the right.
         let backdropSize = NSSize(width: 560, height: 140)
+        let pageCenter = try Self.pageCenter(environment["WF_CAPSULE_PAGE_CENTER"], on: screen)
         let backdrop = NSWindow(
-            contentRect: NSRect(x: screen.frame.midX - backdropSize.width / 2, y: screen.frame.midY - backdropSize.height / 2,
+            contentRect: NSRect(x: pageCenter.x - backdropSize.width / 2, y: pageCenter.y - backdropSize.height / 2,
                                 width: backdropSize.width, height: backdropSize.height),
             styleMask: [.borderless], backing: .buffered, defer: false
         )
@@ -299,6 +303,15 @@ final class IndicatorOnScreenCostTests: XCTestCase {
             "windowServerCPUSeconds": [serverStart.cpuSeconds, serverEnd.cpuSeconds],
             "windowServerPercent": (serverEnd.cpuSeconds - serverStart.cpuSeconds) / elapsed * 100,
         ]
+    }
+
+    /// The backdrop's center in AppKit coordinates: the screen's center, or
+    /// WF_CAPSULE_PAGE_CENTER given as "x,y" from the screen's top left.
+    static func pageCenter(_ value: String?, on screen: NSScreen) throws -> CGPoint {
+        guard let value, !value.isEmpty else { return CGPoint(x: screen.frame.midX, y: screen.frame.midY) }
+        let parts = value.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count == 2 else { throw ProbeError("WF_CAPSULE_PAGE_CENTER must be x,y; got \(value)") }
+        return CGPoint(x: screen.frame.minX + parts[0], y: screen.frame.maxY - parts[1])
     }
 
     /// The panel is in, settled and fully opaque; the whole capsule lies on

@@ -1,0 +1,88 @@
+"""Judges the stop-tail benchmark's rows over every part of a split run.
+
+testSkippedTailsKeepEveryLastWord can run as parts (WF_BENCH_SHARD=1), each
+with some arms of some files; each part fails on its own cut words and
+unwritten keeps, but only all parts together show coverage and accuracy.
+This reads every part's stoptail-<label>.jsonl and fails unless:
+  - every arm (clean, quiet-noise, edge-noise, noise) tried releases of every
+    kind (finished, onset, speaking), on the expected number of files;
+  - some finished release skipped the tail in clean and in quiet-noise;
+  - no release was kept as unwritten, and no skip cut a word;
+  - each arm's skips judged against reference text made no more word errors
+    than their tails, and some were judged.
+It prints the counts per arm and kind, and every row the proof read checks:
+each cut word, each skip whose clean edge rose more than the rule's 4 dB, and
+each skip less accurate than its tail.
+
+Usage: python3 -I check-stoptail.py --files <count> <rows.jsonl> [...]
+"""
+import collections
+import json
+import sys
+
+args = sys.argv[1:]
+if len(args) < 3 or args[0] != "--files":
+    sys.exit(__doc__)
+expected_files, paths = int(args[1]), args[2:]
+arms, kinds = ["clean", "quiet-noise", "edge-noise", "noise"], ["finished", "onset", "speaking"]
+rows = [json.loads(line) for path in paths for line in open(path) if line.strip()]
+seen = set()
+for row in rows:
+    key = (row["fixture"], row["arm"], row["kind"], row["release"])
+    if key in seen:
+        sys.exit(f"release judged twice, so parts overlap: {key}")
+    seen.add(key)
+
+count = collections.defaultdict(collections.Counter)
+files = collections.defaultdict(set)
+read = []
+for row in rows:
+    c = count[(row["arm"], row["kind"])]
+    files[row["arm"]].add(row["fixture"])
+    c["releases"] += 1
+    c["unwritten"] += row["verdict"] == "kept_unwritten"
+    if row["verdict"] != "skipped":
+        continue
+    c["skips"] += 1
+    c["cutWords"] += row["cutWord"]
+    if row["referenceWords"] >= 0:
+        c["judged"] += 1
+        c["skipErrors"] += row["skipErrors"]
+        c["tailErrors"] += row["tailErrors"]
+        c["skipWorse"] += row["skipErrors"] > row["tailErrors"]
+        c["skipBetter"] += row["skipErrors"] < row["tailErrors"]
+    if row["cutWord"] or row["edgeRiseDecibels"] > 4 or row["skipErrors"] > row["tailErrors"]:
+        read.append(row)
+
+failures = []
+fields = ["releases", "skips", "cutWords", "unwritten", "judged", "skipErrors", "tailErrors", "skipWorse", "skipBetter"]
+for arm in arms:
+    total = collections.Counter()
+    for kind in kinds:
+        c = count[(arm, kind)]
+        total.update(c)
+        print(f"{arm} {kind}: " + " ".join(f"{f}={c[f]}" for f in fields))
+        if c["releases"] == 0:
+            failures.append(f"no {arm} {kind} releases")
+        if c["unwritten"]:
+            failures.append(f"{c['unwritten']} {arm} {kind} releases kept as unwritten")
+        if c["cutWords"]:
+            failures.append(f"{c['cutWords']} {arm} {kind} skips cut a word")
+    print(f"{arm} all: " + " ".join(f"{f}={total[f]}" for f in fields) + f" files={len(files[arm])}")
+    if len(files[arm]) != expected_files:
+        failures.append(f"{arm} ran {len(files[arm])} files, not {expected_files}")
+    if total["judged"] == 0:
+        failures.append(f"no {arm} skip was judged against reference text")
+    if total["skipErrors"] > total["tailErrors"]:
+        failures.append(f"{arm} skips made {total['skipErrors']} word errors, their tails {total['tailErrors']}")
+for arm in ["clean", "quiet-noise"]:
+    if count[(arm, "finished")]["skips"] == 0:
+        failures.append(f"no {arm} finished release skipped the tail")
+
+for row in sorted(read, key=lambda r: (r["fixture"], r["release"], r["arm"])):
+    print(f"read {row['fixture']} {row['arm']} {row['kind']} {row['release']:.2f} rise={row['edgeRiseDecibels']:.1f} "
+          f"overNoise={row['edgeOverNoiseDecibels']:.1f} cut={row['cutWord']} skipErrors={row['skipErrors']} "
+          f"tailErrors={row['tailErrors']} | {row['skipText'][-60:]} | {row['tailText'][-60:]}")
+for failure in failures:
+    print("FAIL", failure)
+sys.exit(1 if failures else 0)

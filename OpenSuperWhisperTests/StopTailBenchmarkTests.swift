@@ -157,79 +157,102 @@ final class StopTailBenchmarkTests: XCTestCase {
         let kind: String
         let release: Double
         let verdict: String
-        /// Words the tail-cut recognition placed at or after the release, less
-        /// the unseen allowance: speech after the release, which no decision
-        /// limited to audio before it can keep.
-        let wordsAfterRelease: Int
-        /// The reference: the cut with the 250 ms tail, ended for an onset
-        /// at the next phrase's start.
+        /// Recognized with the 250 ms tail, as before this change, and cut
+        /// where the decision's audio ended.
         let tailText: String
         let skipText: String
-        let lastWordKept: Bool
-        /// How far the clean file's last 40 ms before the audio the decision
-        /// saw stands above the quietest tenth of the 0.3 s before it.
+        /// The edge measures from `edge(clean:arm:endingAt:room:)`.
         let edgeRiseDecibels: Float
-        /// The last word changed and audible speech reached the decision's
-        /// audio: a cut word.
-        let lost: Bool
+        let edgeOverNoiseDecibels: Float
+        /// Speech the decision saw that it had to keep: a skip here is a cut word.
+        let cutWord: Bool
+        /// Words of the reference utterances that ended before the decision's
+        /// audio, which both cuts hold whole; -1 when the file has none.
+        let referenceWords: Int
+        let skipErrors: Int
+        let tailErrors: Int
     }
 
-    /// LibriSpeech pauses vary up to about 8 dB between 20 ms frames above
-    /// their quietest tenth; a word begun before the edge rises further.
-    private static let audibleRiseDecibels: Float = 10
+    /// The least speech a skip may not pass over, judged on the clean file
+    /// in the last 40 ms the decision saw: one 20 ms frame at least
+    /// `cutRiseDecibels` above the pause before it and at least
+    /// `audibleOverNoiseDecibels` above the noise the arm added there. That
+    /// is a word begun 20 ms or more before the decision's audio ended, in
+    /// any kind of release. A word's start under the room's noise is not
+    /// heard by the decision or the recognizer: on the public LibriSpeech
+    /// set, libri-060s-1284 at 25.06 s shows 20 ms of a word 4.8 dB above
+    /// the 30 dB arm's noise, which must keep, and 0.4 dB under the 25 dB
+    /// arm's, which may skip.
+    private static let cutRiseDecibels: Float = 10
+    private static let audibleOverNoiseDecibels: Float = 3
 
-    private static func edgeRiseDecibels(_ samples: [Float], endingAt end: Int) -> Float {
+    /// How far the louder of the clean file's last two 20 ms frames before
+    /// `end` stands above the pause before it, and above the noise the arm
+    /// added in that frame. The pause is the median of the 13 frames before,
+    /// leaving out digital silence, which a gapped dictation puts between
+    /// utterances and no room has; with fewer than three such frames it is
+    /// `room`. Values are floored at 1e-10, so JSON can hold them.
+    private static func edge(clean: [Float], arm: [Float], endingAt end: Int, room: Float) -> (rise: Float, overNoise: Float) {
         let frame = 320
-        let start = max(0, end - 15 * frame)
-        let energies = stride(from: start, to: end - frame + 1, by: frame).map { index in
-            samples[index..<(index + frame)].reduce(Float(0)) { $0 + $1 * $1 } / Float(frame)
+        func energy(_ samples: [Float], _ start: Int, _ noise: Bool) -> Float {
+            (start..<(start + frame)).reduce(Float(0)) { sum, index in
+                let value = noise ? arm[index] - clean[index] : samples[index]
+                return sum + value * value
+            } / Float(frame)
         }
-        // Too little audio to judge counts as audible. Energies are floored
-        // so digital silence gives a finite rise, which JSON can hold.
-        guard energies.count > 2 else { return .greatestFiniteMagnitude }
-        let floor = max(energies.sorted()[energies.count / 10], 1e-10)
-        return 10 * log10f(max(energies.suffix(2).max() ?? 0, 1e-10) / floor)
+        let starts = stride(from: end - frame, through: max(0, end - 15 * frame), by: -frame).map { $0 }
+        guard starts.count >= 3 else { return (.greatestFiniteMagnitude, .greatestFiniteMagnitude) }
+        let edgeStart = starts.prefix(2).max { energy(clean, $0, false) < energy(clean, $1, false) }!
+        let speech = max(energy(clean, edgeStart, false), 1e-10)
+        let pause = starts.dropFirst(2).map { energy(clean, $0, false) }.filter { $0 > 0 }.sorted()
+        let level = max(pause.count >= 3 ? pause[pause.count / 2] : room, 1e-10)
+        return (10 * log10f(speech / level), 10 * log10f(speech / max(energy(arm, edgeStart, true), 1e-10)))
     }
 
-    /// Word start times, in seconds from the start of `samples`, from a
-    /// Parakeet v3 recognition of its last 14 s, which fits the model's
-    /// single window.
-    private static func wordStarts(_ samples: ArraySlice<Float>, manager: AsrManager) async throws -> [TimeInterval] {
-        let window = Int(14 * 16_000.0)
-        let start = max(samples.startIndex, samples.endIndex - window)
-        var piece = Array(samples[start..<samples.endIndex])
-        let minimum = ASRConstants.minimumRequiredSamples(forSampleRate: 16_000)
-        if piece.count < minimum { piece += [Float](repeating: 0, count: minimum - piece.count) }
-        var state = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
-        let result = try await manager.transcribe(piece, decoderState: &state, language: Language(rawValue: "en"))
-        let offset = Double(start - samples.startIndex) / 16_000
-        return buildWordTimings(from: result.tokenTimings ?? []).map { offset + $0.startTime }
+    /// The quietest tenth of the file's 20 ms frames that are not digital silence.
+    private static func roomLevel(_ samples: [Float]) -> Float {
+        let energies = stride(from: 0, to: samples.count - 319, by: 320).map { start in
+            samples[start..<(start + 320)].reduce(Float(0)) { $0 + $1 * $1 } / 320
+        }.filter { $0 > 0 }.sorted()
+        return energies.isEmpty ? 1e-10 : energies[energies.count / 10]
+    }
+
+    /// Word errors of `hypothesis` against `reference`: the edit distance of
+    /// whichever prefix of the hypothesis matches it best, so words after the
+    /// reference ends, which only one cut may hold, cost nothing.
+    static func errors(_ hypothesis: [String], against reference: [String]) -> Int {
+        var previous = Array(0...reference.count)
+        var best = previous[reference.count]
+        for word in hypothesis {
+            var current = [previous[0] + 1]
+            for (index, expected) in reference.enumerated() {
+                current.append(min(previous[index + 1] + 1, current[index] + 1, previous[index] + (word == expected ? 0 : 1)))
+            }
+            previous = current
+            best = min(best, current[reference.count])
+        }
+        return best
     }
 
     /// Releases the key at offsets around every phrase end and next-phrase
-    /// start, and inside each LibriSpeech utterance, on each file as recorded
-    /// and with steady noise at three levels. The decision sees the audio up to 479 samples
-    /// before each release, just inside the 30 ms the rule lets go unseen. Each skipped release
-    /// is recognized from the start of the recording through the production
-    /// transcription path twice: cut where the decision's audio ended, and
-    /// with the 250 ms tail, which for an onset ends where the next phrase
-    /// begins. A loss is a skip whose last word differs from that
-    /// reference's last word begun before the release, as Parakeet's word
-    /// timings place it, where the clean file's last 40 ms before the
-    /// decision's audio ended rose audibly: Parakeet times some words up to
-    /// 180 ms before speech begins, and a recognition of trailing silence can
-    /// respell a word, so a changed word with no audible rise there is speech
-    /// after the decision's audio, counted apart. Onsets released after
-    /// speech began more than 30 ms earlier must keep the tail.
+    /// start, and inside each gapped dictation's utterances, on each file as
+    /// recorded and with steady noise at three levels. The decision sees the
+    /// audio up to 479 samples before each release, just inside the 30 ms the
+    /// rule lets go unseen. Each skip fails as a cut word when the clean file
+    /// shows speech the decision saw (`cutRiseDecibels`). Each skip is also
+    /// recognized from the start of the recording through the production
+    /// transcription path twice, cut where the decision's audio ended and
+    /// with the 250 ms tail; where `WF_BENCH_REFS` gives a gapped dictation's
+    /// utterance texts, both are scored against the utterances that ended
+    /// before the cut, and each arm's skips may make no more word errors
+    /// than its tails.
     func testSkippedTailsKeepEveryLastWord() async throws {
         let endOffsets = [-0.1, 0, 0.1, 0.2, 0.35]
         let onsetOffsets = [-0.1, 0, 0.1]
         let tail = AudioRecorder.stopTailDuration
-        let unseen = StopTailRule.maximumUnwrittenSeconds
         let rate = 16_000.0
-        let unseenSamples = Int((unseen * rate).rounded()) - 1
+        let unseenSamples = Int((StopTailRule.maximumUnwrittenSeconds * rate).rounded()) - 1
         let service = TranscriptionService(engine: try await engine())
-        let timingManager = AsrManager(config: .default, models: try await AsrModels.downloadAndLoad(version: .v3))
         let decider = SileroStopTailDecider()
         let handle = try output("stoptail")
         defer { try? handle.close() }
@@ -244,44 +267,70 @@ final class StopTailBenchmarkTests: XCTestCase {
             return try await service.transcribeAudio(url: url, settings: Settings())
         }
 
-        struct Count { var releases = 0, skips = 0, losses = 0, changedAfterSeen = 0, missedOnsets = 0, unwritten = 0 }
+        struct Count {
+            var releases = 0, skips = 0, cutWords = 0, unwritten = 0, judged = 0
+            var skipErrors = 0, tailErrors = 0, skipWorse = 0, skipBetter = 0
+            mutating func add(_ other: Count) {
+                releases += other.releases; skips += other.skips; cutWords += other.cutWords; unwritten += other.unwritten
+                judged += other.judged; skipErrors += other.skipErrors; tailErrors += other.tailErrors
+                skipWorse += other.skipWorse; skipBetter += other.skipBetter
+            }
+            var line: String {
+                "releases=\(releases) skips=\(skips) cutWords=\(cutWords) unwritten=\(unwritten) judged=\(judged) skipErrors=\(skipErrors) tailErrors=\(tailErrors) skipWorse=\(skipWorse) skipBetter=\(skipBetter)"
+            }
+        }
         // A shard runs some arms of some files, so a run too long for one
-        // machine can be split; its coverage is then judged over all shards'
-        // rows, while every loss, missed onset and unwritten keep still fails it.
+        // machine can be split; `check-stoptail.py` then judges coverage and
+        // accuracy over all shards' rows, while every cut word and unwritten
+        // keep still fails the shard.
         let environment = ProcessInfo.processInfo.environment
         let armNames = environment["WF_BENCH_ARMS"].map { $0.split(separator: ",").map(String.init) }
         let arms = Self.noiseArms.filter { armNames?.contains($0.0) ?? true }
         XCTAssertEqual(arms.count, armNames?.count ?? Self.noiseArms.count, "Every named arm exists")
         let shard = environment["WF_BENCH_SHARD"] == "1"
+        let references = try environment["WF_BENCH_REFS"].map {
+            try JSONDecoder().decode([String: [String]].self, from: Data(contentsOf: URL(fileURLWithPath: $0)))
+        }
 
         var counts: [String: Count] = [:]
+        var notable: [String] = []
         for file in try fixtures(in: corpus) {
+            let name = file.deletingPathExtension().lastPathComponent
             let clean = try await Self.load(file)
             let duration = Double(clean.count) / rate
-            // Marks come from the clean file, so the noise arm is judged
+            let room = Self.roomLevel(clean)
+            // Marks come from the clean file, so the noise arms are judged
             // against the same phrases.
             let phrases = try await Self.phrases(in: file)
-            var points: [(kind: String, release: Double, speechBegan: Double?)] = []
+            var points: [(kind: String, release: Double)] = []
             for (index, phrase) in phrases.enumerated() {
                 let next = index + 1 < phrases.count ? phrases[index + 1].start : .infinity
                 for offset in endOffsets {
                     let release = phrase.end + offset
                     guard release + tail <= duration, next > release + tail else { continue }
-                    points.append(("finished", release, nil))
+                    points.append(("finished", release))
                 }
                 if next.isFinite {
                     for offset in onsetOffsets where next + offset + tail <= duration {
-                        points.append(("onset", next + offset, next))
+                        points.append(("onset", next + offset))
                     }
                 }
             }
-            for utterance in Self.utterances(in: clean) {
+            let utterances = Self.utterances(in: clean)
+            for utterance in utterances {
                 for share in [0.3, 0.5, 0.7] {
-                    points.append(("speaking", utterance.start + share * (utterance.end - utterance.start), nil))
+                    points.append(("speaking", utterance.start + share * (utterance.end - utterance.start)))
                 }
+            }
+            var texts: [String]?
+            if let references, !utterances.isEmpty {
+                texts = references[name]
+                XCTAssertEqual(texts?.count, utterances.count, "\(name): one reference text per utterance")
+                if texts?.count != utterances.count { texts = nil }
             }
             for (arm, speechToNoise, _) in arms {
                 let samples = speechToNoise.map { StopTailNoise.mix(clean, speechToNoiseDecibels: $0) } ?? clean
+                var fileCounts: [String: Count] = [:]
                 for point in points {
                     // Whole samples: 479 unseen, 62 µs inside the 30 ms limit,
                     // so rounding never pushes a release over it.
@@ -291,53 +340,65 @@ final class StopTailBenchmarkTests: XCTestCase {
                     let audio = StopTailAudio(samples: Array(samples[start..<seen]), totalSeconds: Double(seen) / rate,
                                               releaseSeconds: Double(released) / rate)
                     let verdict = await decider.verdict(for: audio)
-                    let key = "\(arm) \(point.kind)"
-                    counts[key, default: Count()].releases += 1
-                    if verdict == .keep(.unwritten) { counts[key]!.unwritten += 1 }
-                    var row = ReleaseRow(fixture: file.deletingPathExtension().lastPathComponent, arm: arm, kind: point.kind,
-                                         release: point.release, verdict: verdict.code, wordsAfterRelease: 0,
-                                         tailText: "", skipText: "", lastWordKept: true, edgeRiseDecibels: 0, lost: false)
+                    var count = Count(releases: 1)
+                    if verdict == .keep(.unwritten) { count.unwritten = 1 }
+                    var row = ReleaseRow(fixture: name, arm: arm, kind: point.kind, release: point.release, verdict: verdict.code,
+                                         tailText: "", skipText: "", edgeRiseDecibels: 0, edgeOverNoiseDecibels: 0,
+                                         cutWord: false, referenceWords: -1, skipErrors: 0, tailErrors: 0)
                     if verdict == .skip {
-                        counts[key]!.skips += 1
-                        if let began = point.speechBegan, point.release - began > unseen {
-                            counts[key]!.missedOnsets += 1
-                        }
-                        // The next phrase's first syllables in the tail come
-                        // back as a word Parakeet times before the release, so
-                        // an onset's reference stops at the phrase's mark:
-                        // speech from there on began after the release.
-                        let referenceEnd = min(point.release + tail,
-                                               point.speechBegan.map { max($0, Double(seen) / rate) } ?? .infinity)
-                        let tailCut = samples[0..<min(samples.count, Int((referenceEnd * rate).rounded()))]
-                        let tailText = try await recognize(tailCut)
+                        count.skips = 1
+                        let edge = Self.edge(clean: clean, arm: samples, endingAt: seen, room: room)
+                        let cut = edge.rise >= Self.cutRiseDecibels && edge.overNoise >= Self.audibleOverNoiseDecibels
+                        if cut { count.cutWords = 1 }
+                        let tailText = try await recognize(samples[0..<min(samples.count, released + Int(tail * rate))])
                         let skipText = try await recognize(samples[0..<seen])
-                        let after = try await Self.wordStarts(tailCut, manager: timingManager)
-                            .filter { $0 >= point.release - unseen }.count
-                        let tailWords = Self.words(tailText)
-                        let expected = tailWords.dropLast(min(after, tailWords.count)).last
-                        let kept = expected == nil || Self.words(skipText).last == expected
-                        let rise = Self.edgeRiseDecibels(clean, endingAt: seen)
-                        let lost = !kept && rise > Self.audibleRiseDecibels
-                        if lost { counts[key]!.losses += 1 } else if !kept { counts[key]!.changedAfterSeen += 1 }
-                        row = ReleaseRow(fixture: row.fixture, arm: arm, kind: point.kind, release: point.release,
-                                         verdict: verdict.code, wordsAfterRelease: after, tailText: tailText,
-                                         skipText: skipText, lastWordKept: kept, edgeRiseDecibels: rise, lost: lost)
+                        var reference: [String]?
+                        if let texts {
+                            reference = zip(utterances, texts).filter { $0.0.end * rate <= Double(seen) }.flatMap { Self.words($0.1) }
+                        }
+                        let skipErrors = reference.map { Self.errors(Self.words(skipText), against: $0) } ?? 0
+                        let tailErrors = reference.map { Self.errors(Self.words(tailText), against: $0) } ?? 0
+                        if reference != nil {
+                            count.judged = 1
+                            count.skipErrors = skipErrors
+                            count.tailErrors = tailErrors
+                            count.skipWorse = skipErrors > tailErrors ? 1 : 0
+                            count.skipBetter = skipErrors < tailErrors ? 1 : 0
+                        }
+                        row = ReleaseRow(fixture: name, arm: arm, kind: point.kind, release: point.release, verdict: verdict.code,
+                                         tailText: tailText, skipText: skipText, edgeRiseDecibels: edge.rise,
+                                         edgeOverNoiseDecibels: edge.overNoise, cutWord: cut,
+                                         referenceWords: reference?.count ?? -1, skipErrors: skipErrors, tailErrors: tailErrors)
+                        // The rule's own keep starts 4 dB above the pause, so
+                        // a skip with a larger rise, or one less accurate than
+                        // its tail, is printed for the proof read.
+                        if cut || edge.rise > StopTailRule.risingMarginDecibels || skipErrors > tailErrors {
+                            notable.append("stoptail-read \(name) \(arm) \(point.kind) \(String(format: "%.2f", point.release)) rise=\(String(format: "%.1f", edge.rise)) overNoise=\(String(format: "%.1f", edge.overNoise)) cut=\(cut) skipErrors=\(skipErrors) tailErrors=\(tailErrors) | \(skipText.suffix(60)) | \(tailText.suffix(60))")
+                        }
                     }
                     try Self.write(row, to: handle)
+                    fileCounts[point.kind, default: Count()].add(count)
+                }
+                for (kind, count) in fileCounts.sorted(by: { $0.key < $1.key }) {
+                    print("stoptail-file \(name) \(arm) \(kind): \(count.line)")
+                    counts["\(arm) \(kind)", default: Count()].add(count)
                 }
             }
         }
+        notable.forEach { print($0) }
         for (arm, _, mustSkip) in arms {
+            var armCount = Count()
             for kind in ["finished", "onset", "speaking"] {
                 let count = counts["\(arm) \(kind)"] ?? Count()
-                print("stoptail \(arm) \(kind): releases=\(count.releases) skips=\(count.skips) losses=\(count.losses) changedAfterSeen=\(count.changedAfterSeen) missedOnsets=\(count.missedOnsets) unwritten=\(count.unwritten)")
+                armCount.add(count)
+                print("stoptail \(arm) \(kind): \(count.line)")
                 XCTAssertEqual(count.unwritten, 0, "Every \(arm) \(kind) release reached the detector")
                 if !shard { XCTAssertGreaterThan(count.releases, 0, "No \(arm) \(kind) releases were tried") }
-                XCTAssertEqual(count.losses, 0, "A skipped tail changed the last word begun before a \(arm) \(kind) release")
-                XCTAssertEqual(count.missedOnsets, 0, "A \(arm) release after speech began skipped the tail")
+                XCTAssertEqual(count.cutWords, 0, "A \(arm) \(kind) release skipped the tail over speech the decision saw")
             }
-            if mustSkip, !shard {
-                XCTAssertGreaterThan(counts["\(arm) finished"]?.skips ?? 0, 0, "No \(arm) finished release skipped the tail")
+            if !shard {
+                if mustSkip { XCTAssertGreaterThan(counts["\(arm) finished"]?.skips ?? 0, 0, "No \(arm) finished release skipped the tail") }
+                XCTAssertLessThanOrEqual(armCount.skipErrors, armCount.tailErrors, "\(arm) skips made more word errors than their tails")
             }
         }
     }

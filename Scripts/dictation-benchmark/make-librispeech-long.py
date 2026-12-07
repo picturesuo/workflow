@@ -8,7 +8,8 @@ decoded to 16 kHz mono 16-bit WAV.
               speech and butted against the next, about 60 s per speaker
 
 Usage: python3 -I make-librispeech-long.py <LibriSpeech/test-clean> <output-folder> gapped|continuous
-Writes the WAV files and refs.json (the official transcripts, joined).
+Writes the WAV files, refs.json (the official transcripts, joined) and
+utterances.json (each file's transcripts in order, one per utterance).
 """
 import json, os, struct, subprocess, sys, wave
 
@@ -28,7 +29,7 @@ def pcm(path, trim):
     return raw[2 * first:2 * last]
 
 
-refs = {}
+refs, utterances = {}, {}
 gap = b"\x00\x00" * int(0.4 * 16000) if mode == "gapped" else b""
 for index, speaker in enumerate(sorted(os.listdir(root))):
     chapters = sorted(os.listdir(os.path.join(root, speaker)))
@@ -50,5 +51,7 @@ for index, speaker in enumerate(sorted(os.listdir(root))):
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
         w.writeframes(gap.join(chunks))
     refs[name] = " ".join(texts)
+    utterances[name] = texts
 json.dump(refs, open(os.path.join(out, "refs.json"), "w"), indent=1)
+json.dump(utterances, open(os.path.join(out, "utterances.json"), "w"), indent=1)
 print(len(refs), "files")

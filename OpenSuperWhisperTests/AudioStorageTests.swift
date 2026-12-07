@@ -1242,17 +1242,18 @@ final class StorageSettingsRenderTests: XCTestCase {
     }
 
     /// Synchronous because it turns the run loop, which an async test may not.
-    /// SwiftUI keeps its accessibility tree only while a client is attached,
-    /// so the client stays attached for the whole render, as in
+    /// SwiftUI builds its accessibility tree for views made while a client is
+    /// attached, so the view is made and read inside it, as in
     /// SettingsLayoutTests.
     private func render<V: View>(_ view: V, scheme: ColorScheme) throws {
-        let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
         let size = CGSize(width: 600, height: 330)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        window.contentView = host
-        host.frame = NSRect(origin: .zero, size: size)
-        let texts = AccessibilityTree.withSwiftUITree { () -> [String] in
+        let (host, window, texts) = AccessibilityTree.withSwiftUITree { () -> (NSView, NSWindow, [String]) in
+            let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            window.contentView = host
+            host.frame = NSRect(origin: .zero, size: size)
+            host.layoutSubtreeIfNeeded()
             var texts: [String] = []
             for _ in 0..<200 {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
@@ -1260,7 +1261,7 @@ final class StorageSettingsRenderTests: XCTestCase {
                 texts = AccessibilityTree.labels(in: host, roles: [.staticText])
                 if texts.contains(where: { $0.hasPrefix("3 recordings") }) { break }
             }
-            return texts
+            return (host, window, texts)
         }
         XCTAssertTrue(texts.contains("3 recordings, 1.1 MB; about 140 KB as AAC."), "\(texts)")
         XCTAssertFalse(window.isVisible)

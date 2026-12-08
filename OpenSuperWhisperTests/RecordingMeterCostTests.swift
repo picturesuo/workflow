@@ -110,7 +110,7 @@ final class ScriptedOcclusionWindow: NSWindow {
 
 /// The toolbar's record control alone in a window whose occlusion the test scripts.
 @MainActor
-private final class DictationBarHost: HostedControls {
+private final class RecordControlHost: HostedControls {
     static let size = CGSize(width: 200, height: WFChrome.titleBarHeight)
 
     let window: ScriptedOcclusionWindow
@@ -118,7 +118,7 @@ private final class DictationBarHost: HostedControls {
     var host: NSView { hosting }
 
     init(status: DictationStatus, windowOnScreenOverride: Bool? = nil) {
-        let dock = RecordControlView(
+        let control = RecordControlView(
             status: status, shortcut: "⌃ / fn",
             microphones: [MainWindowFixtures.microphone], currentMicrophoneID: MainWindowFixtures.microphone.id,
             onSelectMicrophone: { _ in }, onRecord: {}
@@ -131,7 +131,7 @@ private final class DictationBarHost: HostedControls {
                                          backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
-        hosting = LayoutCountingHostingView(rootView: AnyView(dock))
+        hosting = LayoutCountingHostingView(rootView: AnyView(control))
         window.contentView = hosting
         hosting.frame = NSRect(origin: .zero, size: Self.size)
         settle()
@@ -317,7 +317,7 @@ final class RecordingMeterCostTests: XCTestCase {
     /// while it is not, and SwiftUI lays the window out for none of the
     /// readings that arrive meanwhile.
     func testTheRecordControlFollowsTheMeterOnlyWhileItsWindowIsOnScreen() throws {
-        let bar = DictationBarHost(status: .meeting(65))
+        let bar = RecordControlHost(status: .meeting(65))
         defer { bar.close() }
         let resting = try bar.haloPixel()
         func follows() throws -> Bool { colorDistance(try bar.haloPixel(), resting) > 0.04 }
@@ -347,7 +347,7 @@ final class RecordingMeterCostTests: XCTestCase {
     /// The arc that turns while the app transcribes turns on screen and
     /// holds still off screen.
     func testTheTurningArcHoldsStillWhileItsWindowIsOffScreen() throws {
-        let bar = DictationBarHost(status: .transcribing)
+        let bar = RecordControlHost(status: .transcribing)
         defer { bar.close() }
 
         bar.window.isOnScreen = true
@@ -497,9 +497,9 @@ final class RecordingMeterCostBenchmarkTests: XCTestCase {
         }
     }
 
-    /// The dictation bar alone, without History beneath it: a meeting, a
+    /// The toolbar's record control alone, without History beside it: a meeting, a
     /// dictation, and the turning arc it shows while transcribing.
-    func testDictationBarAlone() throws {
+    func testRecordControlAlone() throws {
         let cases: [(name: String, status: DictationStatus, windowOnScreen: Bool?, meter: SyntheticMeterFeed.Pattern)] = [
             ("ready", .ready, nil, .none),
             ("meeting", .meeting(3_725), nil, .silent),
@@ -511,7 +511,7 @@ final class RecordingMeterCostBenchmarkTests: XCTestCase {
             ("transcribing", .transcribing, true, .none),
         ]
         for item in cases {
-            let bar = DictationBarHost(status: item.status, windowOnScreenOverride: item.windowOnScreen)
+            let bar = RecordControlHost(status: item.status, windowOnScreenOverride: item.windowOnScreen)
             try measure(surface: "dictation_bar", state: item.name, window: bar.window,
                         windowLabel: Self.windowLabel(item.windowOnScreen), meter: item.meter,
                         layoutPasses: { bar.hosting.layoutPasses })

@@ -10,7 +10,8 @@ import XCTest
 @MainActor
 final class HistoryLayoutTests: XCTestCase {
     func testHistoryAtCompactAndWideSizes() throws {
-        for width in [440.0, 480.0] {
+        // 900: the History column with the inspector closed in a wide window.
+        for width in [440.0, 480.0, 900.0] {
             for scheme in [ColorScheme.light, .dark] {
                 let content = HistoryFixture(scheme: scheme)
                     .frame(width: width, height: 720)

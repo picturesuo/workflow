@@ -550,32 +550,32 @@ final class UIScreenshotCatalogTests: XCTestCase {
 
     // MARK: - Toolbar record control and filter chip
 
-    func testDictationDock() throws {
+    func testToolbarRecordControl() throws {
         let three = Catalog.threeFilters
         let large = Catalog.largeCollection
-        var cases: [CatalogDockCase] = [
-            CatalogDockCase("ready", .ready),
-            CatalogDockCase("connecting", .connecting),
-            CatalogDockCase("recording-0-07", .recording(7), live: true),
-            CatalogDockCase("recording-12-34", .recording(754), live: true),
-            CatalogDockCase("transcribing", .transcribing),
-            CatalogDockCase("loading-model", .loadingModel),
-            CatalogDockCase("processing-queue", .processingQueue),
-            CatalogDockCase("meeting-connecting", .meetingConnecting),
-            CatalogDockCase("meeting-1-02-05", .meeting(3_725), live: true),
-            CatalogDockCase("saving-meeting", .savingMeeting),
-            CatalogDockCase("no-microphone", .noMicrophone, microphones: []),
+        var cases: [CatalogRecordControlCase] = [
+            CatalogRecordControlCase("ready", .ready),
+            CatalogRecordControlCase("connecting", .connecting),
+            CatalogRecordControlCase("recording-0-07", .recording(7), live: true),
+            CatalogRecordControlCase("recording-12-34", .recording(754), live: true),
+            CatalogRecordControlCase("transcribing", .transcribing),
+            CatalogRecordControlCase("loading-model", .loadingModel),
+            CatalogRecordControlCase("processing-queue", .processingQueue),
+            CatalogRecordControlCase("meeting-connecting", .meetingConnecting),
+            CatalogRecordControlCase("meeting-1-02-05", .meeting(3_725), live: true),
+            CatalogRecordControlCase("saving-meeting", .savingMeeting),
+            CatalogRecordControlCase("no-microphone", .noMicrophone, microphones: []),
         ]
         cases += [
-            CatalogDockCase("ready-three-filters", .ready, filters: three, selection: .custom(three[0].id), note: "A saved filter shows its base filter's symbol"),
-            CatalogDockCase("ready-large-collection", .ready, filters: large, selection: .custom(large[3].id), note: "More than 8 filters use submenus"),
-            CatalogDockCase("ready-auto-on", .ready, auto: true, note: "Auto shows sparkles"),
-            CatalogDockCase("ready-technical", .ready, selection: .builtIn(.technical)),
-            CatalogDockCase("ready-homework", .ready, selection: .builtIn(.homework)),
-            CatalogDockCase("ready-writing", .ready, selection: .builtIn(.writing)),
-            CatalogDockCase("recording-auto-on", .recording(7), filters: three, auto: true, live: true),
-            CatalogDockCase("recording-quiet-level", .recording(7), live: false, note: "Listening with a silent microphone"),
-            CatalogDockCase("ready-external-microphone", .ready, microphones: [Catalog.headset, Catalog.microphone], note: "An external microphone selected"),
+            CatalogRecordControlCase("ready-three-filters", .ready, filters: three, selection: .custom(three[0].id), note: "A saved filter shows its base filter's symbol"),
+            CatalogRecordControlCase("ready-large-collection", .ready, filters: large, selection: .custom(large[3].id), note: "More than 8 filters use submenus"),
+            CatalogRecordControlCase("ready-auto-on", .ready, auto: true, note: "Auto shows sparkles"),
+            CatalogRecordControlCase("ready-technical", .ready, selection: .builtIn(.technical)),
+            CatalogRecordControlCase("ready-homework", .ready, selection: .builtIn(.homework)),
+            CatalogRecordControlCase("ready-writing", .ready, selection: .builtIn(.writing)),
+            CatalogRecordControlCase("recording-auto-on", .recording(7), filters: three, auto: true, live: true),
+            CatalogRecordControlCase("recording-quiet-level", .recording(7), live: false, note: "Listening with a silent microphone"),
+            CatalogRecordControlCase("ready-external-microphone", .ready, microphones: [Catalog.headset, Catalog.microphone], note: "An external microphone selected"),
         ]
         for item in cases {
             resetSuite()
@@ -591,7 +591,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 }
                 try shot(
                     controls(item), screen: "toolbar-record-control", state: item.state, scheme: scheme, width: 360,
-                    background: ThemePalette.chromeBackground(scheme), family: CatalogFamily.dock,
+                    background: ThemePalette.chromeBackground(scheme), family: CatalogFamily.recordControl,
                     view: "RecordControlView", method: "ToolbarFilterChip and RecordControlView(status:shortcut:microphones:...)",
                     note: [item.note, item.live ? "Synthetic loud input levels" : ""].filter { !$0.isEmpty }.joined(separator: "; "),
                     settle: 0.8
@@ -603,7 +603,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
     }
 
     /// The toolbar's filter chip and record control, as the toolbar lays them out.
-    private func controls(_ item: CatalogDockCase) -> some View {
+    private func controls(_ item: CatalogRecordControlCase) -> some View {
         HStack(spacing: WFSpace.sm) {
             Spacer(minLength: 0)
             ToolbarFilterChip(onOpenSettings: {})
@@ -639,7 +639,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 try shot(
                     face, screen: "record-button", state: state, scheme: scheme,
                     size: CGSize(width: WFRecordControl.size, height: WFRecordControl.size),
-                    background: ThemePalette.chromeBackground(scheme), family: CatalogFamily.dock,
+                    background: ThemePalette.chromeBackground(scheme), family: CatalogFamily.recordControl,
                     view: "RecordButtonFace",
                     method: reduceMotion == nil ? "RecordButtonFace(phase:level:)" : "RecordButtonFace(phase:level:) with reduceMotionOverride",
                     note: note
@@ -1691,7 +1691,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         case "record-button":
             // Reduce Motion replaces the arc with a steady ring.
             return ["connecting", "working"].contains(state)
-        case "dictation-dock":
+        case "toolbar-record-control":
             // Statuses whose record control is connecting or working.
             return ["connecting", "transcribing", "loading-model", "processing-queue", "saving-meeting"].contains(state)
         case "main-window":
@@ -2247,7 +2247,7 @@ private struct CatalogRowCase {
     }
 }
 
-private struct CatalogDockCase {
+private struct CatalogRecordControlCase {
     let state: String
     let status: DictationStatus
     var shortcut: String
@@ -2346,11 +2346,11 @@ private struct CatalogSettingsVariant {
 private enum CatalogFamily {
     static let main = "main-window"
     static let rows = "history-rows"
-    static let dock = "dock-and-button"
+    static let recordControl = "record-control-and-button"
     static let indicator = "indicator"
     static let settings = "settings"
     static let other = "other"
-    static let order = [main, rows, dock, indicator, settings, other]
+    static let order = [main, rows, recordControl, indicator, settings, other]
 }
 
 private struct CatalogRow: Codable {
@@ -2493,7 +2493,7 @@ private struct CatalogNotCapturable {
         CatalogNotCapturable(
             state: "Whole window while the speech model loads", view: "ToolbarRecordControl",
             file: "OpenSuperWhisper/TranscriptionService.swift", needle: "@Published private(set) var isLoading",
-            why: "Set only while a real speech engine loads. The dock family renders .loadingModel."
+            why: "Set only while a real speech engine loads. The record control family renders .loadingModel."
         ),
         CatalogNotCapturable(
             state: "A row playing inside the window", view: "RecordingRow",

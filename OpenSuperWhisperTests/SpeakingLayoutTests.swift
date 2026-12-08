@@ -106,6 +106,24 @@ final class SpeakingLayoutTests: XCTestCase {
         }
     }
 
+    /// Review finding: the strip reads as one element, which replaced the
+    /// button's own; VoiceOver must still be able to press it open.
+    func testVoiceOverCanPressTheSummaryOpen() async throws {
+        let store = try await fixtureStore()
+        let model = SettingsViewModel(credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }))
+        await model.refreshSpeakingSummary(store: store)
+        let presentation = SpeakingPresentation(summary: model.speakingSummary, typingWPM: 40)
+        let line = try XCTUnwrap(presentation.stripText)
+        var opened = 0
+        let strip = OffscreenHost(SpeakingSummaryStrip(presentation: presentation) { opened += 1 },
+                                  size: CGSize(width: MainWindowPanes.sidebarWidth, height: 80))
+        let pressed = AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: strip.host) { HostedAction.read("accessibilityLabel", of: $0) as? String == line }?.press()
+        }
+        XCTAssertEqual(pressed, true, "VoiceOver finds the strip by its line and presses it")
+        XCTAssertEqual(opened, 1, "The press opens the details")
+    }
+
     func testAssumedTypingSpeedWritesThroughAndIsClamped() {
         let model = SettingsViewModel(credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }))
         XCTAssertEqual(model.typingBaselineWPM, 40, "The assumption defaults to 40 WPM")

@@ -238,7 +238,7 @@ final class DictationLearningFlowTests: XCTestCase {
                 RecordControlView(status: .ready, shortcut: "fn", onRecord: {})
             }
             .padding(.top, WFSpace.lg)
-            .background(ThemePalette.windowBackground(scheme))), name: "flow-history-and-dock", width: 560, scheme: scheme)
+            .background(ThemePalette.windowBackground(scheme))), name: "flow-history-and-toolbar", width: 560, scheme: scheme)
             try render(AnyView(CorrectionLearningCard(session: session, defaults: defaults)
                 .padding()
                 .background(Color(.windowBackgroundColor))), name: "flow-learning-card", width: 600, scheme: scheme)

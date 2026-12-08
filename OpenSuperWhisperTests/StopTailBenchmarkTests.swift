@@ -183,7 +183,9 @@ final class StopTailBenchmarkTests: XCTestCase {
     /// another without a pause: on the public LibriSpeech set, "so" seen at
     /// libri-060s-1188 59.37 s rises 8.2 dB over the end of "ponds" before
     /// it but stands 11 dB over the room. The pause before an utterance's
-    /// first word, a breath or room tone, stands 5 dB or less over the room. A word's start under the room's noise is not
+    /// first word, a breath or room tone, stands 7 dB or less over the room
+    /// on the public set (libri-060s-1188 at 32.13 s: 6.9 dB, with the word
+    /// starting after the release). A word's start under the room's noise is not
     /// heard by the decision or the recognizer: on the public LibriSpeech
     /// set, libri-060s-1284 at 25.06 s shows 20 ms of a word 4.8 dB above
     /// the 30 dB arm's noise, which must keep, and 0.4 dB under the 25 dB

@@ -77,11 +77,38 @@ final class StopTailBenchmarkTests: XCTestCase {
         return try XCTUnwrap(samples)
     }
 
-    /// Words as the scorer compares them: lowercase letters, digits and apostrophes.
+    /// Words as the scorer compares them: lowercase letters, digits and
+    /// apostrophes, with a whole number spelled out, because the recognizer
+    /// writes "4" or "four" for the same audio depending on what follows it,
+    /// with either ending (held-out run: the tail wrote digits in two noise
+    /// arms and words in the third). Ordinals such as '16th' stay as written.
     static func words(_ text: String) -> [String] {
         text.lowercased()
             .split { !($0.isLetter || $0.isNumber || $0 == "'") }
-            .map(String.init)
+            .flatMap { token -> [String] in
+                guard let number = Int(token), token.allSatisfy(\.isASCII), token == String(number) else { return [String(token)] }
+                return spelled(number) ?? [String(token)]
+            }
+    }
+
+    /// Up to 999,999 in words, as a speaker says it: 2024 is "two thousand
+    /// twenty four", with no "and". Larger numbers stay as digits.
+    private static func spelled(_ number: Int) -> [String]? {
+        let ones = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+                    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+        let tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+        func below1000(_ n: Int) -> [String] {
+            var out: [String] = []
+            if n >= 100 { out += [ones[n / 100], "hundred"] }
+            let rest = n % 100
+            if rest >= 20 { out.append(tens[rest / 10]); if rest % 10 > 0 { out.append(ones[rest % 10]) } }
+            else if rest > 0 || out.isEmpty { out.append(ones[rest]) }
+            return out
+        }
+        guard (0..<1_000_000).contains(number) else { return nil }
+        if number < 1000 { return below1000(number) }
+        let rest = number % 1000
+        return below1000(number / 1000) + ["thousand"] + (rest > 0 ? below1000(rest) : [])
     }
 
     /// Stretches of speech in the whole file, joining gaps under 0.25 s, as
@@ -313,7 +340,8 @@ final class StopTailBenchmarkTests: XCTestCase {
     /// is the same in both cuts, and the recognizer
     /// reads it differently with what follows, in both directions and
     /// between tails alone ('to day' and 'today', 'colourists' and
-    /// 'colorists' on the public set, 'ten' and '10' on the held-out set).
+    /// 'colorists' on the public set). Whole numbers are spelled out before
+    /// scoring, so '10' and 'ten' count as the same word.
     func testSkippedTailsKeepEveryLastWord() async throws {
         let endOffsets = [-0.1, 0, 0.1, 0.2, 0.35]
         let onsetOffsets = [-0.1, 0, 0.1]
@@ -762,7 +790,7 @@ final class StreamingCapture: RecordingCapture {
 /// The finished-skip gate on texts recognized from public LibriSpeech files
 /// in the ending comparison: a stop ended with digital silence that lost
 /// "day in my life" must fail, and stops ended with the judged room repeated
-/// that read one word another way must pass. Each hypothesis starts at the
+/// that read one word another way, or write numbers as digits, must pass. Each hypothesis starts at the
 /// sentence the stop ends, since words before it cost nothing.
 @MainActor
 final class StopTailGateTests: XCTestCase {
@@ -795,6 +823,17 @@ final class StopTailGateTests: XCTestCase {
         let result = gate(skip: "Sunday, August 16th.", tail: "Sunday, august sixteenth.", sentence: "SUNDAY AUGUST SIXTEENTH")
         XCTAssertEqual(result.skip.errors - result.tail.errors, 1)
         XCTAssertEqual(result.skip.lost, 0, "16th reads the last word another way; it is not lost")
+        XCTAssertFalse(result.fails)
+    }
+
+    /// Digits and number words score as the same words. A held-out stop
+    /// wrote "4" and "2" where its tail wrote "four" and "two" and failed as
+    /// two words worse; those sentences stay private, so this one stands in.
+    func testAnEndingThatWritesNumbersAsDigitsReadsLikeWords() {
+        let result = gate(skip: "Take 2 of them and leave 25.", tail: "Take two of them and leave twenty five.",
+                          sentence: "TAKE TWO OF THEM AND LEAVE TWENTY FIVE")
+        XCTAssertEqual(result.skip.errors, 0)
+        XCTAssertEqual(result.tail.errors, 0)
         XCTAssertFalse(result.fails)
     }
 }

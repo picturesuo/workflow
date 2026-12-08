@@ -470,6 +470,16 @@ final class MainWindowLayoutTests: XCTestCase {
         let marked = expanded.runs.filter { $0.backgroundColor != nil }.map { String(expanded[$0.range].characters) }
         XCTAssertEqual(marked, ["Terror"], "An expanded row keeps the search match marked")
         XCTAssertEqual(String(expanded.characters), MainWindowFixtures.longEssay, "and holds every word")
+
+        // A dictation longer than the 1,000 characters a folded row lays out:
+        // the essay twice, so its second "Terror" sits past the limit.
+        let twice = MainWindowFixtures.longEssay + "\n\n" + MainWindowFixtures.longEssay
+        let full = HistoryRow.rowText(twice, query: "terror", expanded: true)
+        XCTAssertEqual(String(full.characters), twice, "An expanded row holds every character past the limit")
+        XCTAssertEqual(full.runs.filter { $0.backgroundColor != nil }.count, 2, "and marks the match past it")
+        let folded = HistoryRow.rowText(twice, query: "terror", expanded: false)
+        XCTAssertEqual(folded.characters.count, HistoryRow.shownCharacterLimit, "A folded row lays out only the first 1,000")
+        XCTAssertEqual(folded.runs.filter { $0.backgroundColor != nil }.count, 1)
     }
 
     /// Review finding: deleting a selected row that is not first, from a

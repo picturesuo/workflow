@@ -955,14 +955,14 @@ final class MeetingLifecycleTests: XCTestCase {
         XCTAssertFalse(meeting.isConnecting)
     }
 
-    // MARK: The dock's record control
+    // MARK: The toolbar's record control
 
-    /// The window's own dock, wired to the meeting as the window wires it.
-    private func dock(_ status: DictationDockStatus) -> OffscreenHost<DictationDock> {
+    /// The window's own record control, wired to the meeting as the window wires it.
+    private func dock(_ status: DictationStatus) -> OffscreenHost<RecordControlView> {
         OffscreenHost(
-            DictationDock(status: status, shortcut: "fn", writingSelection: .constant(.builtIn(.everyday)),
-                          onRecord: { [meeting] in Task { await meeting?.stop() } }),
-            size: CGSize(width: 560, height: DictationDock.expectedHeight)
+            RecordControlView(status: status, shortcut: "fn",
+                              onRecord: { [meeting] in Task { await meeting?.stop() } }),
+            size: CGSize(width: 240, height: WFChrome.titleBarHeight)
         )
     }
 
@@ -974,10 +974,10 @@ final class MeetingLifecycleTests: XCTestCase {
         await wait("the meeting to show connecting") { meeting.isConnecting }
         await wait("the microphone to open") { hardware.captures.count == 1 }
 
-        let status = DictationDockStatus.startedMeeting(isConnecting: meeting.isConnecting)
+        let status = DictationStatus.startedMeeting(isConnecting: meeting.isConnecting)
         XCTAssertEqual(status.title, "Connecting microphone…", "The dock does not claim to record")
         let host = dock(status)
-        XCTAssertEqual(host.buttons.count, 1, "The record control is the dock's one button here")
+        XCTAssertEqual(host.buttons.count, 1, "The record control is its one button")
         let record = try XCTUnwrap(host.buttons.first)
         XCTAssertTrue(record.isEnabled)
         record.performClick(nil)
@@ -1004,7 +1004,7 @@ final class MeetingLifecycleTests: XCTestCase {
         hardware.captures[0].feed(seconds: 2)
         await wait("the meeting's clock to start") { meeting.startedAt != nil }
 
-        let status = DictationDockStatus.startedMeeting(isConnecting: meeting.isConnecting)
+        let status = DictationStatus.startedMeeting(isConnecting: meeting.isConnecting)
         XCTAssertEqual(status, .meeting(0))
         try XCTUnwrap(dock(status).buttons.first).performClick(nil)
 

@@ -92,15 +92,17 @@ final class SpeakingLayoutTests: XCTestCase {
                         .background(ThemePalette.windowBackground(scheme)),
                     size: CGSize(width: width, height: 560), scheme: scheme, name: "speaking-settings-\(Int(width))"
                 )
-                try render(
-                    VStack(spacing: 0) {
-                        SpeakingSummaryStrip(presentation: SpeakingPresentation(summary: model.speakingSummary, typingWPM: 40)) {}
-                        Spacer()
-                    }
-                    .background(ThemePalette.contentBackground(scheme)),
-                    size: CGSize(width: width, height: 44), scheme: scheme, name: "speaking-strip-\(Int(width))"
-                )
             }
+            // The summary sits at the foot of the main window's sidebar.
+            try render(
+                VStack(spacing: 0) {
+                    Spacer()
+                    SpeakingSummaryStrip(presentation: SpeakingPresentation(summary: model.speakingSummary, typingWPM: 40)) {}
+                }
+                .padding(WFSpace.sm)
+                .background(ThemePalette.sidebarBackground(scheme)),
+                size: CGSize(width: MainWindowPanes.sidebarWidth, height: 80), scheme: scheme, name: "speaking-strip-sidebar"
+            )
         }
     }
 

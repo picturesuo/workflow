@@ -21,11 +21,11 @@ final class MainWindowPolishTests: XCTestCase {
         XCTAssertTrue(spoken.contains("Try Again"), "\(spoken)")
     }
 
-    // MARK: Dock status detail
+    // MARK: Record control status detail
 
-    func testDockStatusDetailStringsAreUnchanged() {
+    func testRecordStatusDetailStringsAreUnchanged() {
         let shortcut = "⌃ / fn"
-        let expected: [(DictationDockStatus, String)] = [
+        let expected: [(DictationStatus, String)] = [
             (.ready, "Press ⌃ / fn to dictate anywhere"),
             (.recording(7), "0:07 · Stop when you’re finished"),
             (.meeting(3_725), "1:02:05 · Stop to save it to History"),
@@ -40,24 +40,18 @@ final class MainWindowPolishTests: XCTestCase {
         for (status, detail) in expected {
             XCTAssertEqual(status.detail(shortcut: shortcut), detail, "\(status)")
         }
-        XCTAssertEqual(DictationDockStatus.ready.detail(shortcut: ""), "Click the microphone to start")
+        XCTAssertEqual(DictationStatus.ready.detail(shortcut: ""), "Click the microphone to start")
     }
 
-    /// The Auto hint may be dropped from the line when it does not fit, but
-    /// VoiceOver reads it at every width.
-    func testDockAutoHintIsAlwaysSpoken() {
-        let full = "0:07 · Stop when you’re finished · Auto picks the filter after"
-        for width in [360.0, 440, 560, 900] {
+    /// The live row says what is happening in words VoiceOver reads.
+    func testLiveRowSpeaksItsState() {
+        for (phase, title) in [(LiveDictation.Phase.connecting, "Connecting microphone…"),
+                               (.listening(since: Date()), "Listening"), (.transcribing, "Transcribing…")] {
             let spoken = AccessibilityTree.withSwiftUITree {
-                let dock = OffscreenHost(
-                    DictationDock(status: .recording(7), shortcut: "⌃⌥⇧⌘ Space / Middle mouse button",
-                                  writingSelection: .constant(.builtIn(.everyday)), writingAuto: .constant(true),
-                                  onRecord: {}),
-                    size: CGSize(width: width, height: 120)
-                )
-                return Self.spokenText(in: dock.host)
+                let row = OffscreenHost(LiveDictationRow(phase: phase), size: CGSize(width: 480, height: 70))
+                return Self.spokenText(in: row.host)
             }
-            XCTAssertTrue(spoken.contains { $0.contains(full) }, "\(Int(width)) pt: \(spoken)")
+            XCTAssertTrue(spoken.contains(title), "\(title): \(spoken)")
         }
     }
 

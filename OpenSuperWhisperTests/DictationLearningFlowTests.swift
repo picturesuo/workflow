@@ -228,15 +228,14 @@ final class DictationLearningFlowTests: XCTestCase {
         print("FLOW_TRACE learned=\(learned.map(\.instruction)) origin=\(learned.first?.origin.label ?? "")")
         print("FLOW_TRACE next=\(next.transcription) technical=\(technical.transcription) off=\(off.transcription)")
 
-        // The same flow in the shipped UI: History, the learning card, and the dock's way back to it.
+        // The same flow in the shipped UI: History, the learning card, and the toolbar's record control.
         for scheme in [ColorScheme.light, .dark] {
             try render(AnyView(VStack(spacing: WFSpace.md) {
                 ForEach([next, first]) { recording in
                     HistoryRow(recording: recording, searchQuery: "", isPlaying: false,
                                   onPlay: {}, onCopy: {}, onDelete: {}, onRegenerate: {})
                 }
-                DictationDock(status: .ready, shortcut: "fn", writingSelection: .constant(.builtIn(.writing)),
-                              onLearn: {}, onRecord: {})
+                RecordControlView(status: .ready, shortcut: "fn", onRecord: {})
             }
             .padding(.top, WFSpace.lg)
             .background(ThemePalette.windowBackground(scheme))), name: "flow-history-and-dock", width: 560, scheme: scheme)

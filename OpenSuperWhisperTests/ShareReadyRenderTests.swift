@@ -75,7 +75,7 @@ final class ShareReadyRenderTests: XCTestCase {
                     InputLevelMeter.shared.reset()
                 }
                 let rows = state == "error" ? [failed] + MainWindowFixtures.history() : MainWindowFixtures.history()
-                let window = try MainWindowHost(recordings: rows, size: CGSize(width: 560, height: 720), scheme: scheme,
+                let window = try MainWindowHost(recordings: rows, size: MainWindowLayoutTests.opening, scheme: scheme,
                                                 appStorage: appStorage) {
                     RenderRecordingViewModel(transcriptionService: $0, transcriptionQueue: $1, recordingStore: $2)
                 }
@@ -89,6 +89,7 @@ final class ShareReadyRenderTests: XCTestCase {
                     Self.speakingLevels.forEach { InputLevelMeter.shared.push($0) }
                 case "busy":
                     model.state = .decoding
+                    model.live.set(.transcribing)
                 default:
                     break
                 }
@@ -110,7 +111,7 @@ final class ShareReadyRenderTests: XCTestCase {
             }
         }
         XCTAssertEqual(Set(recordFrames.values.map { "\($0)" }).count, 1, "The record control never moves or resizes: \(recordFrames)")
-        XCTAssertEqual(Set(historyHeights.values).count, 1, "The dock never grows over History: \(historyHeights)")
+        XCTAssertEqual(Set(historyHeights.values).count, 1, "No state changes History's height: \(historyHeights)")
     }
 
     /// Every message the floating indicator can show, drawn over a light and
@@ -171,30 +172,30 @@ final class RecordControlTests: XCTestCase {
 
     // MARK: Truthful state
 
-    func testDockPhasesFollowTheRecorderNotTheRequest() {
-        XCTAssertEqual(DictationDockStatus.ready.recordPhase, .ready)
-        XCTAssertEqual(DictationDockStatus.connecting.recordPhase, .connecting, "An optimistic start is not listening yet")
-        XCTAssertEqual(DictationDockStatus.recording(3).recordPhase, .listening)
-        XCTAssertEqual(DictationDockStatus.meeting(60).recordPhase, .meeting)
-        for working in [DictationDockStatus.transcribing, .loadingModel, .processingQueue, .savingMeeting] {
+    func testRecordPhasesFollowTheRecorderNotTheRequest() {
+        XCTAssertEqual(DictationStatus.ready.recordPhase, .ready)
+        XCTAssertEqual(DictationStatus.connecting.recordPhase, .connecting, "An optimistic start is not listening yet")
+        XCTAssertEqual(DictationStatus.recording(3).recordPhase, .listening)
+        XCTAssertEqual(DictationStatus.meeting(60).recordPhase, .meeting)
+        for working in [DictationStatus.transcribing, .loadingModel, .processingQueue, .savingMeeting] {
             XCTAssertEqual(working.recordPhase, .working)
             XCTAssertFalse(working.canActivate, "\(working) cannot be pressed")
         }
-        XCTAssertEqual(DictationDockStatus.noMicrophone.recordPhase, .unavailable)
-        XCTAssertFalse(DictationDockStatus.noMicrophone.canActivate)
-        XCTAssertTrue(DictationDockStatus.meeting(1).canActivate, "A running meeting can be stopped from the dock")
-        XCTAssertEqual(DictationDockStatus.startedMeeting(isConnecting: false), .meeting(0))
-        let connectingMeeting = DictationDockStatus.startedMeeting(isConnecting: true)
-        XCTAssertEqual(connectingMeeting.title, DictationDockStatus.connecting.title, "A meeting says its microphone is connecting")
+        XCTAssertEqual(DictationStatus.noMicrophone.recordPhase, .unavailable)
+        XCTAssertFalse(DictationStatus.noMicrophone.canActivate)
+        XCTAssertTrue(DictationStatus.meeting(1).canActivate, "A running meeting can be stopped from the toolbar")
+        XCTAssertEqual(DictationStatus.startedMeeting(isConnecting: false), .meeting(0))
+        let connectingMeeting = DictationStatus.startedMeeting(isConnecting: true)
+        XCTAssertEqual(connectingMeeting.title, DictationStatus.connecting.title, "A meeting says its microphone is connecting")
         XCTAssertFalse(connectingMeeting.recordPhase.isLive, "Nothing is recorded yet")
         XCTAssertTrue(connectingMeeting.canActivate, "A started meeting can be stopped while its microphone connects")
         XCTAssertEqual(connectingMeeting.recordAccessibilityLabel, "Stop meeting")
-        XCTAssertFalse(DictationDockStatus.connecting.canActivate, "A dictation that is connecting has nothing to press")
-        XCTAssertEqual(DictationDockStatus.meeting(1).recordAccessibilityLabel, "Stop & save meeting")
-        XCTAssertEqual(DictationDockStatus.recording(1).recordAccessibilityLabel, "Stop recording")
-        XCTAssertEqual(DictationDockStatus.ready.recordAccessibilityLabel, "Start recording")
-        XCTAssertEqual(DictationDockStatus.recording(7).detail(shortcut: "fn"), "0:07 · Stop when you’re finished")
-        XCTAssertEqual(DictationDockStatus.meeting(3_725).detail(shortcut: "fn"), "1:02:05 · Stop to save it to History")
+        XCTAssertFalse(DictationStatus.connecting.canActivate, "A dictation that is connecting has nothing to press")
+        XCTAssertEqual(DictationStatus.meeting(1).recordAccessibilityLabel, "Stop & save meeting")
+        XCTAssertEqual(DictationStatus.recording(1).recordAccessibilityLabel, "Stop recording")
+        XCTAssertEqual(DictationStatus.ready.recordAccessibilityLabel, "Start recording")
+        XCTAssertEqual(DictationStatus.recording(7).detail(shortcut: "fn"), "0:07 · Stop when you’re finished")
+        XCTAssertEqual(DictationStatus.meeting(3_725).detail(shortcut: "fn"), "1:02:05 · Stop to save it to History")
     }
 
     func testLevelMeterMapsDecibelsAndReturnsToSilence() throws {
@@ -351,20 +352,20 @@ final class RecordControlTests: XCTestCase {
         }
     }
 
-    func testDockKeepsOneHeightInEveryStatusAndWidth() {
-        let statuses: [DictationDockStatus] = [
+    /// The toolbar's record control keeps one height in every status, so
+    /// the toolbar never changes its height.
+    func testRecordControlKeepsOneHeightInEveryStatus() {
+        let statuses: [DictationStatus] = [
             .ready, .connecting, .meetingConnecting, .recording(3_599), .meeting(4_000), .transcribing, .loadingModel, .processingQueue, .savingMeeting, .noMicrophone,
         ]
-        for width in [CGFloat(440), 560, 900] {
-            let heights = Set(statuses.map { status in
-                NSHostingView(rootView: DictationDock(
-                    status: status, shortcut: "⌃ / fn", writingSelection: .constant(.builtIn(.everyday)),
-                    onLearn: {}, microphones: [MainWindowFixtures.microphone], currentMicrophoneID: MainWindowFixtures.microphone.id,
-                    onSelectMicrophone: { _ in }, onRecord: {}
-                ).frame(width: width)).fittingSize.height
-            })
-            XCTAssertEqual(heights.count, 1, "Dock heights at \(width): \(heights)")
-        }
+        let heights = Set(statuses.map { status in
+            NSHostingView(rootView: RecordControlView(
+                status: status, shortcut: "⌃ / fn", microphones: [MainWindowFixtures.microphone],
+                currentMicrophoneID: MainWindowFixtures.microphone.id, onSelectMicrophone: { _ in }, onRecord: {}
+            )).fittingSize.height
+        })
+        XCTAssertEqual(heights.count, 1, "Record control heights: \(heights)")
+        XCTAssertLessThanOrEqual(heights.first ?? .infinity, WFChrome.titleBarHeight, "It fits the toolbar")
     }
 
     /// Every state fits the capsule's widest size, so no message is clipped,

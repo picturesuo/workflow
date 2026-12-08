@@ -186,19 +186,42 @@ final class BrandLayoutTests: XCTestCase {
         add(attachment)
     }
 
-    func testDictationDockStatesStayDistinctAndOnBrand() throws {
-        let states: [DictationDockStatus] = [.ready, .recording(83), .transcribing, .loadingModel, .noMicrophone, .meeting(754)]
+    func testRecordControlStatesStayDistinctAndOnBrand() throws {
+        let states: [DictationStatus] = [.ready, .recording(83), .transcribing, .loadingModel, .noMicrophone, .meeting(754)]
         for scheme in [ColorScheme.light, .dark] {
-            let bitmap = try render(AnyView(VStack(spacing: 8) {
+            let bitmap = try render(AnyView(VStack(alignment: .trailing, spacing: 8) {
                 ForEach(Array(states.enumerated()), id: \.offset) { _, status in
-                    DictationDock(status: status, shortcut: "fn", writingSelection: .constant(.builtIn(.everyday)),
-                                  onLearn: {}, onRecord: {})
+                    RecordControlView(status: status, shortcut: "fn", onRecord: {})
                 }
-            }.background(ThemePalette.windowBackground(scheme))), name: "brand-dock-states", width: 440, scheme: scheme)
-            XCTAssertEqual(purplePixels(in: bitmap), 0, "dock \(scheme)")
+            }.padding().background(ThemePalette.windowBackground(scheme))), name: "brand-record-states", width: 300, scheme: scheme)
+            XCTAssertEqual(purplePixels(in: bitmap), 0, "record control \(scheme)")
         }
-        XCTAssertEqual(DictationDockStatus.ready.detail(shortcut: "fn"), "Press fn to dictate anywhere")
-        XCTAssertEqual(DictationDockStatus.ready.detail(shortcut: ""), "Click the microphone to start")
+        XCTAssertEqual(DictationStatus.ready.detail(shortcut: "fn"), "Press fn to dictate anywhere")
+        XCTAssertEqual(DictationStatus.ready.detail(shortcut: ""), "Click the microphone to start")
+    }
+
+    /// Words on History's chips and on the inspector's change marks keep
+    /// 4.5:1 on what they are drawn over, a selected row included.
+    func testChipsAndChangeMarksKeepTheirWordsReadable() {
+        for scheme in [ColorScheme.light, .dark] {
+            let content = resolved(ThemePalette.contentBackground(scheme), scheme)
+            let selected = layered(ThemePalette.rowSelection(scheme), over: content, scheme)
+            let hovered = layered(ThemePalette.panelSurface(scheme), over: content, scheme)
+            for (name, row) in [("plain", content), ("selected", selected), ("hovered", hovered)] {
+                let chip = layered(ThemePalette.chipFill(scheme), over: row, scheme)
+                XCTAssertGreaterThanOrEqual(contrast(layered(ThemePalette.chipText(scheme), over: chip, scheme), chip), 4.5,
+                                            "Filter chip words on a \(name) row, \(scheme)")
+                let warning = layered(ThemePalette.warningChipFill(scheme), over: row, scheme)
+                XCTAssertGreaterThanOrEqual(contrast(layered(ThemePalette.warningChipText(scheme), over: warning, scheme), warning), 4.5,
+                                            "Warning chip words on a \(name) row, \(scheme)")
+            }
+            let mark = layered(ThemePalette.changeMark(scheme), over: content, scheme)
+            XCTAssertGreaterThanOrEqual(contrast(resolved(ThemePalette.ink(scheme), scheme), mark), 4.5,
+                                        "A changed word keeps its own color readable, \(scheme)")
+            XCTAssertGreaterThan(contrast(mark, content), 1.08, "The mark can be seen against the inspector, \(scheme)")
+            XCTAssertLessThanOrEqual(resolved(ThemePalette.changeMark(scheme), scheme).saturationComponent, 0.05,
+                                     "The mark is neutral, never an error or match color, \(scheme)")
+        }
     }
 
     func testOnboardingAndSettingsSurfaces() throws {
@@ -290,6 +313,13 @@ private func resolved(_ color: Color, _ scheme: ColorScheme) -> NSColor {
 private func contrastOfTranslucent(_ token: Color, on surface: NSColor, _ scheme: ColorScheme) -> CGFloat {
     let color = resolved(token, scheme)
     return contrast(blend(color, over: surface, alpha: color.alphaComponent), surface)
+}
+
+/// A token, at its own alpha, drawn over an opaque surface.
+@MainActor
+private func layered(_ token: Color, over surface: NSColor, _ scheme: ColorScheme) -> NSColor {
+    let color = resolved(token, scheme)
+    return blend(color, over: surface, alpha: color.alphaComponent)
 }
 
 /// One color at `alpha` over another, as the eye sees it.

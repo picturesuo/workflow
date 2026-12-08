@@ -210,7 +210,7 @@ extension View {
 // MARK: - Palette
 
 /// Charcoal ink on clean white in light mode and ivory ink on near black in
-/// dark mode. The mark's two colors carry the brand; every surface around
+/// dark mode. The two brand colors carry the identity; every surface around
 /// them is a quiet neutral, so text and the record control stand out.
 enum ThemePalette {
     private static func gray(_ value: Double) -> Color {
@@ -269,7 +269,7 @@ enum ThemePalette {
         scheme == .dark ? windowBackground(.dark) : gray(255)
     }
 
-    /// The mark's charcoal in light mode and its ivory in dark mode: the record
+    /// The brand charcoal in light mode and its ivory in dark mode: the record
     /// control, the ready state, and selection.
     static func ink(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? BrandPalette.ivory : BrandPalette.charcoal

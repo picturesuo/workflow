@@ -151,10 +151,11 @@ final class MainWindowLayoutTests: XCTestCase {
         }
     }
 
-    /// Review finding: between about 700 and 800 points the toolbar cut its
+    /// Review findings: between about 700 and 800 points the toolbar cut its
     /// count to "8 dictati…", and while recording its title to a lone
-    /// ellipsis; each now gives way whole instead.
-    func testTheToolbarTitleDropsItsCountBeforeCuttingIt() throws {
+    /// ellipsis; each now gives way whole instead, while VoiceOver still
+    /// hears the heading and its count where neither is drawn.
+    func testTheToolbarTitleGivesWayWholeAndKeepsItsSpokenHeading() throws {
         let rows = MainWindowFixtures.history()
         for width: CGFloat in [980, 760, 740, 700] {
             let window = try host(rows, size: CGSize(width: width, height: 680)) {
@@ -167,26 +168,31 @@ final class MainWindowLayoutTests: XCTestCase {
                 model.updateRecorderState(isRecording: true, isConnecting: false)
                 window.settle(timeout: 0.8)
             }
-            let shown = AccessibilityTree.withSwiftUITree { () -> (text: String, width: CGFloat)? in
+            let heading = AccessibilityTree.withSwiftUITree { () -> (label: String, value: String, width: CGFloat)? in
                 // The sidebar's History row is no heading; the toolbar title is.
-                HostedAction.first(in: window.host) { HostedAction.spokenText(of: $0)?.contains("dictation") == true
-                    || (HostedAction.spokenText(of: $0) == "History"
-                        && HostedAction.read("accessibilityRole", of: $0) as? String == "AXHeading") }
-                    .map { (HostedAction.spokenText(of: $0.node) ?? "",
-                            ($0.node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue.width ?? 0) }
+                HostedAction.first(in: window.host) {
+                    HostedAction.read("accessibilityRole", of: $0) as? String == "AXHeading"
+                        && HostedAction.read("accessibilityLabel", of: $0) as? String == "History"
+                }.map { found -> (label: String, value: String, width: CGFloat) in
+                    let value = HostedAction.read("accessibilityValue", of: found.node)
+                    return ("History",
+                            (value as? String) ?? (value as? NSAttributedString)?.string ?? "",
+                            (found.node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue.width ?? -1)
+                }
             }
-            if let shown {
-                let title = NSHostingView(rootView: Text("History").font(.headline)).fittingSize.width
-                XCTAssertGreaterThanOrEqual(shown.width + 0.5, title,
-                                            "At \(width) points the title shows in a frame too narrow for \"History\"")
-            }
-            if let shown, let digit = shown.text.firstIndex(where: { $0.isNumber }) {
-                let count = String(shown.text[digit...])
-                let needed = NSHostingView(rootView: Text(count).font(.caption).monospacedDigit()).fittingSize.width
-                XCTAssertGreaterThanOrEqual(shown.width + 0.5, needed,
-                                            "At \(width) points the title shows \"\(shown.text)\" in a frame too narrow for its count")
-            } else {
-                XCTAssertLessThan(width, 980, "The opening size has room for the count")
+            let spoken = try XCTUnwrap(heading, "At \(width) points VoiceOver hears the History heading")
+            XCTAssertEqual(spoken.value, "\(rows.count) dictations",
+                           "At \(width) points VoiceOver hears the count beside the heading")
+
+            let title = NSHostingView(rootView: Text("History").font(.headline)).fittingSize.width
+            let count = NSHostingView(rootView: Text(spoken.value).font(.caption).monospacedDigit()).fittingSize.width
+            let fallbacks: [(name: String, width: CGFloat)] = [("title with count", max(title, count)),
+                                                                ("title alone", title), ("nothing", 0)]
+            let drawn = fallbacks.first { abs($0.width - spoken.width) <= 0.5 }
+            XCTAssertNotNil(drawn, "At \(width) points the title is drawn \(spoken.width) points wide, "
+                            + "which is none of \(fallbacks.map { "\($0.name) \($0.width)" })")
+            if width == 980 {
+                XCTAssertEqual(drawn?.name, "title with count", "The opening size has room for the count")
             }
             window.close()
         }

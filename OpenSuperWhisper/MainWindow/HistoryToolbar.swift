@@ -42,7 +42,9 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
     var body: some View {
         HStack(spacing: WFSpace.sm) {
             // The count, then the title, gives way whole rather than being
-            // cut to a partial word or a lone ellipsis.
+            // cut to a partial word or a lone ellipsis. VoiceOver hears the
+            // heading and its count at every width, drawn or not, since
+            // nothing else in a narrow window says the count.
             ViewThatFits(in: .horizontal) {
                 titleBlock(showingCount: true)
                     .fixedSize(horizontal: true, vertical: false)
@@ -51,7 +53,9 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
                 Color.clear.frame(width: 0, height: 0)
             }
             .layoutPriority(-1)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(subtitle)
             .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: WFSpace.xs)

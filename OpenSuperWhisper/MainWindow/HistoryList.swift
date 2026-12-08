@@ -383,9 +383,16 @@ struct HistoryRow: View {
         return "mic"
     }
 
-    /// The start of `text` with every match of `query` marked.
-    static func highlighted(_ text: String, query: String) -> AttributedString {
-        let shown = String(text.prefix(shownCharacterLimit))
+    /// A row's words: the start of a long text, or all of it once expanded,
+    /// with every match marked either way.
+    static func rowText(_ text: String, query: String, expanded: Bool) -> AttributedString {
+        highlighted(text, query: query, limit: expanded ? nil : shownCharacterLimit)
+    }
+
+    /// The first `limit` characters of `text` with every match of `query`
+    /// marked; an expanded row passes no limit.
+    static func highlighted(_ text: String, query: String, limit: Int? = shownCharacterLimit) -> AttributedString {
+        let shown = limit.map { String(text.prefix($0)) } ?? text
         var attributed = AttributedString(shown)
         guard !query.isEmpty else { return attributed }
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
@@ -565,7 +572,7 @@ struct HistoryRow: View {
     /// to read a long dictation, so it offers its whole text, selectable.
     private var expandableTranscript: some View {
         VStack(alignment: .leading, spacing: 4) {
-            transcript(Text(isExpanded ? AttributedString(displayText) : Self.highlighted(displayText, query: searchQuery)))
+            transcript(Text(Self.rowText(displayText, query: searchQuery, expanded: isExpanded)))
                 .lineLimit(isExpanded ? nil : Self.textLineLimit)
                 .truncationMode(.tail)
                 .textSelection(.enabled)

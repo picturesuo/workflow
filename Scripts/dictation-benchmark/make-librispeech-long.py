@@ -9,7 +9,8 @@ decoded to 16 kHz mono 16-bit WAV.
 
 Usage: python3 -I make-librispeech-long.py <LibriSpeech/test-clean> <output-folder> gapped|continuous
 Writes the WAV files, refs.json (the official transcripts, joined) and
-utterances.json (each file's transcripts in order, one per utterance).
+utterances.json (each file's utterances in order: the transcript and where its
+audio starts and ends in the file, in seconds).
 """
 import json, os, struct, subprocess, sys, wave
 
@@ -51,7 +52,14 @@ for index, speaker in enumerate(sorted(os.listdir(root))):
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
         w.writeframes(gap.join(chunks))
     refs[name] = " ".join(texts)
-    utterances[name] = texts
+    # Each utterance's place in the joined file. LibriSpeech's own audio holds
+    # runs of exact zeros as long as the gap, so the gaps cannot mark them.
+    spans, start = [], 0
+    for text, audio in zip(texts, chunks):
+        end = start + len(audio) // 2
+        spans.append({"text": text, "start": start / 16000, "end": end / 16000})
+        start = end + len(gap) // 2
+    utterances[name] = spans
 json.dump(refs, open(os.path.join(out, "refs.json"), "w"), indent=1)
 json.dump(utterances, open(os.path.join(out, "utterances.json"), "w"), indent=1)
 print(len(refs), "files")

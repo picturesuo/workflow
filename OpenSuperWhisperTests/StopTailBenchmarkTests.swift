@@ -99,32 +99,17 @@ final class StopTailBenchmarkTests: XCTestCase {
         return merged
     }
 
-    /// The utterances of a gapped LibriSpeech dictation, found from the runs
-    /// of exact digital silence its builder put between them
-    /// (`Scripts/dictation-benchmark/make-librispeech-long.py`), so they do
-    /// not depend on the speech detector under test. Empty for other files.
-    static func utterances(in samples: [Float]) -> [SpeechInterval] {
-        let rate = 16_000.0
-        let gap = Int(0.39 * rate)
-        var spans: [SpeechInterval] = []
-        var start = 0
-        var zeros = 0
-        for (index, sample) in samples.enumerated() {
-            if sample == 0 {
-                zeros += 1
-                continue
-            }
-            if zeros >= gap, index - zeros > start {
-                spans.append(SpeechInterval(start: Double(start) / rate, end: Double(index - zeros) / rate))
-                start = index
-            } else if zeros >= gap {
-                start = index
-            }
-            zeros = 0
-        }
-        guard !spans.isEmpty else { return [] }
-        spans.append(SpeechInterval(start: Double(start) / rate, end: Double(samples.count - zeros) / rate))
-        return spans
+    /// One utterance of a gapped dictation, as its builder recorded it in
+    /// `utterances.json` (`Scripts/dictation-benchmark/make-librispeech-long.py`,
+    /// `join-gapped.py`): its reference text and where its audio starts and
+    /// ends, in seconds. The record, not the audio, marks the utterances:
+    /// LibriSpeech's own recordings hold runs of exact zeros as long as the
+    /// builder's gaps (0.43 s inside an utterance of libri-120s-260), and the
+    /// speech detector is what the benchmark tests.
+    struct RecordedUtterance: Decodable {
+        let text: String
+        let start: Double
+        let end: Double
     }
 
     private static func writeWAV(_ samples: ArraySlice<Float>, to url: URL) throws {
@@ -196,13 +181,15 @@ final class StopTailBenchmarkTests: XCTestCase {
     /// stand as loud and then fall back: libri-120s-8555 at 110.75 s has a
     /// breath 11 dB over the room 40 ms before the decision's audio ends,
     /// 6 dB in the last 20 ms, and the voiced word starts after the release.
-    /// In the last frame, the pause before an utterance's first word stands
-    /// 7 dB or less over the room on the public set (libri-060s-1188 at
-    /// 32.13 s: 6.9 dB, with the word starting after the release). A word's
-    /// start under the room's noise is not heard by the decision or the
-    /// recognizer: on the public LibriSpeech set, libri-060s-1284 at 25.06 s
-    /// shows 20 ms of a word 4.8 dB above the 30 dB arm's noise, which must
-    /// keep, and 0.4 dB under the 25 dB arm's, which may skip.
+    /// A pause or breath can still stand more than 10 dB over the room in
+    /// the last frame (libri-120s-8555 at 105.92 s: 12.5 dB, with the voiced
+    /// word starting 150 ms after the edge); it counts only where the rule
+    /// skipped and it stands 3 dB above the arm's noise, and the proof read
+    /// checks every cut row against the audio. A word's start under the
+    /// room's noise is not heard by the decision or the recognizer: on the
+    /// public LibriSpeech set, libri-060s-1284 at 25.06 s shows 20 ms of a
+    /// word 4.8 dB above the 30 dB arm's noise, which must keep, and 0.4 dB
+    /// under the 25 dB arm's, which may skip.
     private static let cutRiseDecibels: Float = 10
     private static let audibleOverNoiseDecibels: Float = 3
 
@@ -273,10 +260,10 @@ final class StopTailBenchmarkTests: XCTestCase {
     }
 
     /// Releases the key at offsets around every phrase end and next-phrase
-    /// start, and inside each gapped dictation's utterances, on each file as
-    /// recorded and with steady noise at three levels. The decision sees the
-    /// audio up to 479 samples before each release, just inside the 30 ms the
-    /// rule lets go unseen. Each skip fails as a cut word when the clean file
+    /// start, and inside each gapped dictation's utterances where
+    /// `WF_BENCH_REFS` places them, on each file as recorded and with steady
+    /// noise at three levels. The decision sees the audio up to 479 samples
+    /// before each release, just inside the 30 ms the rule lets go unseen. Each skip fails as a cut word when the clean file
     /// shows speech the decision saw (`cutRiseDecibels`). Each skip is also
     /// recognized from the start of the recording through the production
     /// transcription path twice, cut where the decision's audio ended and
@@ -335,7 +322,7 @@ final class StopTailBenchmarkTests: XCTestCase {
         XCTAssertEqual(arms.count, armNames?.count ?? Self.noiseArms.count, "Every named arm exists")
         let shard = environment["WF_BENCH_SHARD"] == "1"
         let references = try environment["WF_BENCH_REFS"].map {
-            try JSONDecoder().decode([String: [String]].self, from: Data(contentsOf: URL(fileURLWithPath: $0)))
+            try JSONDecoder().decode([String: [RecordedUtterance]].self, from: Data(contentsOf: URL(fileURLWithPath: $0)))
         }
 
         var counts: [String: Count] = [:]
@@ -363,18 +350,14 @@ final class StopTailBenchmarkTests: XCTestCase {
                     }
                 }
             }
-            let utterances = Self.utterances(in: clean)
+            let recorded = references?[name] ?? []
+            let utterances = recorded.map { SpeechInterval(start: $0.start, end: $0.end) }
             for utterance in utterances {
                 for share in [0.3, 0.5, 0.7] {
                     points.append(("speaking", utterance.start + share * (utterance.end - utterance.start), nil))
                 }
             }
-            var texts: [String]?
-            if let references, !utterances.isEmpty {
-                texts = references[name]
-                XCTAssertEqual(texts?.count, utterances.count, "\(name): one reference text per utterance")
-                if texts?.count != utterances.count { texts = nil }
-            }
+            let texts = recorded.isEmpty ? nil : recorded.map(\.text)
             for (arm, speechToNoise, _) in arms {
                 let samples = speechToNoise.map { StopTailNoise.mix(clean, speechToNoiseDecibels: $0) } ?? clean
                 var fileCounts: [String: Count] = [:]

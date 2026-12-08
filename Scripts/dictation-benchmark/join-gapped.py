@@ -1,15 +1,16 @@
 """Joins short sentence clips into gapped dictations laid out as
 make-librispeech-long.py lays out LibriSpeech: each sentence keeps a steady
 room tone under it from 0.1 s before its speech to 0.6 s after it, and 0.4 s
-of digital silence separates sentences, which the stop-tail benchmark reads as
-utterance boundaries. A synthesized clip has no room of its own, and without
-the quiet after its last word no release could skip the stop tail.
+of digital silence separates sentences. A synthesized clip has no room of its
+own, and without the quiet after its last word no release could skip the stop
+tail.
 
 Usage: python3 -I join-gapped.py <clip-folder> <output-folder> [sentences-per-file]
 The clip folder is one make-numbers-math-corpus.py wrote: 16 kHz mono 16-bit
 WAV files named by sentence id, and refs.json. Sentences are joined in id
 order, five per file by default. Writes <prefix>-NN.wav, refs.json (the texts
-joined) and utterances.json (each file's texts in order), and prints each
+joined) and utterances.json (each file's sentences in order: the text and
+where its room tone starts and ends in the file, in seconds), and prints each
 file's SHA-256. The output folder must be new or empty.
 """
 import array
@@ -51,6 +52,7 @@ for number, first in enumerate(range(0, len(ids), per), start=1):
     name = f"heldout-gapped-{number:02d}"
     noise = random.Random(number)
     joined = array.array("h")
+    spans = []
     for index, key in enumerate(ids[first:first + per]):
         speech = read(key)
         rms = math.sqrt(sum(x * x for x in speech) / len(speech))
@@ -60,12 +62,13 @@ for number, first in enumerate(range(0, len(ids), per), start=1):
         sentence = array.array("h", (max(-32768, min(32767, round(x + noise.gauss(0, level)))) for x in body))
         if index:
             joined += gap
+        spans.append({"text": texts[key], "start": len(joined) / rate, "end": (len(joined) + len(sentence)) / rate})
         joined += sentence
     with wave.open(os.path.join(out, name + ".wav"), "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
         w.writeframes(joined.tobytes())
-    utterances[name] = [texts[key] for key in ids[first:first + per]]
-    refs[name] = " ".join(utterances[name])
+    utterances[name] = spans
+    refs[name] = " ".join(span["text"] for span in spans)
 json.dump(refs, open(os.path.join(out, "refs.json"), "w"), indent=1)
 json.dump(utterances, open(os.path.join(out, "utterances.json"), "w"), indent=1)
 for name in sorted(refs):

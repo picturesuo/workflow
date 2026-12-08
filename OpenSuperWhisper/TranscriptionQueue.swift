@@ -15,6 +15,9 @@ class TranscriptionQueue: ObservableObject {
     private var currentTranscriptionTask: Task<Void, Never>?
     private var cancelledRecordingIds: Set<UUID> = []
     private var progressCancellable: AnyCancellable?
+    /// Awaited after a History import reserves its source and before it
+    /// copies it, so tests can hold that window open.
+    var beforeImportCopy: (@Sendable () async -> Void)?
 
     /// Where learned preferences live, to check what a regeneration may reuse.
     private let learningDefaults: UserDefaults
@@ -146,11 +149,27 @@ class TranscriptionQueue: ObservableObject {
         captureOrigin: CaptureOrigin = .imported
     ) async {
         do {
-            let durationInSeconds = await AudioUtil.audioDuration(url: url)
-
             let timestamp = Date()
             let id = UUID()
-            let fileName = AudioRecorder.recordingFileName(id: id)
+            var fileName = AudioRecorder.recordingFileName(id: id)
+            var url = url
+            // A file picked from History's own folder takes its own copy
+            // now, already at its History name, which the queue then keeps
+            // in place. The original is reserved until the copy is made, so
+            // compression cannot remove it while the copy reads it.
+            if url.deletingLastPathComponent().standardizedFileURL == Recording.recordingsDirectory.standardizedFileURL {
+                fileName = "\(id.uuidString).\(url.pathExtension.lowercased())"
+                let original = url
+                let copy = Recording.recordingsDirectory.appendingPathComponent(fileName)
+                recordingStore.reserveAudio(original)
+                defer { recordingStore.releaseAudio(original) }
+                await beforeImportCopy?()
+                try await Task.detached(priority: .userInitiated) {
+                    try FileManager.default.copyItem(at: original, to: copy)
+                }.value
+                url = copy
+            }
+            let durationInSeconds = await AudioUtil.audioDuration(url: url)
             // Captured at enqueue so later filter edits cannot change queued
             // work. Under Auto that is its choices; it picks from the words
             // once they are transcribed.
@@ -216,18 +235,11 @@ class TranscriptionQueue: ObservableObject {
     }
 
     func requeueRecording(_ recording: Recording) async {
-        let sourceURL: URL? = await Task.detached(priority: .userInitiated) {
-            if let existingSource = recording.sourceFileURL,
-               !existingSource.isEmpty,
-               FileManager.default.fileExists(atPath: existingSource) {
-                return URL(fileURLWithPath: existingSource)
-            } else if FileManager.default.fileExists(atPath: recording.url.path) {
-                return recording.url
-            }
-            return nil
-        }.value
-        
-        guard let sourceURL = sourceURL else {
+        let shouldCleanup = recording.cleanupRequested
+            || (recording.cleanupSource != nil && recording.cleanupSource != .disabled)
+        // Resolved and claimed together from the committed row, which may
+        // be newer than History's copy if compression replaced its audio.
+        guard recordingStore.claimForRegeneration(recording.id, cleanupRequested: shouldCleanup) != nil else {
             // Never replace a transcript with this message; only a row with
             // nothing to keep says its audio is gone.
             guard recording.status == .failed || recording.transcription.isEmpty else { return }
@@ -239,24 +251,20 @@ class TranscriptionQueue: ObservableObject {
             )
             return
         }
-
-        let shouldCleanup = recording.cleanupRequested
-            || (recording.cleanupSource != nil && recording.cleanupSource != .disabled)
-        await recordingStore.updateCleanupRequested(recording.id, cleanupRequested: shouldCleanup)
-        await recordingStore.updateRecordingStatusOnly(
-            recording.id,
-            progress: 0.0,
-            status: .pending,
-            isRegeneration: true
-        )
-
-        do {
-            try await recordingStore.updateSourceFileURL(recording.id, sourceURL: sourceURL.path)
-        } catch {
-            print("Failed to update the queued audio source.")
-        }
-
         startProcessingQueue()
+    }
+
+    /// The audio a regeneration reads: the row's queued source, else its own
+    /// History file, as the row last committed them.
+    nonisolated static func existingAudio(of recording: Recording) -> URL? {
+        if let existingSource = recording.sourceFileURL,
+           !existingSource.isEmpty,
+           FileManager.default.fileExists(atPath: existingSource) {
+            return URL(fileURLWithPath: existingSource)
+        } else if FileManager.default.fileExists(atPath: recording.url.path) {
+            return recording.url
+        }
+        return nil
     }
 
     /// The History text of a dictation whose transcription failed.

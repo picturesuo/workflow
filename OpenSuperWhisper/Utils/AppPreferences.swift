@@ -24,7 +24,9 @@ struct OptionalUserDefault<T> {
 final class AppPreferences {
     static let shared = AppPreferences()
     private init() {
-        RenamedAppMigration.migratePreferences()
+        // Tests run under their own bundle and never read the earlier app
+        // names' preferences, which belong to the person's real install.
+        RenamedAppMigration.migratePreferences(legacyDomains: OpenSuperWhisperApp.isRunningTests ? [] : nil)
         Self.migrateOldPreferences()
     }
     
@@ -264,4 +266,14 @@ final class AppPreferences {
 
     @UserDefault(key: "autoDeleteRecordingsAfterDays", defaultValue: 30)
     var autoDeleteRecordingsAfterDays: Int
+
+    /// Rewrites each new History recording as AAC once it is transcribed.
+    @UserDefault(key: "compressRecordings", defaultValue: true)
+    var compressRecordings: Bool
+
+    /// Recordings from this date on are compressed on their own; older ones
+    /// only when the user converts them in Settings. Set when compression
+    /// first runs or is turned back on.
+    @OptionalUserDefault(key: "compressRecordingsSince")
+    var compressRecordingsSince: Date?
 }

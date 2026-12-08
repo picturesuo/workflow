@@ -116,9 +116,9 @@ class WhisperModelManager {
         }
     }
     
-    func getAvailableModels() -> [URL] {
+    func getAvailableModels(in directory: URL? = nil) -> [URL] {
         do {
-            return try FileManager.default.contentsOfDirectory(at: modelsDirectory, includingPropertiesForKeys: nil)
+            return try FileManager.default.contentsOfDirectory(at: directory ?? modelsDirectory, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "bin" }
                 .sorted { $0.lastPathComponent < $1.lastPathComponent }
         } catch {
@@ -222,8 +222,8 @@ class WhisperModelManager {
     }
     
     // Check if specific model is downloaded
-    func isModelDownloaded(name: String) -> Bool {
-        let modelPath = modelsDirectory.appendingPathComponent(name).path
+    func isModelDownloaded(name: String, in directory: URL? = nil) -> Bool {
+        let modelPath = (directory ?? modelsDirectory).appendingPathComponent(name).path
         return FileManager.default.fileExists(atPath: modelPath)
     }
 }

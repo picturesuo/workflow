@@ -485,6 +485,20 @@ class AudioRecorder: NSObject, ObservableObject {
         }
     }
     
+    /// Posted when a saved recording stops playing, by reaching its end or
+    /// being stopped, so audio left alone while it played can be compressed.
+    static let playbackDidEndNotification = Notification.Name("AudioRecorder.playbackDidEnd")
+
+    /// Plays a History row's audio as History last committed it. It is
+    /// resolved in the same main-actor turn playback starts, so a
+    /// compression that finished after the row was drawn cannot remove the
+    /// file between the two.
+    @MainActor
+    func playHistoryRecording(_ recording: Recording, in store: RecordingStore) {
+        guard let url = store.committedPlayableAudioURL(for: recording.id) ?? recording.playableAudioURL else { return }
+        playRecording(url: url)
+    }
+
     func playRecording(url: URL) {
         // Stop current playback if any
         stopPlaying()
@@ -496,6 +510,7 @@ class AudioRecorder: NSObject, ObservableObject {
                 self.playback = nil
                 self.isPlaying = false
                 self.currentlyPlayingURL = nil
+                NotificationCenter.default.post(name: Self.playbackDidEndNotification, object: self)
             }
             isPlaying = true
             currentlyPlayingURL = url
@@ -510,7 +525,10 @@ class AudioRecorder: NSObject, ObservableObject {
         playback?.stop()
         playback = nil
         if isPlaying { isPlaying = false }
-        if currentlyPlayingURL != nil { currentlyPlayingURL = nil }
+        if currentlyPlayingURL != nil {
+            currentlyPlayingURL = nil
+            NotificationCenter.default.post(name: Self.playbackDidEndNotification, object: self)
+        }
     }
     
     private func updateRecordingState(isRecording: Bool, isConnecting: Bool) {

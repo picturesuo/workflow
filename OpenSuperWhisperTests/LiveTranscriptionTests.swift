@@ -386,6 +386,106 @@ final class LiveTranscriptionTests: XCTestCase {
         XCTAssertEqual(fallback, .unreadable)
     }
 
+    /// A recognizer that stops inside its first piece until released and,
+    /// like the real model, does not return early when cancelled.
+    private final class HeldRecognizer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entered = false
+        private var released = false
+        private var waiting: CheckedContinuation<Void, Never>?
+
+        func transcriber() -> SegmentedTranscriber {
+            SegmentedTranscriber { _, _ in
+                await withCheckedContinuation { continuation in
+                    let goOn: Bool = self.lock.withLock {
+                        self.entered = true
+                        if self.released { return true }
+                        self.waiting = continuation
+                        return false
+                    }
+                    if goOn { continuation.resume() }
+                }
+                return "words."
+            }
+        }
+
+        var isHearing: Bool { lock.withLock { entered && !released } }
+
+        func release() {
+            let continuation: CheckedContinuation<Void, Never>? = lock.withLock {
+                released = true
+                defer { waiting = nil }
+                return waiting
+            }
+            continuation?.resume()
+        }
+    }
+
+    /// A dictation cancelled while the model is hearing a piece, after an
+    /// engine reload let go of its own hold, keeps the model from Remove in
+    /// Settings until the piece returns.
+    @MainActor
+    func testCancellingMidPieceKeepsTheModelUntilRecognitionReturns() async throws {
+        let v2 = directory.appendingPathComponent("parakeet-v2")
+        let v3 = directory.appendingPathComponent("parakeet-v3")
+        for folder in [v2, v3] {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent("Encoder.mlmodelc"), withIntermediateDirectories: true)
+            try Data(repeating: 7, count: 100_000).write(to: folder.appendingPathComponent("Encoder.mlmodelc/weight.bin"))
+        }
+        let prefs = AppPreferences.shared
+        let saved = (prefs.selectedEngine, prefs.fluidAudioModelVersion)
+        defer { (prefs.selectedEngine, prefs.fluidAudioModelVersion) = saved }
+        prefs.selectedEngine = "fluidaudio"
+        prefs.fluidAudioModelVersion = "v2"
+        let settings = SettingsViewModel(
+            credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),
+            speechModelRoots: SpeechModelStorage.Roots(
+                parakeetFolders: [("v3", "Parakeet v3", v3), ("v2", "Parakeet v2", v2)],
+                whisperDirectory: directory.appendingPathComponent("whisper")
+            )
+        )
+        // The live recognition holds v2 as TranscriptionService does.
+        let model = SpeechModelChoice.parakeet(version: "v2")
+        SpeechModelStorage.beginUse(model)
+        let recognizer = HeldRecognizer()
+        let url = directory.appendingPathComponent("held.wav")
+        let subject = LiveTranscription(
+            reader: GrowingWAVReader(url: url), transcriber: recognizer.transcriber(), engine: engine, language: "en",
+            onEnd: { Task { @MainActor in SpeechModelStorage.endUse(model) } }
+        )
+        try await record(audio(seconds: 18), to: url, during: subject)
+        let deadline = ContinuousClock.now + .seconds(20)
+        while !recognizer.isHearing {
+            guard ContinuousClock.now < deadline else { return XCTFail("The first piece never reached the model") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        // The engine switches to v3 and the dictation is cancelled.
+        prefs.fluidAudioModelVersion = "v3"
+        await subject.cancel()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(SpeechModelStorage.isInUse(model), "Still hearing a piece")
+        let confirmed = [SpeechModelStorage.InstalledModel(
+            choice: model, name: "Parakeet v2", location: v2, bytes: 100_000,
+            fileNumber: SpeechModelStorage.fileNumber(of: v2)
+        )]
+        var thrown: Error?
+        do { try await settings.removeUnusedSpeechModels(confirmed) } catch { thrown = error }
+        XCTAssertEqual(thrown as? SettingsViewModel.ModelsKept, SettingsViewModel.ModelsKept(kept: [
+            .init(choice: model, name: "Parakeet v2", reason: .inUse)
+        ]))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: v2.path))
+
+        recognizer.release()
+        let freed = ContinuousClock.now + .seconds(20)
+        while SpeechModelStorage.isInUse(model) {
+            guard ContinuousClock.now < freed else { return XCTFail("The model was never released") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await settings.removeUnusedSpeechModels(confirmed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: v2.path))
+    }
+
     func testCancelledRecordingGivesNothing() async throws {
         let url = directory.appendingPathComponent("cancelled.wav")
         let recognizer = Recognizer()

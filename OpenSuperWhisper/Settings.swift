@@ -65,6 +65,13 @@ class SettingsViewModel: ObservableObject {
     }
 
     @Published var availableModels: [URL] = []
+    /// Downloaded speech models the selected one does not use; see
+    /// `refreshUnusedSpeechModels`.
+    @Published private(set) var unusedSpeechModels: [SpeechModelStorage.InstalledModel] = []
+    /// Where unused models are looked for and removed from; tests point it
+    /// at their own folders.
+    /// Where the picker, the download lists and Remove look for models.
+    let speechModelRoots: SpeechModelStorage.Roots
     
     @Published var downloadableModels: [SettingsDownloadableModel] = []
     @Published var downloadableFluidAudioModels: [SettingsFluidAudioModel] = []
@@ -293,7 +300,8 @@ class SettingsViewModel: ObservableObject {
     @Published private(set) var bedrockLastErrorMessage: String?
     @Published private(set) var bedrockLastErrorDate: Date?
 
-    init(credentials: StoredCredentialStatus = .keychain) {
+    init(credentials: StoredCredentialStatus = .keychain, speechModelRoots: SpeechModelStorage.Roots = .standard) {
+        self.speechModelRoots = speechModelRoots
         let prefs = AppPreferences.shared
         self.selectedEngine = prefs.selectedEngine
         self.fluidAudioModelVersion = prefs.fluidAudioModelVersion
@@ -452,13 +460,8 @@ class SettingsViewModel: ObservableObject {
     
     func isFluidAudioModelDownloaded(version: String) -> Bool {
         let asrVersion: AsrModelVersion = version == "v2" ? .v2 : .v3
-        
-        // Используем правильный путь к кэшу согласно документации:
-        // ~/Library/Application Support/FluidAudio/Models/<version-folder>/
-        let cacheDirectory = AsrModels.defaultCacheDirectory(for: asrVersion)
-        
-        // Проверяем наличие всех необходимых файлов модели
-        return AsrModels.modelsExist(at: cacheDirectory, version: asrVersion)
+        guard let folder = speechModelRoots.parakeetFolders.first(where: { $0.version == version })?.folder else { return false }
+        return AsrModels.modelsExist(at: folder, version: asrVersion)
     }
     
     func initializeDownloadableModels() {
@@ -466,13 +469,13 @@ class SettingsViewModel: ObservableObject {
         downloadableModels = SettingsDownloadableModels.availableModels.map { model in
             var updatedModel = model
             let filename = model.filename
-            updatedModel.isDownloaded = modelManager.isModelDownloaded(name: filename)
+            updatedModel.isDownloaded = modelManager.isModelDownloaded(name: filename, in: speechModelRoots.whisperDirectory)
             return updatedModel
         }
     }
     
     func loadAvailableModels() {
-        availableModels = WhisperModelManager.shared.getAvailableModels()
+        availableModels = WhisperModelManager.shared.getAvailableModels(in: speechModelRoots.whisperDirectory)
         if selectedModelURL == nil {
             selectedModelURL = availableModels.first
         }
@@ -488,7 +491,11 @@ class SettingsViewModel: ObservableObject {
         downloadingModelName = model.name
         downloadProgress = 0.0
         
+        let modelInUse = SpeechModelChoice.whisper(filename: model.filename)
+        SpeechModelStorage.beginUse(modelInUse)
         downloadTask = Task { [self] in
+            // Held until the download itself returns, a cancelled one too.
+            defer { SpeechModelStorage.endUse(modelInUse) }
             do {
                 let filename = model.filename
                 
@@ -595,7 +602,11 @@ class SettingsViewModel: ObservableObject {
         
         var wasCancelled = false
         
+        let modelInUse = SpeechModelChoice.parakeet(version: model.version)
+        SpeechModelStorage.beginUse(modelInUse)
         downloadTask = Task { [self] in
+            // Held through download and load, until they return.
+            defer { SpeechModelStorage.endUse(modelInUse) }
             do {
                 let version: AsrModelVersion = model.version == "v2" ? .v2 : .v3
                 
@@ -771,6 +782,108 @@ extension SettingsViewModel {
             let description = SettingsDownloadableModels.availableModels.first { $0.filename == filename }?.description
             return [description ?? "Whisper model file", "Runs on this Mac"].joined(separator: " · ")
         }
+    }
+
+    /// Measures the unused models off the main thread; sizing a Parakeet
+    /// folder walks a few hundred files. The current model is the saved
+    /// preference, which every Settings window shares, and a model in use
+    /// by a download, a load or a recognition is not offered.
+    @MainActor
+    func refreshUnusedSpeechModels() async {
+        let current = SpeechModelStorage.engineChoice()
+        let folders = speechModelRoots.parakeetFolders
+        let whisperDirectory = speechModelRoots.whisperDirectory
+        let names = Dictionary(uniqueKeysWithValues: availableModels.map {
+            ($0.lastPathComponent, speechModelName(.whisper(filename: $0.lastPathComponent)))
+        })
+        let measured = await Task.detached(priority: .utility) {
+            SpeechModelStorage.unusedModels(
+                current: current, parakeetFolders: folders, whisperDirectory: whisperDirectory,
+                whisperName: { names[$0] ?? ($0 as NSString).deletingPathExtension }
+            )
+        }.value
+        // The selection or a model's work may have changed while it measured.
+        let selected = SpeechModelStorage.engineChoice()
+        unusedSpeechModels = measured.filter { $0.choice != selected && !SpeechModelStorage.isInUse($0.choice) }
+    }
+
+    /// Every confirmed model that Remove kept, each with why.
+    struct ModelsKept: LocalizedError, Equatable {
+        enum Reason: Equatable {
+            case inUse
+            case selected
+            case changed
+            case failed(String)
+        }
+
+        struct Kept: Equatable {
+            let choice: SpeechModelChoice
+            let name: String
+            let reason: Reason
+        }
+
+        let kept: [Kept]
+
+        var errorDescription: String? {
+            kept.map { item in
+                switch item.reason {
+                case .inUse: "\(item.name) is in use or downloading, so it was kept. Try again when it has finished."
+                case .selected: "\(item.name) is now the selected model, so it was kept."
+                case .changed: "\(item.name) is no longer the file that was listed, so it was kept."
+                case .failed(let reason): "\(item.name) could not be removed: \(reason)"
+                }
+            }.joined(separator: " ")
+        }
+    }
+
+    /// Removes the models the user confirmed, each only if it is not the
+    /// saved current model, not in use by a download, an engine load or a
+    /// recognition, and still listed as the same file at the same place,
+    /// then refreshes what the picker and the download list show. The
+    /// remembered Whisper model changes only when its own file was removed.
+    @MainActor
+    func removeUnusedSpeechModels(_ confirmed: [SpeechModelStorage.InstalledModel]) async throws {
+        await refreshUnusedSpeechModels()
+        let stillUnused = unusedSpeechModels
+        let current = SpeechModelStorage.engineChoice()
+        var kept: [ModelsKept.Kept] = []
+        for model in confirmed {
+            func keep(_ reason: ModelsKept.Reason) {
+                kept.append(ModelsKept.Kept(choice: model.choice, name: model.name, reason: reason))
+            }
+            guard model.choice != current else {
+                keep(.selected)
+                continue
+            }
+            guard !SpeechModelStorage.isInUse(model.choice) else {
+                keep(.inUse)
+                continue
+            }
+            guard stillUnused.contains(where: {
+                $0.choice == model.choice && $0.location == model.location && $0.fileNumber == model.fileNumber
+            }) else {
+                keep(.changed)
+                continue
+            }
+            do {
+                try SpeechModelStorage.remove(model, in: speechModelRoots)
+            } catch {
+                keep(.failed(error.localizedDescription))
+                continue
+            }
+            // The remembered Whisper model is used again when the engine
+            // switches back, so it falls back to the bundled one.
+            if case .whisper = model.choice,
+               let remembered = AppPreferences.shared.selectedWhisperModelPath,
+               SpeechModelStorage.samePlace(URL(fileURLWithPath: remembered), model.location) {
+                selectedModelURL = speechModelRoots.whisperDirectory
+                    .appendingPathComponent(SpeechModelStorage.bundledWhisperFilename)
+            }
+        }
+        loadAvailableModels()
+        initializeFluidAudioModels()
+        await refreshUnusedSpeechModels()
+        if !kept.isEmpty { throw ModelsKept(kept: kept) }
     }
 
     /// Switches engine and model together, so choosing a model never leaves

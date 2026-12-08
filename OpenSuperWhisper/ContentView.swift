@@ -1738,8 +1738,8 @@ struct RecordingRow: View {
             onPlay: {
                 if isPlaying {
                     audioRecorder.stopPlaying()
-                } else if let audioURL {
-                    audioRecorder.playRecording(url: audioURL)
+                } else {
+                    audioRecorder.playHistoryRecording(recording, in: .shared)
                 }
             },
             onCopy: {

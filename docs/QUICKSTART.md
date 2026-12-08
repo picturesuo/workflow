@@ -158,6 +158,14 @@ WorkFlow records every input channel of the microphone you pick, and a file you 
 
 The audio saved in History keeps all of its channels; only what the model hears is mixed. A recording with one channel is read exactly as before.
 
+## Disk space
+
+WorkFlow records as uncompressed WAV, which live recognition and crash recovery read while you speak. Once a recording is transcribed, **Compress new recordings** (on by default, under **Settings → Dictation → More options → History storage**) rewrites its History audio as AAC, about a fifth of the size, with every channel of a mono or stereo recording. Recordings with more than two channels, and recordings too short for AAC to be smaller, stay WAV. A recording that is playing, being regenerated, or being copied into the queue is left until it finishes. Playback, Regenerate, and Learn work the same, and no transcript is changed or deleted.
+
+Recordings from before compression stay as they are until you choose **Convert…** beside **Uncompressed recordings**, which shows how many there are, their size, and about how much they will take as AAC. Converting changes exactly the recordings it counted, then says how many it converted, how many stayed WAV, and how many were busy, changed or deleted meanwhile and left as they were. Converting cannot be undone: AAC is lossy. WorkFlow keeps AAC only while Parakeet v3 makes no more word errors on AAC copies than on the originals, which `Scripts/dictation-benchmark` measures.
+
+**Unused speech models**, under **Settings → Dictation → Speech**, lists each downloaded model other than the one in use, with its size, and **Remove…** deletes them. The bundled tiny Whisper model is not listed, because WorkFlow restores it at every launch, and a model that is downloading, loading, or recognizing is not listed or removed until it finishes. A model is removed only if it is still unused and still the file that was listed; any model it keeps is named with why, such as being selected since the list was shown. Models from **Download models** can be downloaded there again; the confirmation says when a model, such as a Whisper file you added yourself, cannot be.
+
 ## Music while you dictate
 
 To keep music or a video playing while you dictate, turn on **Settings → Dictation → Reduce background audio**. Dictation then records through macOS voice processing, the echo cancellation and noise suppression calls use. Apple describes it as taking audio the Mac plays out of what the microphone hears, so it may reduce music from this Mac's speakers and steady noise. Your music keeps playing; macOS may lower it slightly while you dictate. It's off by default, and meetings always record the microphone as is, so people on a call stay in the transcript.

@@ -26,11 +26,22 @@ class FluidAudioEngine: TranscriptionEngine {
         asrManager != nil
     }
 
-    func initialize() async throws {
-        let versionString = AppPreferences.shared.fluidAudioModelVersion
-        let version: AsrModelVersion = versionString == "v2" ? .v2 : .v3
+    /// The Parakeet version this engine loads, fixed when it is made so a
+    /// preference changed during the load cannot swap the model under the
+    /// reservation that protects it.
+    let modelVersion: String
+    /// FluidAudio's own cache when nil; tests give a private copy.
+    private let modelDirectory: URL?
 
-        let models = try await AsrModels.downloadAndLoad(version: version)
+    init(modelVersion: String = AppPreferences.shared.fluidAudioModelVersion, modelDirectory: URL? = nil) {
+        self.modelVersion = modelVersion
+        self.modelDirectory = modelDirectory
+    }
+
+    func initialize() async throws {
+        let version: AsrModelVersion = modelVersion == "v2" ? .v2 : .v3
+
+        let models = try await AsrModels.downloadAndLoad(to: modelDirectory, version: version)
         let manager = AsrManager(config: .default)
         try await manager.loadModels(models)
 
@@ -81,7 +92,7 @@ class FluidAudioEngine: TranscriptionEngine {
 
     /// Starts recognizing a dictation that is still being recorded to `url`,
     /// or returns nil when this engine has no model loaded.
-    func makeLiveTranscription(audioAt url: URL, settings: Settings) -> LiveTranscription? {
+    func makeLiveTranscription(audioAt url: URL, settings: Settings, onEnd: (@Sendable () -> Void)? = nil) -> LiveTranscription? {
         guard asrManager != nil, let asrModels else { return nil }
         let manager = AsrManager(config: .default, models: asrModels)
         let transcriber = makeTranscriber(manager: manager, settings: settings)
@@ -89,7 +100,8 @@ class FluidAudioEngine: TranscriptionEngine {
             reader: GrowingWAVReader(url: url),
             transcriber: transcriber,
             engine: self,
-            language: settings.selectedLanguage
+            language: settings.selectedLanguage,
+            onEnd: onEnd
         )
     }
 

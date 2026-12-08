@@ -383,6 +383,7 @@ class AudioRecorder: NSObject, ObservableObject {
             self.adaptiveTailSessionID = nil
             var isFinished = false
             var verdict: StopTailVerdict?
+            var judged: [Float] = []
             var unwrittenMs = -1
             let finish = { (outcome: String) in
                 guard !isFinished else { return }
@@ -396,7 +397,7 @@ class AudioRecorder: NSObject, ObservableObject {
                 // back once nothing records any more.
                 self.closedCapture()
                 if outcome == StopTailVerdict.skip.code {
-                    Self.padSkippedTail(of: url, seconds: self.stopTail)
+                    Self.padSkippedTail(of: url, repeating: judged.suffix(Int(self.stopTail * StopTailRule.sampleRate)))
                 }
                 
                 if recordedDuration < Self.minimumRecordingDuration {
@@ -421,6 +422,7 @@ class AudioRecorder: NSObject, ObservableObject {
                 }
                 self.workQueue.async {
                     verdict = result
+                    judged = audio?.samples ?? []
                     unwrittenMs = audio.map { Int(($0.unwrittenSeconds * 1_000).rounded()) } ?? -1
                     if result == .skip { finish(result.code) }
                 }
@@ -428,14 +430,19 @@ class AudioRecorder: NSObject, ObservableObject {
         }
     }
 
-    /// Ends a recording whose tail was skipped with that much digital
-    /// silence, so the recognizer reads its end as it would after the tail.
-    /// Parakeet reads an abrupt end differently: on a public LibriSpeech
-    /// dictation it read a sentence cut 0.3 s after its last word as garbled
-    /// capitals, and the same cut followed by 0.28 s of silence word for word
-    /// as with the tail. Only a 16 kHz mono 16-bit file whose samples end it
-    /// is changed; on any write failure it is put back as it was.
-    static func padSkippedTail(of url: URL, seconds: TimeInterval) {
+    /// Ends a recording whose tail was skipped with `quiet`, the last
+    /// stretch of audio the decision judged quiet, repeated in place of the
+    /// tail. Parakeet reads an abrupt end differently: on a public
+    /// LibriSpeech dictation it read a sentence cut 0.3 s after its last word
+    /// as garbled capitals. Digital silence instead of the tail lost a
+    /// sentence's last four words in a noisy room (libri-060s-3729 at
+    /// 54.57 s, 25 dB), and over 180 public skips the repeated room read like
+    /// the tail and lost no ending. The repeat comes from the judged audio,
+    /// not the file's own end, because the file goes on past what was judged
+    /// once the capture finishes. Only a 16 kHz mono 16-bit file whose
+    /// samples end it is changed; on any write failure it is put back as it
+    /// was.
+    static func padSkippedTail(of url: URL, repeating quiet: ArraySlice<Float>) {
         guard let handle = try? FileHandle(forUpdating: url) else { return }
         defer { try? handle.close() }
         guard let header = try? handle.read(upToCount: WAVLayoutCore.maximumHeaderBytes),
@@ -445,7 +452,13 @@ class AudioRecorder: NSObject, ObservableObject {
               layout.channels == 1, layout.bitsPerSample == 16,
               layout.dataOffset + layout.payloadByteCount == Int(fileSize)
         else { return }
-        let padding = Int(seconds * Double(GrowingWAVReader.sampleRate)) * layout.blockAlign
+        // The judged samples were read from this file as Int16 / 32768, so
+        // scaling back writes them exactly.
+        var padding = Data(capacity: quiet.count * 2)
+        for sample in quiet {
+            let value = Int16(max(-32_768, min(32_767, (sample * 32_768).rounded())))
+            withUnsafeBytes(of: value.littleEndian) { padding.append(contentsOf: $0) }
+        }
         let originalRIFFSize = header[WAVLayoutCore.riffSizeFieldOffset..<WAVLayoutCore.riffSizeFieldOffset + 4]
         let originalDataSize = header[layout.dataSizeFieldOffset..<layout.dataSizeFieldOffset + 4]
         func write(_ value: Int, at offset: Int) throws {
@@ -453,9 +466,9 @@ class AudioRecorder: NSObject, ObservableObject {
             try handle.write(contentsOf: withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) })
         }
         do {
-            try handle.write(contentsOf: Data(count: padding))
-            try write(layout.payloadByteCount + padding, at: layout.dataSizeFieldOffset)
-            try write(Int(fileSize) - 8 + padding, at: WAVLayoutCore.riffSizeFieldOffset)
+            try handle.write(contentsOf: padding)
+            try write(layout.payloadByteCount + padding.count, at: layout.dataSizeFieldOffset)
+            try write(Int(fileSize) - 8 + padding.count, at: WAVLayoutCore.riffSizeFieldOffset)
             try handle.synchronize()
         } catch {
             try? handle.truncate(atOffset: fileSize)

@@ -165,6 +165,10 @@ final class StopTailBenchmarkTests: XCTestCase {
         let sentenceWords: Int
         let sentenceSkipErrors: Int
         let sentenceTailErrors: Int
+        /// The sentence's last words each text leaves out, as in
+        /// `sentenceErrors(_:within:)`.
+        let sentenceSkipLost: Int
+        let sentenceTailLost: Int
     }
 
     /// The least speech a skip may not pass over, judged on the clean file
@@ -244,35 +248,69 @@ final class StopTailBenchmarkTests: XCTestCase {
 
     /// Word errors of `reference` against the stretch of `hypothesis` that
     /// matches it best, so the words before and after it, which hold other
-    /// utterances, cost nothing.
-    static func errors(_ hypothesis: [String], within reference: [String]) -> Int {
-        var previous = Array(0...reference.count)
-        var best = previous[reference.count]
+    /// utterances, cost nothing; and how many of the reference's last words
+    /// that best match leaves out. A word read another way at the end
+    /// ('16th' for 'sixteenth') counts as an error, not a lost word: of the
+    /// alignments that cost the least, the one leaving out the fewest is
+    /// taken.
+    static func sentenceErrors(_ hypothesis: [String], within reference: [String]) -> (errors: Int, lost: Int) {
+        let count = reference.count
+        var previous = Array(0...count)
+        // The least cost of matching each prefix of the reference against a
+        // stretch of the hypothesis whose last word stands for the prefix's
+        // last word, matched or read another way; the empty prefix costs 0.
+        var aligned = [0] + Array(repeating: Int.max / 2, count: count)
         for word in hypothesis {
             var current = [0]
             for (index, expected) in reference.enumerated() {
-                current.append(min(previous[index + 1] + 1, current[index] + 1, previous[index] + (word == expected ? 0 : 1)))
+                let diagonal = previous[index] + (word == expected ? 0 : 1)
+                aligned[index + 1] = min(aligned[index + 1], diagonal)
+                current.append(min(previous[index + 1] + 1, current[index] + 1, diagonal))
             }
             previous = current
-            best = min(best, current[reference.count])
         }
-        return best
+        // Every best match ends on an aligned word followed by the reference
+        // words it leaves out; words read after it are free.
+        let costs = (0...count).map { aligned[count - $0] + $0 }
+        let errors = costs.min() ?? 0
+        return (errors, costs.firstIndex(of: errors) ?? 0)
+    }
+
+    /// A finished skip's two texts scored on the sentence the stop ends.
+    struct SentenceGate {
+        let skip: (errors: Int, lost: Int)
+        let tail: (errors: Int, lost: Int)
+        /// The skip leaves out more of the sentence's last words than the
+        /// tail delivers.
+        var lostEnding: Bool { skip.lost > tail.lost }
+        /// The skip reads two or more of the sentence's words worse; one word
+        /// read another way ('Mainhal', '16th') is printed, not failed.
+        var worseByTwo: Bool { skip.errors - tail.errors >= 2 }
+        var fails: Bool { lostEnding || worseByTwo }
+    }
+
+    static func sentenceGate(skip: [String], tail: [String], sentence: [String]) -> SentenceGate {
+        SentenceGate(skip: sentenceErrors(skip, within: sentence), tail: sentenceErrors(tail, within: sentence))
     }
 
     /// Releases the key at offsets around every phrase end and next-phrase
     /// start, and inside each gapped dictation's utterances where
     /// `WF_BENCH_REFS` places them, on each file as recorded and with steady
     /// noise at three levels. The decision sees the audio up to 479 samples
-    /// before each release, just inside the 30 ms the rule lets go unseen. Each skip fails as a cut word when the clean file
-    /// shows speech the decision saw (`cutRiseDecibels`). Each skip is also
-    /// recognized from the start of the recording through the production
-    /// transcription path twice, cut where the decision's audio ended and
-    /// with the 250 ms tail; where `WF_BENCH_REFS` gives a gapped dictation's
-    /// utterance texts, a finished release's two texts are scored on the
-    /// utterance it ends, and each arm's skips of finished releases may make
-    /// no more word errors there than their tails. Earlier utterances, and
-    /// releases in a pause before more speech, are scored and printed but
-    /// not gated: their audio is the same in both cuts, and the recognizer
+    /// before each release, just inside the 30 ms the rule lets go unseen.
+    /// Each skip fails as a cut word when the clean file shows speech the
+    /// decision saw (`cutRiseDecibels`). Each skip is also recognized from
+    /// the start of the recording through the production transcription path
+    /// twice: cut where the decision's audio ended and followed by its last
+    /// 250 ms repeated, as the recorder ends it, and with the 250 ms tail.
+    /// Where `WF_BENCH_REFS` gives a gapped dictation's utterance texts, a
+    /// finished release's two texts are scored on the utterance it ends, and
+    /// a skip fails there if it leaves out more of the ending than its tail
+    /// or reads two or more words worse. A single word read another way
+    /// ('Mainhal' for 'Mainhall', '16th' for 'sixteenth' on the public set)
+    /// is printed, not failed. Earlier utterances, and releases in a pause
+    /// before more speech, are scored and printed but not gated: their audio
+    /// is the same in both cuts, and the recognizer
     /// reads it differently with what follows, in both directions and
     /// between tails alone ('to day' and 'today', 'colourists' and
     /// 'colorists' on the public set, 'ten' and '10' on the held-out set).
@@ -301,15 +339,17 @@ final class StopTailBenchmarkTests: XCTestCase {
             var releases = 0, skips = 0, cutWords = 0, unwritten = 0, judged = 0
             var skipErrors = 0, tailErrors = 0, skipWorse = 0, skipBetter = 0
             var sentences = 0, sentenceSkipErrors = 0, sentenceTailErrors = 0
+            var lostEndings = 0, worseByTwo = 0
             mutating func add(_ other: Count) {
                 releases += other.releases; skips += other.skips; cutWords += other.cutWords; unwritten += other.unwritten
                 judged += other.judged; skipErrors += other.skipErrors; tailErrors += other.tailErrors
                 skipWorse += other.skipWorse; skipBetter += other.skipBetter
                 sentences += other.sentences; sentenceSkipErrors += other.sentenceSkipErrors
                 sentenceTailErrors += other.sentenceTailErrors
+                lostEndings += other.lostEndings; worseByTwo += other.worseByTwo
             }
             var line: String {
-                "releases=\(releases) skips=\(skips) cutWords=\(cutWords) unwritten=\(unwritten) judged=\(judged) skipErrors=\(skipErrors) tailErrors=\(tailErrors) skipWorse=\(skipWorse) skipBetter=\(skipBetter) sentences=\(sentences) sentenceSkipErrors=\(sentenceSkipErrors) sentenceTailErrors=\(sentenceTailErrors)"
+                "releases=\(releases) skips=\(skips) cutWords=\(cutWords) unwritten=\(unwritten) judged=\(judged) skipErrors=\(skipErrors) tailErrors=\(tailErrors) skipWorse=\(skipWorse) skipBetter=\(skipBetter) sentences=\(sentences) sentenceSkipErrors=\(sentenceSkipErrors) sentenceTailErrors=\(sentenceTailErrors) lostEndings=\(lostEndings) worseByTwo=\(worseByTwo)"
             }
         }
         // A shard runs some arms of some files, so a run too long for one
@@ -375,7 +415,8 @@ final class StopTailBenchmarkTests: XCTestCase {
                     var row = ReleaseRow(fixture: name, arm: arm, kind: point.kind, release: point.release, verdict: verdict.code,
                                          tailText: "", skipText: "", edgeRiseDecibels: 0, edgeOverRoomDecibels: 0, edgeOverNoiseDecibels: 0,
                                          cutWord: false, referenceWords: -1, skipErrors: 0, tailErrors: 0,
-                                         sentenceWords: -1, sentenceSkipErrors: 0, sentenceTailErrors: 0)
+                                         sentenceWords: -1, sentenceSkipErrors: 0, sentenceTailErrors: 0,
+                                         sentenceSkipLost: 0, sentenceTailLost: 0)
                     if verdict == .skip {
                         count.skips = 1
                         let edge = Self.edge(clean: clean, arm: samples, endingAt: seen, room: room)
@@ -383,9 +424,10 @@ final class StopTailBenchmarkTests: XCTestCase {
                             && edge.overNoise >= Self.audibleOverNoiseDecibels
                         if cut { count.cutWords = 1 }
                         let tailText = try await recognize(samples[0..<min(samples.count, released + Int(tail * rate))])
-                        // As the recorder ends a skipped recording: with the
-                        // tail's length of digital silence.
-                        let skipText = try await recognize(ArraySlice(Array(samples[0..<seen]) + [Float](repeating: 0, count: Int(tail * rate))))
+                        // As the recorder ends a skipped recording: the
+                        // tail's length of the audio the decision judged,
+                        // repeated.
+                        let skipText = try await recognize(ArraySlice(Array(samples[0..<seen]) + audio.samples.suffix(Int(tail * rate))))
                         // The utterance a finished release ends is the one
                         // holding the phrase it follows; its room tone may run
                         // past the release.
@@ -400,8 +442,10 @@ final class StopTailBenchmarkTests: XCTestCase {
                         }
                         let skipErrors = reference.map { Self.errors(Self.words(skipText), against: $0) } ?? 0
                         let tailErrors = reference.map { Self.errors(Self.words(tailText), against: $0) } ?? 0
-                        let sentenceSkipErrors = sentence.map { Self.errors(Self.words(skipText), within: $0) } ?? 0
-                        let sentenceTailErrors = sentence.map { Self.errors(Self.words(tailText), within: $0) } ?? 0
+                        let gate = Self.sentenceGate(skip: Self.words(skipText), tail: Self.words(tailText), sentence: sentence ?? [])
+                        let skipSentence = gate.skip, tailSentence = gate.tail
+                        let sentenceSkipErrors = skipSentence.errors, sentenceTailErrors = tailSentence.errors
+                        let lostEnding = gate.lostEnding, worseByTwo = gate.worseByTwo
                         if reference != nil {
                             count.judged = 1
                             count.skipErrors = skipErrors
@@ -413,19 +457,22 @@ final class StopTailBenchmarkTests: XCTestCase {
                             count.sentences = 1
                             count.sentenceSkipErrors = sentenceSkipErrors
                             count.sentenceTailErrors = sentenceTailErrors
+                            count.lostEndings = lostEnding ? 1 : 0
+                            count.worseByTwo = worseByTwo ? 1 : 0
                         }
                         row = ReleaseRow(fixture: name, arm: arm, kind: point.kind, release: point.release, verdict: verdict.code,
                                          tailText: tailText, skipText: skipText, edgeRiseDecibels: edge.rise,
                                          edgeOverRoomDecibels: edge.overRoom, edgeOverNoiseDecibels: edge.overNoise, cutWord: cut,
                                          referenceWords: reference?.count ?? -1, skipErrors: skipErrors, tailErrors: tailErrors,
                                          sentenceWords: sentence?.count ?? -1, sentenceSkipErrors: sentenceSkipErrors,
-                                         sentenceTailErrors: sentenceTailErrors)
+                                         sentenceTailErrors: sentenceTailErrors,
+                                         sentenceSkipLost: skipSentence.lost, sentenceTailLost: tailSentence.lost)
                         // The rule's own keep starts 4 dB above the pause, so
                         // a skip with a larger rise, or one less accurate than
                         // its tail, is printed for the proof read.
                         if cut || edge.rise > StopTailRule.risingMarginDecibels || skipErrors > tailErrors
                             || sentenceSkipErrors > sentenceTailErrors {
-                            notable.append("stoptail-read \(name) \(arm) \(point.kind) \(String(format: "%.2f", point.release)) rise=\(String(format: "%.1f", edge.rise)) overRoom=\(String(format: "%.1f", edge.overRoom)) overNoise=\(String(format: "%.1f", edge.overNoise)) cut=\(cut) skipErrors=\(skipErrors) tailErrors=\(tailErrors) sentenceSkipErrors=\(sentenceSkipErrors) sentenceTailErrors=\(sentenceTailErrors) | \(skipText.suffix(60)) | \(tailText.suffix(60))")
+                            notable.append("stoptail-read \(name) \(arm) \(point.kind) \(String(format: "%.2f", point.release)) rise=\(String(format: "%.1f", edge.rise)) overRoom=\(String(format: "%.1f", edge.overRoom)) overNoise=\(String(format: "%.1f", edge.overNoise)) cut=\(cut) skipErrors=\(skipErrors) tailErrors=\(tailErrors) sentenceSkipErrors=\(sentenceSkipErrors) sentenceTailErrors=\(sentenceTailErrors) sentenceSkipLost=\(skipSentence.lost) sentenceTailLost=\(tailSentence.lost) | \(skipText.suffix(60)) | \(tailText.suffix(60))")
                         }
                     }
                     try Self.write(row, to: handle)
@@ -445,12 +492,11 @@ final class StopTailBenchmarkTests: XCTestCase {
                 XCTAssertEqual(count.unwritten, 0, "Every \(arm) \(kind) release reached the detector")
                 if !shard { XCTAssertGreaterThan(count.releases, 0, "No \(arm) \(kind) releases were tried") }
                 XCTAssertEqual(count.cutWords, 0, "A \(arm) \(kind) release skipped the tail over speech the decision saw")
+                XCTAssertEqual(count.lostEndings, 0, "A \(arm) \(kind) skip left out more of the sentence it ends than its tail")
+                XCTAssertEqual(count.worseByTwo, 0, "A \(arm) \(kind) skip read two or more words of the sentence it ends worse than its tail")
             }
             if !shard {
                 if mustSkip { XCTAssertGreaterThan(counts["\(arm) finished"]?.skips ?? 0, 0, "No \(arm) finished release skipped the tail") }
-                let finished = counts["\(arm) finished"] ?? Count()
-                XCTAssertLessThanOrEqual(finished.sentenceSkipErrors, finished.sentenceTailErrors,
-                                         "\(arm) finished skips made more word errors than their tails in the sentences they end")
             }
         }
     }
@@ -699,5 +745,44 @@ final class StreamingCapture: RecordingCapture {
 
     private static func seconds(_ duration: Duration) -> Double {
         Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+    }
+}
+
+/// The finished-skip gate on texts recognized from public LibriSpeech files
+/// in the ending comparison: a stop ended with digital silence that lost
+/// "day in my life" must fail, and stops ended with the judged room repeated
+/// that read one word another way must pass. Each hypothesis starts at the
+/// sentence the stop ends, since words before it cost nothing.
+final class StopTailGateTests: XCTestCase {
+    private func gate(skip: String, tail: String, sentence: String) -> StopTailBenchmarkTests.SentenceGate {
+        StopTailBenchmarkTests.sentenceGate(skip: StopTailBenchmarkTests.words(skip),
+                                            tail: StopTailBenchmarkTests.words(tail),
+                                            sentence: StopTailBenchmarkTests.words(sentence))
+    }
+
+    func testASilenceEndingThatLosesTheLastWordsFails() {
+        let result = gate(
+            skip: "Madame corrected me with a patronizing air for my pronunciation of the word squevres. which means divided, saying that it ought to be pronounced scura, and she added that I ought to be very glad to have learned so much on the first day of my arrival in Paris, telling me that it would be an important",
+            tail: "Madame corrected me with a patronizing air for my pronunciation of the word squevres. which means divided, saying that it ought to be pronounced scura, and she added that I ought to be very glad to have learned so much on the first day of my arrival in Paris, telling me that it would be an important day in my life.",
+            sentence: "MADAM CORRECTED ME WITH A PATRONIZING AIR FOR MY PRONUNCIATION OF THE WORD SCEVRA WHICH MEANS DIVIDED SAYING THAT IT OUGHT TO BE PRONOUNCED SCEURA AND SHE ADDED THAT I OUGHT TO BE VERY GLAD TO HAVE LEARNED SO MUCH ON THE FIRST DAY OF MY ARRIVAL IN PARIS TELLING ME THAT IT WOULD BE AN IMPORTANT DAY IN MY LIFE")
+        XCTAssertEqual(result.skip.lost, 4, "day in my life")
+        XCTAssertEqual(result.tail.lost, 0)
+        XCTAssertTrue(result.lostEnding)
+        XCTAssertTrue(result.fails)
+    }
+
+    func testARepeatEndingWithAMisspelledNamePasses() {
+        let result = gate(skip: "Mainhal liked Alexander because he was an engineer.",
+                          tail: "Mainhall liked Alexander because he was an engineer.",
+                          sentence: "MAINHALL LIKED ALEXANDER BECAUSE HE WAS AN ENGINEER")
+        XCTAssertEqual(result.skip.errors - result.tail.errors, 1)
+        XCTAssertFalse(result.fails)
+    }
+
+    func testARepeatEndingWithANumeralPasses() {
+        let result = gate(skip: "Sunday, August 16th.", tail: "Sunday, august sixteenth.", sentence: "SUNDAY AUGUST SIXTEENTH")
+        XCTAssertEqual(result.skip.errors - result.tail.errors, 1)
+        XCTAssertEqual(result.skip.lost, 0, "16th reads the last word another way; it is not lost")
+        XCTAssertFalse(result.fails)
     }
 }

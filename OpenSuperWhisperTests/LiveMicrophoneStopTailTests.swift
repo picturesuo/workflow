@@ -31,7 +31,7 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         /// lacked when the decision read it.
         let unwrittenMilliseconds: Int
         /// Where the release falls in the finished file (its length less the
-        /// stop's duration, and less the silence that ends a skipped one)
+        /// stop's duration, and less the 0.25 s that ends a skipped one)
         /// less where the capture reported it: positive when the capture's
         /// count ran behind the file.
         let reportLagMilliseconds: Int
@@ -229,8 +229,9 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
 
         let file = try AVAudioFile(forReading: recording)
         let length = Double(file.length) / 16_000
-        // The recorder ends a skipped recording with the tail's length of
-        // digital silence; the microphone's audio ends before it.
+        // The recorder ends a skipped recording with the last 0.25 s of the
+        // audio the decision judged, repeated; the microphone's audio ends
+        // before it.
         let padding = judged.1 == .skip ? AudioRecorder.stopTailDuration : 0
         if padding > 0 {
             let count = Int(padding * 16_000)
@@ -239,7 +240,7 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
             try file.read(into: buffer, frameCount: AVAudioFrameCount(count))
             let end = UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength))
             XCTAssertEqual(end.count, count, "\(path): the skipped recording holds its added end")
-            XCTAssertEqual(end.map(abs).max(), 0, "\(path): a skipped recording ends with 0.25 s of digital silence")
+            XCTAssertEqual(Array(end), Array(judged.0.samples.suffix(count)), "\(path): a skipped recording ends with the judged audio's last 0.25 s repeated")
         }
         let releaseInFile = length - padding - stopSeconds
         let speech = try await SileroSpeechDetector().detectSpeech(in: recording).intervals

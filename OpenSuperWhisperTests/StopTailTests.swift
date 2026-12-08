@@ -84,11 +84,12 @@ final class StopTailRecorderTests: XCTestCase {
         XCTAssertEqual(audio.unwrittenSeconds, 0, accuracy: 0.001, "The scripted capture writes everything at once")
     }
 
-    /// A skipped tail is replaced by the same length of digital silence, so
-    /// the recognizer reads the recording's end as it would after the tail
-    /// (on public LibriSpeech, a sentence cut without it read as garbled
-    /// capitals); a kept tail is the microphone's own audio and gets none.
-    func testASkippedTailEndsTheRecordingWithAsMuchSilence() async throws {
+    /// A skipped tail is replaced by the last 0.25 s of the audio the
+    /// decision judged, repeated, so the recognizer reads the recording's end
+    /// as it would the room after it (digital silence instead lost a
+    /// sentence's last words on public LibriSpeech in a noisy room); a kept
+    /// tail is the microphone's own audio and gets none.
+    func testASkippedTailEndsTheRecordingWithTheJudgedEndRepeated() async throws {
         for (answer, padded) in [(StopTailVerdict.skip, true), (.keep(.speech), false)] {
             hardware = ScriptedRecordingHardware()
             let decider = ScriptedStopTailDecider(answer: answer)
@@ -98,13 +99,14 @@ final class StopTailRecorderTests: XCTestCase {
             let url = try XCTUnwrap(stopped)
 
             let file = try AVAudioFile(forReading: url)
-            XCTAssertEqual(file.length, padded ? 36_000 : 32_000, "\(answer.code): 2 s of tone, then 0.25 s of silence only when skipped")
+            XCTAssertEqual(file.length, padded ? 36_000 : 32_000, "\(answer.code): 2 s of tone, then 0.25 s more only when skipped")
             let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
             try file.read(into: buffer)
             let samples = UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength))
             XCTAssertGreaterThan(samples[31_000..<32_000].map(abs).max() ?? 0, 0.1, "\(answer.code): the tone is untouched")
             if padded {
-                XCTAssertEqual(samples[32_000...].map(abs).max(), 0, "The added end is digital silence")
+                let judged = try XCTUnwrap(decider.audios.first).samples.suffix(4_000)
+                XCTAssertEqual(Array(samples[32_000...]), Array(judged), "The added end is the judged audio's last 0.25 s, sample for sample")
             }
         }
     }

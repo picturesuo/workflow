@@ -360,7 +360,9 @@ final class StopTailBenchmarkTests: XCTestCase {
                             && edge.overNoise >= Self.audibleOverNoiseDecibels
                         if cut { count.cutWords = 1 }
                         let tailText = try await recognize(samples[0..<min(samples.count, released + Int(tail * rate))])
-                        let skipText = try await recognize(samples[0..<seen])
+                        // As the recorder ends a skipped recording: with the
+                        // tail's length of digital silence.
+                        let skipText = try await recognize(ArraySlice(Array(samples[0..<seen]) + [Float](repeating: 0, count: Int(tail * rate))))
                         var reference: [String]?
                         if let texts {
                             reference = zip(utterances, texts).filter { $0.0.end * rate <= Double(seen) }.flatMap { Self.words($0.1) }

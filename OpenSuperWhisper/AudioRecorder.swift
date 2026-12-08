@@ -4,6 +4,7 @@ import Foundation
 import SwiftUI
 import AppKit
 import CoreAudio
+import DictationCore
 
 /// Reserves one recorder session across the synchronous start call and its work queue.
 /// Only the recorder's own engine failure takes the current session unscoped.
@@ -394,6 +395,9 @@ class AudioRecorder: NSObject, ObservableObject {
                 // or still be finishing its own; the system input goes
                 // back once nothing records any more.
                 self.closedCapture()
+                if outcome == StopTailVerdict.skip.code {
+                    Self.padSkippedTail(of: url, seconds: self.stopTail)
+                }
                 
                 if recordedDuration < Self.minimumRecordingDuration {
                     try? FileManager.default.removeItem(at: url)
@@ -421,6 +425,44 @@ class AudioRecorder: NSObject, ObservableObject {
                     if result == .skip { finish(result.code) }
                 }
             }
+        }
+    }
+
+    /// Ends a recording whose tail was skipped with that much digital
+    /// silence, so the recognizer reads its end as it would after the tail.
+    /// Parakeet reads an abrupt end differently: on a public LibriSpeech
+    /// dictation it read a sentence cut 0.3 s after its last word as garbled
+    /// capitals, and the same cut followed by 0.28 s of silence word for word
+    /// as with the tail. Only a 16 kHz mono 16-bit file whose samples end it
+    /// is changed; on any write failure it is put back as it was.
+    static func padSkippedTail(of url: URL, seconds: TimeInterval) {
+        guard let handle = try? FileHandle(forUpdating: url) else { return }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: WAVLayoutCore.maximumHeaderBytes),
+              let fileSize = try? handle.seekToEnd(),
+              case let .success(layout) = WAVLayoutCore.layout(header: [UInt8](header), fileSize: Int(fileSize)),
+              !layout.needsRepair, layout.sampleRate == GrowingWAVReader.sampleRate,
+              layout.channels == 1, layout.bitsPerSample == 16,
+              layout.dataOffset + layout.payloadByteCount == Int(fileSize)
+        else { return }
+        let padding = Int(seconds * Double(GrowingWAVReader.sampleRate)) * layout.blockAlign
+        let originalRIFFSize = header[WAVLayoutCore.riffSizeFieldOffset..<WAVLayoutCore.riffSizeFieldOffset + 4]
+        let originalDataSize = header[layout.dataSizeFieldOffset..<layout.dataSizeFieldOffset + 4]
+        func write(_ value: Int, at offset: Int) throws {
+            try handle.seek(toOffset: UInt64(offset))
+            try handle.write(contentsOf: withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) })
+        }
+        do {
+            try handle.write(contentsOf: Data(count: padding))
+            try write(layout.payloadByteCount + padding, at: layout.dataSizeFieldOffset)
+            try write(Int(fileSize) - 8 + padding, at: WAVLayoutCore.riffSizeFieldOffset)
+            try handle.synchronize()
+        } catch {
+            try? handle.truncate(atOffset: fileSize)
+            try? handle.seek(toOffset: UInt64(WAVLayoutCore.riffSizeFieldOffset))
+            try? handle.write(contentsOf: Data(originalRIFFSize))
+            try? handle.seek(toOffset: UInt64(layout.dataSizeFieldOffset))
+            try? handle.write(contentsOf: Data(originalDataSize))
         }
     }
 

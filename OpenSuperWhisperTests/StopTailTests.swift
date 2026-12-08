@@ -94,7 +94,8 @@ final class StopTailRecorderTests: XCTestCase {
             let decider = ScriptedStopTailDecider(answer: answer)
             let recorder = AudioRecorder(hardware: hardware, temporaryDirectory: directory, stopTail: 0.25, stopTailDecider: decider)
             let (id, _) = try await record(seconds: 2, with: recorder)
-            let url = try await XCTUnwrap(recorder.stopRecording(sessionID: id))
+            let stopped = await recorder.stopRecording(sessionID: id)
+            let url = try XCTUnwrap(stopped)
 
             let file = try AVAudioFile(forReading: url)
             XCTAssertEqual(file.length, padded ? 36_000 : 32_000, "\(answer.code): 2 s of tone, then 0.25 s of silence only when skipped")

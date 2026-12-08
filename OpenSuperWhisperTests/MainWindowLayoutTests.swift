@@ -438,6 +438,13 @@ final class MainWindowLayoutTests: XCTestCase {
             }
         }
 
+        func textHeight(in window: MainWindowHost) -> CGFloat {
+            AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: window.host) { HostedAction.spokenText(of: $0) == MainWindowFixtures.longEssay }
+                    .flatMap { ($0.node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue.height } ?? 0
+            }
+        }
+
         let wide = try host(rows, size: Self.opening)
         wide.settle { wide.textField(containing: "The French Revolution began") != nil }
         XCTAssertFalse(link("Show full text", in: wide), "The inspector holds the whole text")
@@ -445,14 +452,24 @@ final class MainWindowLayoutTests: XCTestCase {
 
         let narrow = try host(rows, size: CGSize(width: 440, height: 680))
         narrow.settle { link("Show full text", in: narrow) }
+        let threeLines = textHeight(in: narrow)
         let pressed = AccessibilityTree.withSwiftUITree {
             HostedAction.first(in: narrow.host) { HostedAction.read("accessibilityLabel", of: $0) as? String == "Show full text" }?.press()
         }
         XCTAssertEqual(pressed, true, "A long row offers its full text")
         narrow.settle { link("Show less", in: narrow) }
         XCTAssertTrue(link("Show less", in: narrow), "and shows it")
+        XCTAssertGreaterThan(threeLines, 0, "The row's words are found")
+        XCTAssertGreaterThan(textHeight(in: narrow), threeLines * 2, "The whole essay takes far more than three lines")
         save(try narrow.render(), name: "row-full-text-440-light")
         narrow.close()
+
+        // Review finding: the expanded text dropped its search marks. "Terror"
+        // ends the essay's last paragraph, past the three lines a row shows.
+        let expanded = HistoryRow.rowText(MainWindowFixtures.longEssay, query: "terror", expanded: true)
+        let marked = expanded.runs.filter { $0.backgroundColor != nil }.map { String(expanded[$0.range].characters) }
+        XCTAssertEqual(marked, ["Terror"], "An expanded row keeps the search match marked")
+        XCTAssertEqual(String(expanded.characters), MainWindowFixtures.longEssay, "and holds every word")
     }
 
     /// Review finding: deleting a selected row that is not first, from a
@@ -1056,7 +1073,6 @@ final class MainWindowHost: HostedControls {
         return buttons.filter { $0.isDescendant(of: list) }
     }
 
-    /// A button in the inspector, found by its title.
     /// Finds an inspector action by its identifier and reads or presses it
     /// while SwiftUI's accessibility tree exists. SwiftUI draws bordered
     /// buttons itself, with no AppKit button behind them, and builds that

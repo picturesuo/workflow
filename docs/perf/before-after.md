@@ -69,7 +69,7 @@ During a recording of almost an hour the installed app's main thread read 82 to 
 Two changes:
 
 - The meter publishes a reading only when it changes the level or its history.
-- The dictation bar tracks whether its window is on screen. The record control follows the meter, and its arc turns, only while it is. The halo rests while the window is closed, hidden, minimized, covered or on another Space, and follows the voice again when the window is seen.
+- The toolbar's record control tracks whether its window is on screen. The record control follows the meter, and its arc turns, only while it is. The halo rests while the window is closed, hidden, minimized, covered or on another Space, and follows the voice again when the window is seen.
 
 `RecordingMeterCostBenchmarkTests` (see `Scripts/perf/README.md`), same session, load average 5 to 10, 4 s per row. The main window is recording, in a window that is never shown. "Before" is the same tree with the three old behaviors restored. Main-thread CPU in milliseconds per second, then SwiftUI layout passes per second:
 

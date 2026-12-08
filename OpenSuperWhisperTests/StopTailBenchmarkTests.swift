@@ -167,11 +167,19 @@ final class StopTailBenchmarkTests: XCTestCase {
         let edgeOverNoiseDecibels: Float
         /// Speech the decision saw that it had to keep: a skip here is a cut word.
         let cutWord: Bool
-        /// Words of the reference utterances that ended before the decision's
-        /// audio, which both cuts hold whole; -1 when the file has none.
+        /// Words of the earlier reference utterances: those that ended, room
+        /// tone and all, before the decision's audio, other than the one a
+        /// finished release ends. Both cuts hold their audio whole; -1 when
+        /// the file has none.
         let referenceWords: Int
         let skipErrors: Int
         let tailErrors: Int
+        /// Words of the reference utterance a finished release ends, whose
+        /// speech ends at the phrase before the release; -1 for other kinds
+        /// and files without references.
+        let sentenceWords: Int
+        let sentenceSkipErrors: Int
+        let sentenceTailErrors: Int
     }
 
     /// The least speech a skip may not pass over, judged on the clean file
@@ -247,6 +255,23 @@ final class StopTailBenchmarkTests: XCTestCase {
         return best
     }
 
+    /// Word errors of `reference` against the stretch of `hypothesis` that
+    /// matches it best, so the words before and after it, which hold other
+    /// utterances, cost nothing.
+    static func errors(_ hypothesis: [String], within reference: [String]) -> Int {
+        var previous = Array(0...reference.count)
+        var best = previous[reference.count]
+        for word in hypothesis {
+            var current = [0]
+            for (index, expected) in reference.enumerated() {
+                current.append(min(previous[index + 1] + 1, current[index] + 1, previous[index] + (word == expected ? 0 : 1)))
+            }
+            previous = current
+            best = min(best, current[reference.count])
+        }
+        return best
+    }
+
     /// Releases the key at offsets around every phrase end and next-phrase
     /// start, and inside each gapped dictation's utterances, on each file as
     /// recorded and with steady noise at three levels. The decision sees the
@@ -256,13 +281,14 @@ final class StopTailBenchmarkTests: XCTestCase {
     /// recognized from the start of the recording through the production
     /// transcription path twice, cut where the decision's audio ended and
     /// with the 250 ms tail; where `WF_BENCH_REFS` gives a gapped dictation's
-    /// utterance texts, both are scored against the utterances that ended
-    /// before the cut, and each arm's skips of finished releases may make no
-    /// more word errors than their tails. Releases in a pause before more
-    /// speech are scored and printed but not gated: there the recognizer
-    /// reads earlier words differently with what follows the cut, in both
-    /// directions and between tails alone ('to day' and 'today',
-    /// 'colourists' and 'colorists' on the public set).
+    /// utterance texts, a finished release's two texts are scored on the
+    /// utterance it ends, and each arm's skips of finished releases may make
+    /// no more word errors there than their tails. Earlier utterances, and
+    /// releases in a pause before more speech, are scored and printed but
+    /// not gated: their audio is the same in both cuts, and the recognizer
+    /// reads it differently with what follows, in both directions and
+    /// between tails alone ('to day' and 'today', 'colourists' and
+    /// 'colorists' on the public set, 'ten' and '10' on the held-out set).
     func testSkippedTailsKeepEveryLastWord() async throws {
         let endOffsets = [-0.1, 0, 0.1, 0.2, 0.35]
         let onsetOffsets = [-0.1, 0, 0.1]
@@ -287,13 +313,16 @@ final class StopTailBenchmarkTests: XCTestCase {
         struct Count {
             var releases = 0, skips = 0, cutWords = 0, unwritten = 0, judged = 0
             var skipErrors = 0, tailErrors = 0, skipWorse = 0, skipBetter = 0
+            var sentences = 0, sentenceSkipErrors = 0, sentenceTailErrors = 0
             mutating func add(_ other: Count) {
                 releases += other.releases; skips += other.skips; cutWords += other.cutWords; unwritten += other.unwritten
                 judged += other.judged; skipErrors += other.skipErrors; tailErrors += other.tailErrors
                 skipWorse += other.skipWorse; skipBetter += other.skipBetter
+                sentences += other.sentences; sentenceSkipErrors += other.sentenceSkipErrors
+                sentenceTailErrors += other.sentenceTailErrors
             }
             var line: String {
-                "releases=\(releases) skips=\(skips) cutWords=\(cutWords) unwritten=\(unwritten) judged=\(judged) skipErrors=\(skipErrors) tailErrors=\(tailErrors) skipWorse=\(skipWorse) skipBetter=\(skipBetter)"
+                "releases=\(releases) skips=\(skips) cutWords=\(cutWords) unwritten=\(unwritten) judged=\(judged) skipErrors=\(skipErrors) tailErrors=\(tailErrors) skipWorse=\(skipWorse) skipBetter=\(skipBetter) sentences=\(sentences) sentenceSkipErrors=\(sentenceSkipErrors) sentenceTailErrors=\(sentenceTailErrors)"
             }
         }
         // A shard runs some arms of some files, so a run too long for one
@@ -319,24 +348,25 @@ final class StopTailBenchmarkTests: XCTestCase {
             // Marks come from the clean file, so the noise arms are judged
             // against the same phrases.
             let phrases = try await Self.phrases(in: file)
-            var points: [(kind: String, release: Double)] = []
+            // A finished point carries the end of the phrase it follows.
+            var points: [(kind: String, release: Double, ends: Double?)] = []
             for (index, phrase) in phrases.enumerated() {
                 let next = index + 1 < phrases.count ? phrases[index + 1].start : .infinity
                 for offset in endOffsets {
                     let release = phrase.end + offset
                     guard release + tail <= duration, next > release + tail else { continue }
-                    points.append(("finished", release))
+                    points.append(("finished", release, phrase.end))
                 }
                 if next.isFinite {
                     for offset in onsetOffsets where next + offset + tail <= duration {
-                        points.append(("onset", next + offset))
+                        points.append(("onset", next + offset, nil))
                     }
                 }
             }
             let utterances = Self.utterances(in: clean)
             for utterance in utterances {
                 for share in [0.3, 0.5, 0.7] {
-                    points.append(("speaking", utterance.start + share * (utterance.end - utterance.start)))
+                    points.append(("speaking", utterance.start + share * (utterance.end - utterance.start), nil))
                 }
             }
             var texts: [String]?
@@ -361,7 +391,8 @@ final class StopTailBenchmarkTests: XCTestCase {
                     if verdict == .keep(.unwritten) { count.unwritten = 1 }
                     var row = ReleaseRow(fixture: name, arm: arm, kind: point.kind, release: point.release, verdict: verdict.code,
                                          tailText: "", skipText: "", edgeRiseDecibels: 0, edgeOverRoomDecibels: 0, edgeOverNoiseDecibels: 0,
-                                         cutWord: false, referenceWords: -1, skipErrors: 0, tailErrors: 0)
+                                         cutWord: false, referenceWords: -1, skipErrors: 0, tailErrors: 0,
+                                         sentenceWords: -1, sentenceSkipErrors: 0, sentenceTailErrors: 0)
                     if verdict == .skip {
                         count.skips = 1
                         let edge = Self.edge(clean: clean, arm: samples, endingAt: seen, room: room)
@@ -372,12 +403,22 @@ final class StopTailBenchmarkTests: XCTestCase {
                         // As the recorder ends a skipped recording: with the
                         // tail's length of digital silence.
                         let skipText = try await recognize(ArraySlice(Array(samples[0..<seen]) + [Float](repeating: 0, count: Int(tail * rate))))
+                        // The utterance a finished release ends is the one
+                        // holding the phrase it follows; its room tone may run
+                        // past the release.
+                        let ended = point.ends.flatMap { end in utterances.lastIndex { $0.start <= end } }
                         var reference: [String]?
+                        var sentence: [String]?
                         if let texts {
-                            reference = zip(utterances, texts).filter { $0.0.end * rate <= Double(seen) }.flatMap { Self.words($0.1) }
+                            reference = zip(utterances, texts).enumerated()
+                                .filter { $0.offset != ended && $0.element.0.end * rate <= Double(seen) }
+                                .flatMap { Self.words($0.element.1) }
+                            sentence = ended.map { Self.words(texts[$0]) }
                         }
                         let skipErrors = reference.map { Self.errors(Self.words(skipText), against: $0) } ?? 0
                         let tailErrors = reference.map { Self.errors(Self.words(tailText), against: $0) } ?? 0
+                        let sentenceSkipErrors = sentence.map { Self.errors(Self.words(skipText), within: $0) } ?? 0
+                        let sentenceTailErrors = sentence.map { Self.errors(Self.words(tailText), within: $0) } ?? 0
                         if reference != nil {
                             count.judged = 1
                             count.skipErrors = skipErrors
@@ -385,15 +426,23 @@ final class StopTailBenchmarkTests: XCTestCase {
                             count.skipWorse = skipErrors > tailErrors ? 1 : 0
                             count.skipBetter = skipErrors < tailErrors ? 1 : 0
                         }
+                        if sentence != nil {
+                            count.sentences = 1
+                            count.sentenceSkipErrors = sentenceSkipErrors
+                            count.sentenceTailErrors = sentenceTailErrors
+                        }
                         row = ReleaseRow(fixture: name, arm: arm, kind: point.kind, release: point.release, verdict: verdict.code,
                                          tailText: tailText, skipText: skipText, edgeRiseDecibels: edge.rise,
                                          edgeOverRoomDecibels: edge.overRoom, edgeOverNoiseDecibels: edge.overNoise, cutWord: cut,
-                                         referenceWords: reference?.count ?? -1, skipErrors: skipErrors, tailErrors: tailErrors)
+                                         referenceWords: reference?.count ?? -1, skipErrors: skipErrors, tailErrors: tailErrors,
+                                         sentenceWords: sentence?.count ?? -1, sentenceSkipErrors: sentenceSkipErrors,
+                                         sentenceTailErrors: sentenceTailErrors)
                         // The rule's own keep starts 4 dB above the pause, so
                         // a skip with a larger rise, or one less accurate than
                         // its tail, is printed for the proof read.
-                        if cut || edge.rise > StopTailRule.risingMarginDecibels || skipErrors > tailErrors {
-                            notable.append("stoptail-read \(name) \(arm) \(point.kind) \(String(format: "%.2f", point.release)) rise=\(String(format: "%.1f", edge.rise)) overRoom=\(String(format: "%.1f", edge.overRoom)) overNoise=\(String(format: "%.1f", edge.overNoise)) cut=\(cut) skipErrors=\(skipErrors) tailErrors=\(tailErrors) | \(skipText.suffix(60)) | \(tailText.suffix(60))")
+                        if cut || edge.rise > StopTailRule.risingMarginDecibels || skipErrors > tailErrors
+                            || sentenceSkipErrors > sentenceTailErrors {
+                            notable.append("stoptail-read \(name) \(arm) \(point.kind) \(String(format: "%.2f", point.release)) rise=\(String(format: "%.1f", edge.rise)) overRoom=\(String(format: "%.1f", edge.overRoom)) overNoise=\(String(format: "%.1f", edge.overNoise)) cut=\(cut) skipErrors=\(skipErrors) tailErrors=\(tailErrors) sentenceSkipErrors=\(sentenceSkipErrors) sentenceTailErrors=\(sentenceTailErrors) | \(skipText.suffix(60)) | \(tailText.suffix(60))")
                         }
                     }
                     try Self.write(row, to: handle)
@@ -417,7 +466,8 @@ final class StopTailBenchmarkTests: XCTestCase {
             if !shard {
                 if mustSkip { XCTAssertGreaterThan(counts["\(arm) finished"]?.skips ?? 0, 0, "No \(arm) finished release skipped the tail") }
                 let finished = counts["\(arm) finished"] ?? Count()
-                XCTAssertLessThanOrEqual(finished.skipErrors, finished.tailErrors, "\(arm) finished skips made more word errors than their tails")
+                XCTAssertLessThanOrEqual(finished.sentenceSkipErrors, finished.sentenceTailErrors,
+                                         "\(arm) finished skips made more word errors than their tails in the sentences they end")
             }
         }
     }

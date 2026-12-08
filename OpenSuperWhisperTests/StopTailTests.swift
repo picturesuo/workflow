@@ -15,6 +15,7 @@ final class ScriptedStopTailDecider: StopTailDeciding {
     private let lateDelay: TimeInterval
     private var seen: [StopTailAudio] = []
     private var prepares = 0
+    private var judging: (() -> Void)?
 
     init(answer: StopTailVerdict?, lateDelay: TimeInterval = 1) {
         self.answer = answer
@@ -26,8 +27,13 @@ final class ScriptedStopTailDecider: StopTailDeciding {
 
     func prepare() { lock.withLock { prepares += 1 } }
 
+    /// Runs after the audio is read and before the verdict, as a capture
+    /// that goes on writing while the detector works.
+    func whileJudging(_ action: @escaping () -> Void) { lock.withLock { judging = action } }
+
     func verdict(for audio: StopTailAudio) async -> StopTailVerdict {
-        lock.withLock { seen.append(audio) }
+        let action = lock.withLock { seen.append(audio); return judging }
+        action?()
         if let answer { return answer }
         try? await Task.sleep(nanoseconds: UInt64(lateDelay * 1_000_000_000))
         return .skip
@@ -88,25 +94,30 @@ final class StopTailRecorderTests: XCTestCase {
     /// decision judged, repeated, so the recognizer reads the recording's end
     /// as it would the room after it (digital silence instead lost a
     /// sentence's last words on public LibriSpeech in a noisy room); a kept
-    /// tail is the microphone's own audio and gets none.
+    /// tail is the microphone's own audio and gets none. The capture writes
+    /// 0.03 s more while the decision judges, so the file's end is not the
+    /// judged end: the 220 Hz tone repeats every 0.05 s, and 0.03 s puts the
+    /// two ends at different phases.
     func testASkippedTailEndsTheRecordingWithTheJudgedEndRepeated() async throws {
         for (answer, padded) in [(StopTailVerdict.skip, true), (.keep(.speech), false)] {
             hardware = ScriptedRecordingHardware()
             let decider = ScriptedStopTailDecider(answer: answer)
             let recorder = AudioRecorder(hardware: hardware, temporaryDirectory: directory, stopTail: 0.25, stopTailDecider: decider)
-            let (id, _) = try await record(seconds: 2, with: recorder)
+            let (id, capture) = try await record(seconds: 2, with: recorder)
+            decider.whileJudging { capture.feed(seconds: 0.03) }
             let stopped = await recorder.stopRecording(sessionID: id)
             let url = try XCTUnwrap(stopped)
 
             let file = try AVAudioFile(forReading: url)
-            XCTAssertEqual(file.length, padded ? 36_000 : 32_000, "\(answer.code): 2 s of tone, then 0.25 s more only when skipped")
+            XCTAssertEqual(file.length, padded ? 36_480 : 32_480, "\(answer.code): 2.03 s of tone, then 0.25 s more only when skipped")
             let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
             try file.read(into: buffer)
             let samples = UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength))
-            XCTAssertGreaterThan(samples[31_000..<32_000].map(abs).max() ?? 0, 0.1, "\(answer.code): the tone is untouched")
+            XCTAssertGreaterThan(samples[31_480..<32_480].map(abs).max() ?? 0, 0.1, "\(answer.code): the tone is untouched")
             if padded {
                 let judged = try XCTUnwrap(decider.audios.first).samples.suffix(4_000)
-                XCTAssertEqual(Array(samples[32_000...]), Array(judged), "The added end is the judged audio's last 0.25 s, sample for sample")
+                XCTAssertNotEqual(Array(samples[28_480..<32_480]), Array(judged), "The file's own end differs from the judged end")
+                XCTAssertEqual(Array(samples[32_480...]), Array(judged), "The added end is the judged audio's last 0.25 s, sample for sample")
             }
         }
     }

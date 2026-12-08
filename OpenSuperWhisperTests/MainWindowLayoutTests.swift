@@ -152,19 +152,35 @@ final class MainWindowLayoutTests: XCTestCase {
     }
 
     /// Review finding: between about 700 and 800 points the toolbar cut its
-    /// count to "8 dictati…"; the count now gives way whole instead.
+    /// count to "8 dictati…", and while recording its title to a lone
+    /// ellipsis; each now gives way whole instead.
     func testTheToolbarTitleDropsItsCountBeforeCuttingIt() throws {
         let rows = MainWindowFixtures.history()
         for width: CGFloat in [980, 760, 740, 700] {
-            let window = try host(rows, size: CGSize(width: width, height: 680))
+            let window = try host(rows, size: CGSize(width: width, height: 680)) {
+                ScriptedRecordingViewModel(transcriptionService: $0, transcriptionQueue: $1, recordingStore: $2)
+            }
             window.settle { window.textField(containing: "Move the design review") != nil }
+            // The recording clock takes the toolbar's room where the inspector does not fit.
+            if width < 760, let model = window.viewModel as? ScriptedRecordingViewModel {
+                model.scriptedRecording = true
+                model.updateRecorderState(isRecording: true, isConnecting: false)
+                window.settle(timeout: 0.8)
+            }
             let shown = AccessibilityTree.withSwiftUITree { () -> (text: String, width: CGFloat)? in
-                HostedAction.first(in: window.host) { HostedAction.spokenText(of: $0)?.hasPrefix("History") == true
-                    && HostedAction.spokenText(of: $0)?.contains("dictation") == true }
+                // The sidebar's History row is no heading; the toolbar title is.
+                HostedAction.first(in: window.host) { HostedAction.spokenText(of: $0)?.contains("dictation") == true
+                    || (HostedAction.spokenText(of: $0) == "History"
+                        && HostedAction.read("accessibilityRole", of: $0) as? String == "AXHeading") }
                     .map { (HostedAction.spokenText(of: $0.node) ?? "",
                             ($0.node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue.width ?? 0) }
             }
-            if let shown, let digit = shown.text.firstIndex(where: \.isNumber) {
+            if let shown {
+                let title = NSHostingView(rootView: Text("History").font(.headline)).fittingSize.width
+                XCTAssertGreaterThanOrEqual(shown.width + 0.5, title,
+                                            "At \(width) points the title shows in a frame too narrow for \"History\"")
+            }
+            if let shown, let digit = shown.text.firstIndex(where: { $0.isNumber }) {
                 let count = String(shown.text[digit...])
                 let needed = NSHostingView(rootView: Text(count).font(.caption).monospacedDigit()).fittingSize.width
                 XCTAssertGreaterThanOrEqual(shown.width + 0.5, needed,

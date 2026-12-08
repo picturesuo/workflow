@@ -41,11 +41,14 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
 
     var body: some View {
         HStack(spacing: WFSpace.sm) {
-            // The count gives way whole rather than being cut mid-word.
+            // The count, then the title, gives way whole rather than being
+            // cut to a partial word or a lone ellipsis.
             ViewThatFits(in: .horizontal) {
                 titleBlock(showingCount: true)
                     .fixedSize(horizontal: true, vertical: false)
                 titleBlock(showingCount: false)
+                    .fixedSize(horizontal: true, vertical: false)
+                Color.clear.frame(width: 0, height: 0)
             }
             .layoutPriority(-1)
             .accessibilityElement(children: .combine)

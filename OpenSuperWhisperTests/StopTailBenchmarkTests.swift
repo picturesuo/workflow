@@ -748,6 +748,7 @@ final class StreamingCapture: RecordingCapture {
     }
 }
 
+#if !WF_BEFORE
 /// The finished-skip gate on texts recognized from public LibriSpeech files
 /// in the ending comparison: a stop ended with digital silence that lost
 /// "day in my life" must fail, and stops ended with the judged room repeated
@@ -787,3 +788,4 @@ final class StopTailGateTests: XCTestCase {
         XCTAssertFalse(result.fails)
     }
 }
+#endif

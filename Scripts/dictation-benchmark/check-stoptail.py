@@ -6,6 +6,9 @@ unwritten keeps, but only all parts together show coverage and accuracy.
 This reads every part's stoptail-<label>.jsonl and fails unless:
   - every arm (clean, quiet-noise, edge-noise, noise) tried releases of every
     kind (finished, onset, speaking), on the expected number of files;
+    that count is the files with at least one release, since a file ending
+    on its last word leaves no room for the tail and writes no rows (44 for
+    the full corpus: medium, numbers and short-command have none);
   - some finished release skipped the tail in clean and in quiet-noise;
   - no release was kept as unwritten, and no skip cut a word;
   - no skip of a finished release left out more of the reference sentence it
@@ -18,7 +21,7 @@ It prints the counts per arm and kind, and every row the proof read checks:
 each cut word, each skip whose clean edge rose more than the rule's 4 dB, and
 each skip less accurate than its tail, in earlier sentences or the one it ends.
 
-Usage: python3 -I check-stoptail.py --files <count> <rows.jsonl> [...]
+Usage: python3 -I check-stoptail.py --files <files with a release> <rows.jsonl> [...]
 """
 import collections
 import json

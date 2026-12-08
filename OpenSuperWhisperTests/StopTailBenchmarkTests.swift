@@ -175,27 +175,32 @@ final class StopTailBenchmarkTests: XCTestCase {
     }
 
     /// The least speech a skip may not pass over, judged on the clean file
-    /// in the last 40 ms the decision saw: one 20 ms frame at least
+    /// in the last 20 ms the decision saw: that frame at least
     /// `cutRiseDecibels` above the pause before it or above the file's room,
     /// and at least `audibleOverNoiseDecibels` above the noise the arm added
-    /// there. That is a word begun 20 ms or more before the decision's audio
-    /// ended, in any kind of release. The room counts a word that follows
-    /// another without a pause: on the public LibriSpeech set, "so" seen at
-    /// libri-060s-1188 59.37 s rises 8.2 dB over the end of "ponds" before
-    /// it but stands 11 dB over the room. The pause before an utterance's
-    /// first word, a breath or room tone, stands 7 dB or less over the room
-    /// on the public set (libri-060s-1188 at 32.13 s: 6.9 dB, with the word
-    /// starting after the release). A word's start under the room's noise is not
-    /// heard by the decision or the recognizer: on the public LibriSpeech
-    /// set, libri-060s-1284 at 25.06 s shows 20 ms of a word 4.8 dB above
-    /// the 30 dB arm's noise, which must keep, and 0.4 dB under the 25 dB
-    /// arm's, which may skip.
+    /// there. That is a word already sounding when the decision's audio
+    /// ended, in any kind of release; at every cut on the public set the
+    /// word keeps rising through that frame into the release. The room
+    /// counts a word that follows another without a pause: on the public
+    /// LibriSpeech set, "so" seen at libri-060s-1188 59.37 s rises 8.2 dB
+    /// over the end of "ponds" before it but stands 11 dB over the room.
+    /// Only the last frame counts because a breath before a phrase can
+    /// stand as loud and then fall back: libri-120s-8555 at 110.75 s has a
+    /// breath 11 dB over the room 40 ms before the decision's audio ends,
+    /// 6 dB in the last 20 ms, and the voiced word starts after the release.
+    /// In the last frame, the pause before an utterance's first word stands
+    /// 7 dB or less over the room on the public set (libri-060s-1188 at
+    /// 32.13 s: 6.9 dB, with the word starting after the release). A word's
+    /// start under the room's noise is not heard by the decision or the
+    /// recognizer: on the public LibriSpeech set, libri-060s-1284 at 25.06 s
+    /// shows 20 ms of a word 4.8 dB above the 30 dB arm's noise, which must
+    /// keep, and 0.4 dB under the 25 dB arm's, which may skip.
     private static let cutRiseDecibels: Float = 10
     private static let audibleOverNoiseDecibels: Float = 3
 
-    /// How far the louder of the clean file's last two 20 ms frames before
-    /// `end` stands above the pause before it, and above the noise the arm
-    /// added in that frame. The pause is the median of the 13 frames before,
+    /// How far the clean file's last 20 ms frame before `end` stands above
+    /// the pause before it, and above the noise the arm added in that frame.
+    /// The pause is the median of the 13 frames before the last two,
     /// leaving out digital silence, which a gapped dictation puts between
     /// utterances and no room has; with fewer than three such frames it is
     /// `room`. Values are floored at 1e-10, so JSON can hold them.
@@ -209,7 +214,7 @@ final class StopTailBenchmarkTests: XCTestCase {
         }
         let starts = stride(from: end - frame, through: max(0, end - 15 * frame), by: -frame).map { $0 }
         guard starts.count >= 3 else { return (.greatestFiniteMagnitude, .greatestFiniteMagnitude, .greatestFiniteMagnitude) }
-        let edgeStart = starts.prefix(2).max { energy(clean, $0, false) < energy(clean, $1, false) }!
+        let edgeStart = starts[0]
         let speech = max(energy(clean, edgeStart, false), 1e-10)
         let pause = starts.dropFirst(2).map { energy(clean, $0, false) }.filter { $0 > 0 }.sorted()
         let level = max(pause.count >= 3 ? pause[pause.count / 2] : room, 1e-10)

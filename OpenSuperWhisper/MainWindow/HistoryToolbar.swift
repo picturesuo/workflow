@@ -41,8 +41,7 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
 
     var body: some View {
         HStack(spacing: WFSpace.sm) {
-            // The count gives way whole before any word is cut; the
-            // sidebar's History row shows it at these widths.
+            // The count gives way whole rather than being cut mid-word.
             ViewThatFits(in: .horizontal) {
                 titleBlock(showingCount: true)
                     .fixedSize(horizontal: true, vertical: false)

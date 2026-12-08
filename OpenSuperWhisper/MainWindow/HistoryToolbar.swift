@@ -24,17 +24,29 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
 
     static var height: CGFloat { WFChrome.titleBarHeight }
 
-    var body: some View {
-        HStack(spacing: WFSpace.sm) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title)
-                    .font(.headline)
-                    .lineLimit(1)
+    private func titleBlock(showingCount: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.headline)
+                .lineLimit(1)
+            if showingCount {
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                     .lineLimit(1)
+            }
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: WFSpace.sm) {
+            // The count gives way whole before any word is cut; the
+            // sidebar's History row shows it at these widths.
+            ViewThatFits(in: .horizontal) {
+                titleBlock(showingCount: true)
+                    .fixedSize(horizontal: true, vertical: false)
+                titleBlock(showingCount: false)
             }
             .layoutPriority(-1)
             .accessibilityElement(children: .combine)

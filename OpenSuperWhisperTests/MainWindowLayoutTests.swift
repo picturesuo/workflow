@@ -151,6 +151,31 @@ final class MainWindowLayoutTests: XCTestCase {
         }
     }
 
+    /// Review finding: between about 700 and 800 points the toolbar cut its
+    /// count to "8 dictati…"; the count now gives way whole instead.
+    func testTheToolbarTitleDropsItsCountBeforeCuttingIt() throws {
+        let rows = MainWindowFixtures.history()
+        for width: CGFloat in [980, 760, 740, 700] {
+            let window = try host(rows, size: CGSize(width: width, height: 680))
+            window.settle { window.textField(containing: "Move the design review") != nil }
+            let shown = AccessibilityTree.withSwiftUITree { () -> (text: String, width: CGFloat)? in
+                HostedAction.first(in: window.host) { HostedAction.spokenText(of: $0)?.hasPrefix("History") == true
+                    && HostedAction.spokenText(of: $0)?.contains("dictation") == true }
+                    .map { (HostedAction.spokenText(of: $0.node) ?? "",
+                            ($0.node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue.width ?? 0) }
+            }
+            if let shown, let digit = shown.text.firstIndex(where: \.isNumber) {
+                let count = String(shown.text[digit...])
+                let needed = NSHostingView(rootView: Text(count).font(.caption).monospacedDigit()).fittingSize.width
+                XCTAssertGreaterThanOrEqual(shown.width + 0.5, needed,
+                                            "At \(width) points the title shows \"\(shown.text)\" in a frame too narrow for its count")
+            } else {
+                XCTAssertLessThan(width, 980, "The opening size has room for the count")
+            }
+            window.close()
+        }
+    }
+
     func testTheInspectorToggleHidesAndShowsTheInspector() throws {
         let window = try host(size: Self.opening)
         let toggle = try XCTUnwrap(window.inspectorToggle, "The toolbar offers the inspector toggle where it fits")

@@ -31,8 +31,9 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         /// lacked when the decision read it.
         let unwrittenMilliseconds: Int
         /// Where the release falls in the finished file (its length less the
-        /// stop's duration) less where the capture reported it: positive when
-        /// the capture's count ran behind the file.
+        /// stop's duration, and less the silence that ends a skipped one)
+        /// less where the capture reported it: positive when the capture's
+        /// count ran behind the file.
         let reportLagMilliseconds: Int
         let stopMilliseconds: Double
         /// From the end of the speech before the release to the release, in
@@ -226,8 +227,21 @@ final class LiveMicrophoneStopTailTests: XCTestCase {
         }
         let judged = try XCTUnwrap(decider.last, "\(path): the decision ran")
 
-        let length = Double(try AVAudioFile(forReading: recording).length) / 16_000
-        let releaseInFile = length - stopSeconds
+        let file = try AVAudioFile(forReading: recording)
+        let length = Double(file.length) / 16_000
+        // The recorder ends a skipped recording with the tail's length of
+        // digital silence; the microphone's audio ends before it.
+        let padding = judged.1 == .skip ? AudioRecorder.stopTailDuration : 0
+        if padding > 0 {
+            let count = Int(padding * 16_000)
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(count)))
+            file.framePosition = file.length - AVAudioFramePosition(count)
+            try file.read(into: buffer, frameCount: AVAudioFrameCount(count))
+            let end = UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength))
+            XCTAssertEqual(end.count, count, "\(path): the skipped recording holds its added end")
+            XCTAssertEqual(end.map(abs).max(), 0, "\(path): a skipped recording ends with 0.25 s of digital silence")
+        }
+        let releaseInFile = length - padding - stopSeconds
         let speech = try await SileroSpeechDetector().detectSpeech(in: recording).intervals
         guard !speech.isEmpty else {
             print("livemic retake \(path): no speech in the take")

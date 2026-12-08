@@ -27,7 +27,7 @@ Times are in milliseconds unless noted. Middle and now are the pooled medians of
 | Scroll smoothness (hitch ratio) | 588.1 ms per s | not measurable | not measurable | the display reported no frames during the final runs |
 | Key up to text delivered, local model, after the stop tail | 341.7 | 307.9 | 396.0 | no code change; the two final rounds were 558.7 and 262.3, so no claim |
 | Key up to text delivered, stubbed cloud cleanup | 329.8 | 366.2 | 324.0 | no code change; rounds disagree, no claim |
-| Fixed stop tail | 250 | 250 | 250 | unchanged, see below |
+| Fixed stop tail (historical: since replaced by the adaptive tail) | 250 | 250 | 250 | unchanged, see below |
 | Trigger key down until the microphone is live | not measured | not measured | not measured | see "Not measured, and why" |
 | Cold launch to `launch_ready`, installed app, median / p95 of 10 | 419.0 / 489.0 (instrumented) | 408.7 / 550.3 | | not comparable, see below |
 | Context switches per 5 s while idle after the Whisper engine was used | | 813.5 (before PR #11) | 4.0 (after) | |
@@ -48,9 +48,11 @@ Earlier runs of the installed app gave a `launch_ready` median and p95 of 419.0 
 
 One run (469.6 against 408.7) could mean that launch got about 60 ms slower after PR #10. That is unproven. Two things would settle it: alternating two builds back to back on a quiet machine, or adding signposts inside launch. Today only `launch_ready`, `launch_window_appeared` and `engine_ready` exist.
 
-## Measured and not shipped: adaptive stop tail
+## Measured and not shipped: adaptive stop tail (historical)
 
-The recorder keeps capturing for a fixed 250 ms after the key is released. An adaptive tail would end it early when the audio is already silent. An A/B over 744 clips compared the two. The bar set before the test was 99.5 percent identical text and no lost last word. The final text was identical in 96.9 percent of clips. The last word was lost 7 times and gained 2 times. It was not shipped, because saving up to 250 ms is not worth changing words.
+This section describes an earlier attempt, measured on the builds above. A later, stricter adaptive tail replaced the fixed tail for hotkey dictations: it ends early only when the audio on disk reaches the release, the speech detector gives every 32 ms window of its last 0.3 s a speech probability below 0.35, that stretch is no more than 12 dB louder than the quietest tenth of the last 1.5 s, its last 60 ms is no more than 4 dB louder than the rest of it, and the loudest 100 ms of those 1.5 s is at least 24 dB above that tenth, so a noisy room keeps the tail. A recording that ends early is closed with the last 0.25 s of the audio the detector judged, repeated in place of the tail, because Parakeet can read an abrupt end differently and digital silence there lost a sentence's last words. It is checked by `StopTailBenchmarkTests`; see `Scripts/dictation-benchmark/README.md`.
+
+At the time, the recorder kept capturing for a fixed 250 ms after the key is released. An adaptive tail would end it early when the audio is already silent. An A/B over 744 clips compared the two. The bar set before the test was 99.5 percent identical text and no lost last word. The final text was identical in 96.9 percent of clips. The last word was lost 7 times and gained 2 times. It was not shipped, because saving up to 250 ms is not worth changing words.
 
 ## Process exit
 

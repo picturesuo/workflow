@@ -124,6 +124,21 @@ final class SileroSpeechDetector: SpeechDetecting {
         return try await model.detect(samples)
     }
 
+    /// Silero's speech probability for each `windowSamples` window of
+    /// `samples` (16 kHz mono), with no minimum speech length: a word that
+    /// began only a few windows before the end still reads as speech.
+    func speechProbabilities(inSamples samples: [Float]) async throws -> [Float] {
+        try await model.probabilities(samples)
+    }
+
+    /// Samples Silero v5 judges at once at 16 kHz (32 ms).
+    static let windowSamples = 512
+
+    /// Loads the model now, so the first detection does not wait for it.
+    func prepare() async {
+        try? await model.load()
+    }
+
     /// The VAD context is not thread-safe, so detections take turns; waiting
     /// callers suspend instead of blocking a thread.
     private actor Model {
@@ -135,15 +150,19 @@ final class SileroSpeechDetector: SpeechDetecting {
             self.path = path
         }
 
-        func detect(_ samples: [Float]) throws -> SpeechDetection {
+        func load() throws {
             let gate = ProcessExitGate.shared
             if gate.isExiting { throw SpeechDetectionError.processExiting }
-            if context == nil {
-                guard let path, let loaded = MyWhisperVadContext(modelPath: path) else {
-                    throw gate.isExiting ? SpeechDetectionError.processExiting : SpeechDetectionError.detectorUnavailable
-                }
-                context = loaded
+            guard context == nil else { return }
+            guard let path, let loaded = MyWhisperVadContext(modelPath: path) else {
+                throw gate.isExiting ? SpeechDetectionError.processExiting : SpeechDetectionError.detectorUnavailable
             }
+            context = loaded
+        }
+
+        func detect(_ samples: [Float]) throws -> SpeechDetection {
+            let gate = ProcessExitGate.shared
+            try load()
             guard let segments = context?.speechSegments(in: samples) else {
                 throw gate.isExiting ? SpeechDetectionError.processExiting : SpeechDetectionError.detectionFailed
             }
@@ -153,6 +172,17 @@ final class SileroSpeechDetector: SpeechDetecting {
                 },
                 analyzedSeconds: Double(samples.count) / Self.sampleRate
             )
+        }
+
+        func probabilities(_ samples: [Float]) throws -> [Float] {
+            let gate = ProcessExitGate.shared
+            try load()
+            guard let probabilities = context?.speechProbabilities(in: samples),
+                  probabilities.count == (samples.count + SileroSpeechDetector.windowSamples - 1) / SileroSpeechDetector.windowSamples
+            else {
+                throw gate.isExiting ? SpeechDetectionError.processExiting : SpeechDetectionError.detectionFailed
+            }
+            return probabilities
         }
     }
 }

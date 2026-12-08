@@ -32,7 +32,15 @@ public class MyWhisperVadContext {
     /// Nil when the model can't be loaded or the process is exiting.
     public init?(modelPath: String) {
         let loaded = ProcessExitGate.shared.run {
-            let params = whisper_vad_default_context_params()
+            var params = whisper_vad_default_context_params()
+            // One thread, not whisper.cpp's default of four: Silero's
+            // per-window graph is too small to split, and four threads
+            // waiting on each other at every step stall when the machine
+            // is busy. With every core of an 8-core Mac loaded, 1.5 s took
+            // 3 ms at the median and 8 ms at worst on one thread, against
+            // 11 ms and 209 ms on four, and a key-release decision on a
+            // 3-core CI runner missed its 250 ms limit.
+            params.n_threads = 1
             return modelPath.withCString { whisper_vad_init_from_file_with_params($0, params) }
         } ?? nil
         guard let loaded else { return nil }
@@ -68,6 +76,22 @@ public class MyWhisperVadContext {
                 ))
             }
             return result
+        } ?? nil
+    }
+
+    /// Silero's speech probability for each window of `samples`, in order,
+    /// before any minimum-length or padding rule. A last window shorter than
+    /// the model's is zero-padded by whisper.cpp. Nil when detection fails or
+    /// the process is exiting.
+    public func speechProbabilities(in samples: [Float]) -> [Float]? {
+        guard let vctx = vctx else { return nil }
+
+        return ProcessExitGate.shared.run { () -> [Float]? in
+            let ok = samples.withUnsafeBufferPointer { buffer in
+                whisper_vad_detect_speech(vctx, buffer.baseAddress, Int32(buffer.count))
+            }
+            guard ok, let probs = whisper_vad_probs(vctx) else { return nil }
+            return Array(UnsafeBufferPointer(start: probs, count: Int(whisper_vad_n_probs(vctx))))
         } ?? nil
     }
 }

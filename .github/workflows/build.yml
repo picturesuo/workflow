@@ -99,6 +99,10 @@ jobs:
             -only-testing:OpenSuperWhisperTests/LiveTranscriptionServiceTests \
             -only-testing:OpenSuperWhisperTests/SpeechAudioReaderTests \
             -only-testing:OpenSuperWhisperTests/RecorderLifecycleTests \
+            -only-testing:OpenSuperWhisperTests/StopTailRecorderTests \
+            -only-testing:OpenSuperWhisperTests/StopTailRuleTests \
+            -only-testing:OpenSuperWhisperTests/StopTailGateTests \
+            -only-testing:OpenSuperWhisperTests/CleanupConnectionWarmerTests \
             -only-testing:OpenSuperWhisperTests/MeetingLifecycleTests \
             -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAReadingThatChangesNothingIsNotPublished \
             -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAFeedFollowsTheMeterOnlyWhileItIsOn \

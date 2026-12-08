@@ -13,6 +13,7 @@ final class ScriptedCapture: RecordingCapture {
     private let lock = NSLock()
     private var file: AVAudioFile?
     private var frames = 0
+    private var held = 0.0
     private var finishes = 0
     private let onEnded: () -> Void
     private let log: (String) -> Void
@@ -50,7 +51,14 @@ final class ScriptedCapture: RecordingCapture {
             }
             try? file.write(from: buffer)
             frames += count
+            held = max(0, held - seconds)
         }
+    }
+
+    /// Seconds the microphone delivered that are not in the file yet, as
+    /// AVAudioRecorder holds audio before writing it; feeding writes them.
+    func hold(seconds: Double) {
+        lock.withLock { held = seconds }
     }
 
     /// The device went away: the recorder is told, as AVAudioRecorder's
@@ -70,6 +78,8 @@ final class ScriptedCapture: RecordingCapture {
     }
 
     func currentLevel() -> CGFloat { 0.5 }
+
+    func receivedSeconds() -> TimeInterval { lock.withLock { Double(frames) / 16_000 + held } }
 }
 
 final class ScriptedPlayback: RecordingPlayback {

@@ -58,7 +58,8 @@ final class BedrockCleanupService {
 
     static let systemPrompt = CleanupPromptBuilder.baseSystemPrompt
 
-    private let session: URLSession
+    /// Also carries the connection CleanupConnectionWarmer opens.
+    let session: URLSession
 
     init(session: URLSession? = nil) {
         if let session {
@@ -138,21 +139,27 @@ final class BedrockCleanupService {
         try await send(chat, apiKey: apiKey, configuration: configuration).response
     }
 
+    /// Where a cleanup request for `configuration` goes; nil for a region or
+    /// model ID cleanup refuses.
+    static func converseURL(_ configuration: BedrockCleanupConfiguration) -> URL? {
+        let region = configuration.region.trimmingCharacters(in: .whitespacesAndNewlines)
+        let modelID = configuration.modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let validRegionCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-")
+        guard !region.isEmpty,
+              region.rangeOfCharacter(from: validRegionCharacters.inverted) == nil,
+              !modelID.isEmpty,
+              let encodedModelID = modelID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+        else { return nil }
+        return URL(string: "https://bedrock-runtime.\(region).amazonaws.com/model/\(encodedModelID)/converse")
+    }
+
     private func send(
         _ chat: ProviderChatRequest,
         apiKey: String,
         configuration: BedrockCleanupConfiguration
     ) async throws -> (response: BedrockCleanupResponse, stopReason: String?) {
-        let region = configuration.region.trimmingCharacters(in: .whitespacesAndNewlines)
-        let modelID = configuration.modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         let token = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let validRegionCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-")
-        guard !region.isEmpty,
-              region.rangeOfCharacter(from: validRegionCharacters.inverted) == nil,
-              !modelID.isEmpty, !token.isEmpty,
-              let encodedModelID = modelID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "https://bedrock-runtime.\(region).amazonaws.com/model/\(encodedModelID)/converse")
-        else {
+        guard !token.isEmpty, let url = Self.converseURL(configuration) else {
             throw BedrockCleanupError.invalidConfiguration
         }
 
@@ -174,6 +181,7 @@ final class BedrockCleanupService {
 
         let session = session
         let preparedRequest = request
+        CleanupConnectionWarmer.cancelWarmUp(before: preparedRequest.url)
         let result = try await CleanupDeadline.run(seconds: timeout) {
             let (data, response) = try await session.data(for: preparedRequest)
             return CleanupHTTPResponse(data: data, response: response)

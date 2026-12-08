@@ -108,7 +108,7 @@ struct TranscriptCleanupOutcome: Equatable {
 }
 
 final class TranscriptCleanupPipeline {
-    static let shared = TranscriptCleanupPipeline()
+    static let shared = TranscriptCleanupPipeline(connectionWarmer: CleanupConnectionWarmer.warmIfSelected)
     static let safeFailureMessage = "Cleanup failed; local text was used."
 
     private let isEnabled: () -> Bool
@@ -121,6 +121,14 @@ final class TranscriptCleanupPipeline {
     private let autoConfigProvider: () -> FilterAutoConfig?
     /// Records the last cleanup failure, or clears it with nil.
     private let failureRecorder: (String?) -> Void
+    /// Opens the provider's connection ahead of a request. Only the shared
+    /// pipeline reaches the network; others do nothing.
+    private let connectionWarmer: (CleanupProviderID) -> Void
+    /// The provider the latest cleanup reached with a key and budget, so a
+    /// warm-up never needs the Keychain; nil until one did, or after a
+    /// cleanup found no key or a spent budget.
+    private let readyProvider = NSLock()
+    private var readyProviderID: CleanupProviderID?
 
     init(
         isEnabled: @escaping () -> Bool = { AppPreferences.shared.bedrockCleanupEnabled },
@@ -141,7 +149,8 @@ final class TranscriptCleanupPipeline {
         failureRecorder: @escaping (String?) -> Void = { message in
             AppPreferences.shared.bedrockLastErrorMessage = message
             AppPreferences.shared.bedrockLastErrorDate = message == nil ? nil : Date()
-        }
+        },
+        connectionWarmer: @escaping (CleanupProviderID) -> Void = { _ in }
     ) {
         self.isEnabled = isEnabled
         self.providerResolver = providerResolver
@@ -151,6 +160,7 @@ final class TranscriptCleanupPipeline {
         self.filterProvider = filterProvider
         self.autoConfigProvider = autoConfigProvider
         self.failureRecorder = failureRecorder
+        self.connectionWarmer = connectionWarmer
     }
 
     convenience init(
@@ -202,6 +212,22 @@ final class TranscriptCleanupPipeline {
         TargetAppRuleStore.cleanupEnabled(rule: appRuleProvider(targetBundleID), globalDefault: isEnabled())
     }
 
+    /// Called as a dictation starts: when it would be cleaned up for this
+    /// app by a provider the latest cleanup found ready, opens that
+    /// provider's connection while the person speaks.
+    func warmConnectionIfRequested(targetBundleID: String?) {
+        guard cleanupRequested(targetBundleID: targetBundleID),
+              let providerID = readyProvider.withLock({ readyProviderID }) else { return }
+        Task.detached(priority: .utility) { [bedrockBudgetProvider, connectionWarmer] in
+            if providerID == .bedrock, let budget = await bedrockBudgetProvider(), budget.isExhausted { return }
+            connectionWarmer(providerID)
+        }
+    }
+
+    private func setReadyProvider(_ providerID: CleanupProviderID?) {
+        readyProvider.withLock { readyProviderID = providerID }
+    }
+
     func finalize(
         _ rawTranscript: String,
         targetBundleID: String? = nil,
@@ -250,6 +276,7 @@ final class TranscriptCleanupPipeline {
         var modelID: String?
 
         do {
+            setReadyProvider(nil)
             let provider = try providerResolver()
             if provider.providerID == .bedrock,
                let budget = await bedrockBudgetProvider(),
@@ -270,6 +297,7 @@ final class TranscriptCleanupPipeline {
                     filterReason: choice.reason
                 )
             }
+            setReadyProvider(provider.providerID)
             let systemPrompt = CleanupPromptBuilder.systemPrompt(
                 filter: filter,
                 instruction: appRule?.cleanupInstruction

@@ -18,6 +18,8 @@ final class ProviderFixtureProtocol: URLProtocol {
     enum Reply {
         case http(status: Int, body: String, headers: [String: String] = [:])
         case hang
+        /// A 302 to another address; the session's redirect policy decides.
+        case redirect(to: String)
     }
 
     static var handler: ((URLRequest, Data) -> Reply)?
@@ -47,6 +49,11 @@ final class ProviderFixtureProtocol: URLProtocol {
         switch handler(request, body) {
         case .hang:
             return
+        case .redirect(let location):
+            let response = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Location": location])!
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: URL(string: location)!), redirectResponse: response)
+            client?.urlProtocolDidFinishLoading(self)
         case .http(let status, let text, let headers):
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

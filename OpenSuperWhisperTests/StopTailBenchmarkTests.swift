@@ -573,6 +573,7 @@ final class StopTailBenchmarkTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
 
         var classes: Set<String> = []
+        var earlyPauseStops = 0
         for file in try fixtures(in: corpus) {
             let samples = try await Self.load(file)
             let phrases = try await Self.phrases(in: file)
@@ -616,6 +617,9 @@ final class StopTailBenchmarkTests: XCTestCase {
                         XCTAssertLessThan(stopSeconds, AudioRecorder.stopTailDuration + 0.15,
                                           "\(file.lastPathComponent) \(release): a detector that never answers still stops at the tail")
                     }
+                    if arm == "adaptive", release == "pause", stopSeconds < AudioRecorder.stopTailDuration - 0.1 {
+                        earlyPauseStops += 1
+                    }
                     try Self.write(TimingRow(fixture: file.deletingPathExtension().lastPathComponent, iteration: iteration,
                                              arm: arm, release: release, stopSeconds: stopSeconds,
                                              stopToTextSeconds: Self.seconds(released.duration(to: text.at)),
@@ -624,6 +628,12 @@ final class StopTailBenchmarkTests: XCTestCase {
             }
         }
         XCTAssertEqual(classes, ["speech", "pause"], "Both release classes were timed")
+#if !WF_BEFORE
+        // The faster stop this measures: a release half a second into
+        // silence ends before the tail on at least one fixture, so a decision
+        // that always arrives too late fails here instead of timing the tail.
+        XCTAssertGreaterThan(earlyPauseStops, 0, "No release in silence stopped before the tail")
+#endif
     }
 }
 

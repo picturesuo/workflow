@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Give WorkFlow a new icon, a white wave W on a black rounded square, drawn from vectors at every size in the Dock, Finder, the menu bar, and the main window.
 - Watch one Finished folder: new or changed files are matched against all of History on the Mac with a badge, one Learn teaches from every pending file with the newest copy of each dictation winning, Learn can wait for a click or run on its own, and words a saved filter's finished work uses far more than the rest of History are offered as Auto words to approve.
 - Let Auto recognize math and science dictations on the Mac and send them to a math filter, with a Math & science starter that writes every quantity as digits, a sensitivity choice, your own subject and everyday words, and the reason in History.
 - Protect active meetings and newer recordings from rejected or stale dictation shortcuts, and return canceled microphone connections to the ready state.

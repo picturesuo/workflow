@@ -753,6 +753,7 @@ final class StreamingCapture: RecordingCapture {
 /// "day in my life" must fail, and stops ended with the judged room repeated
 /// that read one word another way must pass. Each hypothesis starts at the
 /// sentence the stop ends, since words before it cost nothing.
+@MainActor
 final class StopTailGateTests: XCTestCase {
     private func gate(skip: String, tail: String, sentence: String) -> StopTailBenchmarkTests.SentenceGate {
         StopTailBenchmarkTests.sentenceGate(skip: StopTailBenchmarkTests.words(skip),

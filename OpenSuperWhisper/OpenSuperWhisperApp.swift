@@ -564,6 +564,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         mainWindow = window
         window.delegate = self
         window.minSize = MainWindowPanes.minimum
+        // SwiftUI restores a saved frame over defaultSize, so an install that
+        // opened the narrower single-column window would keep it.
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: MainWindowPanes.savedFrameWidenedKey) {
+            defaults.set(true, forKey: MainWindowPanes.savedFrameWidenedKey)
+            if let visible = (window.screen ?? NSScreen.main)?.visibleFrame,
+               let widened = MainWindowPanes.widenedFrame(window.frame, within: visible) {
+                window.setFrame(widened, display: true)
+            }
+        }
 
         if hideMainWindowAtLaunch {
             hideMainWindowAtLaunch = false

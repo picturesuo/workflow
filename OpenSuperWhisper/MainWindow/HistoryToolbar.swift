@@ -13,6 +13,12 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
     let onMore: (MoreMenuItem.Action) -> Void
     /// Shows the inspector toggle when given.
     var inspectorToggle: (isShown: Bool, toggle: () -> Void)?
+    /// More's Microphone submenu, so a microphone can be chosen from a
+    /// second place beside the record button.
+    var microphoneMenu: AnyView?
+    /// Files waiting to be learned from, shown on More while the sidebar,
+    /// which otherwise shows them, is hidden.
+    var moreBadge = 0
     @ViewBuilder let filterChip: () -> FilterChip
     @ViewBuilder let recordControl: () -> RecordControl
 
@@ -48,7 +54,11 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
                 Menu {
                     ForEach(more) { item in
                         if item.action == .deleteAll { Divider() }
+                        if item.action == .settings, let microphoneMenu {
+                            Menu("Microphone") { microphoneMenu }
+                        }
                         Button(item.title, role: item.action == .deleteAll ? .destructive : nil) { onMore(item.action) }
+                            .badge(item.badge)
                             .disabled(!item.isEnabled)
                     }
                 } label: {
@@ -60,8 +70,20 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
                 .menuIndicator(.hidden)
                 .tint(.secondary)
                 .fixedSize()
-                .help("More")
+                // AppKit draws a menu's label as a one-color image, which
+                // would lose the badge's fill; the badge sits above the menu.
+                .overlay(alignment: .topTrailing) {
+                    if moreBadge > 0 {
+                        CountBadge(count: moreBadge)
+                            .scaleEffect(0.8)
+                            .offset(x: 3, y: -2)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .help(moreBadge > 0 ? "More · \(FinishedFolderCard.waitingDescription(moreBadge))" : "More")
                 .accessibilityLabel("More History actions")
+                .accessibilityValue(moreBadge > 0 ? FinishedFolderCard.waitingDescription(moreBadge) : "")
 
                 if let inspectorToggle {
                     ToolbarIconButton(
@@ -87,15 +109,18 @@ struct MoreMenuItem: Identifiable, Equatable {
     let title: String
     let action: Action
     let isEnabled: Bool
+    var badge = 0
 
     var id: String { title }
 
     /// The More menu, in order. Meetings are occasional, so they start here;
-    /// Settings is here too for a window too narrow for the sidebar.
-    static func items(canStartMeeting: Bool, canDeleteAll: Bool) -> [MoreMenuItem] {
+    /// Settings is here too for a window too narrow for the sidebar, with
+    /// the count of files waiting to be learned from that the sidebar's
+    /// Settings row would show.
+    static func items(canStartMeeting: Bool, canDeleteAll: Bool, learnBadge: Int = 0) -> [MoreMenuItem] {
         [
             MoreMenuItem(title: "Start Meeting Recording…", action: .startMeeting, isEnabled: canStartMeeting),
-            MoreMenuItem(title: "Settings…", action: .settings, isEnabled: true),
+            MoreMenuItem(title: "Settings…", action: .settings, isEnabled: true, badge: learnBadge),
             MoreMenuItem(title: "Delete All Recordings…", action: .deleteAll, isEnabled: canDeleteAll),
         ]
     }
@@ -440,6 +465,26 @@ struct MicrophoneMenu: View {
     }
 }
 
+/// SwiftUI lays a view out by its alignment rectangle, and a pull-down's
+/// insets make its frame wider than its slot, reaching under the record
+/// button; this borderless one draws only a chevron, so it needs none.
+private final class ChevronPopUpButton: NSPopUpButton {
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+    override var intrinsicContentSize: NSSize { NSSize(width: 24, height: 22) }
+}
+
+/// More's Microphone submenu. It observes the microphones itself, so a
+/// device change redraws only this menu.
+struct MoreMicrophoneItems: View {
+    @ObservedObject var microphoneService: MicrophoneService
+
+    var body: some View {
+        MicrophoneMenu.items(microphones: microphoneService.availableMicrophones,
+                             currentID: microphoneService.currentMicrophone?.id,
+                             onSelect: { microphoneService.selectMicrophone($0) })
+    }
+}
+
 /// The microphone menu as a native borderless pull-down: a chevron, or a
 /// crossed-out microphone when there is none, that lists the inputs with
 /// the built-in one first.
@@ -463,7 +508,7 @@ private struct MicrophonePullDown: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSPopUpButton {
-        let button = NSPopUpButton(frame: .zero, pullsDown: true)
+        let button = ChevronPopUpButton(frame: .zero, pullsDown: true)
         button.isBordered = false
         button.imagePosition = .imageOnly
         (button.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
@@ -471,11 +516,6 @@ private struct MicrophonePullDown: NSViewRepresentable {
         return button
     }
 
-    /// A pull-down reports a fitting width wider than its chevron, which would
-    /// reach the record button; the slot's size wins instead.
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
-        CGSize(width: 24, height: 22)
-    }
 
     func updateNSView(_ button: NSPopUpButton, context: Context) {
         context.coordinator.microphones = microphones

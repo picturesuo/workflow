@@ -24,6 +24,10 @@ struct HistoryInspector: View {
     let source: DictationSource?
     /// True once the evidence for `recording` has been read.
     let sourceLoaded: Bool
+    /// The written words cleanup changed against `source`'s heard text,
+    /// worked out once when the evidence loads: the table behind them is
+    /// too large to rebuild on every render.
+    var changes: [Range<String.Index>] = []
     let isPlaying: Bool
     let regenerationFilters: [CustomCleanupFilter]
     let actions: HistoryItemActions
@@ -144,8 +148,8 @@ struct HistoryInspector: View {
             Text("No speech detected")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-        } else if let heardText, recording.mode == .dictation {
-            let marked = CleanupChangeMarks.attributed(written: written, heard: heardText, mark: ThemePalette.changeMark(colorScheme))
+        } else if heardText != nil, recording.mode == .dictation {
+            let marked = CleanupChangeMarks.attributed(written: written, changes: changes, mark: ThemePalette.changeMark(colorScheme))
             VStack(alignment: .leading, spacing: 6) {
                 transcript(Text(marked))
                 if marked.runs.contains(where: { $0.backgroundColor != nil }) {
@@ -266,15 +270,17 @@ struct HistoryInspector: View {
 
     private func audioValue(_ recording: Recording) -> some View {
         HStack(spacing: 6) {
-            Button(action: actions.play) {
-                ToolbarGlyph(systemImage: isPlaying ? "stop.fill" : "play.fill",
-                             tint: isPlaying ? ThemePalette.signal(colorScheme) : .primary,
-                             size: 22, symbolSize: 10)
+            if actions.hasAudio {
+                Button(action: actions.play) {
+                    ToolbarGlyph(systemImage: isPlaying ? "stop.fill" : "play.fill",
+                                 tint: isPlaying ? ThemePalette.signal(colorScheme) : .primary,
+                                 size: 22, symbolSize: 10)
+                }
+                .buttonStyle(.borderless)
+                .disabled(!HistoryRowActions(recording: recording, hasAudio: actions.hasAudio, isPlaying: isPlaying).isEnabled(.play))
+                .help(isPlaying ? "Stop Playback" : "Play Recording")
+                .accessibilityLabel(isPlaying ? "Stop Playback" : "Play Recording")
             }
-            .buttonStyle(.borderless)
-            .disabled(!HistoryRowActions(recording: recording, hasAudio: actions.hasAudio, isPlaying: isPlaying).isEnabled(.play))
-            .help(isPlaying ? "Stop Playback" : "Play Recording")
-            .accessibilityLabel(isPlaying ? "Stop Playback" : "Play Recording")
             Text(actions.hasAudio ? TextUtil.formatDuration(recording.duration) : "No audio kept")
                 .foregroundStyle(.secondary)
                 .monospacedDigit()

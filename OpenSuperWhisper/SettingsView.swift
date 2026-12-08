@@ -30,8 +30,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     }
 }
 
-/// The one route into Settings: Cmd+, the menu bar, and the dock's
-/// Learn link all ask for Settings here.
+/// The one route into Settings: Cmd+, the menu bar, and the sidebar's
+/// Learn item all ask for Settings here.
 @MainActor
 enum SettingsRequest {
     struct Request: Equatable {

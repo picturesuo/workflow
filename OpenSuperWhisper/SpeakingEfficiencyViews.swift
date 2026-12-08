@@ -222,6 +222,8 @@ struct SpeakingSummaryStrip: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(text)
         .accessibilityHint("Opens the speaking versus typing details in Settings")
+        // Ignoring the children replaces the button's own element, press included.
+        .accessibilityAction(.default, onOpenDetails)
     }
 }
 

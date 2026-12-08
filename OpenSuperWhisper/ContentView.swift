@@ -857,6 +857,7 @@ struct ContentView: View {
                         onDelete: viewModel.deleteRecording
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .environment(\.historyInspectorShown, visibility.inspector)
 
                     if visibility.inspector {
                         WFVerticalHairline()
@@ -889,7 +890,8 @@ struct ContentView: View {
             search: viewModel.search,
             more: MoreMenuItem.items(
                 canStartMeeting: canStartMeeting,
-                canDeleteAll: !(viewModel.historyIsEmpty && !viewModel.searchIsActive)
+                canDeleteAll: !(viewModel.historyIsEmpty && !viewModel.searchIsActive),
+                learnBadge: visibility.sidebar ? 0 : finishedFolder.badgeCount
             ),
             onMore: { action in
                 switch action {
@@ -905,6 +907,8 @@ struct ContentView: View {
             inspectorToggle: inspectorFits
                 ? (isShown: inspectorRequested, toggle: { inspectorRequested.toggle() })
                 : nil,
+            microphoneMenu: AnyView(MoreMicrophoneItems(microphoneService: viewModel.microphoneService)),
+            moreBadge: visibility.sidebar ? 0 : finishedFolder.badgeCount,
             filterChip: {
                 // Without the sidebar the window is narrow, so the chip shows only its symbol.
                 ToolbarFilterChip(showsTitle: visibility.sidebar) { open(.auto) }
@@ -944,7 +948,8 @@ struct InspectorPane: View {
     private let audioRecorder = AudioRecorder.shared
     @Environment(\.transcriptPasteboard) private var pasteboardName
     @State private var source: DictationSource?
-    /// Which recording, in which state, `source` was read for.
+    @State private var changes: [Range<String.Index>] = []
+    /// Which recording, in which state, `source` and `changes` were read for.
     @State private var sourceKey: SourceKey?
     @State private var isPlaying = false
 
@@ -967,16 +972,20 @@ struct InspectorPane: View {
             recording: recording,
             source: sourceKey == key ? source : nil,
             sourceLoaded: sourceKey == key,
+            changes: sourceKey == key ? changes : [],
             isPlaying: isPlaying,
             regenerationFilters: regenerationFilters,
             actions: recording.map { actions(for: $0, audioURL: audioURL) } ?? HistoryItemActions(hasAudio: false),
             tab: $tab
         )
         .task(id: key) {
-            guard let key else { return }
+            guard let key, let recording else { return }
             let loaded = try? await store.dictationSource(for: key.id)
             guard !Task.isCancelled else { return }
             source = loaded
+            changes = loaded?.recognizerText.map {
+                CleanupChangeMarks.changedRanges(written: HistoryRow.displayText(for: recording), heard: $0)
+            } ?? []
             sourceKey = key
         }
         .onReceive(
@@ -993,7 +1002,7 @@ struct InspectorPane: View {
                 if isPlaying {
                     audioRecorder.stopPlaying()
                 } else {
-                    audioRecorder.playHistoryRecording(recording, in: .shared)
+                    audioRecorder.playHistoryRecording(recording, in: store)
                 }
             },
             copy: { copy(recording.transcription) },

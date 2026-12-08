@@ -90,7 +90,7 @@ struct HistoryList: View {
                 }
             }
             .onAppear(perform: keepSelection)
-            .onChange(of: SelectionAnchor(history.recordings)) { _, _ in keepSelection() }
+            .onChange(of: SelectionAnchor(history.recordings, selection: selection)) { _, _ in keepSelection() }
         }
     }
 
@@ -134,14 +134,38 @@ struct HistoryList: View {
     }
 }
 
-/// What the selection depends on: which rows History holds, read cheaply.
-private struct SelectionAnchor: Equatable {
-    let first: UUID?
-    let count: Int
+/// A link's symbol tucked against its words.
+private struct InlineLinkLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon.imageScale(.small)
+            configuration.title
+        }
+    }
+}
 
-    init(_ recordings: [Recording]) {
+private struct HistoryInspectorShownKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// Whether the inspector shows beside History; without it a row offers
+    /// its whole text itself.
+    var historyInspectorShown: Bool {
+        get { self[HistoryInspectorShownKey.self] }
+        set { self[HistoryInspectorShownKey.self] = newValue }
+    }
+}
+
+/// What the selection depends on: whether the selected row is still
+/// listed, and the first row to fall back on.
+struct SelectionAnchor: Equatable {
+    let first: UUID?
+    let isSelectionListed: Bool
+
+    init(_ recordings: [Recording], selection: UUID?) {
         first = recordings.first?.id
-        count = recordings.count
+        isSelectionListed = selection.map { id in recordings.contains { $0.id == id } } ?? false
     }
 }
 
@@ -291,6 +315,10 @@ struct HistoryRow: View {
     var isSelected = false
     var onSelect: () -> Void = {}
     @State private var isHovered = false
+    @Environment(\.historyInspectorShown) private var inspectorShown
+    @State private var isExpanded = false
+    @State private var limitedHeight: CGFloat = 0
+    @State private var fullHeight: CGFloat = 0
     @AppStorage(SpeakingEfficiency.typingWPMKey) private var typingWPM = SpeakingEfficiency.defaultTypingWPM
     @Environment(\.colorScheme) private var colorScheme
 
@@ -511,17 +539,56 @@ struct HistoryRow: View {
                 }
             }
         } else if !displayText.isEmpty {
-            Text(Self.highlighted(displayText, query: searchQuery))
-                .font(WFType.transcript)
-                .lineSpacing(2)
-                .lineLimit(Self.textLineLimit)
-                .truncationMode(.tail)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(displayText)
+            if inspectorShown {
+                transcript(Text(Self.highlighted(displayText, query: searchQuery)))
+                    .lineLimit(Self.textLineLimit)
+                    .truncationMode(.tail)
+                    .accessibilityLabel(displayText)
+            } else {
+                expandableTranscript
+            }
         } else if !isPending {
             Text("No speech detected")
                 .font(.body)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private func transcript(_ text: Text) -> some View {
+        text
+            .font(WFType.transcript)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// With no inspector beside History, the row itself is the only place
+    /// to read a long dictation, so it offers its whole text, selectable.
+    private var expandableTranscript: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            transcript(Text(isExpanded ? AttributedString(displayText) : Self.highlighted(displayText, query: searchQuery)))
+                .lineLimit(isExpanded ? nil : Self.textLineLimit)
+                .truncationMode(.tail)
+                .textSelection(.enabled)
+                .accessibilityLabel(displayText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { limitedHeight = $0 }
+                .background(alignment: .top) {
+                    // The whole text, unclipped and invisible, to measure against.
+                    transcript(Text(displayText))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .hidden()
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { fullHeight = $0 }
+                        .accessibilityHidden(true)
+                }
+            if isExpanded || fullHeight > limitedHeight + 1 {
+                Button { isExpanded.toggle() } label: {
+                    Label(isExpanded ? "Show less" : "Show full text", systemImage: isExpanded ? "chevron.up" : "chevron.down")
+                        .labelStyle(InlineLinkLabelStyle())
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(ThemePalette.quietLink(colorScheme))
+                }
+                .buttonStyle(.borderless)
+            }
         }
     }
 

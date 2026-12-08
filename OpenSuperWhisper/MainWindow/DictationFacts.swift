@@ -195,7 +195,8 @@ enum CleanupChangeMarks {
             } else if j < m, table[i][j + 1] >= table[i + 1][j] {
                 j += 1
             } else {
-                changed.append(writtenTokens[i].range)
+                // Only words are marked: a mark on a lone added period reads as noise.
+                if writtenTokens[i].isWord { changed.append(writtenTokens[i].range) }
                 i += 1
             }
         }
@@ -204,8 +205,13 @@ enum CleanupChangeMarks {
 
     /// The written text with every changed token marked.
     static func attributed(written: String, heard: String, mark: Color) -> AttributedString {
+        attributed(written: written, changes: changedRanges(written: written, heard: heard), mark: mark)
+    }
+
+    /// The written text with ranges from `changedRanges` for that same text marked.
+    static func attributed(written: String, changes: [Range<String.Index>], mark: Color) -> AttributedString {
         var result = AttributedString(written)
-        for range in changedRanges(written: written, heard: heard) {
+        for range in changes {
             if let attributed = Range(range, in: result) {
                 result[attributed].backgroundColor = mark
             }

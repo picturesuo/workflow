@@ -15,6 +15,22 @@ enum MainWindowPanes {
     /// Below this window width the sidebar is hidden too.
     static let sidebarMinimumWindowWidth: CGFloat = 700
 
+    /// Set once a window saved before the panes existed has been widened, so
+    /// a window the person narrows later stays as they left it.
+    static let savedFrameWidenedKey = "mainWindowSavedFrameWidenedForPanes"
+
+    /// A window frame saved before the panes existed is too narrow for the
+    /// inspector; it opens once at the opening size, keeping its top edge
+    /// and a taller saved height, on the same screen. Nil leaves it alone.
+    static func widenedFrame(_ frame: CGRect, within visible: CGRect) -> CGRect? {
+        guard frame.width < inspectorMinimumWindowWidth else { return nil }
+        let width = min(opening.width, visible.width)
+        let height = min(max(frame.height, opening.height), visible.height)
+        let x = min(max(frame.minX, visible.minX), visible.maxX - width)
+        let y = min(max(frame.maxY - height, visible.minY), visible.maxY - height)
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
     struct Visibility: Equatable {
         var sidebar: Bool
         var inspector: Bool

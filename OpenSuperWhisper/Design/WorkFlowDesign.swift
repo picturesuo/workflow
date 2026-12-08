@@ -38,8 +38,6 @@ enum WFSpace {
 
 enum WFRadius {
     static let card: CGFloat = 14
-    /// The floating dictation bar.
-    static let bar: CGFloat = 20
     /// A fill behind one row or a small group of controls.
     static let panel: CGFloat = 10
 }
@@ -380,6 +378,18 @@ struct WFHairline: View {
     }
 }
 
+/// A one-point separator between side-by-side panes.
+struct WFVerticalHairline: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Rectangle()
+            .fill(ThemePalette.hairline(colorScheme))
+            .frame(width: 1)
+            .accessibilityHidden(true)
+    }
+}
+
 /// A toolbar glyph with the hover plate macOS toolbar items show.
 struct ToolbarGlyph: View {
     let systemImage: String
@@ -506,35 +516,9 @@ struct SurfaceCard: ViewModifier {
     }
 }
 
-/// A control surface that floats over content: translucent, softly lit at
-/// its edge, and lifted by a wide shadow, so what scrolls beneath shows
-/// through without competing with it.
-struct FloatingBar: ViewModifier {
-    var cornerRadius: CGFloat = WFRadius.bar
-    @Environment(\.colorScheme) private var colorScheme
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        content
-            .background {
-                shape
-                    .fill(ThemePalette.cardBackground(colorScheme).opacity(colorScheme == .dark ? 0.72 : 0.78))
-                    .background { shape.fill(Material.regularMaterial) }
-            }
-            .overlay { shape.strokeBorder(ThemePalette.panelBorder(colorScheme), lineWidth: 1) }
-            .clipShape(shape)
-            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.10), radius: 16, y: 6)
-            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.05), radius: 2, y: 1)
-    }
-}
-
 extension View {
     func surfaceCard(isHovered: Bool = false) -> some View {
         modifier(SurfaceCard(isHovered: isHovered))
-    }
-
-    func floatingBar(cornerRadius: CGFloat = WFRadius.bar) -> some View {
-        modifier(FloatingBar(cornerRadius: cornerRadius))
     }
 }
 

@@ -29,12 +29,13 @@ struct OpenSuperWhisperApp: App {
                     ContentView()
                 }
             }
-            .frame(minWidth: 440, idealWidth: 560, minHeight: 460)
+            .frame(minWidth: MainWindowPanes.minimum.width, idealWidth: MainWindowPanes.opening.width,
+                   minHeight: MainWindowPanes.minimum.height)
             .environmentObject(appState)
             .tint(ThemePalette.controlTint)
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 560, height: 720)
+        .defaultSize(MainWindowPanes.opening)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
@@ -562,7 +563,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private func adoptMainWindow(_ window: NSWindow) {
         mainWindow = window
         window.delegate = self
-        window.minSize = NSSize(width: 440, height: 460)
+        window.minSize = MainWindowPanes.minimum
 
         if hideMainWindowAtLaunch {
             hideMainWindowAtLaunch = false

@@ -169,7 +169,9 @@ struct SpeakingSettingsGroup: View {
     }
 }
 
-/// The main window's one-line summary; it opens the full comparison.
+/// The month's time saved at the foot of the main window's sidebar; it
+/// opens the full comparison. The lead ("This month") sits over its
+/// figures, so both fit the sidebar's width without cutting the figures.
 struct SpeakingSummaryStrip: View {
     let presentation: SpeakingPresentation
     let onOpenDetails: () -> Void
@@ -178,9 +180,6 @@ struct SpeakingSummaryStrip: View {
     var body: some View {
         if let text = presentation.stripText {
             strip(text)
-                .padding(.horizontal, WFSpace.md)
-                .padding(.top, WFSpace.sm)
-                .background(ThemePalette.contentBackground(colorScheme))
         }
     }
 
@@ -193,25 +192,23 @@ struct SpeakingSummaryStrip: View {
 
     private func strip(_ text: String) -> some View {
         let parts = Self.parts(of: text)
+        let lead = parts.lead.trimmingCharacters(in: CharacterSet(charactersIn: ": "))
         return Button(action: onOpenDetails) {
-            HStack(spacing: WFSpace.sm) {
-                Image(systemName: "timer")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                (Text(parts.lead).foregroundStyle(.secondary)
-                    + Text(parts.figures).foregroundStyle(.primary).fontWeight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                if !lead.isEmpty {
+                    Label(lead, systemImage: "timer")
+                        .labelStyle(SidebarCaptionLabelStyle())
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text(parts.figures)
+                    .font(WFType.meta.weight(.medium).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .font(WFType.meta.monospacedDigit())
-            .padding(.horizontal, WFSpace.md)
-            .padding(.vertical, WFSpace.sm)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 ThemePalette.panelSurface(colorScheme),
@@ -221,7 +218,19 @@ struct SpeakingSummaryStrip: View {
         }
         .buttonStyle(.plain)
         .help("Estimated active speech compared with typing at an assumed \(SpeakingFormat.wpm(presentation.typingWPM)); pauses and waiting for text aren’t counted. Open Settings → Dictation for the details and to change the typing speed.")
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(text)
         .accessibilityHint("Opens the speaking versus typing details in Settings")
+    }
+}
+
+/// A small symbol tucked against a caption.
+private struct SidebarCaptionLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon.font(.system(size: 10, weight: FilterSymbol.weight))
+            configuration.title
+        }
     }
 }

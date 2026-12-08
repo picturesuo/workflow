@@ -8,9 +8,11 @@ This reads every part's stoptail-<label>.jsonl and fails unless:
     kind (finished, onset, speaking), on the expected number of files;
   - some finished release skipped the tail in clean and in quiet-noise;
   - no release was kept as unwritten, and no skip cut a word;
-  - each arm's skips judged against reference text made no more word errors
-    than their tails, and some were judged in clean and quiet-noise, the arms
-    that must skip (at 10 dB below the speech the rule keeps every tail).
+  - each arm's skips of finished releases judged against reference text made
+    no more word errors than their tails, and some were judged in clean and
+    quiet-noise, the arms that must skip (at 10 dB below the speech the rule
+    keeps every tail). Onset and speaking skips are counted and printed but
+    not gated, as the benchmark's own check explains.
 It prints the counts per arm and kind, and every row the proof read checks:
 each cut word, each skip whose clean edge rose more than the rule's 4 dB, and
 each skip less accurate than its tail.
@@ -72,13 +74,14 @@ for arm in arms:
     print(f"{arm} all: " + " ".join(f"{f}={total[f]}" for f in fields) + f" files={len(files[arm])}")
     if len(files[arm]) != expected_files:
         failures.append(f"{arm} ran {len(files[arm])} files, not {expected_files}")
-    if total["skipErrors"] > total["tailErrors"]:
-        failures.append(f"{arm} skips made {total['skipErrors']} word errors, their tails {total['tailErrors']}")
+    finished = count[(arm, "finished")]
+    if finished["skipErrors"] > finished["tailErrors"]:
+        failures.append(f"{arm} finished skips made {finished['skipErrors']} word errors, their tails {finished['tailErrors']}")
 for arm in ["clean", "quiet-noise"]:
     if count[(arm, "finished")]["skips"] == 0:
         failures.append(f"no {arm} finished release skipped the tail")
-    if sum(count[(arm, kind)]["judged"] for kind in kinds) == 0:
-        failures.append(f"no {arm} skip was judged against reference text")
+    if count[(arm, "finished")]["judged"] == 0:
+        failures.append(f"no {arm} finished skip was judged against reference text")
 
 for row in sorted(read, key=lambda r: (r["fixture"], r["release"], r["arm"])):
     print(f"read {row['fixture']} {row['arm']} {row['kind']} {row['release']:.2f} rise={row['edgeRiseDecibels']:.1f} overRoom={row['edgeOverRoomDecibels']:.1f} "

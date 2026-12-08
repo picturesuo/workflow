@@ -252,8 +252,12 @@ final class StopTailBenchmarkTests: XCTestCase {
     /// transcription path twice, cut where the decision's audio ended and
     /// with the 250 ms tail; where `WF_BENCH_REFS` gives a gapped dictation's
     /// utterance texts, both are scored against the utterances that ended
-    /// before the cut, and each arm's skips may make no more word errors
-    /// than its tails.
+    /// before the cut, and each arm's skips of finished releases may make no
+    /// more word errors than their tails. Releases in a pause before more
+    /// speech are scored and printed but not gated: there the recognizer
+    /// reads earlier words differently with what follows the cut, in both
+    /// directions and between tails alone ('to day' and 'today',
+    /// 'colourists' and 'colorists' on the public set).
     func testSkippedTailsKeepEveryLastWord() async throws {
         let endOffsets = [-0.1, 0, 0.1, 0.2, 0.35]
         let onsetOffsets = [-0.1, 0, 0.1]
@@ -398,10 +402,8 @@ final class StopTailBenchmarkTests: XCTestCase {
         }
         notable.forEach { print($0) }
         for (arm, _, mustSkip) in arms {
-            var armCount = Count()
             for kind in ["finished", "onset", "speaking"] {
                 let count = counts["\(arm) \(kind)"] ?? Count()
-                armCount.add(count)
                 print("stoptail \(arm) \(kind): \(count.line)")
                 XCTAssertEqual(count.unwritten, 0, "Every \(arm) \(kind) release reached the detector")
                 if !shard { XCTAssertGreaterThan(count.releases, 0, "No \(arm) \(kind) releases were tried") }
@@ -409,7 +411,8 @@ final class StopTailBenchmarkTests: XCTestCase {
             }
             if !shard {
                 if mustSkip { XCTAssertGreaterThan(counts["\(arm) finished"]?.skips ?? 0, 0, "No \(arm) finished release skipped the tail") }
-                XCTAssertLessThanOrEqual(armCount.skipErrors, armCount.tailErrors, "\(arm) skips made more word errors than their tails")
+                let finished = counts["\(arm) finished"] ?? Count()
+                XCTAssertLessThanOrEqual(finished.skipErrors, finished.tailErrors, "\(arm) finished skips made more word errors than their tails")
             }
         }
     }

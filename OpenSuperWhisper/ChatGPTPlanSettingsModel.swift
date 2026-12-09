@@ -53,6 +53,22 @@ final class ChatGPTPlanSettingsModel: ObservableObject {
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
+    private static var kept: [ObjectIdentifier: ChatGPTPlanSettingsModel] = [:]
+
+    /// The model Settings shows for `account`, the same one on every
+    /// opening: a sign-in outlives the sheet, so a reopened pane still shows
+    /// it waiting, with Cancel, and its welcome once it finishes.
+    static func forSettings(
+        account: ChatGPTPlanAccount,
+        openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }
+    ) -> ChatGPTPlanSettingsModel {
+        let id = ObjectIdentifier(account)
+        if let model = kept[id] { return model }
+        let model = ChatGPTPlanSettingsModel(account: account, openURL: openURL)
+        kept[id] = model
+        return model
+    }
+
     var isSignedIn: Bool {
         if case .signedIn = phase { return true }
         return false
@@ -85,11 +101,11 @@ final class ChatGPTPlanSettingsModel: ObservableObject {
                 _ = try await account.signIn(open: { url in
                     Task { @MainActor in openURL(url) }
                 })
+                AppPreferences.shared.cleanupProviderID = CleanupProviderID.chatGPTPlan.rawValue
+                NSApp.activate(ignoringOtherApps: true)
                 guard let self else { return }
                 self.phase = Self.phase(of: account)
                 self.attention = account.attention.current
-                AppPreferences.shared.cleanupProviderID = CleanupProviderID.chatGPTPlan.rawValue
-                NSApp.activate(ignoringOtherApps: true)
                 if !account.identity.welcomeShown {
                     account.identity.welcomeShown = true
                     self.showsWelcome = true

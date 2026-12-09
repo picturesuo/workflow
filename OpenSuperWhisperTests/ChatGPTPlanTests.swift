@@ -247,6 +247,52 @@ final class ChatGPTPlanSignInTests: XCTestCase {
         XCTAssertEqual(ChatGPTPlanAuthorization.scopes(in: callback["scope"] ?? ""), ["openid", "email"])
     }
 
+    /// Review finding: closing Settings during a sign-in lost the attempt.
+    /// The reopened pane showed signed out with no Cancel, and a sign-in
+    /// finished afterwards skipped the switch to the plan and the welcome.
+    /// Each Settings opening asks forSettings for its model, so this opens it
+    /// twice around one browser sign-in through the real loopback listener.
+    @MainActor
+    func testSignInStartedBeforeSettingsReopensFinishesInTheReopenedPane() async throws {
+        let savedProvider = UserDefaults.standard.object(forKey: "cleanupProviderID")
+        defer {
+            if let savedProvider { UserDefaults.standard.set(savedProvider, forKey: "cleanupProviderID") }
+            else { UserDefaults.standard.removeObject(forKey: "cleanupProviderID") }
+        }
+        AppPreferences.shared.cleanupProviderID = CleanupProviderID.bedrock.rawValue
+        let account = account()
+        var authorize: URL?
+        let browserOpened = expectation(description: "OpenAI's sign-in opened")
+        let first = ChatGPTPlanSettingsModel.forSettings(account: account) { url in
+            authorize = url
+            browserOpened.fulfill()
+        }
+        first.signIn()
+        await fulfillment(of: [browserOpened], timeout: 5)
+
+        let reopened = ChatGPTPlanSettingsModel.forSettings(account: account) { _ in XCTFail("A reopened pane opens no second sign-in") }
+        XCTAssertEqual(reopened.phase, .signingIn, "The reopened pane shows the sign-in still waiting, with Cancel")
+
+        let sent = query(try XCTUnwrap(authorize))
+        let nonce = try XCTUnwrap(sent["nonce"])
+        ProviderFixtureProtocol.handler = { [self] _, _ in .http(status: 200, body: (try? tokenReply(nonce: nonce)) ?? "") }
+        let signedIn = expectation(description: "The reopened pane shows the account")
+        let watch = reopened.$phase.sink { if $0 == .signedIn(email: ChatGPTPlanStandIn.email) { signedIn.fulfill() } }
+        defer { watch.cancel() }
+        var callback = URLComponents(string: try XCTUnwrap(sent["redirect_uri"]))!
+        callback.queryItems = [
+            .init(name: "code", value: "fixture-code"), .init(name: "state", value: sent["state"]),
+            .init(name: "client_id", value: ChatGPTPlanStandIn.clientID),
+            .init(name: "scope", value: ChatGPTPlan.scopes.joined(separator: " ")),
+        ]
+        _ = try await URLSession(configuration: .ephemeral).data(from: try XCTUnwrap(callback.url))
+        await fulfillment(of: [signedIn], timeout: 5)
+
+        XCTAssertEqual(AppPreferences.shared.cleanupProviderID, CleanupProviderID.chatGPTPlan.rawValue)
+        XCTAssertTrue(reopened.showsWelcome, "The reopened pane shows the one-time welcome")
+        XCTAssertEqual(store.stored?.accessToken, "fixture-access-1")
+    }
+
     func testLoopbackListenerTimesOut() async throws {
         let listener = try await LoopbackCallbackListener.start(preferredPort: 0, path: "/auth/callback")
         defer { listener.stop() }

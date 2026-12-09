@@ -100,7 +100,7 @@ struct SettingsView: View {
         chatGPTPlan: ChatGPTPlanSettingsModel? = nil
     ) {
         _selection = selection
-        _chatGPTPlan = StateObject(wrappedValue: chatGPTPlan ?? ChatGPTPlanSettingsModel(account: credentials.chatGPTPlan))
+        _chatGPTPlan = StateObject(wrappedValue: chatGPTPlan ?? .forSettings(account: credentials.chatGPTPlan))
         _viewModel = StateObject(wrappedValue: SettingsViewModel(credentials: credentials))
         _finishedFolder = ObservedObject(wrappedValue: finishedFolder ?? .shared)
         fixedSize = size

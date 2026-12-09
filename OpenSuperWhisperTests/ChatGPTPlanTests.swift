@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Network
 import XCTest
@@ -759,6 +760,7 @@ final class ChatGPTPlanTransportTests: XCTestCase {
 
     /// Create with AI and Learn ask the selected provider for a bounded chat;
     /// with the plan selected, that chat goes to the plan too.
+    @MainActor
     func testCreateWithAIDraftsThroughThePlan() async throws {
         let draft = #"{"message":"Here is a filter.","filter":{"name":"Standup notes","base_mode":"writing","instructions":"Write short bullet points.","digits":false}}"#
         ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: Self.stream(draft)) }
@@ -771,8 +773,11 @@ final class ChatGPTPlanTransportTests: XCTestCase {
             defaults: defaults
         )
         assistant.request = "Short bullet points for standup."
+        let answered = expectation(description: "the assistant finished its reply")
+        let watch = assistant.$isGenerating.dropFirst().filter { !$0 }.sink { _ in answered.fulfill() }
+        defer { watch.cancel() }
         assistant.send()
-        for _ in 0..<400 where assistant.isGenerating { try await Task.sleep(nanoseconds: 5_000_000) }
+        await fulfillment(of: [answered], timeout: 5)
         XCTAssertNil(assistant.errorMessage)
         XCTAssertEqual(assistant.proposal?.name, "Standup notes")
         let sent = try XCTUnwrap(ProviderFixtureProtocol.requests.first)

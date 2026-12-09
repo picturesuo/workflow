@@ -485,7 +485,7 @@ final class FilterHomeTests: XCTestCase {
         return [
             // Cleanup pane.
             Moved(old: "AI cleanup", new: "AI cleanup", place: .settingsAI),
-            Moved(old: "Open Provider & Cost", new: "Cleanup provider", place: .settingsAI),
+            Moved(old: "Open AI settings", new: "Cleanup provider", place: .settingsAI),
             Moved(old: "Choose a filter automatically", new: "Choose a filter automatically", place: .autoPage),
             Moved(old: "Filter when Auto is unsure", new: "Filter when Auto is unsure", place: .autoPage),
             Moved(old: "Recognize math and science", new: "Recognize math and science", place: .autoPage),
@@ -513,6 +513,7 @@ final class FilterHomeTests: XCTestCase {
             Moved(old: "Heard as, \(vocabularyName)", new: "Heard as, \(vocabularyName)", place: .words),
             Moved(old: "Write as, \(vocabularyName)", new: "Write as, \(vocabularyName)", place: .words),
             Moved(old: "Delete \(vocabularyName)", new: "Delete \(vocabularyName)", place: .words),
+            Moved(old: "Help Parakeet hear vocabulary words", new: "Help Parakeet hear vocabulary words", place: .words),
             Moved(old: "Export…", new: "Export…", place: .words),
             Moved(old: "Import…", new: "Import…", place: .words),
             Moved(old: "Running app", new: "Running app", place: .apps),

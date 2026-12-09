@@ -716,7 +716,7 @@ struct AISettingsView: View {
                 title: "Reasoning effort",
                 detail: "None answers fastest. Older models such as GPT-4.1 reject it; choose Don’t send."
             ) {
-                Picker("Reasoning effort", selection: $openAIReasoningEffort) {
+                Picker("OpenAI reasoning effort", selection: $openAIReasoningEffort) {
                     ForEach(OpenAIReasoningEffort.allCases) { effort in
                         Text(effort.displayName).tag(effort)
                     }
@@ -724,7 +724,6 @@ struct AISettingsView: View {
                 .pickerStyle(.menu)
                 .labelsHidden()
                 .fixedSize()
-                .accessibilityLabel("OpenAI reasoning effort")
             }
             SettingsDivider()
             timeoutRow(value: $openAITimeout, range: 1...60)

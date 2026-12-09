@@ -285,12 +285,17 @@ struct FilterProposalEditor: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Proposed filter name")
             }
-            Picker("Based on", selection: binding.baseMode) {
-                ForEach(CleanupMode.allCases) { mode in
-                    Text(mode.displayName).tag(mode)
+            HStack(spacing: 8) {
+                Text("Based on")
+                    .accessibilityHidden(true)
+                Picker("Based on", selection: binding.baseMode) {
+                    ForEach(CleanupMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
-            .pickerStyle(.segmented)
             Toggle("Write quantities as digits", isOn: binding.writesDigits)
                 .toggleStyle(.checkbox)
                 .help(CustomCleanupFilter.writesDigitsHelp)

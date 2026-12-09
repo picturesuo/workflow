@@ -698,7 +698,7 @@ struct RecordingStorageSettingsView: View {
                 detail: "Removes the audio and its transcript from History."
             ) {
                 HStack(spacing: WFSpace.sm) {
-                    Picker("Older than", selection: Binding(
+                    Picker("Delete recordings older than", selection: Binding(
                         get: { retentionDays },
                         set: { newValue in
                             if autoDeleteEnabled {
@@ -716,7 +716,6 @@ struct RecordingStorageSettingsView: View {
                     .pickerStyle(.menu)
                     .labelsHidden()
                     .fixedSize()
-                    .accessibilityLabel("Delete recordings older than")
                     Toggle("Delete old recordings", isOn: Binding(
                         get: { autoDeleteEnabled },
                         set: { newValue in

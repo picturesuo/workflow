@@ -69,6 +69,8 @@ class TranscriptionService: ObservableObject {
         // The engine is made here, with its model fixed, so the model
         // reserved below is exactly the one it loads.
         let engine: any TranscriptionEngine = selectedEngine == "fluidaudio" ? FluidAudioEngine() : WhisperEngine()
+        // Only Parakeet uses the boosting model; another engine frees it.
+        if selectedEngine != "fluidaudio" { Task { await VocabularyBoosting.booster.release() } }
         let choice = SpeechModelStorage.choice(of: engine)
         if let choice { SpeechModelStorage.beginUse(choice) }
         

@@ -343,10 +343,7 @@ struct AISettingsView: View {
                 title: "Your plan’s allowance is used up",
                 detail: "Dictations keep their original transcript until it comes back. WorkFlow tries again after 15 minutes."
             ) {
-                VStack(alignment: .trailing, spacing: 4) {
-                    SettingsWebLink("Manage usage", destination: ChatGPTPlan.manageUsageURL)
-                    SettingsLinkButton(title: "Try now") { chatGPTPlan.tryAgainNow() }
-                }
+                SettingsLinkButton(title: "Try now") { chatGPTPlan.tryAgainNow() }
             }
         case .signInAgain:
             SettingsNotice(

@@ -34,13 +34,13 @@ final class SettingsRequestTests: XCTestCase {
     }
 
     func testRequestBeforeTheMainWindowExistsOpensPersonalizeWhenItAppears() async {
-        SettingsRequest.open(pane: .personalize)
+        SettingsRequest.open(pane: .ai)
         let presentation = Presentation()
         let (window, _) = host(presentation)
         await settle()
 
         XCTAssertTrue(presentation.isPresented, "Before the fix the request was lost on a menu-bar-only launch")
-        XCTAssertEqual(presentation.pane, .personalize)
+        XCTAssertEqual(presentation.pane, .ai)
         XCTAssertFalse(window.isVisible, "Verified offscreen")
     }
 
@@ -56,17 +56,17 @@ final class SettingsRequestTests: XCTestCase {
         XCTAssertEqual(presentation.pane, .dictation)
 
         presentation.isPresented = false
-        SettingsRequest.open(pane: .personalize)
+        SettingsRequest.open(pane: .ai)
         await settle()
         XCTAssertTrue(presentation.isPresented)
-        XCTAssertEqual(presentation.pane, .personalize)
+        XCTAssertEqual(presentation.pane, .ai)
 
         // Cmd+, names no pane, so Settings reopens where the person left it.
         presentation.isPresented = false
         SettingsRequest.open()
         await settle()
         XCTAssertTrue(presentation.isPresented)
-        XCTAssertEqual(presentation.pane, .personalize)
+        XCTAssertEqual(presentation.pane, .ai)
 
         // A handled request is not replayed by the next window.
         let next = Presentation()

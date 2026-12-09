@@ -1,38 +1,34 @@
 import SwiftUI
 
-/// The four places a setting can live. Dictation holds the few things
-/// everyone sets once; Cleanup and Personalize are the product; AI keeps
-/// where requests run - a plan or a pay-per-use provider - and spending in
-/// one place.
+/// The three places a setting can live. Filters, words, apps and learning
+/// live in the main window; Settings keeps how dictation runs, the AI
+/// provider and its cost, and what is stored on this Mac.
 enum SettingsPane: String, CaseIterable, Identifiable {
     case dictation
-    case cleanup
-    case personalize
     case ai
+    case storage
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .dictation: "Dictation"
-        case .cleanup: "Cleanup"
-        case .personalize: "Personalize"
         case .ai: "AI"
+        case .storage: "Storage"
         }
     }
 
     var symbol: String {
         switch self {
         case .dictation: "mic"
-        case .cleanup: "wand.and.stars"
-        case .personalize: "person.crop.circle"
         case .ai: "sparkles"
+        case .storage: "internaldrive"
         }
     }
 }
 
 /// The one route into Settings: Cmd+, the menu bar, and the sidebar's
-/// Learn item all ask for Settings here.
+/// Settings and Time saved items all ask for Settings here.
 @MainActor
 enum SettingsRequest {
     struct Request: Equatable {
@@ -80,29 +76,20 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var selection: SettingsPane
-    /// Lives as long as the sheet, so a pasted document survives a pane switch.
-    @StateObject private var learningSession = CorrectionLearningSession(
-        mode: CustomCleanupFilterStore.currentSnapshot().mode
-    )
-    @ObservedObject private var finishedFolder: FinishedFolderSession
     @StateObject private var chatGPTPlan: ChatGPTPlanSettingsModel
     @State private var previousModelURL: URL?
     private let fixedSize: CGSize?
 
-    /// - Parameters:
-    ///   - finishedFolder: nil uses the shared Finished folder.
-    ///   - chatGPTPlan: nil shows the sign-in `credentials` names.
+    /// - Parameter chatGPTPlan: nil shows the sign-in `credentials` names.
     init(
         selection: Binding<SettingsPane>,
         credentials: StoredCredentialStatus = .keychain,
         size: CGSize? = nil,
-        finishedFolder: FinishedFolderSession? = nil,
         chatGPTPlan: ChatGPTPlanSettingsModel? = nil
     ) {
         _selection = selection
         _chatGPTPlan = StateObject(wrappedValue: chatGPTPlan ?? .forSettings(account: credentials.chatGPTPlan))
         _viewModel = StateObject(wrappedValue: SettingsViewModel(credentials: credentials))
-        _finishedFolder = ObservedObject(wrappedValue: finishedFolder ?? .shared)
         fixedSize = size
     }
 
@@ -116,7 +103,7 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsPaneBar(selection: $selection, badges: [.personalize: finishedFolder.badgeCount])
+            SettingsPaneBar(selection: $selection)
                 .padding(.top, WFSpace.lg)
                 .padding(.bottom, WFSpace.md)
                 .frame(maxWidth: .infinity)
@@ -166,12 +153,10 @@ struct SettingsView: View {
         switch selection {
         case .dictation:
             DictationSettingsView(viewModel: viewModel, permissionsManager: permissionsManager)
-        case .cleanup:
-            CleanupSettingsView(viewModel: viewModel) { selection = .ai }
-        case .personalize:
-            PersonalizationSettingsView(learningSession: learningSession, finishedFolder: finishedFolder)
         case .ai:
-            AISettingsView(viewModel: viewModel, chatGPTPlan: chatGPTPlan) { selection = .cleanup }
+            AISettingsView(viewModel: viewModel, chatGPTPlan: chatGPTPlan)
+        case .storage:
+            StorageSettingsView(viewModel: viewModel)
         }
     }
 

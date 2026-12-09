@@ -1,0 +1,1355 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - Facts
+
+/// What the filter cards and pages count: preferences each filter learned
+/// and how many dictations it wrote this week.
+struct FilterFacts: Equatable {
+    var learned: [LearningTarget: Int] = [:]
+    var usesThisWeek: [RecordingStore.FilterUse: Int] = [:]
+
+    static func learnedCounts(in defaults: UserDefaults = .standard) -> [LearningTarget: Int] {
+        LearnedPreferenceStore.load(from: defaults)
+            .reduce(into: [:]) { counts, preference in counts[preference.target, default: 0] += 1 }
+    }
+
+    func learnedCount(_ target: LearningTarget) -> Int { learned[target] ?? 0 }
+
+    func uses(_ use: RecordingStore.FilterUse) -> Int { usesThisWeek[use] ?? 0 }
+
+    /// The start of the seven days "this week" counts.
+    static func weekStart(now: Date = Date()) -> Date {
+        now.addingTimeInterval(-7 * 24 * 60 * 60)
+    }
+}
+
+/// One built-in or saved filter, with what every place that lists filters
+/// needs to say about it.
+struct FilterListing: Identifiable, Equatable {
+    let selection: CleanupFilterSelection
+    let name: String
+    let symbol: String
+    /// "Built-in", or "Based on Homework".
+    let base: String
+    let summary: String
+    let autoWords: [String]
+    let learningTarget: LearningTarget
+    let use: RecordingStore.FilterUse
+
+    var id: String { selection.tag }
+
+    var isCustom: Bool {
+        if case .custom = selection { return true }
+        return false
+    }
+
+    init(mode: CleanupMode) {
+        selection = .builtIn(mode)
+        name = mode.displayName
+        symbol = FilterSymbol.symbol(for: mode)
+        base = "Built-in"
+        summary = mode.summary
+        autoWords = []
+        learningTarget = .mode(mode)
+        use = .builtIn(mode)
+    }
+
+    init(filter: CustomCleanupFilter) {
+        selection = .custom(filter.id)
+        name = filter.name
+        symbol = FilterSymbol.symbol(for: filter)
+        base = filter.writesDigits
+            ? "Based on \(filter.baseMode.displayName) · digits"
+            : "Based on \(filter.baseMode.displayName)"
+        summary = filter.instructions
+        autoWords = filter.triggers
+        learningTarget = .filter(filter)
+        use = .custom(name: filter.name)
+    }
+
+    /// The built-ins in the sidebar's order, then the saved filters.
+    static func all(_ filters: [CustomCleanupFilter]) -> [FilterListing] {
+        FilterSymbol.sidebarModes.map(FilterListing.init(mode:)) + filters.map(FilterListing.init(filter:))
+    }
+}
+
+// MARK: - Type or drop
+
+/// Writing dropped onto a box, read on this Mac. Only its text is kept, and
+/// only until it is sent or removed.
+struct DroppedWriting: Equatable {
+    let name: String
+    let text: String
+}
+
+/// The box at the top of a filter page: type what to change, or drop
+/// writing that shows the style, then Create with AI drafts it for review.
+struct FilterComposer: View {
+    let placeholder: String
+    let dropNote: String
+    @Binding var text: String
+    @Binding var example: DroppedWriting?
+    var isLarge = false
+    var actionTitle = "Create with AI"
+    var actionAccessibilityLabel: String?
+    let onCreate: () -> Void
+
+    @State private var isTargeted = false
+    @State private var isChoosingFile = false
+    @State private var readError: String?
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var canCreate: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || example != nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 14, weight: FilterSymbol.weight))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
+                TextField(placeholder, text: $text, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.body)
+                    .lineLimit(isLarge ? 3...6 : 1...4)
+                    .onSubmit { if canCreate { onCreate() } }
+                    .accessibilityLabel(placeholder)
+                Button(action: onCreate) {
+                    Label(actionTitle, systemImage: "sparkles")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(!canCreate)
+                .accessibilityLabel(actionAccessibilityLabel ?? actionTitle)
+            }
+            .padding(12)
+
+            Rectangle()
+                .fill(ThemePalette.hairline(colorScheme))
+                .frame(height: 1)
+
+            HStack(spacing: 6) {
+                Image(systemName: example == nil ? "arrow.down.doc" : "doc.text")
+                    .font(.system(size: 12, weight: FilterSymbol.weight))
+                    .accessibilityHidden(true)
+                if let example {
+                    Text("\(example.name) · \(example.text.count.formatted()) characters, used as a style example")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    Button("Remove") { self.example = nil }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Remove the dropped writing")
+                } else {
+                    Text(readError ?? dropNote)
+                        .foregroundStyle(readError == nil ? Color.secondary : ThemePalette.caution(colorScheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button("Choose File…") { isChoosingFile = true }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Choose a file of finished writing")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .background(ThemePalette.cardBackground(colorScheme), in: RoundedRectangle(cornerRadius: WFRadius.card, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: WFRadius.card, style: .continuous)
+                .strokeBorder(
+                    isTargeted ? ThemePalette.ink(colorScheme).opacity(0.55) : ThemePalette.cardBorder(colorScheme),
+                    style: StrokeStyle(lineWidth: isTargeted ? 2 : 1, dash: isTargeted ? [6, 4] : [])
+                )
+        )
+        .onDrop(of: [.fileURL, .plainText], isTargeted: $isTargeted, perform: receive)
+        .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: DocumentTextExtractor.supportedTypes) { result in
+            if case .success(let url) = result { read(url) }
+        }
+    }
+
+    private func receive(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first else { return false }
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                Task { @MainActor in read(url) }
+            }
+            return true
+        }
+        _ = provider.loadObject(ofClass: String.self) { string, _ in
+            guard let string, !string.isEmpty else { return }
+            Task { @MainActor in
+                example = DroppedWriting(name: "Dropped text", text: String(string.prefix(FilterAssistantPrompt.maximumExampleLength)))
+                readError = nil
+            }
+        }
+        return true
+    }
+
+    private func read(_ url: URL) {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let text = try DocumentTextExtractor.text(from: url, maximumCharacters: FilterAssistantPrompt.maximumExampleLength)
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                readError = "\(url.lastPathComponent) has no text to read."
+                return
+            }
+            example = DroppedWriting(name: url.lastPathComponent, text: String(trimmed.prefix(FilterAssistantPrompt.maximumExampleLength)))
+            readError = nil
+        } catch {
+            readError = (error as? LocalizedError)?.errorDescription ?? "That file could not be read."
+        }
+    }
+}
+
+/// Where Create with AI sends what was typed and dropped, said beside it.
+struct CreateWithAIDisclosure: View {
+    var body: some View {
+        let destination = CleanupProviderFactory.selectedDestination()
+        Text(destination.isOnThisMac
+             ? "Create with AI runs on this Mac with \(destination.summary). You review every draft before it is saved."
+             : "Create with AI sends what you type and drop to \(destination.summary) when you press it. You review every draft before it is saved.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Short changes a person often asks for, added to the box with one click.
+enum FilterChangeSuggestions {
+    static func suggestions(for mode: CleanupMode) -> [String] {
+        switch mode {
+        case .everyday: ["Keep my filler words out", "Never use em dashes", "British spelling"]
+        case .technical: ["Keep code in backticks", "Use imperative sentences", "Shorter sentences"]
+        case .homework: ["Use ∫ and d/dx", "Number each step", "Shorter sentences"]
+        case .writing: ["Use the Oxford comma", "Never use em dashes", "Number each step"]
+        }
+    }
+}
+
+/// A small rounded button that adds a suggested change or word.
+struct SuggestionChip: View {
+    let title: String
+    var systemImage = "plus"
+    let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.caption)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(ThemePalette.chipText(colorScheme))
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(ThemePalette.chipFill(colorScheme), in: Capsule(style: .continuous))
+            .overlay(Capsule(style: .continuous).strokeBorder(ThemePalette.panelBorder(colorScheme), lineWidth: 1))
+            .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Lays out chips in rows that wrap at the available width.
+struct WrappingRow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width {
+                y += rowHeight + spacing
+                x = 0
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            widest = max(widest, x - spacing)
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                y += rowHeight + spacing
+                x = bounds.minX
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+/// Two columns side by side when the page is wide enough, else stacked.
+struct PageColumns<Leading: View, Trailing: View>: View {
+    let isWide: Bool
+    @ViewBuilder var leading: Leading
+    @ViewBuilder var trailing: Trailing
+
+    /// Below this content width the columns stack.
+    static var minimumWidth: CGFloat { 600 }
+
+    var body: some View {
+        if isWide {
+            HStack(alignment: .top, spacing: WFSpace.lg) {
+                VStack(alignment: .leading, spacing: WFSpace.lg) { leading }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                VStack(alignment: .leading, spacing: WFSpace.lg) { trailing }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: WFSpace.lg) {
+                leading
+                trailing
+            }
+        }
+    }
+}
+
+/// Reads the width a page lays out at, so its columns can decide.
+private struct WidthReader: ViewModifier {
+    @Binding var width: CGFloat
+
+    func body(content: Content) -> some View {
+        content.background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { width = proxy.size.width }
+                    .onChange(of: proxy.size.width) { _, value in width = value }
+            }
+        )
+    }
+}
+
+extension View {
+    func readingWidth(_ width: Binding<CGFloat>) -> some View {
+        modifier(WidthReader(width: width))
+    }
+}
+
+// MARK: - Overview
+
+/// Every filter as a card, under the box that starts a new one.
+struct FiltersOverviewPage: View {
+    let writingFilter: WritingFilterPreferences
+    let facts: FilterFacts
+    let onOpen: (MainWindowPage) -> Void
+    /// Starts a new filter from what was typed or dropped here.
+    let onCreate: (String, DroppedWriting?) -> Void
+
+    @State private var request = ""
+    @State private var example: DroppedWriting?
+    @State private var query = ""
+
+    var body: some View {
+        WritingPage(intro: "") {
+            VStack(alignment: .leading, spacing: 6) {
+                FilterComposer(
+                    placeholder: "Describe a new filter, or drop writing that shows the style…",
+                    dropNote: "Drop a document, an email or notes here. You review the draft before it is saved.",
+                    text: $request,
+                    example: $example,
+                    actionAccessibilityLabel: "Start a new filter with AI"
+                ) {
+                    onCreate(request, example)
+                }
+                CreateWithAIDisclosure()
+                    .padding(.horizontal, WFSpace.sm)
+            }
+            if FilterCollection.isLarge(writingFilter.filters) {
+                TextField("Search \(writingFilter.filters.count) filters by name, phrase, or rule", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Search custom filters")
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
+                if query.isEmpty {
+                    autoCard
+                }
+                ForEach(listings) { listing in
+                    card(listing)
+                }
+            }
+            if !query.isEmpty, listings.isEmpty {
+                Text("No filter matches “\(query)”.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text("Audio never leaves this Mac; only text goes to your provider. If cleanup fails, runs out of time, or would change your meaning, WorkFlow keeps your original transcript.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var listings: [FilterListing] {
+        guard !query.isEmpty else { return FilterListing.all(writingFilter.filters) }
+        return FilterCollection.search(writingFilter.filters, query: query).map(FilterListing.init(filter:))
+    }
+
+    private var autoCard: some View {
+        FilterCard(
+            symbol: FilterSymbol.auto,
+            name: WritingFilterPicker.autoTitle,
+            base: writingFilter.isAuto ? "On · picks a filter from what you say" : "Off",
+            summary: "Listens for each filter’s words, on this Mac. A filter you pick by hand always wins.",
+            chips: [],
+            isInUse: writingFilter.isAuto
+        ) { onOpen(.auto) }
+    }
+
+    private func card(_ listing: FilterListing) -> some View {
+        var chips: [String] = []
+        if listing.isCustom {
+            chips.append(listing.autoWords.count == 1 ? "1 Auto word" : "\(listing.autoWords.count) Auto words")
+        }
+        chips.append("\(facts.learnedCount(listing.learningTarget)) learned")
+        chips.append("\(facts.uses(listing.use)) this week")
+        return FilterCard(
+            symbol: listing.symbol,
+            name: listing.name,
+            base: listing.base,
+            summary: listing.summary,
+            chips: chips,
+            isInUse: !writingFilter.isAuto && writingFilter.selection == listing.selection
+        ) { onOpen(.filter(listing.selection)) }
+    }
+}
+
+/// One filter on the overview: its icon, name, base, what it does, and its
+/// counts. Pressing it opens the filter's page.
+struct FilterCard: View {
+    let symbol: String
+    let name: String
+    let base: String
+    let summary: String
+    let chips: [String]
+    var isInUse = false
+    let action: () -> Void
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    FilterIconTile(symbol: symbol, size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(name)
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                        Text(base)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    if isInUse {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(ThemePalette.ink(colorScheme))
+                            .help("In use for new dictations")
+                    }
+                }
+                Text(summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !chips.isEmpty {
+                    WrappingRow(spacing: 4) {
+                        ForEach(chips, id: \.self) { chip in
+                            Text(chip)
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(ThemePalette.chipText(colorScheme))
+                                .padding(.horizontal, 6)
+                                .frame(height: 18)
+                                .background(ThemePalette.chipFill(colorScheme), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        }
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
+            .background(
+                isHovered ? ThemePalette.panelSurface(colorScheme) : ThemePalette.cardBackground(colorScheme),
+                in: RoundedRectangle(cornerRadius: WFRadius.card, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: WFRadius.card, style: .continuous)
+                    .strokeBorder(isInUse ? ThemePalette.ink(colorScheme).opacity(0.6) : ThemePalette.cardBorder(colorScheme), lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: WFRadius.card, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name) filter")
+        .accessibilityValue(([base] + chips + (isInUse ? ["in use"] : [])).joined(separator: ", "))
+        .accessibilityHint(summary)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+// MARK: - A filter's page
+
+/// One filter's home: the box to change it, how it writes, an example,
+/// the words that make Auto pick it, what it learned, and its dictations.
+struct FilterPage: View {
+    let selection: CleanupFilterSelection
+    let writingFilter: WritingFilterPreferences
+    let store: RecordingStore
+    @ObservedObject var learningSession: CorrectionLearningSession
+    @ObservedObject var finishedFolder: FinishedFolderSession
+    let onOpen: (MainWindowPage) -> Void
+    let onOpenDictation: (UUID) -> Void
+    var defaults: UserDefaults = .standard
+
+    @State private var request = ""
+    @State private var example: DroppedWriting?
+    @State private var assistant: FilterAssistantPresentation?
+    @State private var isEditing = false
+    @State private var pendingDeletion = false
+    @State private var newWord = ""
+    @State private var wordError: String?
+    @State private var recent: [Recording] = []
+    @State private var latestHeard: (id: UUID, heard: String)?
+    @State private var width: CGFloat = 800
+    @State private var isTeachTargeted = false
+
+    private var filter: CustomCleanupFilter? {
+        if case .custom(let id) = selection { return writingFilter.filters.first { $0.id == id } }
+        return nil
+    }
+
+    private var listing: FilterListing? {
+        switch selection {
+        case .builtIn(let mode): FilterListing(mode: mode)
+        case .custom: filter.map(FilterListing.init(filter:))
+        }
+    }
+
+    private var baseMode: CleanupMode {
+        switch selection {
+        case .builtIn(let mode): mode
+        case .custom: filter?.baseMode ?? .everyday
+        }
+    }
+
+    private var isInUse: Bool { !writingFilter.isAuto && writingFilter.selection == selection }
+
+    var body: some View {
+        Group {
+            if let listing {
+                page(listing)
+            } else {
+                WritingPage(intro: "This filter was deleted. History keeps the dictations it wrote.") {
+                    Button("Show every filter") { onOpen(.filters) }
+                }
+            }
+        }
+        .sheet(item: $assistant) { presentation in
+            FilterAssistantSheet(session: presentation.session, voice: presentation.voice) {
+                assistant = nil
+            }
+        }
+        .task(id: TaskKey(selection: selection, name: listing?.name)) { await loadRecent() }
+        .onReceive(NotificationCenter.default.publisher(for: RecordingStore.recordingsDidUpdateNotification)) { _ in
+            Task { await loadRecent() }
+        }
+    }
+
+    private struct TaskKey: Equatable {
+        let selection: CleanupFilterSelection
+        let name: String?
+    }
+
+    private func page(_ listing: FilterListing) -> some View {
+        WritingPage(intro: "") {
+            header(listing)
+            VStack(alignment: .leading, spacing: 8) {
+                FilterComposer(
+                    placeholder: listing.isCustom
+                        ? "Tell \(listing.name) what to change, or drop an example…"
+                        : "Make a filter from \(listing.name): say what to change…",
+                    dropNote: "Drop finished writing and Create with AI suggests changes to review.",
+                    text: $request,
+                    example: $example,
+                    actionAccessibilityLabel: listing.isCustom ? "Improve \(listing.name) with AI" : "Make a new filter from \(listing.name) with AI",
+                    onCreate: openAssistant
+                )
+                WrappingRow {
+                    ForEach(FilterChangeSuggestions.suggestions(for: baseMode), id: \.self) { suggestion in
+                        SuggestionChip(title: suggestion) { append(suggestion) }
+                            .accessibilityLabel("Add the change: \(suggestion)")
+                    }
+                }
+                CreateWithAIDisclosure()
+                    .padding(.horizontal, WFSpace.sm)
+            }
+            PageColumns(isWide: width >= PageColumns<EmptyView, EmptyView>.minimumWidth) {
+                howItWrites(listing)
+                exampleCard(listing)
+            } trailing: {
+                if let filter {
+                    autoWordsCard(filter)
+                }
+                learnedCard(listing)
+                recentCard(listing)
+            }
+        }
+        .readingWidth($width)
+        .confirmationDialog(
+            "Delete “\(listing.name)”?",
+            isPresented: $pendingDeletion,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Filter", role: .destructive) { delete() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if isInUse {
+                Text("New dictations switch to \(baseMode.displayName). History keeps the dictations this filter already cleaned up.")
+            } else {
+                Text("History keeps the dictations this filter already cleaned up.")
+            }
+        }
+    }
+
+    // MARK: Header
+
+    private func header(_ listing: FilterListing) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            if let filter {
+                FilterIconMenu(symbol: listing.symbol, onPick: { setSymbol($0, of: filter) }, size: 40)
+            } else {
+                FilterIconTile(symbol: listing.symbol, size: 40)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(listing.name)
+                    .font(WFType.title)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Text(listing.base)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: WFSpace.sm)
+            if isInUse {
+                Label("In use", systemImage: "checkmark.circle.fill")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(ThemePalette.ink(.light) == ThemePalette.ink(.dark) ? Color.primary : Color.primary)
+                    .help("New dictations use \(listing.name)")
+            } else {
+                Button("Use for New Dictations") { writingFilter.selectionBinding.wrappedValue = selection }
+                    .help(writingFilter.isAuto ? "Picking a filter by hand turns Auto off" : "New dictations use \(listing.name)")
+                    .accessibilityLabel("Use \(listing.name)")
+            }
+            if let filter {
+                Menu {
+                    Button("Edit…") { isEditing = true }
+                    Divider()
+                    Button("Delete Filter…", role: .destructive) { pendingDeletion = true }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.button)
+                .buttonStyle(.borderless)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("More for \(filter.name)")
+                .accessibilityLabel("More for \(filter.name)")
+            }
+        }
+    }
+
+    // MARK: Columns
+
+    @ViewBuilder
+    private func howItWrites(_ listing: FilterListing) -> some View {
+        if let filter, isEditing {
+            PageCard(title: "How it writes", detail: "Edit, then save. Meaning, names, values, paths and identifiers always stay intact.") {
+                FilterEditor(draft: filter, defaults: defaults) { _ in isEditing = false }
+            }
+        } else if let filter {
+            PageCard(title: "How it writes") {
+                Button("Edit") { isEditing = true }
+                    .controlSize(.small)
+                    .accessibilityLabel("Edit \(filter.name)")
+            } content: {
+                Text(filter.instructions)
+                    .font(.callout)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                if filter.writesDigits {
+                    Label("Writes quantities as digits, on this Mac", systemImage: "number")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } else {
+            PageCard(title: "How it writes", detail: "Built-in; it stays as it is. Type above to make a new filter based on it.") {
+                Text(baseMode.description)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func exampleCard(_ listing: FilterListing) -> some View {
+        let shown: (heard: String, written: String, source: String) = {
+            if let latest = latestHeard, let row = recent.first(where: { $0.id == latest.id }) {
+                return (latest.heard, row.transcription, "From your latest \(listing.name) dictation")
+            }
+            let example = baseMode.example
+            return (example.spoken, example.written, listing.isCustom ? "How \(baseMode.displayName), its base, writes" : "")
+        }()
+        return PageCard(title: "Example", detail: shown.source.isEmpty ? nil : shown.source) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 6) {
+                GridRow {
+                    Text("Heard").font(.caption).foregroundStyle(.secondary)
+                    Text(shown.heard).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                GridRow {
+                    Text("Written").font(.caption).foregroundStyle(.secondary)
+                    Text(shown.written).font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func autoWordsCard(_ filter: CustomCleanupFilter) -> some View {
+        let suggestions = finishedFolder.suggestions.filter { $0.filterID == filter.id }
+        return PageCard(
+            title: "Auto picks it when you say",
+            detail: filter.triggers.count >= FilterTriggers.minimumDistinctHits
+                ? "Two of these in one dictation, with no other filter also at two."
+                : "Add \(FilterTriggers.minimumDistinctHits - filter.triggers.count) more: Auto needs two of them in one dictation."
+        ) {
+            WrappingRow(spacing: 6) {
+                ForEach(filter.triggers, id: \.self) { word in
+                    AutoWordChip(word: word) { removeWord(word, from: filter) }
+                }
+                HStack(spacing: 4) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    TextField("Add", text: $newWord)
+                        .textFieldStyle(.plain)
+                        .font(.caption)
+                        .frame(width: 110)
+                        .onSubmit { addWord(to: filter) }
+                        .accessibilityLabel("Add an Auto word to \(filter.name)")
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .overlay(Capsule(style: .continuous).strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+            }
+            if let wordError {
+                Text(wordError)
+                    .font(.caption)
+                    .foregroundStyle(ThemePalette.caution(.light))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(suggestions) { suggestion in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "sparkles")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Suggested: \(suggestion.word)")
+                            .font(.callout.weight(.medium))
+                        Text(FinishedFolderCard.evidence(suggestion))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 4)
+                    Button("Add") { finishedFolder.add(suggestion) }
+                        .controlSize(.small)
+                        .accessibilityLabel("Add \(suggestion.word) to \(suggestion.filterName)")
+                    Button("Dismiss") { finishedFolder.dismiss(suggestion) }
+                        .controlSize(.small)
+                        .accessibilityLabel("Don’t suggest \(suggestion.word) again")
+                }
+            }
+            if !suggestions.isEmpty, let notice = finishedFolder.suggestionNotice {
+                Text(notice)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func learnedCard(_ listing: FilterListing) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LearnedPreferencesList(target: learningTarget, session: learningSession, defaults: defaults)
+            Button {
+                onOpen(.learn)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.doc")
+                        .font(.system(size: 14, weight: FilterSymbol.weight))
+                        .accessibilityHidden(true)
+                    Text("Drop finished writing to teach \(listing.name)")
+                        .font(.caption)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.secondary)
+                .padding(10)
+                .frame(maxWidth: .infinity)
+                .overlay(
+                    RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous)
+                        .strokeBorder(Color.secondary.opacity(isTeachTargeted ? 0.7 : 0.35), style: StrokeStyle(lineWidth: isTeachTargeted ? 2 : 1, dash: [5, 3]))
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Dictations in the writing teach the filter each one used. Opens Learn with the writing ready.")
+            .accessibilityLabel("Teach \(listing.name) from finished writing")
+            .onDrop(of: [.fileURL], isTargeted: $isTeachTargeted) { providers in
+                teach(from: providers)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settingsSurface()
+    }
+
+    private func recentCard(_ listing: FilterListing) -> some View {
+        PageCard(title: "Recent dictations") {
+            if recent.isEmpty {
+                Text("None yet. Dictations \(listing.name) writes appear here.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(recent) { recording in
+                Button { onOpenDictation(recording.id) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(HistoryRow.displayText(for: recording))
+                            .font(.callout)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(recording.timestamp.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows it in History")
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private var learningTarget: LearningTarget {
+        if let filter { return .filter(filter) }
+        return .mode(baseMode)
+    }
+
+    private func append(_ suggestion: String) {
+        let current = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        request = current.isEmpty ? suggestion + "." : current + (current.hasSuffix(".") ? " " : ". ") + suggestion + "."
+    }
+
+    private func openAssistant() {
+        let session: FilterAssistantSession
+        if let filter {
+            session = FilterAssistantSession(target: .existing(filter), defaults: defaults)
+        } else {
+            session = FilterAssistantSession(target: .new, basedOn: baseMode, defaults: defaults)
+        }
+        session.request = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        session.example = example?.text ?? ""
+        assistant = FilterAssistantPresentation(session: session, voice: FilterAssistantVoiceInput())
+        request = ""
+        example = nil
+        session.send()
+    }
+
+    private func setSymbol(_ symbol: String, of filter: CustomCleanupFilter) {
+        var updated = filter
+        updated.symbol = symbol
+        try? CustomCleanupFilterStore.upsert(updated, in: defaults)
+        NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+    }
+
+    private func addWord(to filter: CustomCleanupFilter) {
+        let words = FilterTriggers.parse(newWord)
+        guard !words.isEmpty else { return }
+        var updated = filter
+        updated.triggers = filter.triggers + words.filter { !filter.triggers.contains($0) }
+        do {
+            try CustomCleanupFilterStore.upsert(updated, in: defaults)
+            NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+            newWord = ""
+            wordError = nil
+        } catch {
+            wordError = error.localizedDescription
+        }
+    }
+
+    private func removeWord(_ word: String, from filter: CustomCleanupFilter) {
+        var updated = filter
+        updated.triggers.removeAll { $0 == word }
+        try? CustomCleanupFilterStore.upsert(updated, in: defaults)
+        NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+    }
+
+    private func delete() {
+        guard let filter else { return }
+        CustomCleanupFilterStore.delete(id: filter.id, in: defaults)
+        NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+        onOpen(.filters)
+    }
+
+    private func teach(from providers: [NSItemProvider]) -> Bool {
+        guard !providers.isEmpty else { return false }
+        for provider in providers {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                Task { @MainActor in
+                    learningSession.load([url])
+                    onOpen(.learn)
+                }
+            }
+        }
+        return true
+    }
+
+    private func loadRecent() async {
+        guard let listing else { return }
+        let rows = (try? await store.recentDictations(by: listing.use, limit: 5)) ?? []
+        recent = rows
+        latestHeard = nil
+        for row in rows {
+            if let heard = try? await store.dictationSource(for: row.id)?.recognizerText, !heard.isEmpty {
+                latestHeard = (row.id, heard)
+                break
+            }
+        }
+    }
+}
+
+/// An Auto word with a button that removes it.
+struct AutoWordChip: View {
+    let word: String
+    let onRemove: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(word)
+                .font(.caption)
+                .lineLimit(1)
+            Button(action: onRemove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+            }
+            .buttonStyle(.plain)
+            .help("Remove “\(word)”")
+            .accessibilityLabel("Remove Auto word \(word)")
+        }
+        .foregroundStyle(ThemePalette.chipText(colorScheme))
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .frame(height: 22)
+        .background(ThemePalette.chipFill(colorScheme), in: Capsule(style: .continuous))
+        .overlay(Capsule(style: .continuous).strokeBorder(ThemePalette.panelBorder(colorScheme), lineWidth: 1))
+    }
+}
+
+// MARK: - Auto
+
+/// Auto: whether WorkFlow picks a filter, how it recognizes math, and the
+/// words each filter is listening for.
+struct AutoFilterPage: View {
+    let writingFilter: WritingFilterPreferences
+    let onOpen: (MainWindowPage) -> Void
+    @State private var width: CGFloat = 800
+
+    var body: some View {
+        WritingPage(intro: "Auto reads only the transcribed words, on this Mac, before cleanup. It makes no extra request, never looks at your screen, and a filter you pick by hand always wins.") {
+            PageColumns(isWide: width >= PageColumns<EmptyView, EmptyView>.minimumWidth) {
+                AutoFilterSettingsGroup(writingFilter: writingFilter)
+            } trailing: {
+                listeningCard
+            }
+        }
+        .readingWidth($width)
+    }
+
+    private var listeningCard: some View {
+        PageCard(title: "What Auto listens for", detail: "Two of a filter’s words in one dictation pick it.") {
+            if writingFilter.isRecognizingMath {
+                listenRow(
+                    symbol: "function",
+                    name: "Math and science",
+                    detail: writingFilter.isMathFilterMissing
+                        ? "Skipped until you pick another math filter"
+                        : "Built-in signals · uses \(writingFilter.mathFilterName)"
+                ) { onOpen(.auto) }
+            }
+            let listening = writingFilter.filters.filter { !$0.triggers.isEmpty }
+            if listening.isEmpty {
+                Text("No filter has Auto words yet. Add them on a filter’s page.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(listening) { filter in
+                listenRow(
+                    symbol: FilterSymbol.symbol(for: filter),
+                    name: filter.name,
+                    detail: filter.triggers.joined(separator: " · ")
+                        + (filter.triggers.count < FilterTriggers.minimumDistinctHits ? " · needs one more" : "")
+                ) { onOpen(.filter(.custom(filter.id))) }
+            }
+        }
+    }
+
+    private func listenRow(symbol: String, name: String, detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 10) {
+                FilterIconTile(symbol: symbol, size: 24)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name).font(.callout.weight(.medium))
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(name): \(detail)")
+    }
+}
+
+// MARK: - New filter
+
+/// Runs a sentence through a draft filter before it is saved. Nothing is
+/// saved and History is untouched; only the sentence goes to the provider.
+@MainActor
+final class FilterTryOut: ObservableObject {
+    @Published var sentence = ""
+    @Published private(set) var result: String?
+    @Published private(set) var note: String?
+    @Published private(set) var isRunning = false
+    private let clean: (String, CleanupFilterSnapshot) async -> TranscriptCleanupOutcome
+
+    init(clean: @escaping (String, CleanupFilterSnapshot) async -> TranscriptCleanupOutcome = { text, filter in
+        // A failed try is said here, never recorded as the last cleanup
+        // failure. AI cleanup switched off in Settings keeps it from sending.
+        await TranscriptCleanupPipeline(failureRecorder: { _ in })
+            .finalize(text, filterOverride: filter)
+    }) {
+        self.clean = clean
+    }
+
+    func run(_ filter: CleanupFilterSnapshot) {
+        let text = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isRunning else { return }
+        isRunning = true
+        note = nil
+        Task {
+            let outcome = await clean(text, filter)
+            isRunning = false
+            result = outcome.text
+            switch outcome.source {
+            case .rawFallback: note = "Cleanup didn’t finish, so this is the sentence as typed."
+            case .budgetLimited: note = "This month’s cost stop is reached, so this is the sentence as typed."
+            case .disabled: note = "AI cleanup is off in Settings › AI."
+            default: note = nil
+            }
+        }
+    }
+
+    func clear() {
+        result = nil
+        note = nil
+    }
+}
+
+/// New filter: describe it or drop writing in its style, pick an icon and
+/// what it builds on, let Create with AI draft it, try it, then save.
+struct NewFilterPage: View {
+    let writingFilter: WritingFilterPreferences
+    let onOpen: (MainWindowPage) -> Void
+    var defaults: UserDefaults = .standard
+
+    @State private var request: String
+    @State private var example: DroppedWriting?
+    @State private var basedOn: CleanupMode = .everyday
+    @State private var pickedSymbol: String?
+    @State private var session: FilterAssistantSession?
+    @State private var manualDraft: CustomCleanupFilter?
+    @StateObject private var tryOut: FilterTryOut
+    @State private var width: CGFloat = 800
+    private let startsDrafting: Bool
+
+    init(
+        writingFilter: WritingFilterPreferences,
+        request: String = "",
+        example: DroppedWriting? = nil,
+        startsDrafting: Bool = false,
+        tryOut: FilterTryOut? = nil,
+        defaults: UserDefaults = .standard,
+        onOpen: @escaping (MainWindowPage) -> Void
+    ) {
+        self.writingFilter = writingFilter
+        self.onOpen = onOpen
+        self.defaults = defaults
+        self.startsDrafting = startsDrafting
+        _request = State(initialValue: request)
+        _example = State(initialValue: example)
+        _tryOut = StateObject(wrappedValue: tryOut ?? FilterTryOut())
+    }
+
+    private var isFull: Bool { writingFilter.filters.count >= CustomCleanupFilterStore.maximumFilters }
+
+    /// The icon shown: the one picked, the draft's, or one the words suggest.
+    private var shownSymbol: String {
+        if let pickedSymbol { return pickedSymbol }
+        if let symbol = session?.symbol { return symbol }
+        return FilterSymbol.suggested(name: "", instructions: request, baseMode: basedOn)
+    }
+
+    var body: some View {
+        WritingPage(intro: "") {
+            VStack(alignment: .leading, spacing: 6) {
+                FilterComposer(
+                    placeholder: session?.proposal == nil
+                        ? "Describe how it should write. For example: “Lab notebook entries in past tense, SI units, one line per step.”"
+                        : "What should change in the draft?",
+                    dropNote: "Or drop writing that shows the style: a document, an email, your notes.",
+                    text: $request,
+                    example: $example,
+                    isLarge: true,
+                    actionTitle: session?.proposal == nil ? "Create with AI" : "Revise with AI",
+                    actionAccessibilityLabel: session?.proposal == nil ? "Create a filter with AI" : "Revise the draft with AI",
+                    onCreate: draft
+                )
+                CreateWithAIDisclosure()
+                    .padding(.horizontal, WFSpace.sm)
+            }
+            if isFull {
+                Text("You’ve saved \(CustomCleanupFilterStore.maximumFilters) filters, the most WorkFlow keeps. Delete one to add another.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let session {
+                draftReview(session)
+            } else if let manualDraft {
+                PageCard(title: manualDraft.name.isEmpty ? "Blank filter" : manualDraft.name, detail: "Name it, say what to change, then save.") {
+                    FilterEditor(draft: manualDraft, defaults: defaults) { saved in
+                        self.manualDraft = nil
+                        if let saved { onOpen(.filter(.custom(saved.id))) }
+                    }
+                }
+            }
+            PageColumns(isWide: width >= PageColumns<EmptyView, EmptyView>.minimumWidth) {
+                PageCard(title: "Icon", detail: "Create with AI suggests one; pick any.") {
+                    FilterIconGrid(selection: shownSymbol) { symbol in
+                        pickedSymbol = symbol
+                        session?.pickSymbol(symbol)
+                    }
+                }
+            } trailing: {
+                PageCard(title: "Builds on", detail: "Its length and safety rules still apply.") {
+                    Picker("Builds on", selection: $basedOn) {
+                        ForEach(CleanupMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(session != nil)
+                }
+            }
+            tryItCard
+            HStack(spacing: WFSpace.sm) {
+                Button("Start Blank") { startManual(CustomCleanupFilter(name: "", baseMode: basedOn, instructions: "")) }
+                    .disabled(isFull || manualDraft != nil)
+                    .accessibilityLabel("Start a blank filter")
+                Spacer(minLength: WFSpace.sm)
+                Text("Start from:")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(CustomCleanupFilterStore.examples, id: \.name) { example in
+                    SuggestionChip(title: example.name, systemImage: FilterSymbol.symbol(for: example.baseMode)) {
+                        startManual(CustomCleanupFilter(
+                            name: example.name, baseMode: example.baseMode,
+                            instructions: example.instructions, writesDigits: example.writesDigits
+                        ))
+                    }
+                    .disabled(isFull || manualDraft != nil)
+                    .accessibilityLabel("Start from \(example.name)")
+                }
+            }
+        }
+        .readingWidth($width)
+        .onAppear { if startsDrafting { draft() } }
+    }
+
+    private func draftReview(_ session: FilterAssistantSession) -> some View {
+        DraftReviewCard(session: session) { saved in
+            onOpen(.filter(.custom(saved.id)))
+        } onStartOver: {
+            self.session = nil
+            tryOut.clear()
+        }
+    }
+
+    private var tryItCard: some View {
+        PageCard(title: "Try it before saving", detail: "Runs one sentence through the draft. Only that sentence goes to your provider; nothing is saved or added to History.") {
+            HStack(spacing: WFSpace.sm) {
+                TextField("Type a sentence the way you’d say it…", text: $tryOut.sentence)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(runTry)
+                    .accessibilityLabel("Sentence to try")
+                if tryOut.isRunning {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("Try", action: runTry)
+                        .disabled(trySnapshot == nil || tryOut.sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityLabel("Try the draft")
+                }
+            }
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 4) {
+                GridRow {
+                    Text("Written").font(.caption).foregroundStyle(.secondary)
+                    Text(tryOut.result ?? (trySnapshot == nil
+                         ? "Appears here once Create with AI drafts the filter, or you start one."
+                         : "Appears here after Try."))
+                        .font(.callout)
+                        .foregroundStyle(tryOut.result == nil ? Color.secondary : Color.primary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let note = tryOut.note {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// The filter a try runs: the AI's draft as edited, while one is open.
+    private var trySnapshot: CleanupFilterSnapshot? {
+        guard let proposal = session?.proposal,
+              !proposal.name.trimmingCharacters(in: .whitespaces).isEmpty,
+              !proposal.instructions.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return CleanupFilterSnapshot(
+            mode: proposal.baseMode,
+            customName: proposal.name,
+            customInstructions: proposal.instructions,
+            customWritesDigits: proposal.writesDigits
+        )
+    }
+
+    private func runTry() {
+        guard let trySnapshot else { return }
+        tryOut.run(trySnapshot)
+    }
+
+    private func draft() {
+        guard !isFull else { return }
+        let current = session ?? FilterAssistantSession(target: .new, basedOn: basedOn, defaults: defaults)
+        if let pickedSymbol { current.pickSymbol(pickedSymbol) }
+        current.request = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        current.example = example?.text ?? ""
+        session = current
+        manualDraft = nil
+        request = ""
+        current.send()
+    }
+
+    private func startManual(_ filter: CustomCleanupFilter) {
+        var filter = filter
+        filter.symbol = pickedSymbol
+        session = nil
+        manualDraft = filter
+    }
+}
+
+/// The AI's draft on the New filter page: what it said, the draft to edit,
+/// and Save.
+private struct DraftReviewCard: View {
+    @ObservedObject var session: FilterAssistantSession
+    let onSaved: (CustomCleanupFilter) -> Void
+    let onStartOver: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        PageCard(title: "Review the draft", detail: "Edit anything before saving.") {
+            if session.isGenerating {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Drafting…").font(.caption).foregroundStyle(.secondary)
+                    Button("Stop") { session.cancelGeneration() }
+                        .controlSize(.small)
+                }
+            }
+        } content: {
+            if let reply = session.entries.last(where: { $0.role == .assistant }) {
+                Label(reply.text, systemImage: "sparkles")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let message = session.errorMessage {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundColor(ThemePalette.caution(colorScheme))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if session.proposal != nil {
+                FilterProposalEditor(session: session)
+            }
+            HStack {
+                Button("Start Over", action: onStartOver)
+                    .disabled(session.isGenerating)
+                Spacer()
+                Button(session.saveTitle) {
+                    if let saved = session.save() { onSaved(saved) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(session.proposal == nil || session.isGenerating)
+            }
+        }
+    }
+}

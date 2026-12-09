@@ -126,7 +126,7 @@ final class SettingsLayoutTests: XCTestCase {
 
     /// Whole panes, scrolled out to full height, for visual review.
     func testFullPaneContentForReview() throws {
-        let heights: [SettingsPane: CGFloat] = [.dictation: 1650, .cleanup: 1500, .personalize: 1250, .ai: 2000]
+        let heights: [SettingsPane: CGFloat] = [.dictation: 1650, .ai: 2100, .storage: 900]
         for pane in SettingsPane.allCases {
             for scheme in [ColorScheme.light, .dark] {
                 let size = CGSize(width: 720, height: heights[pane] ?? 1200)
@@ -197,9 +197,9 @@ final class SettingsLayoutTests: XCTestCase {
     // MARK: Keyboard and VoiceOver
 
     func testVocabularyRowsKeepAVoiceOverNameWhenEmpty() {
-        XCTAssertEqual(PersonalizationSettingsView.accessibilityName(index: 0, entry: VocabularyEntry(spoken: "", replacement: "")),
+        XCTAssertEqual(WordsPage.accessibilityName(index: 0, entry: VocabularyEntry(spoken: "", replacement: "")),
                        "replacement 1")
-        XCTAssertEqual(PersonalizationSettingsView.accessibilityName(index: 2, entry: VocabularyEntry(spoken: "note book", replacement: "notebook")),
+        XCTAssertEqual(WordsPage.accessibilityName(index: 2, entry: VocabularyEntry(spoken: "note book", replacement: "notebook")),
                        "replacement from note book to notebook")
     }
 
@@ -209,9 +209,8 @@ final class SettingsLayoutTests: XCTestCase {
         let expected: [SettingsPane: [String]] = [
             .dictation: ["Shortcut that starts dictation", "Second key that also starts dictation",
                          "How the shortcut records", "Speech model", "Dictation language"],
-            .cleanup: [],
-            .personalize: ["Learned preferences for", "Mode older dictations teach", "Running app"],
             .ai: ["Cleanup provider"],
+            .storage: [],
         ]
         try AccessibilityTree.withSwiftUITree {
             for pane in SettingsPane.allCases {
@@ -392,9 +391,11 @@ final class SettingsLayoutTests: XCTestCase {
 
     // MARK: Routing
 
-    func testPanesAreTheFourDestinationsInOrder() {
-        XCTAssertEqual(SettingsPane.allCases, [.dictation, .cleanup, .personalize, .ai])
-        XCTAssertEqual(SettingsPane.allCases.map(\.title), ["Dictation", "Cleanup", "Personalize", "AI"])
+    /// The plan for filters' one home: Settings keeps Dictation, AI and
+    /// Storage; filters and teaching moved to the main window.
+    func testPanesAreTheThreeDestinationsInOrder() {
+        XCTAssertEqual(SettingsPane.allCases, [.dictation, .ai, .storage])
+        XCTAssertEqual(SettingsPane.allCases.map(\.title), ["Dictation", "AI", "Storage"])
     }
 
     // MARK: History wording

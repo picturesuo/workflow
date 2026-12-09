@@ -381,7 +381,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                         title: "History", subtitle: "30 dictations", leadingInset: WFSpace.lg, search: toolbarSearch,
                         more: MoreMenuItem.items(canStartMeeting: item.canStartMeeting, canDeleteAll: true), onMore: { _ in },
                         inspectorToggle: item.inspector.map { (isShown: $0, toggle: {}) },
-                        filterChip: { ToolbarFilterChip(onOpenSettings: {}) },
+                        filterChip: { ToolbarFilterChip(onManage: {}) },
                         recordControl: { RecordControlView(status: .ready, shortcut: "⌃ / fn", onRecord: {}) }
                     )
                     try shot(
@@ -399,14 +399,14 @@ final class UIScreenshotCatalogTests: XCTestCase {
         for (state, filters, badge) in [("default", [CustomCleanupFilter](), 0), ("saved-filters-learn-badge", Catalog.threeFilters, 2)] {
             for scheme in schemes {
                 let sidebar = MainWindowSidebar(
-                    scope: .all, counts: HistoryCounts(all: 30, meetings: 2), customFilters: filters, learnBadge: badge,
+                    page: .history(.all), counts: HistoryCounts(all: 30, meetings: 2), customFilters: filters, learnBadge: badge,
                     speaking: SpeakingPresentation(summary: .empty, typingWPM: SpeakingEfficiency.defaultTypingWPM), onOpen: { _ in }
                 )
                 try shot(
                     sidebar, screen: "main-sidebar", state: state, scheme: scheme,
                     size: CGSize(width: MainWindowPanes.sidebarWidth, height: 680),
                     background: nil, family: CatalogFamily.main,
-                    view: "MainWindowSidebar", method: "MainWindowSidebar(scope:counts:customFilters:learnBadge:speaking:onOpen:)"
+                    view: "MainWindowSidebar", method: "MainWindowSidebar(page:counts:customFilters:learnBadge:speaking:onOpen:)"
                 )
             }
         }
@@ -606,7 +606,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
     private func controls(_ item: CatalogRecordControlCase) -> some View {
         HStack(spacing: WFSpace.sm) {
             Spacer(minLength: 0)
-            ToolbarFilterChip(onOpenSettings: {})
+            ToolbarFilterChip(onManage: {})
             RecordControlView(
                 status: item.status, shortcut: item.shortcut, microphones: item.microphones,
                 currentMicrophoneID: item.microphones.first?.id, onRecord: {}
@@ -814,9 +814,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
     }
 
     private func settingsVariants() -> [CatalogSettingsVariant] {
-        let three = Catalog.threeFilters
-        let large = Catalog.largeCollection
-        return [
+        [
             CatalogSettingsVariant(.dictation, "shortcut-control-fn", defaults: ["modifierChordHotkey": ModifierChord.controlFn.rawValue]),
             CatalogSettingsVariant(.dictation, "shortcut-key-combination", defaults: [
                 "modifierOnlyHotkey": ModifierKey.none.rawValue, "secondaryModifierOnlyHotkey": ModifierKey.none.rawValue,
@@ -827,32 +825,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CatalogSettingsVariant(.dictation, "copy-only", defaults: ["autoPasteTranscription": false, "autoCopyToClipboard": true]),
             CatalogSettingsVariant(.dictation, "whisper-engine", defaults: ["selectedEngine": "whisper"],
                                    note: "Whisper as the engine; its decoding options sit behind More options, which only a click opens"),
-            CatalogSettingsVariant(.cleanup, "cleanup-off", defaults: ["bedrockCleanupEnabled": false]),
-            CatalogSettingsVariant(.cleanup, "missing-key", credentials: Catalog.credentials(bedrock: false), note: "Cleanup on without a stored Bedrock key"),
-            CatalogSettingsVariant(.cleanup, "last-request-failed", defaults: [
+            CatalogSettingsVariant(.ai, "last-request-failed", defaults: [
                 "bedrockLastErrorMessage": "The provider did not answer within 3 seconds.",
                 "bedrockLastErrorDate": Date().addingTimeInterval(-7_200),
             ]),
-            CatalogSettingsVariant(.cleanup, "three-filters", suite: { defaults in
-                CustomCleanupFilterStore.save(three, to: defaults)
-                CustomCleanupFilterStore.select(.custom(three[0].id), in: defaults)
-            }),
-            CatalogSettingsVariant(.cleanup, "large-collection", suite: { defaults in
-                CustomCleanupFilterStore.save(large, to: defaults)
-                CustomCleanupFilterStore.select(.custom(large[3].id), in: defaults)
-            }, note: "12 saved filters, grouped by base mode"),
-            CatalogSettingsVariant(.cleanup, "auto-on", suite: { defaults in
-                CustomCleanupFilterStore.save(three, to: defaults)
-                CustomCleanupFilterStore.select(.custom(three[0].id), in: defaults)
-                FilterAutoSettings.setEnabled(true, in: defaults)
-            }, note: "Auto on, with a saved filter as its fallback"),
-            CatalogSettingsVariant(.personalize, "empty", defaults: ["personalVocabularyData": nil, "targetAppRulesData": nil]),
-            CatalogSettingsVariant(.personalize, "learned-preferences", standard: {
-                _ = LearnedPreferenceStore.merge(Catalog.learnedPreferences(.everyday), into: .everyday, in: .standard)
-            }, note: "Learned preferences for Everyday"),
-            CatalogSettingsVariant(.personalize, "learning-off", defaults: [LearnedPreferenceStore.enabledKey: false]),
-            CatalogSettingsVariant(.personalize, "vocabulary-boosting-on", defaults: ["vocabularyBoostingEnabled": true],
-                                   note: "Help Parakeet hear these words turned on; its model is not loaded in the catalog"),
             CatalogSettingsVariant(.ai, "bedrock-no-key", credentials: Catalog.credentials(bedrock: false)),
             CatalogSettingsVariant(.ai, "bedrock-error", defaults: [
                 "bedrockLastErrorMessage": "The provider did not answer within 3 seconds.",
@@ -935,25 +911,21 @@ final class UIScreenshotCatalogTests: XCTestCase {
         let large = Catalog.largeCollection
         let fifty = Catalog.fiftyFilters
         let largeSelected = large[3]
+        // The overview at the window's opening content width and at a
+        // window too narrow for the sidebar.
         let cases: [CatalogCardCase] = [
-            CatalogCardCase("empty", widths: [620, 544]),
-            CatalogCardCase("three-filters", widths: [620, 544], filters: three, selection: .custom(three[0].id)),
-            CatalogCardCase("three-filters-auto-on", filters: three, selection: .custom(three[0].id), auto: true,
-                            note: "Auto on, so no row is “In use” and its fallback says so"),
-            CatalogCardCase("large-collection", filters: large, selection: .custom(largeSelected.id),
-                            note: "Grouped by base mode; only the group in use starts open"),
-            CatalogCardCase("large-collection-search", filters: large, selection: .custom(largeSelected.id), search: "notes",
+            CatalogCardCase("empty", widths: [780, 560]),
+            CatalogCardCase("three-filters", widths: [780, 560], filters: three, selection: .custom(three[0].id)),
+            CatalogCardCase("three-filters-auto-on", widths: [780], filters: three, selection: .custom(three[0].id), auto: true,
+                            note: "Auto on, so its card reads On and no filter is marked in use"),
+            CatalogCardCase("large-collection", widths: [780], filters: large, selection: .custom(largeSelected.id),
+                            note: "Search appears past eight filters"),
+            CatalogCardCase("large-collection-search", widths: [780], filters: large, selection: .custom(largeSelected.id), search: "notes",
                             note: "Query “notes” typed into the filter search field through its delegate"),
-            CatalogCardCase("large-collection-search-no-match", filters: large, selection: .custom(largeSelected.id), search: "zebra"),
-            CatalogCardCase("fifty-filters-limit", filters: fifty, selection: .custom(fifty[0].id),
-                            note: "The 50-filter limit: New and Create are disabled"),
-            CatalogCardCase("editor-new-blank", widths: [620, 544],
-                            draft: CustomCleanupFilter(name: "", baseMode: .everyday, instructions: "")),
-            CatalogCardCase("editor-new-from-example", draft: CustomCleanupFilterStore.examples[0]),
-            CatalogCardCase("editor-new-filled", widths: [620, 544], filters: three,
-                            draft: CustomCleanupFilter(name: "Lab reports", baseMode: .homework,
-                                                       instructions: "Write measurements as digits with their units, and keep sample labels exactly.",
-                                                       writesDigits: true, triggers: ["titration", "beaker"])),
+            CatalogCardCase("large-collection-search-no-match", widths: [780], filters: large, selection: .custom(largeSelected.id),
+                            search: "zebra"),
+            CatalogCardCase("fifty-filters-limit", widths: [780], filters: fifty, selection: .custom(fifty[0].id),
+                            note: "The 50-filter limit"),
         ]
         for item in cases {
             for width in item.widths {
@@ -962,21 +934,43 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     if !item.filters.isEmpty { CustomCleanupFilterStore.save(item.filters, to: suite) }
                     if let selection = item.selection { CustomCleanupFilterStore.select(selection, in: suite) }
                     if item.auto { FilterAutoSettings.setEnabled(true, in: suite) }
-                    let card = CustomCleanupFiltersCard(writingFilter: WritingFilterPreferences(), newDraft: item.draft)
-                        .padding(16)
-                        .settingsSurface()
-                        .padding(20)
-                    let method = item.draft == nil ? "CustomCleanupFiltersCard(writingFilter:)" : "CustomCleanupFiltersCard(writingFilter:newDraft:)"
+                    let page = FiltersOverviewPage(
+                        writingFilter: WritingFilterPreferences(), facts: Catalog.filterFacts(item.filters),
+                        onOpen: { _ in }, onCreate: { _, _ in }
+                    )
                     try shot(
-                        card, screen: "filters-card", state: item.state, scheme: scheme, width: width + 40,
-                        background: ThemePalette.windowBackground(scheme), family: CatalogFamily.other,
-                        view: "CustomCleanupFiltersCard", method: method, note: item.note, settle: 0.4,
+                        page, screen: "filters-overview", state: item.state, scheme: scheme, size: CGSize(width: width, height: 900),
+                        background: ThemePalette.contentBackground(scheme), family: CatalogFamily.other,
+                        view: "FiltersOverviewPage", method: "FiltersOverviewPage(writingFilter:facts:onOpen:onCreate:) with synthetic counts",
+                        note: item.note, settle: 0.4,
                         prepare: { host in
                             guard let search = item.search else { return true }
                             return Self.typeText(search, intoFieldWithPrefix: "Search ", in: host)
                         }
                     )
                 }
+            }
+        }
+
+        let editorCases: [(String, CustomCleanupFilter)] = [
+            ("blank", CustomCleanupFilter(name: "", baseMode: .everyday, instructions: "")),
+            ("from-example", CustomCleanupFilterStore.examples[0]),
+            ("filled", CustomCleanupFilter(name: "Lab reports", baseMode: .homework,
+                                           instructions: "Write measurements as digits with their units, and keep sample labels exactly.",
+                                           writesDigits: true, triggers: ["titration", "beaker"], symbol: "flask")),
+        ]
+        for (state, draft) in editorCases {
+            for scheme in schemes {
+                resetSuite()
+                let card = PageCard(title: "How it writes", detail: "Edit, then save.") {
+                    FilterEditor(draft: draft, defaults: suite) { _ in }
+                }
+                .padding(20)
+                try shot(
+                    card, screen: "filter-editor", state: state, scheme: scheme, width: 420,
+                    background: ThemePalette.contentBackground(scheme), family: CatalogFamily.other,
+                    view: "FilterEditor", method: "FilterEditor(draft:defaults:onDone:) in a filter page's column", settle: 0.4
+                )
             }
         }
 
@@ -1133,6 +1127,109 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 host.settle(0.3, timeout: 2) { loading.isModelLoading }
                 try self.recordNatural(host, screen: "filter-assistant", state: "voice-model-loading", scheme: scheme, family: CatalogFamily.other,
                                        view: "FilterAssistantSheet", method: "FilterAssistantVoiceInput with modelLoading publishing true")
+            }
+        }
+        resetSuite()
+    }
+
+    // MARK: - Writing pages
+
+    /// Every page the sidebar's Filters and Teach sections open, at the
+    /// window's opening content width and at a window too narrow for the
+    /// sidebar, light and dark.
+    func testWritingPages() throws {
+        let defaults = suite!
+        let three = Catalog.threeFilters
+        let fifty = Catalog.fiftyFilters
+        let pageSize = CGSize(width: 780, height: 900)
+        let narrow = CGSize(width: 560, height: 1_300)
+        func finished() -> FinishedFolderSession {
+            FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { CatalogChat(respond: Catalog.learningReply) },
+                                  budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
+        }
+        let (_, store) = try CatalogWindow.makeStore()
+        func filterPage(_ selection: CleanupFilterSelection) -> FilterPage {
+            FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
+                       learningSession: Catalog.learningSession(defaults), finishedFolder: finished(),
+                       onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults)
+        }
+        struct PageCase {
+            let screen: String
+            let state: String
+            let view: String
+            let sizes: [CGSize]
+            let setUp: (UserDefaults) -> Void
+            let make: () -> AnyView
+            var note = ""
+        }
+        let cases: [PageCase] = [
+            PageCase(screen: "filter-page", state: "built-in-everyday", view: "FilterPage", sizes: [pageSize, narrow], setUp: { defaults in
+                _ = LearnedPreferenceStore.merge(Catalog.learnedPreferences(.everyday), into: .everyday, in: defaults)
+            }, make: { AnyView(filterPage(.builtIn(.everyday))) }, note: "Learned preferences for Everyday; no dictations yet, so the example is the built-in one"),
+            PageCase(screen: "filter-page", state: "built-in-homework-in-use", view: "FilterPage", sizes: [pageSize], setUp: { defaults in
+                CustomCleanupFilterStore.select(.builtIn(.homework), in: defaults)
+            }, make: { AnyView(filterPage(.builtIn(.homework))) }),
+            PageCase(screen: "filter-page", state: "custom-with-auto-words", view: "FilterPage", sizes: [pageSize, narrow], setUp: { defaults in
+                CustomCleanupFilterStore.save(three, to: defaults)
+                CustomCleanupFilterStore.select(.custom(three[0].id), in: defaults)
+            }, make: { AnyView(filterPage(.custom(three[0].id))) }),
+            PageCase(screen: "filter-page", state: "custom-one-auto-word-short", view: "FilterPage", sizes: [pageSize], setUp: { defaults in
+                var filters = three
+                filters[1].triggers = ["standup"]
+                CustomCleanupFilterStore.save(filters, to: defaults)
+            }, make: { AnyView(filterPage(.custom(three[1].id))) }, note: "One Auto word, so the card asks for one more"),
+            PageCase(screen: "filter-page", state: "deleted-filter", view: "FilterPage", sizes: [pageSize], setUp: { _ in },
+                     make: { AnyView(filterPage(.custom(UUID()))) }),
+            PageCase(screen: "auto-page", state: "off", view: "AutoFilterPage", sizes: [pageSize, narrow], setUp: { defaults in
+                CustomCleanupFilterStore.save(three, to: defaults)
+            }, make: { AnyView(AutoFilterPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in })) }),
+            PageCase(screen: "auto-page", state: "on", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+                CustomCleanupFilterStore.save(three, to: defaults)
+                FilterAutoSettings.setEnabled(true, in: defaults)
+            }, make: { AnyView(AutoFilterPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in })) }),
+            PageCase(screen: "new-filter-page", state: "empty", view: "NewFilterPage", sizes: [pageSize, narrow], setUp: { _ in },
+                     make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in })) }),
+            PageCase(screen: "new-filter-page", state: "typed-request", view: "NewFilterPage", sizes: [pageSize], setUp: { _ in },
+                     make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(),
+                                                   request: "Lab notebook entries in past tense, SI units, one line per step.",
+                                                   example: DroppedWriting(name: "Lab notebook.txt", text: Catalog.learningDocument),
+                                                   defaults: defaults, onOpen: { _ in })) },
+                     note: "Typed request and a dropped document, before Create with AI"),
+            PageCase(screen: "new-filter-page", state: "fifty-filters-limit", view: "NewFilterPage", sizes: [pageSize], setUp: { defaults in
+                CustomCleanupFilterStore.save(fifty, to: defaults)
+            }, make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in })) }),
+            PageCase(screen: "words-page", state: "empty", view: "WordsPage", sizes: [pageSize, narrow], setUp: { defaults in
+                defaults.removeObject(forKey: "personalVocabularyData")
+            }, make: { AnyView(WordsPage()) }),
+            PageCase(screen: "words-page", state: "vocabulary-boosting-on", view: "WordsPage", sizes: [pageSize], setUp: { _ in
+                UserDefaults.standard.set(true, forKey: "vocabularyBoostingEnabled")
+            }, make: { AnyView(WordsPage()) },
+                     note: "Synthetic vocabulary with Help Parakeet hear these words turned on; its model is not loaded in the catalog"),
+            PageCase(screen: "apps-page", state: "empty", view: "AppsPage", sizes: [pageSize, narrow], setUp: { defaults in
+                defaults.removeObject(forKey: "targetAppRulesData")
+            }, make: { AnyView(AppsPage()) }),
+            PageCase(screen: "learn-page", state: "default", view: "LearnPage", sizes: [pageSize, narrow], setUp: { _ in },
+                     make: { AnyView(LearnPage(learningSession: Catalog.learningSession(defaults), finishedFolder: finished(), defaults: defaults)) }),
+            PageCase(screen: "learn-page", state: "learning-off", view: "LearnPage", sizes: [pageSize], setUp: { defaults in
+                defaults.set(false, forKey: LearnedPreferenceStore.enabledKey)
+            }, make: { AnyView(LearnPage(learningSession: Catalog.learningSession(defaults), finishedFolder: finished(), defaults: defaults)) }),
+        ]
+        for item in cases {
+            for size in item.sizes {
+                for scheme in schemes {
+                    restoreBaseline()
+                    resetSuite()
+                    item.setUp(defaults)
+                    try shot(
+                        item.make(), screen: item.screen,
+                        state: size.width == pageSize.width ? item.state : "\(item.state)-narrow",
+                        scheme: scheme, size: size, background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main,
+                        view: item.view, method: "\(item.view) in the main window's content column with synthetic preferences",
+                        note: [item.note, size.width == pageSize.width ? "Content column at the window's opening width" : "A window too narrow for the sidebar"]
+                            .filter { !$0.isEmpty }.joined(separator: "; "),
+                        settle: 0.5
+                    )
+                }
             }
         }
         resetSuite()
@@ -1358,14 +1455,8 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 host.settle(0.3)
                 try capture("files-waiting-narrow", host, note: "544-point pane of a 600-point Settings sheet; badge \(pending.badgeCount)")
             }
-            // The badges drawn from the session itself, as the app shows them.
-            let sheet = CGSize(width: 600, height: 560)
-            try shot(SettingsView(selection: .constant(.personalize), credentials: Catalog.credentials(), size: sheet, finishedFolder: pending),
-                     screen: "finished-folder", state: "settings-sheet-badge", scheme: scheme, size: sheet, background: nil,
-                     family: CatalogFamily.other, view: "SettingsView",
-                     method: "SettingsView(selection:credentials:size:finishedFolder:) observing the session with files waiting",
-                     note: "Badge \(pending.badgeCount)", settle: 0.6)
-            try windowShot("main-window-settings-badge", screen: "finished-folder", size: MainWindowPanes.opening, scheme: scheme,
+            // The badge drawn from the session itself, as the app shows it.
+            try windowShot("main-window-learn-badge", screen: "finished-folder", size: MainWindowPanes.opening, scheme: scheme,
                            view: "ContentView", method: "ContentView(viewModel:permissionsManager:finishedFolder:) observing the session with files waiting",
                            note: "Badge \(pending.badgeCount)", finishedFolder: pending)
             pending.forgetFolder()
@@ -1393,10 +1484,19 @@ final class UIScreenshotCatalogTests: XCTestCase {
             FinishedFolderSettings.recordMatched([labFilter.id: labIDs], in: defaults)
             let suggesting = session()
             let emptyFolder = try folder([])
-            try withHost(card(suggesting), width: 660, scheme: scheme, background: background) { host in
+            let (_, pageStore) = try CatalogWindow.makeStore()
+            let filterPage = FilterPage(
+                selection: .custom(labFilter.id), writingFilter: WritingFilterPreferences(), store: pageStore,
+                learningSession: Catalog.learningSession(defaults), finishedFolder: suggesting,
+                onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults
+            )
+            .frame(height: 900)
+            try withHost(filterPage, width: 780, scheme: scheme, background: ThemePalette.contentBackground(scheme)) { host in
                 suggesting.choose(emptyFolder)
                 host.settle(0.4, timeout: 8) { !suggesting.isChecking && !suggesting.suggestions.isEmpty }
-                try capture("suggested-auto-words", host, how: method + "; matched Lab report dictations seeded in defaults")
+                try recordNatural(host, screen: "finished-folder", state: "suggested-auto-words", scheme: scheme, family: CatalogFamily.other,
+                                  view: "FilterPage",
+                                  method: "FilterPage(selection:...) observing the session; matched Lab report dictations seeded in defaults")
                 suggesting.forgetFolder()
             }
 
@@ -1426,12 +1526,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             }
 
             resetSuite()
-            try withHost(SettingsPaneBar(selection: .constant(.dictation), badges: [.personalize: 2]).padding(20),
-                         width: 560, scheme: scheme, background: background) { host in
-                try recordNatural(host, screen: "finished-folder", state: "settings-tab-badge", scheme: scheme, family: CatalogFamily.other,
-                                  view: "SettingsPaneBar", method: "SettingsPaneBar(selection:badges:) with 2 files waiting")
-            }
-            try shot(MainWindowSidebar(scope: .all, counts: HistoryCounts(all: 30, meetings: 2), customFilters: [], learnBadge: 2,
+            try shot(MainWindowSidebar(page: .history(.all), counts: HistoryCounts(all: 30, meetings: 2), customFilters: [], learnBadge: 2,
                                        speaking: SpeakingPresentation(summary: .empty, typingWPM: SpeakingEfficiency.defaultTypingWPM),
                                        onOpen: { _ in }),
                      screen: "finished-folder", state: "sidebar-learn-badge", scheme: scheme,
@@ -2468,6 +2563,9 @@ private enum CatalogSource {
         "OpenSuperWhisper/MainWindow/HistoryToolbar.swift",
         "OpenSuperWhisper/MainWindow/HistoryInspector.swift",
         "OpenSuperWhisper/MainWindow/MainWindowSidebar.swift",
+        "OpenSuperWhisper/MainWindow/FilterPages.swift",
+        "OpenSuperWhisper/MainWindow/TeachPages.swift",
+        "OpenSuperWhisper/Design/FilterIconPicker.swift",
         "OpenSuperWhisper/MainWindow/DictationStatus.swift",
         "OpenSuperWhisper/Design/FilterChips.swift",
         "OpenSuperWhisper/Indicator/IndicatorWindow.swift",
@@ -2476,6 +2574,7 @@ private enum CatalogSource {
         "OpenSuperWhisper/Design/SettingsLayout.swift",
         "OpenSuperWhisper/SettingsView.swift",
         "OpenSuperWhisper/DictationSettingsView.swift",
+        "OpenSuperWhisper/StorageSettingsView.swift",
         "OpenSuperWhisper/CleanupSettingsView.swift",
         "OpenSuperWhisper/AISettingsView.swift",
         "OpenSuperWhisper/CustomCleanupFilterViews.swift",
@@ -2572,9 +2671,9 @@ private struct CatalogNotCapturable {
             why: "A menu opens in its own window, which would appear on screen."
         ),
         CatalogNotCapturable(
-            state: "Alerts and confirmation dialogs", view: "ContentView, AISettingsView, CustomCleanupFiltersCard, CorrectionLearningCard, RecordingStorageSettingsView",
+            state: "Alerts and confirmation dialogs", view: "ContentView, AISettingsView, FilterPage, LearnedPreferencesList, StorageSettingsView, RecordingStorageSettingsView",
             file: "OpenSuperWhisper/ContentView.swift", needle: ".confirmationDialog(",
-            why: "Delete All, the meeting name prompt, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, and Delete Old Recordings each present a visible window or sheet."
+            why: "Delete All, the meeting name prompt, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, Remove Unused Speech Models, and Delete Old Recordings each present a visible window or sheet."
         ),
         CatalogNotCapturable(
             state: "Settings presented as a sheet on the main window", view: "ContentView",
@@ -2582,8 +2681,8 @@ private struct CatalogNotCapturable {
             why: "A sheet attaches a visible window. SettingsView is rendered standalone at the sizes the sheet uses."
         ),
         CatalogNotCapturable(
-            state: "Filter assistant presented as a sheet", view: "CustomCleanupFiltersCard",
-            file: "OpenSuperWhisper/CustomCleanupFilterViews.swift", needle: ".sheet(item: $assistant)",
+            state: "Filter assistant presented as a sheet from a filter's page", view: "FilterPage",
+            file: "OpenSuperWhisper/MainWindow/FilterPages.swift", needle: ".sheet(item: $assistant)",
             why: "A sheet attaches a visible window. FilterAssistantSheet is rendered standalone with injected sessions."
         ),
         CatalogNotCapturable(
@@ -2602,7 +2701,7 @@ private struct CatalogNotCapturable {
             why: "Private @State toggled only by SettingsDisclosureRow, a plain SwiftUI button: SwiftUI draws it itself (no NSButton) and exposes no accessibility element offscreen, so only a real click opens it."
         ),
         CatalogNotCapturable(
-            state: "More options expanded (sounds, Escape, startup, meetings, History storage, Whisper decoding)", view: "DictationSettingsView",
+            state: "More options expanded (sounds, Escape, startup, meetings, Whisper decoding)", view: "DictationSettingsView",
             file: "OpenSuperWhisper/DictationSettingsView.swift", needle: "@State private var showsMoreOptions = false",
             why: "Private @State toggled only by a plain SwiftUI button, as above."
         ),
@@ -2617,14 +2716,19 @@ private struct CatalogNotCapturable {
             why: "Private @State toggled only by a plain SwiftUI button, as above."
         ),
         CatalogNotCapturable(
-            state: "Collapsed filter groups opened by hand in a large collection", view: "CustomCleanupFiltersCard",
-            file: "OpenSuperWhisper/CustomCleanupFilterViews.swift", needle: "@State private var expandedGroups: Set<CleanupMode>?",
-            why: "Private @State toggled only by the plain group-header buttons. The search shots show every matching group open instead."
+            state: "A filter's page with its editor open, and the editor's validation error", view: "FilterPage, FilterEditor",
+            file: "OpenSuperWhisper/MainWindow/FilterPages.swift", needle: "@State private var isEditing = false",
+            why: "Private @State set only by the Edit button, which SwiftUI draws itself. FilterEditor is captured on its own with each kind of draft."
         ),
         CatalogNotCapturable(
-            state: "Editing a saved filter, and the editor's validation error", view: "CustomCleanupFiltersCard",
-            file: "OpenSuperWhisper/CustomCleanupFilterViews.swift", needle: "@State private var draft: CustomCleanupFilter?",
-            why: "draft and errorMessage are private @State set only by the pencil and Save buttons, which SwiftUI draws itself. The editor is captured for new drafts through init(writingFilter:newDraft:)."
+            state: "New filter page reviewing an AI draft, and its try-it result", view: "NewFilterPage, DraftReviewCard",
+            file: "OpenSuperWhisper/MainWindow/FilterPages.swift", needle: "@State private var session: FilterAssistantSession?",
+            why: "Private @State set only by Create with AI. FilterAssistantSheet's proposal editor, the same FilterProposalEditor, is captured with injected sessions."
+        ),
+        CatalogNotCapturable(
+            state: "Drop target highlight on a filter's type-or-drop box and teach area", view: "FilterComposer, FilterPage",
+            file: "OpenSuperWhisper/MainWindow/FilterPages.swift", needle: "@State private var isTargeted = false",
+            why: "Private @State set only by a real drag session."
         ),
         CatalogNotCapturable(
             state: "Learn details expanded", view: "CorrectionLearningCard",
@@ -2677,8 +2781,8 @@ private struct CatalogNotCapturable {
             why: "The window server draws the glass only on screen; offscreen renders show the capsule's words and bars without it."
         ),
         CatalogNotCapturable(
-            state: "Personalization export and import status", view: "PersonalizationSettingsView",
-            file: "OpenSuperWhisper/CleanupSettingsView.swift", needle: "@State private var archiveStatus = \"\"",
+            state: "Personalization export and import status", view: "PersonalizationBackupCard",
+            file: "OpenSuperWhisper/MainWindow/TeachPages.swift", needle: "@State private var archiveStatus = \"\"",
             why: "Set only after a visible save or open panel."
         ),
         CatalogNotCapturable(
@@ -2738,6 +2842,32 @@ private enum Catalog {
         CustomCleanupFilter(name: "Release notes", baseMode: .technical, instructions: "Use present tense and name each changed setting exactly.",
                             triggers: ["changelog", "release"]),
     ]
+
+    /// Synthetic counts for filter cards: a few learned preferences and
+    /// uses this week, different per filter so each card reads its own.
+    static func filterFacts(_ filters: [CustomCleanupFilter]) -> FilterFacts {
+        var facts = FilterFacts()
+        facts.learned[.mode(.everyday)] = 3
+        facts.usesThisWeek[.builtIn(.everyday)] = 18
+        facts.usesThisWeek[.builtIn(.technical)] = 5
+        for (index, filter) in filters.enumerated() {
+            facts.learned[.filter(filter)] = index % 3
+            facts.usesThisWeek[.custom(name: filter.name)] = (index * 7) % 11
+        }
+        return facts
+    }
+
+    /// A learning session on this Mac's scripted provider, as the window
+    /// shares one between a filter's page and Learn.
+    @MainActor
+    static func learningSession(_ defaults: UserDefaults) -> CorrectionLearningSession {
+        CorrectionLearningSession(
+            mode: .everyday,
+            destination: CleanupProviderDestination(providerID: .ollama, model: "llama3.2:3b", isOnThisMac: true),
+            chatResolver: { CatalogChat(respond: Catalog.learningReply) }, budgetProvider: { nil },
+            candidateProvider: { [] }, defaults: defaults
+        )
+    }
 
     static let largeCollection: [CustomCleanupFilter] = threeFilters + [
         CustomCleanupFilter(name: "Biology lab", baseMode: .homework, instructions: "Name each sample with its label and write measurements as digits.",
@@ -2848,18 +2978,16 @@ private enum Catalog {
     static func paneView(_ pane: SettingsPane) -> String {
         switch pane {
         case .dictation: "DictationSettingsView"
-        case .cleanup: "CleanupSettingsView"
-        case .personalize: "PersonalizationSettingsView"
         case .ai: "AISettingsView"
+        case .storage: "StorageSettingsView"
         }
     }
 
     static func fallbackSettingsHeight(_ pane: SettingsPane) -> CGFloat {
         switch pane {
         case .dictation: 1450
-        case .cleanup: 1500
-        case .personalize: 1250
-        case .ai: 2000
+        case .ai: 2100
+        case .storage: 900
         }
     }
 

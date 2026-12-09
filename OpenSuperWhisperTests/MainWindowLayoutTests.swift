@@ -387,19 +387,27 @@ final class MainWindowLayoutTests: XCTestCase {
         window.close()
     }
 
-    /// Filters, Words, Apps and Learn open today's Settings panes until
-    /// they have pages of their own.
-    func testSidebarItemsOpenTheirSettingsPanes() {
-        XCTAssertNil(SidebarDestination.scope(.meetings).settingsPane(learnBadge: 0), "Lists change History")
-        for filter in [SidebarDestination.auto, .builtIn(.technical), .custom(UUID()), .newFilter] {
-            XCTAssertEqual(filter.settingsPane(learnBadge: 0), .cleanup, "\(filter) opens Cleanup")
+    /// The plan for filters' one home: every filter and teaching item opens
+    /// its page in the window; only Time saved and Settings open the sheet.
+    func testSidebarItemsOpenTheirPages() {
+        let id = UUID()
+        let routes: [(SidebarDestination, MainWindowRoute)] = [
+            (.scope(.all), .page(.history(.all))),
+            (.scope(.meetings), .page(.history(.meetings))),
+            (.filters, .page(.filters)),
+            (.auto, .page(.auto)),
+            (.builtIn(.technical), .page(.filter(.builtIn(.technical)))),
+            (.custom(id), .page(.filter(.custom(id)))),
+            (.newFilter, .page(.newFilter)),
+            (.words, .page(.words)),
+            (.apps, .page(.apps)),
+            (.learn, .page(.learn)),
+            (.timeSaved, .settings(.dictation)),
+            (.settings, .settings(nil)),
+        ]
+        for (destination, route) in routes {
+            XCTAssertEqual(destination.route, route, "\(destination)")
         }
-        for teach in [SidebarDestination.words, .apps, .learn] {
-            XCTAssertEqual(teach.settingsPane(learnBadge: 0), .personalize, "\(teach) opens Personalize")
-        }
-        XCTAssertEqual(SidebarDestination.timeSaved.settingsPane(learnBadge: 0), .dictation)
-        XCTAssertNil(SidebarDestination.settings.settingsPane(learnBadge: 0), "Settings opens its last pane")
-        XCTAssertEqual(SidebarDestination.settings.settingsPane(learnBadge: 2), .personalize, "Files waiting to learn open Learn")
 
         // One SF Symbol per filter, each one AppKit can draw.
         let planned: [CleanupMode: String] = [
@@ -672,21 +680,26 @@ final class MainWindowLayoutTests: XCTestCase {
                        ["Start Meeting Recording…", "Settings…", "Delete All Recordings…"])
         XCTAssertEqual(MoreMenuItem.items(canStartMeeting: false, canDeleteAll: false).map(\.isEnabled), [false, true, false],
                        "No second meeting; nothing to delete; Settings always opens")
-        XCTAssertEqual(MoreMenuItem.items(canStartMeeting: true, canDeleteAll: true, learnBadge: 2).map(\.badge), [0, 2, 0],
-                       "Review finding: with the sidebar hidden, More's Settings carries the Learn count")
+        // With the sidebar hidden, More reaches the sidebar's pages, and
+        // Learn carries the count of files waiting the sidebar would show.
+        let narrow = MoreMenuItem.items(canStartMeeting: true, canDeleteAll: true, showsPages: true, learnBadge: 2)
+        XCTAssertEqual(narrow.map(\.title),
+                       ["Start Meeting Recording…", "Filters", "Words", "Apps", "Learn", "Settings…", "Delete All Recordings…"])
+        XCTAssertEqual(narrow.map(\.action), [.startMeeting, .open(.filters), .open(.words), .open(.apps), .open(.learn), .settings, .deleteAll])
+        XCTAssertEqual(narrow.map(\.badge), [0, 0, 0, 0, 2, 0, 0])
 
         let badged = OffscreenHost(
             HistoryToolbar(
                 title: "History", subtitle: "8 dictations", leadingInset: WFSpace.lg,
                 search: HistorySearch(onQuery: { _ in }),
-                more: MoreMenuItem.items(canStartMeeting: true, canDeleteAll: true, learnBadge: 2), onMore: { _ in },
+                more: MoreMenuItem.items(canStartMeeting: true, canDeleteAll: true, showsPages: true, learnBadge: 2), onMore: { _ in },
                 moreBadge: 2,
                 filterChip: { EmptyView() }, recordControl: { EmptyView() }
             ),
             size: CGSize(width: 440, height: WFChrome.titleBarHeight)
         )
         let moreValue = AccessibilityTree.withSwiftUITree {
-            HostedAction.first(in: badged.host) { HostedAction.read("accessibilityLabel", of: $0) as? String == "More History actions" }
+            HostedAction.first(in: badged.host) { HostedAction.read("accessibilityLabel", of: $0) as? String == "More actions" }
                 .flatMap { HostedAction.read("accessibilityValue", of: $0.node) as? String }
         }
         XCTAssertEqual(moreValue, FinishedFolderCard.waitingDescription(2), "More says files are waiting")
@@ -766,7 +779,7 @@ final class MainWindowLayoutTests: XCTestCase {
         window.close()
 
         let names = AccessibilityTree.withSwiftUITree {
-            let chip = OffscreenHost(ToolbarFilterChip(onOpenSettings: {}).defaultAppStorage(appStorage),
+            let chip = OffscreenHost(ToolbarFilterChip(onManage: {}).defaultAppStorage(appStorage),
                                      size: CGSize(width: 220, height: WFChrome.titleBarHeight))
             return AccessibilityTree.labels(in: chip.host, roles: [.popUpButton, .menuButton])
         }

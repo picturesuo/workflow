@@ -31,8 +31,8 @@ final class CustomCleanupFilterLayoutTests: XCTestCase {
 
         let draft = CustomCleanupFilter(name: "Technical with words", baseMode: .technical, instructions: "")
         for (name, view) in [
-            ("list", AnyView(CustomCleanupFiltersCard(writingFilter: WritingFilterPreferences()))),
-            ("editor", AnyView(CustomCleanupFiltersCard(writingFilter: WritingFilterPreferences(), newDraft: draft))),
+            ("list", AnyView(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900))),
+            ("editor", AnyView(FilterEditor(draft: draft) { _ in })),
             ("picker", AnyView(WritingFilterPicker(
                 selection: .constant(.custom(digits.id)),
                 customFilters: [digits, hyphens]

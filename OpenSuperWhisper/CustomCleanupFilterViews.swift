@@ -252,7 +252,7 @@ struct WritingFilterPicker: View {
 }
 
 /// The Dictation mode button for a large collection: the same menu as the
-/// menu bar's Dictation Mode, in a native pull-down. `onChoose` receives a
+/// menu bar's Filter menu, in a native pull-down. `onChoose` receives a
 /// filter, or nil for Auto.
 struct LargeFilterMenuButton: NSViewRepresentable {
     let title: String
@@ -274,7 +274,7 @@ struct LargeFilterMenuButton: NSViewRepresentable {
 
         @objc func selectAuto() { onChoose(nil) }
 
-        @objc func manage() { SettingsRequest.open(pane: .cleanup) }
+        @objc func manage() { MainWindowRequest.open(.filters) }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -349,283 +349,36 @@ struct FilterTriggerField: View {
     }
 }
 
-/// Create, edit, use, and delete saved custom writing filters.
-struct CustomCleanupFiltersCard: View {
-    let writingFilter: WritingFilterPreferences
-
-    @State private var draft: CustomCleanupFilter?
-    @State private var isNewDraft: Bool
+/// Edits one saved or new filter by hand: icon, name, base, digits,
+/// instructions and Auto words. Nothing is saved until Save, which checks
+/// the filter against the others first.
+struct FilterEditor: View {
+    @State private var draft: CustomCleanupFilter
     @State private var errorMessage = ""
-    @State private var assistant: FilterAssistantPresentation?
-    @State private var pendingDeletion: CustomCleanupFilter?
-    @State private var query = ""
-    /// Groups opened or closed by hand; nil until the first toggle, when
-    /// only the group holding the filter in use is open.
-    @State private var expandedGroups: Set<CleanupMode>?
+    let onDone: (CustomCleanupFilter?) -> Void
+    private let defaults: UserDefaults
     @Environment(\.colorScheme) private var colorScheme
 
-    init(writingFilter: WritingFilterPreferences, newDraft: CustomCleanupFilter? = nil) {
-        self.writingFilter = writingFilter
-        _draft = State(initialValue: newDraft)
-        _isNewDraft = State(initialValue: newDraft != nil)
+    /// - Parameter onDone: the saved filter, or nil after Cancel.
+    init(draft: CustomCleanupFilter, defaults: UserDefaults = .standard, onDone: @escaping (CustomCleanupFilter?) -> Void) {
+        _draft = State(initialValue: draft)
+        self.defaults = defaults
+        self.onDone = onDone
+    }
+
+    private var binding: Binding<CustomCleanupFilter> {
+        Binding(get: { draft }, set: { draft = $0; errorMessage = "" })
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("Custom filters")
-                            .font(.headline)
-                        if !writingFilter.filters.isEmpty {
-                            Text("\(writingFilter.filters.count) of \(CustomCleanupFilterStore.maximumFilters)")
-                                .font(.caption.monospacedDigit())
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    Text("Start from Everyday, Technical, Homework, or Writing, then describe what to change in plain language. Meaning, names, values, paths, and identifiers always stay intact.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                Button {
-                    openAssistant(.new)
-                } label: {
-                    Label("Create with AI", systemImage: "sparkles")
-                }
-                .fixedSize()
-                .disabled(draft != nil || writingFilter.filters.count >= CustomCleanupFilterStore.maximumFilters)
-                .help("Describe a filter or paste a finished example, then review the AI's draft")
-                Menu {
-                    Button("Blank filter") {
-                        startDraft(CustomCleanupFilter(name: "", baseMode: .everyday, instructions: ""), isNew: true)
-                    }
-                    Divider()
-                    ForEach(CustomCleanupFilterStore.examples, id: \.name) { example in
-                        Button(example.name) {
-                            startDraft(
-                                CustomCleanupFilter(
-                                    name: example.name, baseMode: example.baseMode,
-                                    instructions: example.instructions, writesDigits: example.writesDigits
-                                ),
-                                isNew: true
-                            )
-                        }
-                    }
-                } label: {
-                    Label("New filter", systemImage: "plus")
-                }
-                .fixedSize()
-                .disabled(draft != nil || writingFilter.filters.count >= CustomCleanupFilterStore.maximumFilters)
-                .accessibilityLabel("New custom filter")
-            }
-
-            if let draft, isNewDraft {
-                editor(for: draft)
-            }
-
-            if writingFilter.filters.isEmpty, draft == nil {
-                Text("Example: “Everyday with digits” writes “twenty five” as “25”, while keeping your Everyday tone.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-
-            if writingFilter.filters.count >= CustomCleanupFilterStore.maximumFilters {
-                Text("You’ve saved \(CustomCleanupFilterStore.maximumFilters) filters, the most WorkFlow keeps. Delete one to add another.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-
-            if FilterCollection.isLarge(writingFilter.filters) {
-                TextField("Search \(writingFilter.filters.count) filters by name, phrase, or rule", text: $query)
+        let count = draft.instructions.trimmingCharacters(in: .whitespacesAndNewlines).count
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                FilterIconMenu(symbol: FilterSymbol.symbol(for: draft)) { binding.wrappedValue.symbol = $0 }
+                TextField("Filter name, e.g. Everyday with digits", text: binding.name)
                     .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Search custom filters")
-                let matches = FilterCollection.search(writingFilter.filters, query: query)
-                if matches.isEmpty {
-                    Text("No filter matches “\(query)”.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                ForEach(FilterCollection.grouped(matches), id: \.mode) { group in
-                    let isExpanded = isExpanded(group.mode, filters: group.filters)
-                    Button {
-                        var groups = expandedGroups ?? defaultExpandedGroups
-                        if groups.contains(group.mode) { groups.remove(group.mode) } else { groups.insert(group.mode) }
-                        expandedGroups = groups
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                                .frame(width: 10)
-                            Text("Based on \(group.mode.displayName) · \(group.filters.count)")
-                                .font(.caption.weight(.semibold))
-                            Spacer()
-                        }
-                        .foregroundColor(.secondary)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 4)
-                    .disabled(!query.isEmpty)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityLabel("Based on \(group.mode.displayName), \(group.filters.count) filters")
-                    .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
-                    if isExpanded {
-                        ForEach(group.filters) { filter in
-                            rowOrEditor(for: filter)
-                        }
-                    }
-                }
-            } else {
-                ForEach(writingFilter.filters) { filter in
-                    rowOrEditor(for: filter)
-                }
+                    .accessibilityLabel("Filter name")
             }
-        }
-        .sheet(item: $assistant) { presentation in
-            FilterAssistantSheet(session: presentation.session, voice: presentation.voice) {
-                assistant = nil
-            }
-        }
-        .confirmationDialog(
-            "Delete “\(pendingDeletion?.name ?? "")”?",
-            isPresented: Binding(
-                get: { pendingDeletion != nil },
-                set: { if !$0 { pendingDeletion = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: pendingDeletion
-        ) { filter in
-            Button("Delete Filter", role: .destructive) {
-                CustomCleanupFilterStore.delete(id: filter.id)
-                NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { filter in
-            if writingFilter.selection == .custom(filter.id) {
-                Text("New dictations switch to \(filter.baseMode.displayName). History keeps the dictations this filter already cleaned up.")
-            } else {
-                Text("History keeps the dictations this filter already cleaned up.")
-            }
-        }
-    }
-
-    /// The group holding the filter in use, or Auto's fallback, starts open.
-    private var defaultExpandedGroups: Set<CleanupMode> {
-        let selection = writingFilter.isAuto ? writingFilter.autoFallback : writingFilter.selection
-        guard case .custom(let id) = selection,
-              let filter = writingFilter.filters.first(where: { $0.id == id }) else { return [] }
-        return [filter.baseMode]
-    }
-
-    /// Searching opens every group with a match, and a filter being edited
-    /// keeps its group open.
-    private func isExpanded(_ mode: CleanupMode, filters: [CustomCleanupFilter]) -> Bool {
-        if !query.isEmpty { return true }
-        if let draft, !isNewDraft, filters.contains(where: { $0.id == draft.id }) { return true }
-        return (expandedGroups ?? defaultExpandedGroups).contains(mode)
-    }
-
-    @ViewBuilder
-    private func rowOrEditor(for filter: CustomCleanupFilter) -> some View {
-        if let draft, !isNewDraft, draft.id == filter.id {
-            editor(for: draft)
-        } else {
-            row(for: filter)
-        }
-    }
-
-    private func row(for filter: CustomCleanupFilter) -> some View {
-        let isAuto = writingFilter.isAuto
-        let isSelected = !isAuto && writingFilter.selection == .custom(filter.id)
-        let isFallback = isAuto && writingFilter.autoFallback == .custom(filter.id)
-        return HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(filter.name)
-                        .font(.subheadline.weight(.semibold))
-                    Text(filter.writesDigits ? "Based on \(filter.baseMode.displayName) · digits" : "Based on \(filter.baseMode.displayName)")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                Text(filter.instructions)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !filter.triggers.isEmpty {
-                    Label(filter.triggers.joined(separator: " · "), systemImage: "wand.and.stars")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .help(filter.triggers.count >= FilterTriggers.minimumDistinctHits
-                              ? "Under Auto, used when two of these come up in one dictation, no other filter also has two, and the dictation does not go to the math filter"
-                              : "Add one more phrase: Auto needs two of them in one dictation")
-                        .accessibilityLabel("Auto phrases: \(filter.triggers.joined(separator: ", "))")
-                }
-            }
-            Spacer()
-            if isFallback {
-                Label("Auto when unsure", systemImage: "wand.and.stars")
-                    .font(.caption.weight(.medium))
-                    .foregroundColor(.secondary)
-            }
-            if isSelected {
-                Label("In use", systemImage: "checkmark.circle.fill")
-                    .font(.caption.weight(.medium))
-                    .foregroundColor(ThemePalette.linkText(colorScheme))
-            } else {
-                Button("Use") { writingFilter.selectionBinding.wrappedValue = .custom(filter.id) }
-                    .controlSize(.small)
-                    .accessibilityLabel("Use \(filter.name)")
-            }
-            Button {
-                openAssistant(.existing(filter))
-            } label: {
-                Image(systemName: "sparkles")
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .disabled(draft != nil)
-            .help("Improve with AI")
-            .accessibilityLabel("Improve \(filter.name) with AI")
-            Button {
-                startDraft(filter, isNew: false)
-            } label: {
-                Image(systemName: "pencil")
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .disabled(draft != nil)
-            .help("Edit filter")
-            .accessibilityLabel("Edit \(filter.name)")
-            Button(role: .destructive) {
-                pendingDeletion = filter
-            } label: {
-                Image(systemName: "trash")
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .disabled(draft != nil)
-            .help("Delete filter")
-            .accessibilityLabel("Delete \(filter.name)")
-        }
-        .padding(10)
-        .background(Color.secondary.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func editor(for filter: CustomCleanupFilter) -> some View {
-        let binding = Binding<CustomCleanupFilter>(
-            get: { draft ?? filter },
-            set: { draft = $0; errorMessage = "" }
-        )
-        let count = binding.wrappedValue.instructions.trimmingCharacters(in: .whitespacesAndNewlines).count
-        return VStack(alignment: .leading, spacing: 8) {
-            TextField("Filter name, e.g. Everyday with digits", text: binding.name)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Filter name")
             Picker("Based on", selection: binding.baseMode) {
                 ForEach(CleanupMode.allCases) { mode in
                     Text(mode.displayName).tag(mode)
@@ -640,27 +393,13 @@ struct CustomCleanupFiltersCard: View {
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ZStack(alignment: .topLeading) {
-                TextEditor(text: binding.instructions)
-                    .font(.callout)
-                    .frame(height: 64)
-                    .scrollContentBackground(.hidden)
-                    .padding(4)
-                    .background(Color(.textBackgroundColor))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
-                    .accessibilityLabel("What this filter should change")
-                if binding.wrappedValue.instructions.isEmpty {
-                    Text("What to change, e.g. “Use more hyphens and capitalize product names.”")
-                        .font(.callout)
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .allowsHitTesting(false)
-                }
-            }
+            BoundedTextEditor(
+                text: binding.instructions,
+                placeholder: "What to change, e.g. “Use more hyphens and capitalize product names.”",
+                height: 64,
+                accessibilityLabel: "What this filter should change"
+            )
             FilterTriggerField(phrases: binding.triggers)
-                .id(filter.id)
             HStack {
                 if !errorMessage.isEmpty {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
@@ -672,43 +411,20 @@ struct CustomCleanupFiltersCard: View {
                 Text("\(count)/\(CustomCleanupFilterStore.maximumInstructionLength)")
                     .font(.caption.monospacedDigit())
                     .foregroundColor(count > CustomCleanupFilterStore.maximumInstructionLength ? ThemePalette.caution(colorScheme) : .secondary)
-                Button("Cancel") { endDraft() }
+                Button("Cancel") { onDone(nil) }
                     .keyboardShortcut(.cancelAction)
-                Button("Save") { saveDraft() }
+                Button("Save") { save() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(10)
-        .background(ThemePalette.ink(colorScheme).opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
-    private func openAssistant(_ target: FilterAssistantSession.Target) {
-        assistant = FilterAssistantPresentation(
-            session: FilterAssistantSession(target: target),
-            voice: FilterAssistantVoiceInput()
-        )
-    }
-
-    private func startDraft(_ filter: CustomCleanupFilter, isNew: Bool) {
-        draft = filter
-        isNewDraft = isNew
-        errorMessage = ""
-    }
-
-    private func endDraft() {
-        draft = nil
-        isNewDraft = false
-        errorMessage = ""
-    }
-
-    private func saveDraft() {
-        guard let draft else { return }
+    private func save() {
         do {
-            try CustomCleanupFilterStore.upsert(draft)
+            try CustomCleanupFilterStore.upsert(draft, in: defaults)
             NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
-            endDraft()
+            onDone(CustomCleanupFilterStore.load(from: defaults).first { $0.id == draft.id })
         } catch {
             errorMessage = error.localizedDescription
         }

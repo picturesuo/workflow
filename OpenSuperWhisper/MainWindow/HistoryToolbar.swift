@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// The main window's toolbar over History and the inspector: the list's
-/// title and count, then search, the filter chip, the record control, More
-/// and the inspector toggle, the way a unified macOS toolbar reads.
+/// The main window's toolbar over its content: the page's title and count,
+/// then search (on History's lists), the filter chip, the record control,
+/// More and the inspector toggle, the way a unified macOS toolbar reads.
 struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
     let title: String
     let subtitle: String
     /// Room before the title: the traffic lights when the sidebar is hidden.
     let leadingInset: CGFloat
-    let search: HistorySearch
+    /// Nil on a page without a History list to search.
+    let search: HistorySearch?
     let more: [MoreMenuItem]
     let onMore: (MoreMenuItem.Action) -> Void
     /// Shows the inspector toggle when given.
@@ -60,8 +61,10 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
 
             Spacer(minLength: WFSpace.xs)
 
-            HistorySearchField(search: search)
-                .frame(minWidth: 110, idealWidth: 180, maxWidth: 200)
+            if let search {
+                HistorySearchField(search: search)
+                    .frame(minWidth: 110, idealWidth: 180, maxWidth: 200)
+            }
 
             filterChip()
             // Only fixed-width controls follow the record button, so its
@@ -71,7 +74,7 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
             HStack(spacing: 2) {
                 Menu {
                     ForEach(more) { item in
-                        if item.action == .deleteAll { Divider() }
+                        if item.action == .deleteAll || item.action == .open(.filters) { Divider() }
                         if item.action == .settings, let microphoneMenu {
                             Menu("Microphone") { microphoneMenu }
                         }
@@ -100,7 +103,7 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
                     }
                 }
                 .help(moreBadge > 0 ? "More · \(FinishedFolderCard.waitingDescription(moreBadge))" : "More")
-                .accessibilityLabel("More History actions")
+                .accessibilityLabel("More actions")
                 .accessibilityValue(moreBadge > 0 ? FinishedFolderCard.waitingDescription(moreBadge) : "")
 
                 if let inspectorToggle {
@@ -122,7 +125,7 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
 
 /// One item of the toolbar's More menu.
 struct MoreMenuItem: Identifiable, Equatable {
-    enum Action: Equatable { case startMeeting, settings, deleteAll }
+    enum Action: Equatable { case startMeeting, open(MainWindowPage), settings, deleteAll }
 
     let title: String
     let action: Action
@@ -131,16 +134,29 @@ struct MoreMenuItem: Identifiable, Equatable {
 
     var id: String { title }
 
-    /// The More menu, in order. Meetings are occasional, so they start here;
-    /// Settings is here too for a window too narrow for the sidebar, with
-    /// the count of files waiting to be learned from that the sidebar's
-    /// Settings row would show.
-    static func items(canStartMeeting: Bool, canDeleteAll: Bool, learnBadge: Int = 0) -> [MoreMenuItem] {
-        [
-            MoreMenuItem(title: "Start Meeting Recording…", action: .startMeeting, isEnabled: canStartMeeting),
-            MoreMenuItem(title: "Settings…", action: .settings, isEnabled: true, badge: learnBadge),
+    /// The More menu, in order. Meetings are occasional, so they start here.
+    /// A window too narrow for the sidebar also lists the sidebar's pages,
+    /// Learn with the count of files waiting that the sidebar would show.
+    static func items(
+        canStartMeeting: Bool,
+        canDeleteAll: Bool,
+        showsPages: Bool = false,
+        learnBadge: Int = 0
+    ) -> [MoreMenuItem] {
+        var items = [MoreMenuItem(title: "Start Meeting Recording…", action: .startMeeting, isEnabled: canStartMeeting)]
+        if showsPages {
+            items += [
+                MoreMenuItem(title: "Filters", action: .open(.filters), isEnabled: true),
+                MoreMenuItem(title: "Words", action: .open(.words), isEnabled: true),
+                MoreMenuItem(title: "Apps", action: .open(.apps), isEnabled: true),
+                MoreMenuItem(title: "Learn", action: .open(.learn), isEnabled: true, badge: learnBadge),
+            ]
+        }
+        items += [
+            MoreMenuItem(title: "Settings…", action: .settings, isEnabled: true),
             MoreMenuItem(title: "Delete All Recordings…", action: .deleteAll, isEnabled: canDeleteAll),
         ]
+        return items
     }
 
     /// A meeting can start only when neither a meeting nor a dictation is
@@ -163,17 +179,17 @@ struct HistorySearchField: View {
 // MARK: - Filter chip
 
 /// The filter future dictations use, as a chip with its symbol; its menu
-/// chooses another, as the menu bar's Dictation Mode does.
+/// chooses another, as the menu bar's Filter menu does.
 struct ToolbarFilterChip: View {
     /// A narrow window shows the symbol alone; the name stays in the menu,
     /// the tooltip and VoiceOver.
     var showsTitle = true
-    let onOpenSettings: () -> Void
+    let onManage: () -> Void
     private var writingFilter = WritingFilterPreferences()
 
-    init(showsTitle: Bool = true, onOpenSettings: @escaping () -> Void) {
+    init(showsTitle: Bool = true, onManage: @escaping () -> Void) {
         self.showsTitle = showsTitle
-        self.onOpenSettings = onOpenSettings
+        self.onManage = onManage
     }
 
     enum Choice: Hashable {
@@ -214,7 +230,7 @@ struct ToolbarFilterChip: View {
             fallback: writingFilter.autoFallback,
             fallbackName: writingFilter.name(of: writingFilter.autoFallback),
             onChoose: { choice.wrappedValue = $0.map(Choice.filter) ?? .auto },
-            onOpenSettings: onOpenSettings
+            onManage: onManage
         )
         .fixedSize()
         .help(writingFilter.selectionDescription)
@@ -225,7 +241,7 @@ struct ToolbarFilterChip: View {
 }
 
 /// The filter chip's native pull-down. It lists the same items as the menu
-/// bar's Dictation Mode menu, each with its filter's symbol, so a long
+/// bar's Filter menu, each with its filter's symbol, so a long
 /// collection becomes one level of submenus there and here alike.
 private struct FilterChipButton: NSViewRepresentable {
     let title: String
@@ -237,12 +253,12 @@ private struct FilterChipButton: NSViewRepresentable {
     let fallback: CleanupFilterSelection
     let fallbackName: String
     let onChoose: (CleanupFilterSelection?) -> Void
-    let onOpenSettings: () -> Void
+    let onManage: () -> Void
 
     @MainActor
     final class Coordinator: NSObject {
         var onChoose: (CleanupFilterSelection?) -> Void = { _ in }
-        var onOpenSettings: () -> Void = {}
+        var onManage: () -> Void = {}
 
         @objc func select(_ sender: NSMenuItem) {
             guard let tag = sender.representedObject as? String,
@@ -252,7 +268,7 @@ private struct FilterChipButton: NSViewRepresentable {
 
         @objc func selectAuto() { onChoose(nil) }
 
-        @objc func manage() { onOpenSettings() }
+        @objc func manage() { onManage() }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -267,7 +283,7 @@ private struct FilterChipButton: NSViewRepresentable {
 
     func updateNSView(_ button: NSPopUpButton, context: Context) {
         context.coordinator.onChoose = onChoose
-        context.coordinator.onOpenSettings = onOpenSettings
+        context.coordinator.onManage = onManage
         let menu = NSMenu()
         menu.autoenablesItems = false
         // A pull-down shows its first item as the button's title.

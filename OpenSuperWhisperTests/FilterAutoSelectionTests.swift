@@ -982,7 +982,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     }
 }
 
-/// The menu-bar Dictation Mode menu at both collection sizes.
+/// The menu bar's Filter menu at both collection sizes.
 @MainActor
 final class DictationModeMenuTests: XCTestCase {
     private final class Target: NSObject {
@@ -1149,30 +1149,30 @@ final class FilterCollectionLayoutTests: XCTestCase {
         // The group holding the filter in use starts open; the others start closed.
         defaults.set(FilterCollectionStoreTests.fifty()[6].id.uuidString, forKey: CustomCleanupFilterStore.selectedIDKey)
         let host = OffscreenHost(
-            CustomCleanupFiltersCard(writingFilter: WritingFilterPreferences()).defaultAppStorage(defaults),
+            FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900).defaultAppStorage(defaults),
             size: CGSize(width: 560, height: 3_600)
         )
         let fields = host.allViews().compactMap { $0 as? NSTextField }.filter(\.isEditable)
         XCTAssertTrue(fields.contains { $0.placeholderString?.hasPrefix("Search 50 filters") == true }, "Search appears past eight filters")
-        try render(CustomCleanupFiltersCard(writingFilter: WritingFilterPreferences()), name: "filters-card-large")
+        try render(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900), name: "filters-card-large")
     }
 
     func testSettingsCardSmallAndEditorShowPhrases() throws {
         CustomCleanupFilterStore.save(Array(Fixtures.all.prefix(3)), to: defaults)
-        try render(CustomCleanupFiltersCard(writingFilter: WritingFilterPreferences()), name: "filters-card-small")
+        try render(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900), name: "filters-card-small")
         var draft = Fixtures.chemistry
         draft.id = UUID()
         draft.name = "Organic chemistry"
         draft.triggers = ["alkene", "benzene ring"]
         let editor = OffscreenHost(
-            CustomCleanupFiltersCard(writingFilter: WritingFilterPreferences(), newDraft: draft).defaultAppStorage(defaults),
+            FilterEditor(draft: draft) { _ in }.defaultAppStorage(defaults),
             size: CGSize(width: 560, height: 900)
         )
         let phraseField = editor.allViews().compactMap { $0 as? NSTextField }.first { $0.stringValue == "alkene, benzene ring" }
         XCTAssertNotNil(phraseField, "The editor shows the draft's phrases")
         XCTAssertFalse(editor.allViews().compactMap { $0 as? NSTextField }.contains { $0.placeholderString?.hasPrefix("Search") == true },
                        "No search for a short list")
-        try render(CustomCleanupFiltersCard(writingFilter: WritingFilterPreferences(), newDraft: draft), name: "filters-editor-phrases")
+        try render(FilterEditor(draft: draft) { _ in }, name: "filters-editor-phrases")
     }
 
     func testAutoSettingsAndHistoryRowRender() throws {

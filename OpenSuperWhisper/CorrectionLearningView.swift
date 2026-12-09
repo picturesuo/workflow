@@ -3,14 +3,11 @@ import UniformTypeIdentifiers
 
 /// Paste or drop a finished document and learn. Each matched dictation
 /// teaches the mode or saved filter it was made with; learned preferences
-/// apply at once and stay listed here to switch off, delete, or reset.
+/// apply at once and are listed on that filter's page to switch off,
+/// delete, or reset.
 struct CorrectionLearningCard: View {
     @StateObject private var session: CorrectionLearningSession
-    @AppStorage private var preferencesData: Data
     @AppStorage private var learningEnabled: Bool
-    @AppStorage private var filtersData: Data
-    @State private var viewedScope: CleanupFilterSelection
-    @State private var isConfirmingReset = false
     @State private var isChoosingFile = false
     @State private var isDropTargeted = false
     @State private var showsDetails = false
@@ -25,26 +22,8 @@ struct CorrectionLearningCard: View {
     init(session: CorrectionLearningSession? = nil, defaults: UserDefaults = .standard) {
         let mode = session?.mode ?? CustomCleanupFilterStore.currentSnapshot(in: defaults).mode
         _session = StateObject(wrappedValue: session ?? CorrectionLearningSession(mode: mode, defaults: defaults))
-        _preferencesData = AppStorage(wrappedValue: Data(), LearnedPreferenceStore.dataKey, store: defaults)
         _learningEnabled = AppStorage(wrappedValue: true, LearnedPreferenceStore.enabledKey, store: defaults)
-        _filtersData = AppStorage(wrappedValue: Data(), CustomCleanupFilterStore.dataKey, store: defaults)
-        // The list opens on what new dictations use now.
-        _viewedScope = State(initialValue: CustomCleanupFilterStore.currentSelection(in: defaults))
         self.defaults = defaults
-    }
-
-    private var filters: [CustomCleanupFilter] { CustomCleanupFilterStore.filters(from: filtersData) }
-
-    /// The mode or filter whose list is shown; a deleted filter falls back to its mode.
-    private var viewedTarget: LearningTarget {
-        switch viewedScope {
-        case .builtIn(let mode): .mode(mode)
-        case .custom(let id): filters.first { $0.id == id }.map { .filter($0) } ?? .mode(session.mode)
-        }
-    }
-
-    private var preferences: [LearnedPreference] {
-        LearnedPreferenceStore.preferences(from: preferencesData).filter { $0.target == viewedTarget }
     }
 
     /// Where Learn sends data, stated next to the button that sends it.
@@ -101,10 +80,6 @@ struct CorrectionLearningCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Divider()
-
-            learnedList
-
             fallbackPicker
 
             Text("New dictations keep their original transcript on this Mac until you delete them from History. Older History has none, so only WorkFlow’s saved text is compared.")
@@ -119,16 +94,6 @@ struct CorrectionLearningCard: View {
         ) { result in
             if case .success(let urls) = result { session.load(urls) }
         }
-        .confirmationDialog(
-            "Reset what WorkFlow learned for \(viewedTarget.displayName)?",
-            isPresented: $isConfirmingReset
-        ) {
-            Button("Reset \(viewedTarget.displayName)", role: .destructive) {
-                LearnedPreferenceStore.reset(viewedTarget, in: defaults)
-            }
-        } message: {
-            Text("Other modes and filters keep what they learned, and saved filter instructions stay as they are.")
-        }
     }
 
     private var header: some View {
@@ -136,7 +101,7 @@ struct CorrectionLearningCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Learn from finished writing")
                     .font(.headline)
-                Text("Paste or drop a document you finished from your dictations, even weeks later. WorkFlow finds those dictations in your History and learns small style preferences for the mode or filter each one used. This is preference learning, not model training: every preference is listed below to switch off or delete.")
+                Text("Paste or drop a document you finished from your dictations, even weeks later. WorkFlow finds those dictations in your History and learns small style preferences for the mode or filter each one used. This is preference learning, not model training: each filter’s page lists what it learned, to switch off or delete.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -210,27 +175,70 @@ struct CorrectionLearningCard: View {
         }
     }
 
-    private var learnedList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Learned for")
-                    .font(.subheadline.weight(.medium))
+    private var fallbackPicker: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Text("Older dictations teach")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
                     .accessibilityHidden(true)
-                // A Picker's hidden title is its VoiceOver name; an extra label would be read twice.
-                Picker("Learned preferences for", selection: $viewedScope) {
+                Picker("Mode older dictations teach", selection: $session.mode) {
                     ForEach(CleanupMode.allCases) { mode in
-                        Text(mode.displayName).tag(CleanupFilterSelection.builtIn(mode))
-                    }
-                    if !filters.isEmpty {
-                        Divider()
-                        ForEach(filters) { filter in
-                            Text(filter.name).tag(CleanupFilterSelection.custom(filter.id))
-                        }
+                        Text(mode.displayName).tag(mode)
                     }
                 }
-                .pickerStyle(.menu)
+                .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
+                .controlSize(.small)
+                .disabled(session.isBusy)
+                .accessibilityHint(Self.dictationModeNote)
+                Spacer(minLength: 0)
+            }
+            Text("Newer dictations always teach the mode or filter they were made with. \(Self.dictationModeNote)")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(Self.limitations)
+                .font(.caption2)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+}
+
+/// What one built-in or saved filter learned from finished writing: each
+/// preference to switch off or delete, those kept but not applied, and a
+/// reset for this filter alone.
+struct LearnedPreferencesList: View {
+    let target: LearningTarget
+    @ObservedObject var session: CorrectionLearningSession
+    @AppStorage private var preferencesData: Data
+    @AppStorage private var learningEnabled: Bool
+    @State private var isConfirmingReset = false
+    private let defaults: UserDefaults
+
+    init(target: LearningTarget, session: CorrectionLearningSession, defaults: UserDefaults = .standard) {
+        self.target = target
+        self.session = session
+        _preferencesData = AppStorage(wrappedValue: Data(), LearnedPreferenceStore.dataKey, store: defaults)
+        _learningEnabled = AppStorage(wrappedValue: true, LearnedPreferenceStore.enabledKey, store: defaults)
+        self.defaults = defaults
+    }
+
+    private var viewedTarget: LearningTarget { target }
+
+    private var preferences: [LearnedPreference] {
+        LearnedPreferenceStore.preferences(from: preferencesData).filter { $0.target == target }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Learned from your writing")
+                    .font(.system(size: 13, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Reset \(viewedTarget.displayName)…", role: .destructive) {
                     isConfirmingReset = true
@@ -305,36 +313,15 @@ struct CorrectionLearningCard: View {
                 }
             }
         }
-    }
-
-    private var fallbackPicker: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                Text("Older dictations teach")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .accessibilityHidden(true)
-                Picker("Mode older dictations teach", selection: $session.mode) {
-                    ForEach(CleanupMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .controlSize(.small)
-                .disabled(session.isBusy)
-                .accessibilityHint(Self.dictationModeNote)
-                Spacer(minLength: 0)
+        .confirmationDialog(
+            "Reset what WorkFlow learned for \(target.displayName)?",
+            isPresented: $isConfirmingReset
+        ) {
+            Button("Reset \(target.displayName)", role: .destructive) {
+                LearnedPreferenceStore.reset(target, in: defaults)
             }
-            Text("Newer dictations always teach the mode or filter they were made with. \(Self.dictationModeNote)")
-                .font(.caption2)
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(Self.limitations)
-                .font(.caption2)
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        } message: {
+            Text("Other filters keep what they learned, and saved filter instructions stay as they are.")
         }
     }
 
@@ -360,6 +347,7 @@ struct CorrectionLearningCard: View {
         if preference.fromLegacyOnly { parts.append("legacy History only") }
         return parts.joined(separator: " · ")
     }
+}
 }
 
 /// The local details behind one Check matches or Learn: which dictations the

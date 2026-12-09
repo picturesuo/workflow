@@ -95,10 +95,11 @@ struct HistoryCounts: Equatable {
 
 // MARK: - Sidebar
 
-/// Everything the sidebar can open. History and Meetings change the list;
-/// the rest open Settings on the pane that edits them today.
+/// Everything the sidebar can open: History's lists and the writing
+/// pages in the window, the time saved and Settings in the Settings sheet.
 enum SidebarDestination: Hashable {
     case scope(HistoryScope)
+    case filters
     case auto
     case builtIn(CleanupMode)
     case custom(UUID)
@@ -109,22 +110,25 @@ enum SidebarDestination: Hashable {
     case timeSaved
     case settings
 
-    /// The Settings pane a destination opens. Filters open Cleanup until
-    /// filters have pages of their own.
-    func settingsPane(learnBadge: Int) -> SettingsPane? {
+    var route: MainWindowRoute {
         switch self {
-        case .scope: nil
-        case .auto, .builtIn, .custom, .newFilter: .cleanup
-        case .words, .apps, .learn: .personalize
-        case .timeSaved: .dictation
-        // Files waiting to learn open where Learn is; otherwise the last pane viewed.
-        case .settings: learnBadge > 0 ? .personalize : nil
+        case .scope(let scope): .page(.history(scope))
+        case .filters: .page(.filters)
+        case .auto: .page(.auto)
+        case .builtIn(let mode): .page(.filter(.builtIn(mode)))
+        case .custom(let id): .page(.filter(.custom(id)))
+        case .newFilter: .page(.newFilter)
+        case .words: .page(.words)
+        case .apps: .page(.apps)
+        case .learn: .page(.learn)
+        case .timeSaved: .settings(.dictation)
+        case .settings: .settings(nil)
         }
     }
 }
 
 struct MainWindowSidebar: View {
-    let scope: HistoryScope
+    let page: MainWindowPage
     let counts: HistoryCounts
     let customFilters: [CustomCleanupFilter]
     let learnBadge: Int
@@ -140,11 +144,11 @@ struct MainWindowSidebar: View {
                 VStack(alignment: .leading, spacing: 1) {
                     section("Library")
                     item(.scope(.all), HistoryScope.all.title, HistoryScope.all.symbol,
-                         count: counts.all, isSelected: scope == .all)
+                         count: counts.all, isSelected: page == .history(.all))
                     item(.scope(.meetings), HistoryScope.meetings.title, HistoryScope.meetings.symbol,
-                         count: counts.meetings, isSelected: scope == .meetings)
+                         count: counts.meetings, isSelected: page == .history(.meetings))
 
-                    section("Filters") {
+                    filtersHeading {
                         Button { onOpen(.newFilter) } label: {
                             Image(systemName: "plus")
                                 .font(.system(size: 11, weight: FilterSymbol.weight))
@@ -156,18 +160,20 @@ struct MainWindowSidebar: View {
                         .help("New filter")
                         .accessibilityLabel("New filter")
                     }
-                    item(.auto, WritingFilterPicker.autoTitle, FilterSymbol.auto)
+                    item(.auto, WritingFilterPicker.autoTitle, FilterSymbol.auto, isSelected: page == .auto)
                     ForEach(FilterSymbol.sidebarModes) { mode in
-                        item(.builtIn(mode), mode.displayName, FilterSymbol.symbol(for: mode))
+                        item(.builtIn(mode), mode.displayName, FilterSymbol.symbol(for: mode),
+                             isSelected: page == .filter(.builtIn(mode)))
                     }
                     ForEach(customFilters) { filter in
-                        item(.custom(filter.id), filter.name, FilterSymbol.symbol(for: filter))
+                        item(.custom(filter.id), filter.name, FilterSymbol.symbol(for: filter),
+                             isSelected: page == .filter(.custom(filter.id)))
                     }
 
                     section("Teach")
-                    item(.words, "Words", "character.book.closed")
-                    item(.apps, "Apps", "square.grid.2x2")
-                    item(.learn, "Learn", "doc.text.magnifyingglass", badge: learnBadge)
+                    item(.words, "Words", "character.book.closed", isSelected: page == .words)
+                    item(.apps, "Apps", "square.grid.2x2", isSelected: page == .apps)
+                    item(.learn, "Learn", "doc.text.magnifyingglass", badge: learnBadge, isSelected: page == .learn)
                 }
                 .padding(.horizontal, WFSpace.sm)
                 .padding(.bottom, WFSpace.md)
@@ -176,7 +182,7 @@ struct MainWindowSidebar: View {
 
             VStack(alignment: .leading, spacing: WFSpace.sm) {
                 SpeakingSummaryStrip(presentation: speaking) { onOpen(.timeSaved) }
-                item(.settings, "Settings", "gearshape", badge: learnBadge)
+                item(.settings, "Settings", "gearshape")
             }
             .padding(.horizontal, WFSpace.sm)
             .padding(.bottom, WFSpace.sm)
@@ -184,6 +190,31 @@ struct MainWindowSidebar: View {
         .frame(width: MainWindowPanes.sidebarWidth)
         .frame(maxHeight: .infinity)
         .background(ThemePalette.sidebarBackground(colorScheme))
+    }
+
+    /// The Filters heading opens the overview of every filter; its + opens
+    /// New filter.
+    private func filtersHeading<Accessory: View>(@ViewBuilder accessory: () -> Accessory) -> some View {
+        let isSelected = page == .filters
+        return HStack(spacing: 0) {
+            Button { onOpen(.filters) } label: {
+                Text("Filters")
+                    .font(.caption.weight(isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Show every filter")
+            .accessibilityLabel("Filters")
+            .accessibilityHint("Shows every filter")
+            .accessibilityAddTraits(isSelected ? [.isHeader, .isSelected] : .isHeader)
+            accessory()
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .padding(.top, WFSpace.md)
+        .padding(.bottom, 3)
     }
 
     private func section(_ title: String) -> some View {
@@ -221,7 +252,9 @@ struct MainWindowSidebar: View {
     static func help(for destination: SidebarDestination, title: String) -> String {
         switch destination {
         case .scope: "Show \(title)"
-        case .auto, .builtIn, .custom: "\(title) filter settings"
+        case .filters: "Show every filter"
+        case .auto: "How Auto picks a filter"
+        case .builtIn, .custom: "\(title) filter"
         case .newFilter: "New filter"
         case .words: "Personal vocabulary"
         case .apps: "Rules for each app"

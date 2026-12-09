@@ -557,6 +557,55 @@ class RecordingStore: ObservableObject {
         return request.filter(Recording.Columns.mode == mode.rawValue)
     }
 
+    /// The filter that wrote a dictation, as History names it: a saved
+    /// filter by the name it had, a built-in by its mode.
+    enum FilterUse: Hashable {
+        case builtIn(CleanupMode)
+        case custom(name: String)
+    }
+
+    /// The newest dictations a filter wrote, newest first. Saved filters are
+    /// matched by the name History kept, so a renamed filter starts afresh.
+    nonisolated func recentDictations(by filter: FilterUse, limit: Int) async throws -> [Recording] {
+        try await dbQueue.read { db in
+            try Self.written(by: filter, Recording.filter(Recording.Columns.mode == RecordingMode.dictation.rawValue))
+                .order(Recording.Columns.timestamp.desc)
+                .limit(limit)
+                .fetchAll(db)
+        }
+    }
+
+    /// How many dictations each filter wrote since `date`.
+    nonisolated func filterUseCounts(since date: Date) async throws -> [FilterUse: Int] {
+        try await dbQueue.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT cleanupMode, cleanupFilterName, COUNT(*) AS uses FROM recordings
+                WHERE mode = ? AND timestamp >= ? AND cleanupMode IS NOT NULL
+                GROUP BY cleanupMode, cleanupFilterName
+                """, arguments: [RecordingMode.dictation.rawValue, date])
+            var counts: [FilterUse: Int] = [:]
+            for row in rows {
+                let uses: Int = row["uses"]
+                if let name: String = row["cleanupFilterName"], !name.isEmpty {
+                    counts[.custom(name: name), default: 0] += uses
+                } else if let raw: String = row["cleanupMode"], let mode = CleanupMode(rawValue: raw) {
+                    counts[.builtIn(mode), default: 0] += uses
+                }
+            }
+            return counts
+        }
+    }
+
+    private nonisolated static func written(by filter: FilterUse, _ request: QueryInterfaceRequest<Recording>) -> QueryInterfaceRequest<Recording> {
+        switch filter {
+        case .builtIn(let mode):
+            request.filter(Recording.Columns.cleanupMode == mode.rawValue)
+                .filter(Recording.Columns.cleanupFilterName == nil || Recording.Columns.cleanupFilterName == "")
+        case .custom(let name):
+            request.filter(Recording.Columns.cleanupFilterName == name)
+        }
+    }
+
     nonisolated func bedrockUsage(since startDate: Date) async throws -> BedrockUsageSummary {
         let recentRecordings = try await dbQueue.read { db in
             try Recording

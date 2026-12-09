@@ -666,6 +666,15 @@ struct ContentView: View {
     @State private var isSettingsPresented = false
     @ObservedObject private var finishedFolder: FinishedFolderSession
     @State private var settingsPane = SettingsPane.dictation
+    /// What the content column shows: History, or a filter or teaching page.
+    @State private var page = MainWindowPage.history(.all)
+    /// What the overview's box handed to New filter, drafted on arrival.
+    @State private var newFilterSeed: NewFilterSeed?
+    /// Lives as long as the window, so a document dropped on a filter's
+    /// page is still there on Learn, and survives switching pages.
+    @StateObject private var learningSession = CorrectionLearningSession(
+        mode: CustomCleanupFilterStore.currentSnapshot().mode
+    )
     @State private var showDeleteConfirmation = false
     @State private var showMeetingNamePrompt = false
     @State private var meetingTitle = MeetingSessionController.defaultTitle()
@@ -755,7 +764,7 @@ struct ContentView: View {
         }
         .fileDropHandler()
         .sheet(isPresented: $isSettingsPresented) {
-            SettingsView(selection: $settingsPane, finishedFolder: finishedFolder)
+            SettingsView(selection: $settingsPane)
         }
         .confirmationDialog(
             "Delete All Recordings",
@@ -812,6 +821,7 @@ struct ContentView: View {
             Text(viewModel.historyDeletionError ?? "Please try again.")
         }
         .modifier(OpenSettingsRequests(isPresented: $isSettingsPresented, pane: $settingsPane))
+        .modifier(OpenMainWindowPageRequests { show($0) })
         .onDisappear { viewModel.search.cancel() }
     }
 
@@ -824,7 +834,7 @@ struct ContentView: View {
         return HStack(spacing: 0) {
             if visibility.sidebar {
                 MainWindowSidebar(
-                    scope: viewModel.scope,
+                    page: page,
                     counts: viewModel.counts,
                     customFilters: writingFilter.filters,
                     learnBadge: finishedFolder.badgeCount,
@@ -845,10 +855,15 @@ struct ContentView: View {
                     }
                 }
 
+                if page.historyScope == nil {
+                    pageContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(ThemePalette.contentBackground(colorScheme))
+                } else {
                 HStack(spacing: 0) {
                     HistoryList(
                         history: viewModel.history,
-                        search: viewModel.search,
+                        search: scope == nil ? nil : viewModel.search,
                         live: viewModel.live,
                         showsLiveRow: viewModel.scope == .all,
                         selection: $selectedID,
@@ -873,31 +888,93 @@ struct ContentView: View {
                     }
                 }
                 .background(ThemePalette.contentBackground(colorScheme))
+                }
             }
         }
     }
 
+    /// A filter or teaching page, in place of History and the inspector.
+    @ViewBuilder
+    private var pageContent: some View {
+        switch page {
+        case .history:
+            EmptyView()
+        case .filters:
+            FiltersOverviewPage(
+                writingFilter: writingFilter,
+                facts: filterFacts,
+                onOpen: show,
+                onCreate: { request, example in
+                    newFilterSeed = NewFilterSeed(request: request, example: example)
+                    show(.newFilter)
+                }
+            )
+            .task(id: page) { await loadFilterFacts() }
+        case .auto:
+            AutoFilterPage(writingFilter: writingFilter, onOpen: show)
+        case .filter(let selection):
+            FilterPage(
+                selection: selection,
+                writingFilter: writingFilter,
+                store: viewModel.recordingStore,
+                learningSession: learningSession,
+                finishedFolder: finishedFolder,
+                onOpen: show,
+                onOpenDictation: { id in
+                    show(.history(.all))
+                    selectedID = id
+                }
+            )
+            .id(selection)
+        case .newFilter:
+            NewFilterPage(
+                writingFilter: writingFilter,
+                request: newFilterSeed?.request ?? "",
+                example: newFilterSeed?.example,
+                startsDrafting: newFilterSeed != nil,
+                onOpen: show
+            )
+            .id(newFilterSeed?.id)
+        case .words:
+            WordsPage()
+        case .apps:
+            AppsPage()
+        case .learn:
+            LearnPage(learningSession: learningSession, finishedFolder: finishedFolder)
+        }
+    }
+
+    @State private var filterFacts = FilterFacts()
+
+    private func loadFilterFacts() async {
+        let uses = (try? await viewModel.recordingStore.filterUseCounts(since: FilterFacts.weekStart())) ?? [:]
+        filterFacts = FilterFacts(learned: FilterFacts.learnedCounts(), usesThisWeek: uses)
+    }
+
     private func toolbar(_ visibility: MainWindowPanes.Visibility, inspectorFits: Bool) -> some View {
-        let scope = viewModel.scope
+        let scope = page.historyScope
         let canStartMeeting = MoreMenuItem.meetingAvailable(
             isMeetingBusy: meetingController.isBusy, dictationState: viewModel.state
         )
         return HistoryToolbar(
-            title: scope.title,
-            subtitle: scope.countLabel(viewModel.counts.count(for: scope)),
+            title: page.title,
+            subtitle: scope.map { $0.countLabel(viewModel.counts.count(for: $0)) } ?? "",
             // Without the sidebar the traffic lights sit at the toolbar's start.
             leadingInset: visibility.sidebar ? WFSpace.lg : WFChrome.trafficLightInset,
             search: viewModel.search,
             more: MoreMenuItem.items(
                 canStartMeeting: canStartMeeting,
                 canDeleteAll: !(viewModel.historyIsEmpty && !viewModel.searchIsActive),
-                learnBadge: visibility.sidebar ? 0 : finishedFolder.badgeCount
+                showsPages: !visibility.sidebar,
+                learnBadge: finishedFolder.badgeCount
             ),
             onMore: { action in
                 switch action {
                 case .startMeeting:
                     meetingTitle = MeetingSessionController.defaultTitle()
                     showMeetingNamePrompt = true
+                case .open(let page):
+                    show(page)
                 case .settings:
                     open(.settings)
                 case .deleteAll:
@@ -911,7 +988,7 @@ struct ContentView: View {
             moreBadge: visibility.sidebar ? 0 : finishedFolder.badgeCount,
             filterChip: {
                 // Without the sidebar the window is narrow, so the chip shows only its symbol.
-                ToolbarFilterChip(showsTitle: visibility.sidebar) { open(.auto) }
+                ToolbarFilterChip(showsTitle: visibility.sidebar) { show(.filters) }
             },
             recordControl: {
                 ToolbarRecordControl(
@@ -927,12 +1004,21 @@ struct ContentView: View {
     }
 
     private func open(_ destination: SidebarDestination) {
-        if case .scope(let scope) = destination {
-            selectedID = nil
-            viewModel.show(scope)
-            return
+        switch destination.route {
+        case .page(let page):
+            if case .newFilter = page { newFilterSeed = nil }
+            if case .history = page { selectedID = nil }
+            show(page)
+        case .settings(let pane):
+            SettingsRequest.open(pane: pane)
         }
-        SettingsRequest.open(pane: destination.settingsPane(learnBadge: finishedFolder.badgeCount))
+    }
+
+    private func show(_ page: MainWindowPage) {
+        if let scope = page.historyScope, scope != viewModel.scope {
+            viewModel.show(scope)
+        }
+        self.page = page
     }
 }
 

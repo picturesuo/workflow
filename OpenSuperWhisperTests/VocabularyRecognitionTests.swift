@@ -25,7 +25,9 @@ final class VocabularyTermsTests: XCTestCase {
 
         XCTAssertEqual(VocabularyTerms.preferred(entries), [
             VocabularyTerms.Term(text: "Qualtrics", heardAs: []),
-            VocabularyTerms.Term(text: "kubernetes", heardAs: []),
+            // The newest entry's spelling, with the Heard as of the older
+            // entry that has the same spelling in another case.
+            VocabularyTerms.Term(text: "kubernetes", heardAs: ["cooper netties"]),
             VocabularyTerms.Term(text: "Fable Orchestrator", heardAs: []),
         ])
     }

@@ -115,6 +115,8 @@ jobs:
             -only-testing:OpenSuperWhisperTests/ChatGPTPlanTransportTests \
             -only-testing:OpenSuperWhisperTests/MeetingLifecycleTests \
             -only-testing:OpenSuperWhisperTests/RecordControlTests \
+            -only-testing:OpenSuperWhisperTests/CapsuleColorTests \
+            -only-testing:OpenSuperWhisperTests/CapsuleColorRenderTests \
             -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAReadingThatChangesNothingIsNotPublished \
             -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAFeedFollowsTheMeterOnlyWhileItIsOn \
             -only-testing:OpenSuperWhisperTests/RecordingAudioCompressorTests \

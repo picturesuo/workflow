@@ -782,6 +782,38 @@ final class UIScreenshotCatalogTests: XCTestCase {
         resetSuite()
     }
 
+    /// Settings → Dictation → Recording capsule in each kind of pick, with
+    /// Reduce Transparency pinned on so the sample draws the charcoal
+    /// capsule: offscreen renders draw no Liquid Glass, and a tinted glass
+    /// blanks the whole render. CapsuleColorOnScreenTests photographs the
+    /// glass sample on screen.
+    func testRecordingCapsuleSettingsGroup() throws {
+        let states: [(String, CapsuleColorChoice, CapsuleColorTarget, String)] = [
+            ("default", .standard, .waveform, "Everyone's starting value: today's capsule"),
+            ("blue-waveform", .preset(.blue), .waveform, ""),
+            ("blue-capsule", .preset(.blue), .capsule, ""),
+            ("accent-waveform", .accent, .waveform, "Follows this Mac's accent color"),
+            ("custom-pale-yellow-waveform", .custom(CapsuleRGB(hex: "#FFF176")!), .waveform, "A pale pick, drawn darker"),
+            ("custom-pale-yellow-capsule", .custom(CapsuleRGB(hex: "#FFF176")!), .capsule, ""),
+        ]
+        for (state, choice, target, note) in states {
+            for scheme in schemes {
+                resetSuite()
+                suite.set(choice.storedValue, forKey: CapsuleColorChoice.key)
+                suite.set(target.rawValue, forKey: CapsuleColorTarget.key)
+                try shot(
+                    RecordingCapsuleSettingsGroup().padding(.horizontal, 28).padding(.vertical, WFSpace.lg)
+                        .environment(\._accessibilityReduceTransparency, true),
+                    screen: "settings-recording-capsule", state: state, scheme: scheme, width: 620,
+                    background: ThemePalette.windowBackground(scheme), family: CatalogFamily.settings,
+                    view: "RecordingCapsuleSettingsGroup", method: "RecordingCapsuleSettingsGroup() with the color keys in defaultAppStorage",
+                    note: [note, "Reduce Transparency on, so the sample is the charcoal capsule; Liquid Glass is drawn only on screen"].filter { !$0.isEmpty }.joined(separator: "; ")
+                )
+            }
+        }
+        resetSuite()
+    }
+
     private func settingsVariants() -> [CatalogSettingsVariant] {
         let three = Catalog.threeFilters
         let large = Catalog.largeCollection

@@ -416,7 +416,7 @@ class IndicatorWindowManager: IndicatorViewDelegate {
         // Reuse the hosting view within one dictation (prepare, then present):
         // rebuilding the SwiftUI hierarchy (with its blur material) between
         // them is wasted work. hide() replaces it with a fresh idle one.
-        let rootView = IndicatorWindow(viewModel: presentedViewModel) { [weak self] width in
+        let rootView = IndicatorWindow(viewModel: presentedViewModel, defaults: defaults) { [weak self] width in
             self?.cardWidthDidChange(width)
         }
         if let hostingView = window.contentView as? IndicatorHostingView {

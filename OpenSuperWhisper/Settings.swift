@@ -282,6 +282,7 @@ class SettingsViewModel: ObservableObject {
     /// Which provider keys besides Bedrock's are stored; the provider pane
     /// updates this after it saves or removes one.
     @Published var storedCleanupKeys: Set<CleanupCredentialAccount>
+    let chatGPTPlanAccount: ChatGPTPlanAccount
     @Published private(set) var bedrockStatus = ""
     @Published private(set) var isTestingBedrock = false
     @Published private(set) var bedrockUsageSummary = BedrockUsageSummary()
@@ -339,6 +340,7 @@ class SettingsViewModel: ObservableObject {
         self.bedrockLastErrorMessage = prefs.bedrockLastErrorMessage
         self.bedrockLastErrorDate = prefs.bedrockLastErrorDate
         self.storedCleanupKeys = Set(CleanupCredentialAccount.allCases.filter(credentials.cleanup))
+        self.chatGPTPlanAccount = credentials.chatGPTPlan
 
         do {
             self.hasBedrockAPIKey = try credentials.bedrock()
@@ -1166,7 +1168,8 @@ extension SettingsViewModel {
         switch providerID {
         case .bedrock: hasBedrockAPIKey
         case .ollama: true
-        case .openAICompatible, .azureOpenAI, .openAI, .anthropic:
+        case .chatGPTPlan: chatGPTPlanAccount.isSignedIn
+        case .openAICompatible, .azureOpenAI, .openAI, .anthropic, .claudePlan:
             providerID.credentialAccount.map(storedCleanupKeys.contains) ?? false
         }
     }

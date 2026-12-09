@@ -6,7 +6,8 @@ This runbook lets a local coding agent install and verify WorkFlow without recei
 
 - Never ask the user to paste an AWS or other provider key into chat, a terminal command, an environment variable, a source file, or a GitHub secret for normal app use.
 - Never read or print WorkFlow Keychain items.
-- The agent may navigate to WorkFlow's **Settings → Provider & Cost**; the user types the key into the secure field and selects **Save & Test**.
+- The agent may navigate to WorkFlow's **Settings → AI**; the user types the key into the secure field and selects **Save & Test**, or chooses **Continue with ChatGPT** and signs in in their own browser.
+- Never read, print, or copy the ChatGPT sign-in, the browser's sign-in reply, or the loopback callback address it opens.
 - Apple-account, Keychain, Microphone, Accessibility, and Input Monitoring dialogs remain user-confirmed steps.
 
 ## Agent procedure
@@ -60,6 +61,9 @@ This runbook lets a local coding agent install and verify WorkFlow without recei
      -only-testing:OpenSuperWhisperTests/AnthropicTransportTests \
      -only-testing:OpenSuperWhisperTests/ProviderErrorTextTests \
      -only-testing:OpenSuperWhisperTests/DirectProviderFactoryTests \
+     -only-testing:OpenSuperWhisperTests/ChatGPTPlanSignInTests \
+     -only-testing:OpenSuperWhisperTests/ChatGPTPlanTokenTests \
+     -only-testing:OpenSuperWhisperTests/ChatGPTPlanTransportTests \
      -only-testing:OpenSuperWhisperTests/CustomCleanupFilterStoreTests \
      -only-testing:OpenSuperWhisperTests/CustomCleanupPromptTests \
      -only-testing:OpenSuperWhisperTests/CustomFilterNumberGuardTests \
@@ -159,7 +163,7 @@ This runbook lets a local coding agent install and verify WorkFlow without recei
 7. Verify `WorkFlow.app` is running, its visible version is current, and its bundle identifier is `com.picturesuo.WorkFlow`. For an upgrade, confirm preferences and History were copied from the legacy identity; never delete the legacy data automatically.
 8. Have the user perform one short dictation with their selected shortcut in a disposable text field. Confirm the newest spoken text appears and History contains the same result.
 9. Set **Technical** in the WorkFlow menu-bar menu and have the user dictate a verbose technical request. Confirm History labels it Technical and, once its active speech is measured, shows its time saved and how many times faster than the assumed typing speed. Repeat with Homework only when the user wants to validate long-form behavior; do not fabricate samples in their History.
-10. For Bedrock, OpenAI, Anthropic, or Azure OpenAI, open **Settings → Provider & Cost**, let the user enter the key, then let the user choose **Save & Test**. For Azure, the user also enters the resource endpoint and deployment name. Confirm a successful status with token counts. Leave the key field blank in all captured logs and screenshots.
+10. To use a ChatGPT plan, open **Settings → AI**, let the user choose **Continue with ChatGPT**, sign in, and select **Test**. For Claude plan credits, Bedrock, OpenAI, Anthropic, or Azure OpenAI, open **Settings → AI**, let the user enter the key, then let the user choose **Save & Test**. For Azure, the user also enters the resource endpoint and deployment name. Confirm a successful status with token counts. Leave the key field blank in all captured logs and screenshots.
 11. To verify Writing mode or learning, let the user select **Writing** (or another mode), dictate into a disposable document, edit it, then paste the whole finished document under **Settings → Personalize → Learn from finished writing** (also reached from **Learn** in the main window's sidebar) and select **Check matches**, then **Learn**. Confirm the outcome names the matched dictations, **Details** shows each matched edit with the mode or filter it teaches, and the learned preferences are listed for that mode or filter. Do not fabricate samples in their History.
 12. To verify custom filters, let the user create one under **Settings → Cleanup → Custom filters** (for example **Everyday with digits**, which turns on **Write quantities as digits**), select it in the menu-bar menu without restarting, and dictate a sentence with a spoken quantity such as "fifteen percent". Confirm the result shows 15% and History labels it with the filter name. Do not fabricate samples in their History. To verify AI drafting, let the user choose **Create with AI**, type or speak a request (and optionally paste a finished example), press **Send**, review the proposal, and save it.
 

@@ -8,7 +8,7 @@
   Hold <kbd>Fn</kbd> or a shortcut, speak, and get text written the way you want.
 </p>
 
-WorkFlow is my personal Mac dictation and meeting-transcription app, built by [Ben Suo (picturesuo)](https://github.com/picturesuo) and published open source (MIT) so you can fork it and adapt it to how you write. There's no WorkFlow subscription. Speech-to-text runs on your Mac with Parakeet or Whisper, so transcription needs no account and has no API fees. Optional AI cleanup rewrites what you said through a provider you pick and pay directly.
+WorkFlow is my personal Mac dictation and meeting-transcription app, built by [Ben Suo (picturesuo)](https://github.com/picturesuo) and published open source (MIT) so you can fork it and adapt it to how you write. There's no WorkFlow subscription. Speech-to-text runs on your Mac with Parakeet or Whisper, so transcription needs no account and has no API fees. Optional AI cleanup rewrites what you said through a ChatGPT or Claude plan you already pay for, or a provider you pay per use.
 
 <p align="center">
   <img src="docs/main-window-listening.png" width="700" alt="WorkFlow's main window while listening: a sidebar with History, Meetings and filters that each have their own icon; History in the middle with a live Listening row above three cleaned-up dictations; an inspector showing the selected dictation's written words with the words cleanup changed marked; and a toolbar with search, the Auto filter chip, a running timer and the record button with a stop square">
@@ -21,7 +21,8 @@ WorkFlow is my personal Mac dictation and meeting-transcription app, built by [B
 
 - That's a rough estimate of the provider's cleanup charge only, not a quote or a promise. Hardware and electricity aren't included, mode, language, and model change it, and WorkFlow isn't built to record nonstop.
 - By default WorkFlow pauses Bedrock cleanup once its own estimate for the month reaches $0.25, about 3-5 days at that pace. The stop is WorkFlow's estimate, not an AWS billing cap.
-- OpenAI and Anthropic bill at their own rates, which WorkFlow doesn't estimate or cap. Only some Claude and ChatGPT plans include API credits.
+- With **Sign in with ChatGPT**, cleanup draws on your ChatGPT plan's allowance instead of a bill. Claude Max, Ultra, and Team plans include monthly API credits WorkFlow can use through a key from the linked organization.
+- OpenAI and Anthropic API keys bill at their own rates, which WorkFlow doesn't estimate or cap.
 
 The math, one real month, and plan terms are in the [quickstart](docs/QUICKSTART.md#what-it-costs).
 
@@ -30,7 +31,7 @@ The math, one real month, and plan terms are in the [quickstart](docs/QUICKSTART
 - **Time saved while you talk.** The main window shows this month's minutes saved and how many times faster than typing, counted from your estimated active speech, so pauses, thinking, and waiting for text aren't counted. The typing speed it compares with is in Settings.
 - **Custom filters and Auto.** Tell cleanup how a class, job, or app wants text written, in your own words or drafted with AI. Auto picks a filter from trigger phrases, and sends dictations that clearly sound like math or science to a math filter, on your Mac, with no extra request.
 - **Learn from finished writing.** Drop in a document you finished from your dictations, or choose a Finished folder that WorkFlow watches, and it keeps small style preferences it can check against your edits, each one reversible. Words a filter's finished work keeps using are offered as Auto words for you to approve.
-- **Your own key, built in.** Native Amazon Bedrock, OpenAI, and Anthropic support, plus Azure OpenAI, local Ollama, or any OpenAI-compatible API.
+- **Your plan or your own key.** Sign in with ChatGPT to use your ChatGPT plan, or use a Claude plan's monthly API credits. Pay-per-use Amazon Bedrock, OpenAI, and Anthropic are built in, plus Azure OpenAI, local Ollama, or any OpenAI-compatible API.
 
 Cleanup rewrites what you said and never answers it, and a failed or unsafe rewrite gives you your original transcript. How each feature works is in the [quickstart](docs/QUICKSTART.md).
 
@@ -39,7 +40,7 @@ Cleanup rewrites what you said and never answers it, and a failed or unsafe rewr
 WorkFlow is shaped around one person's writing, so the best way to get the features you want is to fork it and change it. Much of it is already adjustable in Settings:
 
 - **Custom filters:** Settings > Cleanup. Write your own, or use Create with AI. The card lives in `OpenSuperWhisper/CustomCleanupFilterViews.swift`.
-- **Provider:** Settings > Provider & Cost. Providers are listed in `OpenSuperWhisper/Services/CleanupProvider.swift`.
+- **AI:** Settings > AI. Providers are listed in `OpenSuperWhisper/Services/CleanupProvider.swift`.
 - **Vocabulary:** Settings > Personalize > Personal vocabulary, for names and terms the recognizer gets wrong. Exact phrases are replaced on this Mac, and AI cleanup is asked to prefer the 50 newest spellings. **Help Parakeet hear these words** (off by default) also checks the audio against them with a second, 98 MB model; see `docs/perf/vocabulary-boosting.md` for what it gains and costs.
 - **Shortcut:** Settings > Dictation > Shortcut.
 

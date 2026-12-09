@@ -8,6 +8,8 @@ struct TranscriptCleanupOutcome: Equatable {
         case azureOpenAI = "azure_openai"
         case openAI = "openai"
         case anthropic
+        case chatGPTPlan = "chatgpt_plan"
+        case claudePlan = "claude_plan"
         case rawFallback
         case budgetLimited = "budget_limited"
         case disabled

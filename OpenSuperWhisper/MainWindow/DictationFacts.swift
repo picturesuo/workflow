@@ -91,8 +91,14 @@ struct DictationFacts {
         case .openAICompatible:
             let tokenCount = (recording.cleanupInputTokens ?? 0) + (recording.cleanupOutputTokens ?? 0)
             return tokenCount > 0 ? "Custom API · \(tokenCount) tokens" : "Custom API"
-        case .azureOpenAI, .openAI, .anthropic:
-            let name = source == .azureOpenAI ? "Azure OpenAI" : source == .openAI ? "OpenAI" : "Anthropic"
+        case .azureOpenAI, .openAI, .anthropic, .chatGPTPlan, .claudePlan:
+            let name = switch source {
+            case .azureOpenAI: "Azure OpenAI"
+            case .openAI: "OpenAI"
+            case .chatGPTPlan: "ChatGPT plan"
+            case .claudePlan: "Claude plan credits"
+            default: "Anthropic"
+            }
             let tokenCount = (recording.cleanupInputTokens ?? 0) + (recording.cleanupOutputTokens ?? 0)
             return tokenCount > 0 ? "\(name) · \(tokenCount) tokens" : name
         case .rawFallback:
@@ -120,6 +126,10 @@ struct DictationFacts {
             return "Transcript cleaned by OpenAI with your API key. Audio stayed on this Mac."
         case .anthropic:
             return "Transcript cleaned by Anthropic with your API key. Audio stayed on this Mac."
+        case .chatGPTPlan:
+            return "Transcript cleaned by OpenAI through your ChatGPT plan. Audio stayed on this Mac."
+        case .claudePlan:
+            return "Transcript cleaned by Anthropic with your Claude plan’s API credits. Audio stayed on this Mac."
         case .rawFallback:
             return "AI cleanup didn’t finish, so \(AppIdentity.productName) kept the original transcript.\(hasAudio ? " Regenerate tries cleanup again." : "")"
         case .budgetLimited:

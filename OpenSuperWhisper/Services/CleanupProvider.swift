@@ -7,11 +7,21 @@ enum CleanupProviderID: String, CaseIterable, Codable, Identifiable {
     case azureOpenAI = "azure_openai"
     case openAI = "openai"
     case anthropic
+    /// The person's ChatGPT plan, through Sign in with ChatGPT.
+    case chatGPTPlan = "chatgpt_plan"
+    /// The monthly API credits a Claude plan gives one linked Console
+    /// organization, through a key created there.
+    case claudePlan = "claude_plan"
 
     var id: String { rawValue }
 
-    /// The order the provider picker lists them in.
+    /// Plans the person already pays for, which Settings › AI lists first.
+    static let plans: [CleanupProviderID] = [.chatGPTPlan, .claudePlan]
+
+    /// The order the pay-per-use picker lists the rest in.
     static let pickerOrder: [CleanupProviderID] = [.bedrock, .openAI, .anthropic, .azureOpenAI, .ollama, .openAICompatible]
+
+    var isPlan: Bool { Self.plans.contains(self) }
 
     var displayName: String {
         switch self {
@@ -21,17 +31,20 @@ enum CleanupProviderID: String, CaseIterable, Codable, Identifiable {
         case .azureOpenAI: "Azure OpenAI"
         case .openAI: "OpenAI"
         case .anthropic: "Anthropic"
+        case .chatGPTPlan: "ChatGPT plan"
+        case .claudePlan: "Claude plan credits"
         }
     }
 
     /// The Keychain account that holds this provider's own key, if it uses one.
     var credentialAccount: CleanupCredentialAccount? {
         switch self {
-        case .bedrock, .ollama: nil
+        case .bedrock, .ollama, .chatGPTPlan: nil
         case .openAICompatible: .openAICompatible
         case .azureOpenAI: .azureOpenAI
         case .openAI: .openAI
         case .anthropic: .anthropic
+        case .claudePlan: .claudePlan
         }
     }
 
@@ -43,6 +56,8 @@ enum CleanupProviderID: String, CaseIterable, Codable, Identifiable {
         case .azureOpenAI: .azureOpenAI
         case .openAI: .openAI
         case .anthropic: .anthropic
+        case .chatGPTPlan: .chatGPTPlan
+        case .claudePlan: .claudePlan
         }
     }
 }
@@ -150,12 +165,14 @@ enum CleanupProviderFactory {
         var loadCleanupKey: (CleanupCredentialAccount) throws -> String?
         var session: URLSession?
         var bedrockService: BedrockCleanupService
+        var chatGPTPlan: ChatGPTPlanAccount = .shared
 
         static let keychain = Environment(
             loadBedrockKey: { try BedrockCredentialStore.loadAPIKey() },
             loadCleanupKey: { try CleanupCredentialStore.loadAPIKey(for: $0) },
             session: nil,
-            bedrockService: .shared
+            bedrockService: .shared,
+            chatGPTPlan: .shared
         )
     }
 
@@ -198,6 +215,10 @@ enum CleanupProviderFactory {
             return CleanupProviderDestination(providerID: providerID, model: prefs.openAIModelID, isOnThisMac: false)
         case .anthropic:
             return CleanupProviderDestination(providerID: providerID, model: prefs.anthropicModelID, isOnThisMac: false)
+        case .chatGPTPlan:
+            return CleanupProviderDestination(providerID: providerID, model: prefs.chatGPTPlanModelID, isOnThisMac: false)
+        case .claudePlan:
+            return CleanupProviderDestination(providerID: providerID, model: prefs.claudePlanModelID, isOnThisMac: false)
         }
     }
 
@@ -270,6 +291,23 @@ enum CleanupProviderFactory {
                 modelID: prefs.anthropicModelID,
                 apiKey: try requiredKey(.anthropic, environment: environment),
                 timeout: prefs.anthropicTimeoutSeconds,
+                session: environment.session
+            )
+        case .chatGPTPlan:
+            guard environment.chatGPTPlan.isSignedIn else { throw ChatGPTPlanError.notSignedIn }
+            return ChatGPTPlanCleanupService(
+                modelID: prefs.chatGPTPlanModelID,
+                timeout: prefs.chatGPTPlanTimeoutSeconds,
+                reasoningEffort: OpenAIReasoningEffort(rawValue: prefs.chatGPTPlanReasoningEffort) ?? .none,
+                account: environment.chatGPTPlan,
+                session: environment.session
+            )
+        case .claudePlan:
+            return AnthropicCleanupService(
+                providerID: .claudePlan,
+                modelID: prefs.claudePlanModelID,
+                apiKey: try requiredKey(.claudePlan, environment: environment),
+                timeout: prefs.claudePlanTimeoutSeconds,
                 session: environment.session
             )
         }

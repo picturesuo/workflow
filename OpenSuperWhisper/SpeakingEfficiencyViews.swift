@@ -101,7 +101,7 @@ struct SpeakingSettingsGroup: View {
     var body: some View {
         SettingsGroup(
             title: "Speaking vs typing this month",
-            footer: "Counts and timings only, computed on this Mac. Billing tokens stay under Provider & Cost."
+            footer: "Counts and timings only, computed on this Mac. Billing tokens stay under AI."
         ) {
             if presentation.hasComparisons {
                 valueRow("Time saved", presentation.savedValue, detail: presentation.savedDetail)

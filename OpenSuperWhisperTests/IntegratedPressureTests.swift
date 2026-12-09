@@ -333,7 +333,7 @@ class ProviderPressureCase: XCTestCase {
                 case .openAI: PressureKeys.openAI
                 case .anthropic: PressureKeys.anthropic
                 case .openAICompatible: PressureKeys.compatible
-                case .azureOpenAI: nil
+                case .azureOpenAI, .claudePlan: nil
                 }
             },
             session: session,
@@ -458,6 +458,8 @@ class ProviderPressureCase: XCTestCase {
         case .ollama: .ollama
         case .azureOpenAI: .azureOpenAI
         case .openAICompatible: .openAICompatible
+        case .chatGPTPlan: .chatGPTPlan
+        case .claudePlan: .claudePlan
         }
     }
 }

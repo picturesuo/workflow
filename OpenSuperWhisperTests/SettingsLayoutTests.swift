@@ -46,6 +46,11 @@ final class SettingsLayoutTests: XCTestCase {
         "openAITimeoutSeconds": 10.0,
         "anthropicModelID": "claude-haiku-5-5",
         "anthropicTimeoutSeconds": 10.0,
+        "chatGPTPlanModelID": "gpt-6-mini",
+        "chatGPTPlanReasoningEffort": OpenAIReasoningEffort.none.rawValue,
+        "chatGPTPlanTimeoutSeconds": 10.0,
+        "claudePlanModelID": "claude-haiku-5-5",
+        "claudePlanTimeoutSeconds": 10.0,
         "meetingCleanupEnabled": true,
         "suppressBlankAudio": false,
         "showTimestamps": true,
@@ -91,7 +96,8 @@ final class SettingsLayoutTests: XCTestCase {
     private func stub(bedrockStored: Bool = true, calls: Counter? = nil) -> StoredCredentialStatus {
         StoredCredentialStatus(
             bedrock: { calls?.bedrock += 1; return bedrockStored },
-            cleanup: { _ in calls?.cleanup += 1; return false }
+            cleanup: { _ in calls?.cleanup += 1; return false },
+            chatGPTPlan: ChatGPTPlanStandIn.account()
         )
     }
 
@@ -120,7 +126,7 @@ final class SettingsLayoutTests: XCTestCase {
 
     /// Whole panes, scrolled out to full height, for visual review.
     func testFullPaneContentForReview() throws {
-        let heights: [SettingsPane: CGFloat] = [.dictation: 1450, .cleanup: 1500, .personalize: 1250, .providerCost: 1350]
+        let heights: [SettingsPane: CGFloat] = [.dictation: 1450, .cleanup: 1500, .personalize: 1250, .ai: 2000]
         for pane in SettingsPane.allCases {
             for scheme in [ColorScheme.light, .dark] {
                 let size = CGSize(width: 720, height: heights[pane] ?? 1200)
@@ -139,11 +145,12 @@ final class SettingsLayoutTests: XCTestCase {
         for provider in [CleanupProviderID.openAI, .anthropic] {
             UserDefaults.standard.set(provider.rawValue, forKey: "cleanupProviderID")
             for (stored, label) in [(false, "empty"), (true, "stored")] {
-                let credentials = StoredCredentialStatus(bedrock: { false }, cleanup: { $0 == provider.credentialAccount && stored })
-                for size in [CGSize(width: 600, height: 1350), CGSize(width: 760, height: 1350)] {
+                let credentials = StoredCredentialStatus(bedrock: { false }, cleanup: { $0 == provider.credentialAccount && stored },
+                                                         chatGPTPlan: ChatGPTPlanStandIn.account())
+                for size in [CGSize(width: 600, height: 2000), CGSize(width: 760, height: 2000)] {
                     for scheme in [ColorScheme.light, .dark] {
                         let bitmap = try render(
-                            SettingsView(selection: .constant(.providerCost), credentials: credentials, size: size),
+                            SettingsView(selection: .constant(.ai), credentials: credentials, size: size),
                             size: size,
                             scheme: scheme,
                             name: "settings-provider-\(provider.rawValue)-\(label)-\(Int(size.width))"
@@ -151,6 +158,38 @@ final class SettingsLayoutTests: XCTestCase {
                         XCTAssertEqual(purplePixels(in: bitmap), 0, "\(provider) \(label) \(Int(size.width)) \(scheme)")
                     }
                 }
+            }
+        }
+    }
+
+    /// Settings › AI with each plan state: signed out of ChatGPT, signed in
+    /// and in use, the allowance used up, and Claude plan credits with a
+    /// stored key and in use.
+    func testAIPanePlanStatesRenderForReview() throws {
+        let models = [ChatGPTPlanModel(slug: "gpt-6-mini", displayName: "GPT-6 mini", visibility: "list"),
+                      ChatGPTPlanModel(slug: "gpt-6", displayName: "GPT-6", visibility: "list")]
+        let states: [(String, CleanupProviderID, ChatGPTPlanSession?, ChatGPTPlanAttention?, Bool)] = [
+            ("signed-out", .bedrock, nil, nil, false),
+            ("chatgpt-in-use", .chatGPTPlan, ChatGPTPlanStandIn.session(), nil, false),
+            ("chatgpt-allowance-used", .chatGPTPlan, ChatGPTPlanStandIn.session(), .usageLimitReached(since: Date()), false),
+            ("chatgpt-sign-in-again", .chatGPTPlan, nil, .signInAgain, false),
+            ("claude-plan-in-use", .claudePlan, nil, nil, true),
+        ]
+        for (name, provider, session, attention, claudeKey) in states {
+            UserDefaults.standard.set(provider.rawValue, forKey: "cleanupProviderID")
+            let account = ChatGPTPlanStandIn.account(session)
+            account.attention.set(attention)
+            let credentials = StoredCredentialStatus(bedrock: { true }, cleanup: { $0 == .claudePlan && claudeKey }, chatGPTPlan: account)
+            for scheme in [ColorScheme.light, .dark] {
+                let size = CGSize(width: 720, height: 2000)
+                let bitmap = try render(
+                    SettingsView(selection: .constant(.ai), credentials: credentials, size: size,
+                                 chatGPTPlan: ChatGPTPlanSettingsModel(account: account, models: models)),
+                    size: size,
+                    scheme: scheme,
+                    name: "settings-ai-\(name)"
+                )
+                XCTAssertEqual(purplePixels(in: bitmap), 0, "\(name) \(scheme)")
             }
         }
     }
@@ -172,7 +211,7 @@ final class SettingsLayoutTests: XCTestCase {
                          "How the shortcut records", "Speech model", "Dictation language"],
             .cleanup: [],
             .personalize: ["Learned preferences for", "Mode older dictations teach", "Running app"],
-            .providerCost: ["Cleanup provider"],
+            .ai: ["Cleanup provider"],
         ]
         try AccessibilityTree.withSwiftUITree {
             for pane in SettingsPane.allCases {
@@ -229,7 +268,8 @@ final class SettingsLayoutTests: XCTestCase {
         let model = SettingsViewModel(credentials: stub(bedrockStored: false))
         XCTAssertFalse(model.hasBedrockAPIKey)
         XCTAssertEqual(model.bedrockAPIKeyInput, "", "Settings never fills the secure field")
-        let failing = StoredCredentialStatus(bedrock: { throw BedrockCredentialStoreError.keychain(-25300) }, cleanup: { _ in false })
+        let failing = StoredCredentialStatus(bedrock: { throw BedrockCredentialStoreError.keychain(-25300) }, cleanup: { _ in false },
+                                             chatGPTPlan: ChatGPTPlanStandIn.account())
         XCTAssertFalse(SettingsViewModel(credentials: failing).bedrockStatus.isEmpty, "A Keychain error is reported, not hidden")
     }
 
@@ -353,8 +393,8 @@ final class SettingsLayoutTests: XCTestCase {
     // MARK: Routing
 
     func testPanesAreTheFourDestinationsInOrder() {
-        XCTAssertEqual(SettingsPane.allCases, [.dictation, .cleanup, .personalize, .providerCost])
-        XCTAssertEqual(SettingsPane.allCases.map(\.title), ["Dictation", "Cleanup", "Personalize", "Provider & Cost"])
+        XCTAssertEqual(SettingsPane.allCases, [.dictation, .cleanup, .personalize, .ai])
+        XCTAssertEqual(SettingsPane.allCases.map(\.title), ["Dictation", "Cleanup", "Personalize", "AI"])
     }
 
     // MARK: History wording

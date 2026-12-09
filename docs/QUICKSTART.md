@@ -44,7 +44,7 @@ Settings (⌘,) has four panes; ⌘1 to ⌘4 switch between them, and Settings r
 - **Dictation**: the shortcut (and an optional second key, or **Control + Fn (hold both)**, where Fn or Control alone does nothing), whether you hold or tap to record, the speech model, the language, and whether text is pasted and kept on the clipboard. Sounds, Escape, startup, meeting cleanup, History storage, and Whisper decoding wait under **More options**.
 - **Cleanup**: AI cleanup on or off, the four dictation modes with an example each, and your custom filters.
 - **Personalize**: learning from finished writing, personal vocabulary, per-app rules, and a JSON backup.
-- **Provider & Cost**: the cleanup provider and its key, the monthly estimated-cost stop, and this month's usage.
+- **AI**: where cleanup, Create with AI, and Learn run. Your ChatGPT plan or Claude plan credits come first, then pay-per-use providers and their keys, the monthly estimated-cost stop, and this month's usage.
 
 ## Main window at a glance
 
@@ -73,7 +73,7 @@ The main window shows this month's time saved and how many times faster than typ
 - **Time saved** is the estimated time to type the words you said, as the recognizer heard them before cleanup, at an assumed typing speed (40 WPM unless you change it), minus active speech. Cleanup that writes more than you said doesn't raise it. **× faster** is that typing time divided by active speech. Both can show that speaking was slower. Editing afterward isn't measured, and the typing speed is your assumption, not a measurement.
 - Totals add words and seconds across dictations before dividing. Dictations from before WorkFlow measured active speech, meetings, imported audio, failures, and items still processing are listed as not counted, and a regenerated dictation keeps its first figures.
 
-History labels each comparable dictation with its own time saved and × faster. Provider billing tokens stay under **Settings → Provider & Cost**.
+History labels each comparable dictation with its own time saved and × faster. Provider billing tokens stay under **Settings → AI**.
 
 To make a mode more specific, open **Settings → Cleanup → Custom filters**, choose **New filter**, pick a base mode, and describe the change in plain language, for example "Use more hyphens." Turn on **Write quantities as digits** if you want numbers as digits. The filter appears next to the built-in modes right away, and the next dictation uses it once you pick it.
 
@@ -199,7 +199,7 @@ That assumes every request completes. A long piece may need more than the defaul
 
 In September 2026 the maintainer made about 260 dictations, roughly 2.8 hours of recording. 253 of them went through cleanup with Amazon Nova Micro on Bedrock: 80,712 input and 14,035 output tokens. At the prices above, that's **an estimated $0.0048** for the month, about $0.000019 a cleanup. WorkFlow's cleanup instructions have grown since, so at 100 cleanups like those a day, today's version would come to about $0.07-$0.08 a month.
 
-That's an estimate from the token counts WorkFlow recorded, not an AWS bill, and it's one person's month, not a promise. It leaves out connection tests, requests that failed without a token count, and Create with AI and Learn, which came out in October. Your cost depends on how much you talk, the language, the mode, and the provider; **Settings → Provider & Cost** shows this month's estimate as you go. AWS billing is authoritative.
+That's an estimate from the token counts WorkFlow recorded, not an AWS bill, and it's one person's month, not a promise. It leaves out connection tests, requests that failed without a token count, and Create with AI and Learn, which came out in October. Your cost depends on how much you talk, the language, the mode, and the provider; **Settings → AI** shows this month's estimate as you go. AWS billing is authoritative.
 
 ### The monthly stop
 
@@ -211,20 +211,36 @@ Local Ollama cleanup has no per-request fee. OpenAI, Anthropic, Azure OpenAI, an
 
 ### Claude and ChatGPT plans
 
-A Claude or ChatGPT chat subscription isn't an API key, and API use is billed separately from chat plans. As of November 4, 2026, some plans include monthly API credits for one API organization you link to the plan, used through API keys created in that organization:
+A plan you already pay for can run cleanup, Create with AI, and Learn, so they don't add a bill:
 
-- **Claude** Max ($100 a month), Ultra ($200), and Team ($20 or $100 per seat, pooled up to $500). Free, Pro, and Enterprise aren't eligible. See [Anthropic's terms](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans).
-- **ChatGPT** Pro ($100, $200, or $500, matching the Pro tier) and Business ($20 or $100 per paid seat, pooled up to $500 a month, or $6,000 a year when paid annually). Free, Go, Plus, and Enterprise aren't eligible. See [OpenAI's terms](https://developers.openai.com/api/docs/guides/chatgpt-api-credits).
+- **ChatGPT Go, Plus, Pro, and Business**: choose **Continue with ChatGPT** in **Settings → AI**. Requests count against your plan's allowance for other apps; **Manage usage** in WorkFlow opens [ChatGPT's usage page](https://chatgpt.com/settings/usage). On Business, a workspace admin must allow WorkFlow. OpenAI calls this [using your ChatGPT plan in other apps](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites), and it's a preview that can change.
+- **Claude Max ($100 a month), Ultra ($200), and Team ($20 or $100 per seat, pooled up to $500)** include monthly API credits for one API organization you link to the plan. WorkFlow uses them through a key created in that organization. Free, Pro, and Enterprise aren't eligible, and the credits need at least seven days on the plan. See [Anthropic's terms](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans). Anthropic doesn't let other apps use a Claude.ai sign-in, so a key is the only way in.
 
-Both need at least seven days on the plan, and unused credits expire instead of rolling over. When they run out and the organization has no purchased credits, API requests stop until more credits arrive. These are Anthropic's and OpenAI's offers and can change, so check the linked pages.
+ChatGPT Pro and Business also include monthly API credits for a linked API organization ([OpenAI's terms](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)); a key from that organization works with WorkFlow's pay-per-use **OpenAI** provider. Unused API credits expire instead of rolling over. These are Anthropic's and OpenAI's offers and can change, so check the linked pages.
 
-What that means for WorkFlow today: Claude's credits don't cover Claude on Amazon Bedrock. WorkFlow's **Anthropic** and **OpenAI** providers call each company's API directly with a key you create there, so that use bills to the key's API organization like any other API request. WorkFlow connects with an API key you type into its secure settings field, never a chat sign-in, and its cost estimate and monthly stop cover only Amazon Bedrock.
+When a plan's allowance or credits run out, dictations keep their original transcript until they come back. Claude's credits don't cover Claude on Amazon Bedrock, and WorkFlow's cost estimate and monthly stop cover only Amazon Bedrock.
+
+## Use your ChatGPT plan
+
+1. Open WorkFlow → Settings → **AI** and choose **Continue with ChatGPT**.
+2. Sign in to ChatGPT in your browser and allow WorkFlow to use your plan. The browser hands the sign-in back to WorkFlow on this Mac; WorkFlow never sees your password and keeps the sign-in in Keychain.
+3. Back in WorkFlow, pick a model from the ones your account may use and select **Test**.
+
+If the plan's allowance runs out, WorkFlow says so in Settings, keeps your original transcript, and tries again after 15 minutes or when you choose **Try now**. If ChatGPT ends the sign-in, Settings asks you to sign in again. **Disconnect** ends the sign-in with OpenAI and removes it from Keychain.
+
+## Use Claude plan credits
+
+1. On claude.ai, open **Settings → Billing** (Team owners: **Organization settings → Billing**). Under **API credits**, choose **Link organization** and pick or create a Claude Console organization. Only one organization can be linked.
+2. In that organization, create a key in the [Claude Console](https://platform.claude.com/settings/keys).
+3. Open WorkFlow → Settings → **AI**, paste the key into the **Claude plan credits** field, and select **Save & Test**. The key is saved to Keychain only after the test succeeds, apart from any pay-per-use Anthropic key.
+
+Credits pay API prices, so a small model such as `claude-haiku-5-5` lasts longest.
 
 ## Optional Bedrock cleanup
 
 1. Create a scoped key in the [Bedrock API keys console](https://console.aws.amazon.com/bedrock/home#/api-keys).
-2. Open WorkFlow → Settings → **Provider & Cost**.
-3. Choose **Amazon Bedrock** as the cleanup provider and paste the key into the secure field.
+2. Open WorkFlow → Settings → **AI**.
+3. Under **Pay per use**, choose **Amazon Bedrock** as the provider and paste the key into the secure field.
 4. Select **Save & Test**. A successful test shows input/output tokens and its estimated cost.
 5. Keep Nova Micro, the three-second timeout, and the default $0.25 monthly stop for the lowest-cost setup. The stop is WorkFlow's estimate, not a billing cap; when it is reached, Bedrock requests pause until next month and dictations keep their original transcript.
 
@@ -235,7 +251,7 @@ For prices, a nonstop-month estimate, and the monthly stop, see [What it costs](
 ## Optional OpenAI or Anthropic cleanup
 
 1. Create an API key in the [OpenAI dashboard](https://platform.openai.com/api-keys) or the [Claude Console](https://platform.claude.com/settings/keys).
-2. Open WorkFlow → Settings → **Provider & Cost** and choose **OpenAI** or **Anthropic**.
+2. Open WorkFlow → Settings → **AI** and, under **Pay per use**, choose **OpenAI** or **Anthropic**.
 3. Paste the key into the secure field and select **Save & Test**. The key is saved to Keychain only after the test succeeds, and each provider keeps its own key.
 4. Keep the recommended model (`gpt-6-luna` for OpenAI, `claude-haiku-5-5` for Anthropic) or enter another model ID. For OpenAI, keep **Reasoning effort** at **None** unless the model needs another value; older models such as GPT-4.1 need **Don't send**. For Anthropic models other than the recommended `claude-haiku-5-5`, WorkFlow leaves extended thinking at the provider's default, which counts toward the reply token limit, so a reply cut short keeps the original transcript.
 
@@ -244,7 +260,7 @@ If the key is rejected, the account is out of quota or rate limited, or the repl
 ## Optional Azure OpenAI cleanup
 
 1. Deploy a small chat model in [Microsoft Foundry](https://ai.azure.com) and note its deployment name.
-2. Open WorkFlow → Settings → **Provider & Cost** and choose **Azure OpenAI**.
+2. Open WorkFlow → Settings → **AI** and, under **Pay per use**, choose **Azure OpenAI**.
 3. Enter the resource endpoint, for example `https://YOUR-RESOURCE.openai.azure.com`, and the deployment name.
 4. Paste the resource key into the secure field and select **Save & Test**.
 

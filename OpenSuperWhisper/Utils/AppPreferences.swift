@@ -234,6 +234,25 @@ final class AppPreferences {
     @UserDefault(key: "anthropicTimeoutSeconds", defaultValue: 10.0)
     var anthropicTimeoutSeconds: Double
 
+    // ChatGPT plan settings. The sign-in is kept in Keychain; the model is
+    // one the signed-in account lists, chosen after sign-in.
+    @UserDefault(key: "chatGPTPlanModelID", defaultValue: "")
+    var chatGPTPlanModelID: String
+
+    @UserDefault(key: "chatGPTPlanReasoningEffort", defaultValue: OpenAIReasoningEffort.none.rawValue)
+    var chatGPTPlanReasoningEffort: String
+
+    @UserDefault(key: "chatGPTPlanTimeoutSeconds", defaultValue: 10.0)
+    var chatGPTPlanTimeoutSeconds: Double
+
+    // Claude plan credits: Anthropic's API with a key from the Console
+    // organization linked to the plan, kept in Keychain.
+    @UserDefault(key: "claudePlanModelID", defaultValue: AnthropicCleanupService.recommendedModelID)
+    var claudePlanModelID: String
+
+    @UserDefault(key: "claudePlanTimeoutSeconds", defaultValue: 10.0)
+    var claudePlanTimeoutSeconds: Double
+
     @OptionalUserDefault(key: "personalVocabularyData")
     var personalVocabularyData: Data?
 

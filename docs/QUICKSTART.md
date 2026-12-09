@@ -92,7 +92,7 @@ Make cleanup write the way a class, job, or app wants:
 
 1. Choose **+** beside **Filters** in the sidebar, or type into the box at the top of the **Filters** overview.
 2. Describe how it should write, or drop writing that shows the style (a document, an email, your notes), then choose **Create with AI**. Or choose **Start Blank**, or a starter, and write the instructions yourself.
-3. Review the name, icon, base, **Write quantities as digits**, and instructions. **Try it before saving** runs one sentence through the draft without saving anything or adding to History. Then save.
+3. Review the name, icon, base, **Write quantities as digits**, and instructions. **Try it before saving** runs one sentence through the draft without saving anything or adding to History; it counts toward the monthly cost stop like any other AI request. Then save.
 4. Pick the filter with the filter chip in the main window's toolbar. The next dictation uses it; no restart needed. Edits apply to the next dictation too.
 
 A couple of ideas:

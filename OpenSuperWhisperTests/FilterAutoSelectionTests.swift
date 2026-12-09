@@ -1144,10 +1144,8 @@ final class FilterCollectionLayoutTests: XCTestCase {
         )
     }
 
-    func testSettingsCardWithFiftyFiltersSearchesAndGroups() throws {
+    func testFiltersOverviewWithFiftyFiltersSearches() throws {
         CustomCleanupFilterStore.save(FilterCollectionStoreTests.fifty(), to: defaults)
-        // The group holding the filter in use starts open; the others start closed.
-        defaults.set(FilterCollectionStoreTests.fifty()[6].id.uuidString, forKey: CustomCleanupFilterStore.selectedIDKey)
         let host = OffscreenHost(
             FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900).defaultAppStorage(defaults),
             size: CGSize(width: 560, height: 3_600)
@@ -1157,8 +1155,14 @@ final class FilterCollectionLayoutTests: XCTestCase {
         try render(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900), name: "filters-card-large")
     }
 
-    func testSettingsCardSmallAndEditorShowPhrases() throws {
+    func testFiltersOverviewSmallAndEditorShowPhrases() throws {
         CustomCleanupFilterStore.save(Array(Fixtures.all.prefix(3)), to: defaults)
+        let overview = OffscreenHost(
+            FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900).defaultAppStorage(defaults),
+            size: CGSize(width: 560, height: 900)
+        )
+        XCTAssertFalse(overview.allViews().compactMap { $0 as? NSTextField }.contains { $0.placeholderString?.hasPrefix("Search") == true },
+                       "No search for a short list")
         try render(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900), name: "filters-card-small")
         var draft = Fixtures.chemistry
         draft.id = UUID()
@@ -1170,8 +1174,6 @@ final class FilterCollectionLayoutTests: XCTestCase {
         )
         let phraseField = editor.allViews().compactMap { $0 as? NSTextField }.first { $0.stringValue == "alkene, benzene ring" }
         XCTAssertNotNil(phraseField, "The editor shows the draft's phrases")
-        XCTAssertFalse(editor.allViews().compactMap { $0 as? NSTextField }.contains { $0.placeholderString?.hasPrefix("Search") == true },
-                       "No search for a short list")
         try render(FilterEditor(draft: draft) { _ in }, name: "filters-editor-phrases")
     }
 

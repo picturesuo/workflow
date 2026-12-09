@@ -19,7 +19,7 @@ struct AutoFilterSettingsGroup: View {
             SettingsToggleRow(
                 title: "Choose a filter automatically",
                 detail: writingFilter.isAuto
-                    ? "Dictation mode shows Auto. \(candidateSummary)"
+                    ? "The Filter menu shows Auto. \(candidateSummary)"
                     : "Off: every dictation uses the mode or filter you pick.",
                 isOn: writingFilter.autoBinding,
                 accessibilityHint: "Lets a saved filter's phrases pick it for a dictation"
@@ -43,8 +43,8 @@ struct AutoFilterSettingsGroup: View {
 
     private var candidateSummary: String {
         switch writingFilter.autoCandidateCount {
-        case 0 where writingFilter.isRecognizingMath && !writingFilter.isMathFilterMissing: "Math and science use \(writingFilter.mathFilterName). Add two or more phrases to a filter below so Auto can pick it too."
-        case 0: "Add two or more phrases to a filter below so Auto can pick it."
+        case 0 where writingFilter.isRecognizingMath && !writingFilter.isMathFilterMissing: "Math and science use \(writingFilter.mathFilterName). Add two or more Auto words on a filter’s page so Auto can pick it too."
+        case 0: "Add two or more Auto words on a filter’s page so Auto can pick it."
         case 1: "1 filter has enough phrases to be picked."
         case let count: "\(count) filters have enough phrases to be picked."
         }

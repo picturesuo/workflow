@@ -863,7 +863,7 @@ struct ContentView: View {
                 HStack(spacing: 0) {
                     HistoryList(
                         history: viewModel.history,
-                        search: scope == nil ? nil : viewModel.search,
+                        search: viewModel.search,
                         live: viewModel.live,
                         showsLiveRow: viewModel.scope == .all,
                         selection: $selectedID,
@@ -947,7 +947,7 @@ struct ContentView: View {
     @State private var filterFacts = FilterFacts()
 
     private func loadFilterFacts() async {
-        let uses = (try? await viewModel.recordingStore.filterUseCounts(since: FilterFacts.weekStart())) ?? [:]
+        let uses = (try? await viewModel.recordingStore.filterUseCounts(since: FilterFacts.weekStart())) ?? RecordingStore.FilterUseCounts()
         filterFacts = FilterFacts(learned: FilterFacts.learnedCounts(), usesThisWeek: uses)
     }
 
@@ -961,7 +961,7 @@ struct ContentView: View {
             subtitle: scope.map { $0.countLabel(viewModel.counts.count(for: $0)) } ?? "",
             // Without the sidebar the traffic lights sit at the toolbar's start.
             leadingInset: visibility.sidebar ? WFSpace.lg : WFChrome.trafficLightInset,
-            search: viewModel.search,
+            search: scope == nil ? nil : viewModel.search,
             more: MoreMenuItem.items(
                 canStartMeeting: canStartMeeting,
                 canDeleteAll: !(viewModel.historyIsEmpty && !viewModel.searchIsActive),
@@ -981,7 +981,7 @@ struct ContentView: View {
                     showDeleteConfirmation = true
                 }
             },
-            inspectorToggle: inspectorFits
+            inspectorToggle: inspectorFits && scope != nil
                 ? (isShown: inspectorRequested, toggle: { inspectorRequested.toggle() })
                 : nil,
             microphoneMenu: AnyView(MoreMicrophoneItems(microphoneService: viewModel.microphoneService)),

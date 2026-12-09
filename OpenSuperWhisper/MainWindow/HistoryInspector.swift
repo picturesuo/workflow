@@ -68,7 +68,7 @@ struct HistoryInspector: View {
     // MARK: Content
 
     private func content(_ recording: Recording) -> some View {
-        let facts = DictationFacts(recording: recording, hasAudio: actions.hasAudio, typingWPM: typingWPM)
+        let facts = DictationFacts(recording: recording, hasAudio: actions.hasAudio, typingWPM: typingWPM, savedFilters: regenerationFilters)
         let rowActions = HistoryRowActions(recording: recording, hasAudio: actions.hasAudio, isPlaying: isPlaying)
         return VStack(alignment: .leading, spacing: 14) {
             header(recording)

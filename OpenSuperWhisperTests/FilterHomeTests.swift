@@ -88,9 +88,10 @@ final class FilterHomeTests: XCTestCase {
         withExtendedLifetime(host) {}
     }
 
-    /// The menu bar's Filter menu names filters and offers Manage Filters,
-    /// whose action the app sends to the Filters overview.
-    func testMenuBarFilterMenuOffersManageFilters() throws {
+    /// The menu bar's Filter menu names filters and wires Manage Filters
+    /// to the target it is given. The menu bar's own action opens the main
+    /// window first, so its request is covered by the test above.
+    func testMenuBarFilterMenuWiresManageFiltersToItsTarget() throws {
         let menu = NSMenu()
         let target = MenuTarget()
         DictationModeMenu.populate(
@@ -103,6 +104,68 @@ final class FilterHomeTests: XCTestCase {
         let manage = try XCTUnwrap(menu.items.firstIndex { $0.title == "Manage Filters…" })
         menu.performActionForItem(at: manage)
         XCTAssertEqual(target.managed, 1)
+    }
+
+    /// A large collection's filter menu sends Manage Filters to the main
+    /// window's Filters overview, not to Settings.
+    func testLargeFilterMenuManageFiltersRequestsTheFiltersPage() throws {
+        let host = OffscreenHost(
+            LargeFilterMenuButton(
+                title: "Everyday", filters: [Self.lab], isAuto: false, selection: .builtIn(.everyday),
+                fallbackName: "Everyday", onChoose: { _ in }
+            ),
+            size: CGSize(width: 200, height: 40)
+        )
+        let menu = try XCTUnwrap(host.popUps.first?.menu)
+        let manage = try XCTUnwrap(menu.items.firstIndex { $0.title == "Manage Filters…" })
+        menu.performActionForItem(at: manage)
+        XCTAssertEqual(MainWindowRequest.take(), .filters)
+        XCTAssertNil(SettingsRequest.take(), "Manage Filters no longer opens Settings")
+    }
+
+    // MARK: Uses
+
+    /// Defect found in review: a filter's uses this week and its recent
+    /// dictations followed its name, so renaming it emptied them and a new
+    /// filter reusing a deleted one's name took them over. They follow the
+    /// filter's id; a row saved before History kept the id counts by name.
+    func testFilterUsesFollowTheFilterThroughARename() async throws {
+        let store = try RecordingStore(
+            database: DatabaseQueue(),
+            recordingsDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("FilterHomeTests"),
+            cancelQueuedRecording: { _ in },
+            stopPlayback: { _ in }
+        )
+        let lab = Self.lab
+        var renamed = lab
+        renamed.name = "Lab notebook"
+        let sameName = CustomCleanupFilter(name: lab.name, baseMode: .writing, instructions: "Plain sentences.")
+
+        func dictation(_ text: String) -> Recording {
+            Recording(
+                id: UUID(), timestamp: Date(), fileName: "\(UUID()).m4a", transcription: text, duration: 3,
+                status: .completed, progress: 1, sourceFileURL: nil, cleanupSource: .ollama,
+                cleanupMode: lab.baseMode, cleanupFilterName: lab.name
+            )
+        }
+        let first = dictation("The titration took four minutes.")
+        let second = dictation("Then the burette read 12.5 mL.")
+        for row in [first, second] {
+            try await store.addRecordingSync(row, source: DictationSource(
+                recordingID: row.id, disposition: .pasteSent, filter: CleanupFilterSnapshot(filter: lab)
+            ))
+        }
+        let legacy = dictation("Written before History kept the filter's id.")
+        try await store.addRecordingSync(legacy)
+
+        let counts = try await store.filterUseCounts(since: Date().addingTimeInterval(-3_600))
+        XCTAssertEqual(counts.count(.custom(id: renamed.id, name: renamed.name)), 2, "The renamed filter keeps its uses")
+        XCTAssertEqual(counts.count(.custom(id: sameName.id, name: sameName.name)), 1, "Only the row without an id counts by name")
+
+        let recent = try await store.recentDictations(by: .custom(id: renamed.id, name: renamed.name), limit: 5)
+        XCTAssertEqual(Set(recent.map(\.id)), [first.id, second.id])
+        let other = try await store.recentDictations(by: .custom(id: sameName.id, name: sameName.name), limit: 5)
+        XCTAssertEqual(other.map(\.id), [legacy.id])
     }
 
     @MainActor

@@ -7,6 +7,8 @@ struct DictationFacts {
     let recording: Recording
     var hasAudio = true
     var typingWPM = SpeakingEfficiency.defaultTypingWPM
+    /// The saved filters, so a saved filter's row shows the icon it picked.
+    var savedFilters: [CustomCleanupFilter] = []
 
     // MARK: Filter
 
@@ -15,9 +17,15 @@ struct DictationFacts {
         recording.cleanupFilterName ?? recording.cleanupMode?.displayName ?? CleanupMode.everyday.displayName
     }
 
-    /// A saved filter shows its base filter's symbol.
+    /// A saved filter shows its icon, found by the name History kept: the
+    /// recording holds no filter id. A filter since renamed or deleted, or
+    /// one saved without an icon, shows its base filter's symbol.
     var filterSymbol: String {
-        FilterSymbol.symbol(for: recording.cleanupMode ?? .everyday)
+        if let name = recording.cleanupFilterName,
+           let filter = savedFilters.first(where: { $0.name == name }) {
+            return FilterSymbol.symbol(for: filter)
+        }
+        return FilterSymbol.symbol(for: recording.cleanupMode ?? .everyday)
     }
 
     private var pickedByHand: Bool {

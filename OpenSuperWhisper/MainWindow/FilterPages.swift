@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -8,7 +9,7 @@ import UniformTypeIdentifiers
 /// and how many dictations it wrote this week.
 struct FilterFacts: Equatable {
     var learned: [LearningTarget: Int] = [:]
-    var usesThisWeek: [RecordingStore.FilterUse: Int] = [:]
+    var usesThisWeek = RecordingStore.FilterUseCounts()
 
     static func learnedCounts(in defaults: UserDefaults = .standard) -> [LearningTarget: Int] {
         LearnedPreferenceStore.load(from: defaults)
@@ -17,7 +18,7 @@ struct FilterFacts: Equatable {
 
     func learnedCount(_ target: LearningTarget) -> Int { learned[target] ?? 0 }
 
-    func uses(_ use: RecordingStore.FilterUse) -> Int { usesThisWeek[use] ?? 0 }
+    func uses(_ use: RecordingStore.FilterUse) -> Int { usesThisWeek.count(use) }
 
     /// The start of the seven days "this week" counts.
     static func weekStart(now: Date = Date()) -> Date {
@@ -66,7 +67,7 @@ struct FilterListing: Identifiable, Equatable {
         summary = filter.instructions
         autoWords = filter.triggers
         learningTarget = .filter(filter)
-        use = .custom(name: filter.name)
+        use = .custom(id: filter.id, name: filter.name)
     }
 
     /// The built-ins in the sidebar's order, then the saved filters.
@@ -193,20 +194,29 @@ struct FilterComposer: View {
         return true
     }
 
+    /// Reads off the main thread. A long file is cut to the example limit,
+    /// not refused: the read bound is the Learn page's, far above it.
     private func read(_ url: URL) {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let text = try DocumentTextExtractor.text(from: url, maximumCharacters: FilterAssistantPrompt.maximumExampleLength)
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else {
-                readError = "\(url.lastPathComponent) has no text to read."
-                return
+        let limit = FilterAssistantPrompt.maximumExampleLength
+        let bound = CorrectionLearningSession.maximumLoadedCharacters
+        Task { @MainActor in
+            let result = await Task.detached(priority: .userInitiated) {
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                return Result { try DocumentTextExtractor.text(from: url, maximumCharacters: bound) }
+            }.value
+            switch result {
+            case .success(let text):
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else {
+                    readError = "\(url.lastPathComponent) has no text to read."
+                    return
+                }
+                example = DroppedWriting(name: url.lastPathComponent, text: String(trimmed.prefix(limit)))
+                readError = nil
+            case .failure(let error):
+                readError = (error as? LocalizedError)?.errorDescription ?? "That file could not be read."
             }
-            example = DroppedWriting(name: url.lastPathComponent, text: String(trimmed.prefix(FilterAssistantPrompt.maximumExampleLength)))
-            readError = nil
-        } catch {
-            readError = (error as? LocalizedError)?.errorDescription ?? "That file could not be read."
         }
     }
 }
@@ -537,6 +547,7 @@ struct FilterPage: View {
     @State private var latestHeard: (id: UUID, heard: String)?
     @State private var width: CGFloat = 800
     @State private var isTeachTargeted = false
+    @Environment(\.colorScheme) private var colorScheme
 
     private var filter: CustomCleanupFilter? {
         if case .custom(let id) = selection { return writingFilter.filters.first { $0.id == id } }
@@ -599,6 +610,8 @@ struct FilterPage: View {
                     actionAccessibilityLabel: listing.isCustom ? "Improve \(listing.name) with AI" : "Make a new filter from \(listing.name) with AI",
                     onCreate: openAssistant
                 )
+                // Create with AI saves into the filter too.
+                .disabled(isEditing)
                 WrappingRow {
                     ForEach(FilterChangeSuggestions.suggestions(for: baseMode), id: \.self) { suggestion in
                         SuggestionChip(title: suggestion) { append(suggestion) }
@@ -614,6 +627,7 @@ struct FilterPage: View {
             } trailing: {
                 if let filter {
                     autoWordsCard(filter)
+                        .disabled(isEditing)
                 }
                 learnedCard(listing)
                 recentCard(listing)
@@ -641,7 +655,10 @@ struct FilterPage: View {
     private func header(_ listing: FilterListing) -> some View {
         HStack(alignment: .center, spacing: 12) {
             if let filter {
+                // Edit saves the whole filter as it was when opened, so
+                // changes made here meanwhile would be undone by its Save.
                 FilterIconMenu(symbol: listing.symbol, onPick: { setSymbol($0, of: filter) }, size: 40)
+                    .disabled(isEditing)
             } else {
                 FilterIconTile(symbol: listing.symbol, size: 40)
             }
@@ -658,7 +675,7 @@ struct FilterPage: View {
             if isInUse {
                 Label("In use", systemImage: "checkmark.circle.fill")
                     .font(.callout.weight(.medium))
-                    .foregroundStyle(ThemePalette.ink(.light) == ThemePalette.ink(.dark) ? Color.primary : Color.primary)
+                    .foregroundStyle(Color.primary)
                     .help("New dictations use \(listing.name)")
             } else {
                 Button("Use for New Dictations") { writingFilter.selectionBinding.wrappedValue = selection }
@@ -749,6 +766,11 @@ struct FilterPage: View {
                 ? "Two of these in one dictation, with no other filter also at two."
                 : "Add \(FilterTriggers.minimumDistinctHits - filter.triggers.count) more: Auto needs two of them in one dictation."
         ) {
+            if isEditing {
+                Text("Save or cancel the edit to change these.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             WrappingRow(spacing: 6) {
                 ForEach(filter.triggers, id: \.self) { word in
                     AutoWordChip(word: word) { removeWord(word, from: filter) }
@@ -772,7 +794,7 @@ struct FilterPage: View {
             if let wordError {
                 Text(wordError)
                     .font(.caption)
-                    .foregroundStyle(ThemePalette.caution(.light))
+                    .foregroundStyle(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(suggestions) { suggestion in
@@ -801,7 +823,7 @@ struct FilterPage: View {
             if !suggestions.isEmpty, let notice = finishedFolder.suggestionNotice {
                 Text(notice)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -931,16 +953,21 @@ struct FilterPage: View {
         onOpen(.filters)
     }
 
+    /// Loads every dropped file into Learn at once: each load replaces the
+    /// last, so the files are gathered first.
     private func teach(from providers: [NSItemProvider]) -> Bool {
         guard !providers.isEmpty else { return false }
-        for provider in providers {
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                guard let url else { return }
-                Task { @MainActor in
-                    learningSession.load([url])
-                    onOpen(.learn)
+        Task { @MainActor in
+            var urls: [URL] = []
+            for provider in providers {
+                let url: URL? = await withCheckedContinuation { continuation in
+                    _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
                 }
+                if let url { urls.append(url) }
             }
+            guard !urls.isEmpty else { return }
+            learningSession.load(urls)
+            onOpen(.learn)
         }
         return true
     }
@@ -1015,8 +1042,9 @@ struct AutoFilterPage: View {
                     name: "Math and science",
                     detail: writingFilter.isMathFilterMissing
                         ? "Skipped until you pick another math filter"
-                        : "Built-in signals · uses \(writingFilter.mathFilterName)"
-                ) { onOpen(.auto) }
+                        : "Built-in signals · uses \(writingFilter.mathFilterName)",
+                    action: nil
+                )
             }
             let listening = writingFilter.filters.filter { !$0.triggers.isEmpty }
             if listening.isEmpty {
@@ -1035,27 +1063,36 @@ struct AutoFilterPage: View {
         }
     }
 
-    private func listenRow(symbol: String, name: String, detail: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: 10) {
-                FilterIconTile(symbol: symbol, size: 24)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name).font(.callout.weight(.medium))
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
+    /// A filter Auto listens for. The math row has no action: its settings
+    /// sit beside it on this page.
+    @ViewBuilder
+    private func listenRow(symbol: String, name: String, detail: String, action: (() -> Void)?) -> some View {
+        let row = HStack(alignment: .top, spacing: 10) {
+            FilterIconTile(symbol: symbol, size: 24)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.callout.weight(.medium))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            if action != nil {
                 Image(systemName: "chevron.right")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(name): \(detail)")
+        if let action {
+            Button(action: action) { row.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(name): \(detail)")
+        } else {
+            row
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(name): \(detail)")
+        }
     }
 }
 
@@ -1070,13 +1107,18 @@ final class FilterTryOut: ObservableObject {
     @Published private(set) var note: String?
     @Published private(set) var isRunning = false
     private let clean: (String, CleanupFilterSnapshot) async -> TranscriptCleanupOutcome
+    private let defaults: UserDefaults
 
-    init(clean: @escaping (String, CleanupFilterSnapshot) async -> TranscriptCleanupOutcome = { text, filter in
-        // A failed try is said here, never recorded as the last cleanup
-        // failure. AI cleanup switched off in Settings keeps it from sending.
-        await TranscriptCleanupPipeline(failureRecorder: { _ in })
-            .finalize(text, filterOverride: filter)
-    }) {
+    init(
+        defaults: UserDefaults = .standard,
+        clean: @escaping (String, CleanupFilterSnapshot) async -> TranscriptCleanupOutcome = { text, filter in
+            // A failed try is said here, never recorded as the last cleanup
+            // failure. AI cleanup switched off in Settings keeps it from sending.
+            await TranscriptCleanupPipeline(failureRecorder: { _ in })
+                .finalize(text, filterOverride: filter)
+        }
+    ) {
+        self.defaults = defaults
         self.clean = clean
     }
 
@@ -1087,6 +1129,17 @@ final class FilterTryOut: ObservableObject {
         note = nil
         Task {
             let outcome = await clean(text, filter)
+            // A try is billed like any request outside dictation, so the
+            // monthly cost stop and usage count it; History never sees it.
+            if let provider = CleanupProviderID(rawValue: outcome.source.rawValue) {
+                FilterAssistantUsageStore.record(
+                    providerID: provider,
+                    modelID: outcome.modelID ?? "",
+                    inputTokens: outcome.inputTokens,
+                    outputTokens: outcome.outputTokens,
+                    in: defaults
+                )
+            }
             isRunning = false
             result = outcome.text
             switch outcome.source {
@@ -1113,9 +1166,10 @@ struct NewFilterPage: View {
 
     @State private var request: String
     @State private var example: DroppedWriting?
-    @State private var basedOn: CleanupMode = .everyday
+    /// Nil until the person picks one: Create with AI then chooses the base.
+    @State private var basedOn: CleanupMode?
     @State private var pickedSymbol: String?
-    @State private var session: FilterAssistantSession?
+    @StateObject private var watched = WatchedAssistantSession()
     @State private var manualDraft: CustomCleanupFilter?
     @StateObject private var tryOut: FilterTryOut
     @State private var width: CGFloat = 800
@@ -1136,8 +1190,13 @@ struct NewFilterPage: View {
         self.startsDrafting = startsDrafting
         _request = State(initialValue: request)
         _example = State(initialValue: example)
-        _tryOut = StateObject(wrappedValue: tryOut ?? FilterTryOut())
+        _tryOut = StateObject(wrappedValue: tryOut ?? FilterTryOut(defaults: defaults))
     }
+
+    private var session: FilterAssistantSession? { watched.session }
+
+    /// The base shown: the draft's once there is one, else the person's pick.
+    private var shownBase: CleanupMode? { session?.proposal?.baseMode ?? basedOn }
 
     private var isFull: Bool { writingFilter.filters.count >= CustomCleanupFilterStore.maximumFilters }
 
@@ -1145,7 +1204,7 @@ struct NewFilterPage: View {
     private var shownSymbol: String {
         if let pickedSymbol { return pickedSymbol }
         if let symbol = session?.symbol { return symbol }
-        return FilterSymbol.suggested(name: "", instructions: request, baseMode: basedOn)
+        return FilterSymbol.suggested(name: "", instructions: request, baseMode: basedOn ?? .everyday)
     }
 
     var body: some View {
@@ -1189,10 +1248,10 @@ struct NewFilterPage: View {
                     }
                 }
             } trailing: {
-                PageCard(title: "Builds on", detail: "Its length and safety rules still apply.") {
-                    Picker("Builds on", selection: $basedOn) {
+                PageCard(title: "Builds on", detail: "Its length and safety rules still apply. Create with AI picks one unless you do.") {
+                    Picker("Builds on", selection: Binding(get: { shownBase }, set: { basedOn = $0 })) {
                         ForEach(CleanupMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
+                            Text(mode.displayName).tag(Optional(mode))
                         }
                     }
                     .pickerStyle(.segmented)
@@ -1202,7 +1261,7 @@ struct NewFilterPage: View {
             }
             tryItCard
             HStack(spacing: WFSpace.sm) {
-                Button("Start Blank") { startManual(CustomCleanupFilter(name: "", baseMode: basedOn, instructions: "")) }
+                Button("Start Blank") { startManual(CustomCleanupFilter(name: "", baseMode: basedOn ?? .everyday, instructions: "")) }
                     .disabled(isFull || manualDraft != nil)
                     .accessibilityLabel("Start a blank filter")
                 Spacer(minLength: WFSpace.sm)
@@ -1229,7 +1288,7 @@ struct NewFilterPage: View {
         DraftReviewCard(session: session) { saved in
             onOpen(.filter(.custom(saved.id)))
         } onStartOver: {
-            self.session = nil
+            watched.session = nil
             tryOut.clear()
         }
     }
@@ -1293,7 +1352,7 @@ struct NewFilterPage: View {
         if let pickedSymbol { current.pickSymbol(pickedSymbol) }
         current.request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         current.example = example?.text ?? ""
-        session = current
+        watched.session = current
         manualDraft = nil
         request = ""
         current.send()
@@ -1302,9 +1361,20 @@ struct NewFilterPage: View {
     private func startManual(_ filter: CustomCleanupFilter) {
         var filter = filter
         filter.symbol = pickedSymbol
-        session = nil
+        watched.session = nil
         manualDraft = filter
     }
+}
+
+/// Holds New filter's draft session and passes on its changes, so the
+/// page's icon, Try and title follow the draft as it arrives. @State alone
+/// would keep the session without observing it.
+@MainActor
+final class WatchedAssistantSession: ObservableObject {
+    @Published var session: FilterAssistantSession? {
+        didSet { changes = session?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() } }
+    }
+    private var changes: AnyCancellable?
 }
 
 /// The AI's draft on the New filter page: what it said, the draft to edit,

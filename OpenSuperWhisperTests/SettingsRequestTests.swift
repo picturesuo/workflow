@@ -2,9 +2,9 @@ import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
 
-/// "Learn…" in the menu bar opens the main window and asks for Settings on
-/// Personalize; Cmd+, reopens the last pane viewed. On a menu-bar-only launch the window, and so its listener,
-/// does not exist yet when the request is made.
+/// A Settings request names a pane; Cmd+, reopens the last pane viewed. On
+/// a menu-bar-only launch the window, and so its listener, does not exist
+/// yet when the request is made.
 @MainActor
 final class SettingsRequestTests: XCTestCase {
     private final class Presentation: ObservableObject {
@@ -33,7 +33,7 @@ final class SettingsRequestTests: XCTestCase {
         for _ in 0..<20 { await Task.yield(); try? await Task.sleep(nanoseconds: 5_000_000) }
     }
 
-    func testRequestBeforeTheMainWindowExistsOpensPersonalizeWhenItAppears() async {
+    func testRequestBeforeTheMainWindowExistsOpensItsPaneWhenItAppears() async {
         SettingsRequest.open(pane: .ai)
         let presentation = Presentation()
         let (window, _) = host(presentation)

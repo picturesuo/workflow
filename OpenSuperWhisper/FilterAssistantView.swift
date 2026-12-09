@@ -115,7 +115,7 @@ struct FilterAssistantSheet: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                boundedEditor(
+                BoundedTextEditor(
                     text: $session.request,
                     placeholder: session.proposal == nil
                         ? "e.g. Write numbers as digits, “square root” as √, and “times” as x with a space on each side."
@@ -130,7 +130,7 @@ struct FilterAssistantSheet: View {
                 .accessibilityLabel("Class or assignment, optional")
             DisclosureGroup(isExpanded: $showsExample) {
                 VStack(alignment: .leading, spacing: 4) {
-                    boundedEditor(
+                    BoundedTextEditor(
                         text: $session.example,
                         placeholder: "Paste text you finished, written the way you want future dictations to look.",
                         height: 84,
@@ -139,7 +139,7 @@ struct FilterAssistantSheet: View {
                     HStack {
                         Text("Used only as a style example. It is not saved.")
                         Spacer()
-                        counter(session.example, limit: FilterAssistantPrompt.maximumExampleLength)
+                        CharacterCounter(value: session.example, limit: FilterAssistantPrompt.maximumExampleLength)
                     }
                     .font(.caption)
                     .foregroundColor(.secondary)
@@ -254,41 +254,6 @@ struct FilterAssistantSheet: View {
             .buttonStyle(.borderedProminent)
             .disabled(session.proposal == nil || session.isGenerating)
         }
-    }
-
-    private func boundedEditor(
-        text: Binding<String>,
-        placeholder: String,
-        height: CGFloat,
-        accessibilityLabel: String
-    ) -> some View {
-        ZStack(alignment: .topLeading) {
-            TextEditor(text: text)
-                .font(.callout)
-                .frame(height: height)
-                .scrollContentBackground(.hidden)
-                .padding(4)
-                .background(Color(.textBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
-                .accessibilityLabel(accessibilityLabel)
-            if text.wrappedValue.isEmpty {
-                Text(placeholder)
-                    .font(.callout)
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
-    }
-
-    private func counter(_ value: String, limit: Int) -> some View {
-        let count = value.trimmingCharacters(in: .whitespacesAndNewlines).count
-        return Text("\(count)/\(limit)")
-            .monospacedDigit()
-            .foregroundColor(count > limit ? ThemePalette.caution(colorScheme) : .secondary)
     }
 }
 

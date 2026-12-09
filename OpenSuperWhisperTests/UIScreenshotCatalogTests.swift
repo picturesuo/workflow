@@ -2848,11 +2848,11 @@ private enum Catalog {
     static func filterFacts(_ filters: [CustomCleanupFilter]) -> FilterFacts {
         var facts = FilterFacts()
         facts.learned[.mode(.everyday)] = 3
-        facts.usesThisWeek[.builtIn(.everyday)] = 18
-        facts.usesThisWeek[.builtIn(.technical)] = 5
+        facts.usesThisWeek.builtIn[.everyday] = 18
+        facts.usesThisWeek.builtIn[.technical] = 5
         for (index, filter) in filters.enumerated() {
             facts.learned[.filter(filter)] = index % 3
-            facts.usesThisWeek[.custom(name: filter.name)] = (index * 7) % 11
+            facts.usesThisWeek.byFilterID[filter.id] = (index * 7) % 11
         }
         return facts
     }

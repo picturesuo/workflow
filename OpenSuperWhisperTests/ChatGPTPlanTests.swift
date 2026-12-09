@@ -343,6 +343,7 @@ final class ChatGPTPlanTokenTests: XCTestCase {
     func testTerminalRefreshErrorsSignOutAndAskToSignInAgain() async throws {
         for code in ChatGPTPlanAccount.terminalRefreshErrors.sorted() + ["invalid_client"] {
             ProviderFixtureProtocol.reset()
+            defaults.removePersistentDomain(forName: suite)
             defaults.set(ChatGPTPlanStandIn.clientID, forKey: "chatGPTPlanClientID")
             let store = InMemoryChatGPTPlanSessionStore(ChatGPTPlanStandIn.session(expiresAt: Date().addingTimeInterval(-1)))
             ProviderFixtureProtocol.handler = { _, _ in .http(status: 400, body: #"{"error":"\#(code)"}"#) }
@@ -371,6 +372,61 @@ final class ChatGPTPlanTokenTests: XCTestCase {
         }
         XCTAssertEqual(store.stored?.refreshToken, "fixture-refresh-1", "A passing outage never signs the person out")
         XCTAssertNil(account.attention.current)
+    }
+
+    /// Review finding: a request holding an older copy of the session must
+    /// not refresh again with the refresh token the first refresh replaced;
+    /// OpenAI answers that with refresh_token_reused, which signs out.
+    func testLateRequestsUseTheRotatedTokenInsteadOfRefreshingAgain() async throws {
+        let store = InMemoryChatGPTPlanSessionStore(ChatGPTPlanStandIn.session(expiresAt: Date().addingTimeInterval(-1)))
+        ProviderFixtureProtocol.handler = { [self] _, body in
+            form(body)["refresh_token"] == "fixture-refresh-1"
+                ? .http(status: 200, body: Self.rotated)
+                : .http(status: 400, body: #"{"error":"refresh_token_reused"}"#)
+        }
+        let account = account(store)
+        let tokens = try await withThrowingTaskGroup(of: String.self) { group in
+            for index in 0..<12 {
+                group.addTask {
+                    for _ in 0..<index { await Task.yield() }
+                    return try await account.validAccessToken()
+                }
+            }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+        XCTAssertEqual(Set(tokens), ["fixture-access-2"])
+        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1)
+        XCTAssertEqual(store.stored?.refreshToken, "fixture-refresh-2")
+        let afterRejection = try await account.refreshAfterRejection(of: "fixture-access-1")
+        XCTAssertEqual(afterRejection, "fixture-access-2", "A request refused with the old token takes the new one")
+        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1)
+    }
+
+    /// Review finding: a refresh still in flight when the person disconnects
+    /// must not save the session back.
+    func testRefreshThatEndsAfterDisconnectKeepsTheSessionRemoved() async throws {
+        let store = InMemoryChatGPTPlanSessionStore(ChatGPTPlanStandIn.session(expiresAt: Date().addingTimeInterval(-1)))
+        let release = DispatchSemaphore(value: 0)
+        let refreshArrived = expectation(description: "refresh request sent")
+        ProviderFixtureProtocol.handler = { request, _ in
+            if request.url == ChatGPTPlan.revokeURL { return .http(status: 200, body: "") }
+            refreshArrived.fulfill()
+            release.wait()
+            return .http(status: 200, body: Self.rotated)
+        }
+        let account = account(store)
+        let refreshing = Task { try await account.validAccessToken() }
+        await fulfillment(of: [refreshArrived], timeout: 5)
+        _ = try await account.disconnect()
+        release.signal()
+        do {
+            _ = try await refreshing.value
+            XCTFail("A refresh that ends after disconnect gives no token")
+        } catch {
+            XCTAssertEqual(error as? ChatGPTPlanError, .notSignedIn)
+        }
+        XCTAssertNil(store.stored)
+        XCTAssertFalse(account.isSignedIn)
     }
 
     func testDisconnectRevokesTheRefreshTokenThenForgetsTheSession() async throws {
@@ -533,6 +589,7 @@ final class ChatGPTPlanTransportTests: XCTestCase {
             ("usage unavailable", Self.planError("subscription_sharing_usage_unavailable", status: 503), nil),
             ("unsupported capability", Self.planError("subscription_sharing_unsupported_capability", status: 400), nil),
             ("detail before the stream", .http(status: 500, body: #"{"detail":"Internal error"}"#), nil),
+            ("allowance used up mid-stream", .http(status: 200, body: "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Send\"}\n\ndata: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\",\"message\":\"x\"}}}\n\n"), .usageLimitReached(since: Date(timeIntervalSince1970: 1_800_000_000))),
             ("failed in the stream", .http(status: 200, body: "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\",\"message\":\"x\"}}}\n\n"), nil),
             ("incomplete", .http(status: 200, body: "data: {\"type\":\"response.incomplete\",\"response\":{}}\n\n"), nil),
             ("stream ended early", .http(status: 200, body: "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Send the\"}\n\n"), nil),

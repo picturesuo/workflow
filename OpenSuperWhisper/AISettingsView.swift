@@ -211,7 +211,7 @@ struct AISettingsView: View {
     private var plansGroup: some View {
         SettingsGroup(
             title: "Your plans",
-            footer: "No extra bill: these draw on a plan you already pay for. Audio never leaves this Mac; only transcript text is sent."
+            footer: "These draw on a plan you already pay for. Claude plan credits can also use credits bought for the linked organization. Audio never leaves this Mac; only transcript text is sent."
         ) {
             chatGPTPlanSection
             SettingsDivider()

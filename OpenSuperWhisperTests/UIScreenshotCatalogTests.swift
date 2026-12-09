@@ -2446,6 +2446,7 @@ private enum CatalogSource {
         "OpenSuperWhisper/SettingsView.swift",
         "OpenSuperWhisper/DictationSettingsView.swift",
         "OpenSuperWhisper/CleanupSettingsView.swift",
+        "OpenSuperWhisper/AISettingsView.swift",
         "OpenSuperWhisper/CustomCleanupFilterViews.swift",
         "OpenSuperWhisper/FilterAssistantView.swift",
         "OpenSuperWhisper/CorrectionLearningView.swift",
@@ -2556,12 +2557,12 @@ private struct CatalogNotCapturable {
         ),
         CatalogNotCapturable(
             state: "Provider connection test in progress (Testing…)", view: "AISettingsView",
-            file: "OpenSuperWhisper/CleanupSettingsView.swift", needle: "@State private var isTesting = false",
+            file: "OpenSuperWhisper/AISettingsView.swift", needle: "@State private var testingProvider: CleanupProviderID?",
             why: "Private @State (and SettingsViewModel.isTestingBedrock is private(set)). Only a real connection test sets it, and that reads Keychain and sends a network request."
         ),
         CatalogNotCapturable(
             state: "Status after a connection test (Connected, Connection failed, key removed) for direct providers", view: "AISettingsView",
-            file: "OpenSuperWhisper/CleanupSettingsView.swift", needle: "@State private var providerStatus = \"\"",
+            file: "OpenSuperWhisper/AISettingsView.swift", needle: "@State private var providerStatus = \"\"",
             why: "Private @State set only by a real test or key removal. The Bedrock status line is captured through the credential stub's error."
         ),
         CatalogNotCapturable(
@@ -2576,7 +2577,7 @@ private struct CatalogNotCapturable {
         ),
         CatalogNotCapturable(
             state: "Usage this month expanded", view: "AISettingsView",
-            file: "OpenSuperWhisper/CleanupSettingsView.swift", needle: "@State private var showsUsage = false",
+            file: "OpenSuperWhisper/AISettingsView.swift", needle: "@State private var showsUsage = false",
             why: "Private @State toggled only by a plain SwiftUI button, as above."
         ),
         CatalogNotCapturable(

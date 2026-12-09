@@ -718,16 +718,42 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
     }
 
     /// One refresh at a time: the refresh token rotates, so two refreshes
-    /// with the same token would make the second fail as reused.
+    /// with the same token would make the second fail as reused. A caller's
+    /// copy of the session may be stale, so the stored one decides: a newer
+    /// access token is returned as it is, and a removed session is not
+    /// refreshed.
     private func refresh(from current: ChatGPTPlanSession, ignoringEarliest: Bool = false) async throws -> ChatGPTPlanSession {
-        let task: Task<ChatGPTPlanSession, Error> = lock.withLock {
+        let result = try await joinOrStartRefresh(from: current, ignoringEarliest: ignoringEarliest)
+        // A rejected token can join a refresh that kept it because it was too
+        // early to refresh; that refresh has ended, so force one, once.
+        if ignoringEarliest, result.accessToken == current.accessToken {
+            return try await joinOrStartRefresh(from: result, ignoringEarliest: true)
+        }
+        return result
+    }
+
+    private func joinOrStartRefresh(from current: ChatGPTPlanSession, ignoringEarliest: Bool) async throws -> ChatGPTPlanSession {
+        let task: Task<ChatGPTPlanSession, Error> = try lock.withLock {
+            guard let latest = cachedSession else { throw ChatGPTPlanError.notSignedIn }
+            if latest.accessToken != current.accessToken { return Task { () throws -> ChatGPTPlanSession in latest } }
             if let refreshTask { return refreshTask }
-            let task = Task { try await self.performRefresh(from: current, ignoringEarliest: ignoringEarliest) }
+            let task = Task { try await self.performRefresh(from: latest, ignoringEarliest: ignoringEarliest) }
             refreshTask = task
             return task
         }
+        return try await finish(task)
+    }
+
+    private func finish(_ task: Task<ChatGPTPlanSession, Error>) async throws -> ChatGPTPlanSession {
         defer { lock.withLock { if refreshTask == task { refreshTask = nil } } }
         return try await task.value
+    }
+
+    /// Whether `session`'s refresh token is still the stored one; a refresh
+    /// that ends after a disconnect, or after another sign-in, changes
+    /// nothing.
+    private func isStillStored(_ session: ChatGPTPlanSession) -> Bool {
+        lock.withLock { cachedSession?.refreshToken == session.refreshToken && cachedSession?.clientID == session.clientID }
     }
 
     private func performRefresh(from current: ChatGPTPlanSession, ignoringEarliest: Bool) async throws -> ChatGPTPlanSession {
@@ -735,7 +761,7 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
             return current
         }
         guard let refreshToken = current.refreshToken else {
-            try signOutLocally(needsSignIn: true)
+            try signOutIfStillStored(current)
             throw ChatGPTPlanError.signInAgain
         }
         let tokens: TokenResponse
@@ -747,12 +773,12 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
                 "resource": ChatGPTPlan.resource,
             ])
         } catch TokenEndpointError.rejected(let code) where Self.terminalRefreshErrors.contains(code) {
-            try signOutLocally(needsSignIn: true)
+            try signOutIfStillStored(current)
             throw ChatGPTPlanError.signInAgain
         } catch TokenEndpointError.rejected("invalid_client") {
             // The registration itself is gone; the next sign-in registers again.
-            identity.clientID = nil
-            try signOutLocally(needsSignIn: true)
+            if isStillStored(current) { identity.clientID = nil }
+            try signOutIfStillStored(current)
             throw ChatGPTPlanError.signInAgain
         } catch TokenEndpointError.rejected(let code) {
             throw ChatGPTPlanError.requestFailed(statusCode: 400, message: "The sign-in refresh was refused (\(code)).")
@@ -764,12 +790,17 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
         refreshed.earliestRefreshAt = tokens.earliestRefreshAt
         if let scope = tokens.scope { refreshed.scopes = ChatGPTPlanAuthorization.scopes(in: scope) }
         if let idToken = tokens.idToken { refreshed.idToken = idToken }
+        guard isStillStored(current) else { throw ChatGPTPlanError.notSignedIn }
         try keep(refreshed)
         guard refreshed.allowsPlanUsage else {
             try signOutLocally(needsSignIn: true)
             throw ChatGPTPlanError.signInAgain
         }
         return refreshed
+    }
+
+    private func signOutIfStillStored(_ session: ChatGPTPlanSession) throws {
+        if isStillStored(session) { try signOutLocally(needsSignIn: true) }
     }
 
     static let terminalRefreshErrors: Set<String> = [

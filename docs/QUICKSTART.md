@@ -211,14 +211,14 @@ Local Ollama cleanup has no per-request fee. OpenAI, Anthropic, Azure OpenAI, an
 
 ### Claude and ChatGPT plans
 
-A plan you already pay for can run cleanup, Create with AI, and Learn, so they don't add a bill:
+A plan you already pay for can run cleanup, Create with AI, and Learn:
 
 - **ChatGPT Go, Plus, Pro, and Business**: choose **Continue with ChatGPT** in **Settings → AI**. Requests count against your plan's allowance for other apps; **Manage usage** in WorkFlow opens [ChatGPT's usage page](https://chatgpt.com/settings/usage). On Business, a workspace admin must allow WorkFlow. OpenAI calls this [using your ChatGPT plan in other apps](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites), and it's a preview that can change.
 - **Claude Max ($100 a month), Ultra ($200), and Team ($20 or $100 per seat, pooled up to $500)** include monthly API credits for one API organization you link to the plan. WorkFlow uses them through a key created in that organization. Free, Pro, and Enterprise aren't eligible, and the credits need at least seven days on the plan. See [Anthropic's terms](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans). Anthropic doesn't let other apps use a Claude.ai sign-in, so a key is the only way in.
 
 ChatGPT Pro and Business also include monthly API credits for a linked API organization ([OpenAI's terms](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)); a key from that organization works with WorkFlow's pay-per-use **OpenAI** provider. Unused API credits expire instead of rolling over. These are Anthropic's and OpenAI's offers and can change, so check the linked pages.
 
-When a plan's allowance or credits run out, dictations keep their original transcript until they come back. Claude's credits don't cover Claude on Amazon Bedrock, and WorkFlow's cost estimate and monthly stop cover only Amazon Bedrock.
+When a ChatGPT plan's allowance runs out, dictations keep their original transcript until it comes back. When Claude plan credits run out, API requests stop until more credits arrive, unless the linked organization has purchased credits, which it then uses and bills. Claude's credits don't cover Claude on Amazon Bedrock, and WorkFlow's cost estimate and monthly stop cover only Amazon Bedrock.
 
 ## Use your ChatGPT plan
 

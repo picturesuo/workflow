@@ -70,8 +70,10 @@ final class ChatGPTPlanSettingsModel: ObservableObject {
 
     // MARK: Sign in
 
-    /// Opens OpenAI's sign-in in the browser and waits for its reply.
-    /// `onSignedIn` runs once the session is stored.
+    /// Opens OpenAI's sign-in in the browser and waits for its reply. Once
+    /// the session is stored, the plan becomes the AI in use - saved here,
+    /// so it holds even if the pane that started the sign-in has closed -
+    /// and `onSignedIn` runs.
     func signIn(onSignedIn: @escaping () -> Void = {}) {
         guard phase != .signingIn else { return }
         phase = .signingIn
@@ -86,6 +88,7 @@ final class ChatGPTPlanSettingsModel: ObservableObject {
                 guard let self else { return }
                 self.phase = Self.phase(of: account)
                 self.attention = account.attention.current
+                AppPreferences.shared.cleanupProviderID = CleanupProviderID.chatGPTPlan.rawValue
                 NSApp.activate(ignoringOtherApps: true)
                 if !account.identity.welcomeShown {
                     account.identity.welcomeShown = true

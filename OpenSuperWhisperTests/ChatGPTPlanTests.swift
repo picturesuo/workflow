@@ -700,6 +700,8 @@ final class ChatGPTPlanTransportTests: XCTestCase {
             XCTAssertEqual(outcome.text, spoken, name)
             XCTAssertEqual(outcome.source, .rawFallback, name)
             XCTAssertEqual(failures(), [TranscriptCleanupPipeline.safeFailureMessage], name)
+            XCTAssertEqual(ProviderFixtureProtocol.requests.map { $0.request.url }, [ChatGPTPlan.responsesURL],
+                           "\(name) reaches the Responses API once, with no token refresh first")
             XCTAssertEqual(account.attention.current, attention, name)
             XCTAssertTrue(account.isSignedIn, "\(name) keeps the sign-in")
         }
@@ -710,7 +712,7 @@ final class ChatGPTPlanTransportTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         ProviderFixtureProtocol.handler = { _, _ in Self.planError("subscription_sharing_usage_limit_exceeded", status: 429) }
         _ = await pipeline(environment(account(now: start))).0.finalize("first dictation")
-        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1)
+        XCTAssertEqual(ProviderFixtureProtocol.requests.map { $0.request.url }, [ChatGPTPlan.responsesURL])
 
         let paused = await pipeline(environment(account(now: start.addingTimeInterval(14 * 60)))).0.finalize("second dictation")
         XCTAssertEqual(paused.text, "second dictation")

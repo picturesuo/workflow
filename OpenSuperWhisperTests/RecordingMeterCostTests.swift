@@ -117,7 +117,7 @@ private final class RecordControlHost: HostedControls {
     let hosting: LayoutCountingHostingView<AnyView>
     var host: NSView { hosting }
 
-    init(status: DictationStatus, windowOnScreenOverride: Bool? = nil) {
+    init(status: DictationStatus, windowOnScreenOverride: Bool? = nil, reduceMotionOverride: Bool? = nil) {
         let control = RecordControlView(
             status: status, shortcut: "⌃ / fn",
             microphones: [MainWindowFixtures.microphone], currentMicrophoneID: MainWindowFixtures.microphone.id,
@@ -127,6 +127,7 @@ private final class RecordControlHost: HostedControls {
         .background(ThemePalette.contentBackground(.light))
         .environment(\.colorScheme, .light)
         .environment(\.windowOnScreenOverride, windowOnScreenOverride)
+        .environment(\.reduceMotionOverride, reduceMotionOverride)
         window = ScriptedOcclusionWindow(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.borderless],
                                          backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -347,7 +348,9 @@ final class RecordingMeterCostTests: XCTestCase {
     /// The arc that turns while the app transcribes turns on screen and
     /// holds still off screen.
     func testTheTurningArcHoldsStillWhileItsWindowIsOffScreen() throws {
-        let bar = RecordControlHost(status: .transcribing)
+        // Reduce Motion is pinned off: with it on, the control draws a steady
+        // ring in place of the arc, and GitHub's macOS runner images turn it on.
+        let bar = RecordControlHost(status: .transcribing, reduceMotionOverride: false)
         defer { bar.close() }
 
         bar.window.isOnScreen = true

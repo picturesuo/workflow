@@ -98,26 +98,40 @@ enum VocabularyTerms {
     /// Longer spellings are cut to this many characters.
     static let maximumLength = 80
 
+    /// At most this many "Heard as" phrases are kept for one spelling.
+    static let maximumHeardAs = 5
+
     struct Term: Equatable {
         /// The spelling to write.
         let text: String
-        /// The entry's "Heard as" words, when they differ from the spelling
-        /// by more than letter case.
-        let heardAs: String?
+        /// The "Heard as" words of every enabled entry with this spelling,
+        /// newest first, leaving out those that differ from the spelling
+        /// only in letter case.
+        let heardAs: [String]
     }
 
     static func preferred(_ entries: [VocabularyEntry], limit: Int = limit) -> [Term] {
-        var seen = Set<String>()
-        var terms: [Term] = []
+        var order: [String] = []
+        var texts: [String: String] = [:]
+        var heard: [String: [String]] = [:]
         for entry in entries.reversed() where entry.isEnabled {
-            guard terms.count < limit else { break }
             let text = clean(entry.replacement)
-            guard !text.isEmpty, seen.insert(text.lowercased()).inserted else { continue }
+            guard !text.isEmpty else { continue }
+            let key = text.lowercased()
+            if texts[key] == nil {
+                guard order.count < limit else { continue }
+                order.append(key)
+                texts[key] = text
+                heard[key] = []
+            }
             let spoken = clean(entry.spoken)
-            let heardAs = spoken.isEmpty || spoken.caseInsensitiveCompare(text) == .orderedSame ? nil : spoken
-            terms.append(Term(text: text, heardAs: heardAs))
+            if !spoken.isEmpty, spoken.caseInsensitiveCompare(text) != .orderedSame,
+               heard[key]!.count < maximumHeardAs,
+               !heard[key]!.contains(where: { $0.caseInsensitiveCompare(spoken) == .orderedSame }) {
+                heard[key]!.append(spoken)
+            }
         }
-        return terms
+        return order.map { Term(text: texts[$0]!, heardAs: heard[$0]!) }
     }
 
     private static func clean(_ value: String) -> String {

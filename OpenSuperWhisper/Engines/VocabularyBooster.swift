@@ -11,6 +11,9 @@ protocol PieceRescoring: Sendable {
 
 extension VocabularyBoostingSession: PieceRescoring {
     func rescoredText(_ text: String, tokenTimings: [TokenTiming], audioSamples: [Float]) async -> String? {
+        // FluidAudio's exact preflight: without a candidate the CTC model
+        // would change nothing, so most pieces skip running it.
+        guard hasCTCRescoringCandidates(text: text, tokenTimings: tokenTimings) else { return nil }
         let output = await rescore(
             text: text, tokenTimings: tokenTimings, audioSamples: audioSamples
         )
@@ -46,6 +49,8 @@ actor VocabularyBooster<Models: Sendable> {
 
     private var models: Models?
     private var modelLoad: Task<Void, Never>?
+    /// Raised by `release`, so a load that finishes afterward is dropped.
+    private var generation = 0
     private var lastFailure: Date?
     private var cached: (terms: [VocabularyTerms.Term], rescorer: any PieceRescoring)?
     private var building: (terms: [VocabularyTerms.Term], task: Task<(any PieceRescoring)?, Never>)?
@@ -75,6 +80,19 @@ actor VocabularyBooster<Models: Sendable> {
         startLoading(force: true)
     }
 
+    /// Drops the model and every rescorer, so turning boosting off frees
+    /// their memory. A later use loads the model again.
+    func release() {
+        generation += 1
+        modelLoad?.cancel()
+        modelLoad = nil
+        models = nil
+        cached = nil
+        building = nil
+        lastFailure = nil
+        state = .idle
+    }
+
     /// Waits for a load in progress; for tests and the benchmark.
     func waitForLoad() async {
         await modelLoad?.value
@@ -92,6 +110,7 @@ actor VocabularyBooster<Models: Sendable> {
         if let cached, cached.terms == terms { return cached.rescorer }
         if let building, building.terms == terms { return await building.task.value }
         let makeRescorer = makeRescorer
+        let generation = generation
         let task = Task<(any PieceRescoring)?, Never> {
             do {
                 return try await makeRescorer(models, terms)
@@ -102,6 +121,7 @@ actor VocabularyBooster<Models: Sendable> {
         }
         building = (terms, task)
         let rescorer = await task.value
+        guard generation == self.generation else { return nil }
         if building?.terms == terms {
             building = nil
             cached = rescorer.map { (terms, $0) }
@@ -114,24 +134,27 @@ actor VocabularyBooster<Models: Sendable> {
         if !force, let lastFailure, now().timeIntervalSince(lastFailure) < Self.retryAfterFailure { return }
         state = .loading
         let loadModels = loadModels
+        let generation = generation
         modelLoad = Task {
             do {
                 let loaded = try await loadModels()
-                self.finishLoading(loaded)
+                self.finishLoading(loaded, generation: generation)
             } catch {
-                self.failLoading()
+                self.failLoading(generation: generation)
             }
         }
     }
 
-    private func finishLoading(_ loaded: Models) {
+    private func finishLoading(_ loaded: Models, generation: Int) {
+        guard generation == self.generation else { return }
         models = loaded
         modelLoad = nil
         lastFailure = nil
         state = .ready
     }
 
-    private func failLoading() {
+    private func failLoading(generation: Int) {
+        guard generation == self.generation else { return }
         modelLoad = nil
         lastFailure = now()
         state = .failed
@@ -145,17 +168,21 @@ typealias ParakeetVocabularyBooster = VocabularyBooster<CtcModels>
 extension VocabularyBooster where Models == CtcModels {
     /// Thresholds for dictation, where a correctly heard word replaced costs
     /// more than a term missed: the term must win on the audio alone (no
-    /// added weight) and resemble the words it replaces at least 0.7.
-    /// FluidAudio's own defaults (weight 4.5, similarity 0.5 to 0.6) are tuned
-    /// for recall and, on its dictation clips, replaced three correctly heard
-    /// words that these thresholds kept (FluidAudio issue #967).
+    /// added weight), and a term found by comparing spellings must resemble
+    /// the words it replaces at least 0.7. FluidAudio's own defaults (weight
+    /// 4.5, similarity 0.5 to 0.6) are tuned for recall and, on its dictation
+    /// clips, replaced three correctly heard words that these thresholds kept
+    /// (FluidAudio issue #967). With 10 or fewer terms FluidAudio also runs
+    /// an acoustic rescue that places a term where the CTC model hears it,
+    /// with no similarity floor; the similarity above does not bound that
+    /// path. docs/perf/vocabulary-boosting.md measures both sizes.
     static var dictationThresholds: VocabularyBoostingSession.Thresholds {
         VocabularyBoostingSession.Thresholds(cbw: 0, minSimilarity: 0.7)
     }
 
     static func vocabulary(_ terms: [VocabularyTerms.Term]) -> CustomVocabularyContext {
         CustomVocabularyContext(terms: terms.map { term in
-            CustomVocabularyTerm(text: term.text, aliases: term.heardAs.map { [$0] })
+            CustomVocabularyTerm(text: term.text, aliases: term.heardAs.isEmpty ? nil : term.heardAs)
         })
     }
 
@@ -200,7 +227,9 @@ final class VocabularyBoosting: ObservableObject {
         set {
             objectWillChange.send()
             AppPreferences.shared.vocabularyBoostingEnabled = newValue
-            if newValue && AppPreferences.shared.selectedEngine == "fluidaudio" {
+            if !newValue {
+                Task { await Self.booster.release() }
+            } else if AppPreferences.shared.selectedEngine == "fluidaudio", Self.currentTerms()?.isEmpty == false {
                 Task { await Self.booster.prepare() }
             }
         }

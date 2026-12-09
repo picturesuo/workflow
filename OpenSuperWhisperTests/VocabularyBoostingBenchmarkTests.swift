@@ -9,13 +9,15 @@ import XCTest
 /// thresholds, and with FluidAudio's default thresholds, interleaved, and
 /// each call is written as one JSON line with its text and time. It also
 /// writes the CTC model's load time and the process's memory before and
-/// after. `Scripts/dictation-benchmark/score-vocabulary.py` scores the rows.
+/// after. `Scripts/dictation-benchmark/score_vocabulary.py` scores the rows.
 ///
 /// It skips unless `TEST_RUNNER_WF_BENCH_CORPUS` names a folder of 16 kHz
 /// WAV files and `TEST_RUNNER_WF_BENCH_VOCAB` a vocabulary JSON file (a list
 /// of `{spoken, replacement}`). FluidAudio reads the CTC model's tokenizer
-/// from its shared cache only, so this runs only on a disposable machine
-/// that sets `TEST_RUNNER_WF_PARAKEET_DOWNLOAD=1`.
+/// only from its cache in the home folder, so this runs only with
+/// `TEST_RUNNER_CFFIXED_USER_HOME` naming a scratch home, where the model is
+/// downloaded, or on a disposable machine that sets
+/// `TEST_RUNNER_WF_PARAKEET_DOWNLOAD=1`.
 final class VocabularyBoostingBenchmarkTests: XCTestCase {
     private struct Row: Encodable {
         let cell: String
@@ -33,8 +35,8 @@ final class VocabularyBoostingBenchmarkTests: XCTestCase {
             throw XCTSkip("Set TEST_RUNNER_WF_BENCH_CORPUS and TEST_RUNNER_WF_BENCH_VOCAB to measure vocabulary boosting")
         }
         try ParakeetFixture.requireV3()
-        guard environment["WF_PARAKEET_DOWNLOAD"] == "1" else {
-            throw XCTSkip("The CTC model lives in FluidAudio's shared cache; run only where TEST_RUNNER_WF_PARAKEET_DOWNLOAD=1")
+        guard environment["WF_PARAKEET_DOWNLOAD"] == "1" || environment["CFFIXED_USER_HOME"] != nil else {
+            throw XCTSkip("The CTC model goes to FluidAudio's cache in the home folder: set TEST_RUNNER_CFFIXED_USER_HOME to a scratch folder, or TEST_RUNNER_WF_PARAKEET_DOWNLOAD=1 on a disposable machine")
         }
         let iterations = Int(environment["WF_BENCH_ITERATIONS"] ?? "") ?? 3
         let corpus = URL(fileURLWithPath: corpusPath)

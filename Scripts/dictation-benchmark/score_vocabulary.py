@@ -9,9 +9,11 @@ Usage: python3 -I score_vocabulary.py <refs.json> <vocabulary.json> <rows.jsonl>
 - A replacement is a stretch of words a boosted cell writes differently from
   the unboosted ("off") text of the same recording and iteration.
   It is a correction when the off words there were wrong against the
-  reference and the new words hold a vocabulary term the reference has at
-  that place; it is a false replacement when any off word it changed was
-  right against the reference, or its new words are not the reference's.
+  reference and the new words hold a vocabulary term and are exactly the
+  reference's words at that place (the reference words between the nearest
+  off words matched to the reference on either side); it is a false
+  replacement when any off word it changed was right against the
+  reference, or its new words are not the reference's at that place.
   Words are compared lowercased without punctuation.
 - Added time: a boosted call's time minus the off call's, per recording and
   iteration. Iteration 0 is printed apart, as a first use.
@@ -33,19 +35,27 @@ def count_term(tokens, term):
     return sum(1 for i in range(len(tokens) - len(parts) + 1) if tokens[i:i + len(parts)] == parts)
 
 
-def correct_mask(ref, hyp):
-    """For each hypothesis word, whether it is matched to the same reference word."""
-    mask = [False] * len(hyp)
+def alignment(ref, hyp):
+    """The reference index each hypothesis word is matched to, or None."""
+    matched = [None] * len(hyp)
     for block in difflib.SequenceMatcher(a=ref, b=hyp, autojunk=False).get_matching_blocks():
         for k in range(block.size):
-            mask[block.b + k] = True
-    return mask
+            matched[block.b + k] = block.a + k
+    return matched
+
+
+def reference_span(matched, ref_len, i1, i2):
+    """The reference words that hypothesis words i1..i2 stand in for: those
+    between the nearest matched hypothesis words before and after."""
+    left = next((matched[i] + 1 for i in range(i1 - 1, -1, -1) if matched[i] is not None), 0)
+    right = next((matched[i] for i in range(i2, len(matched)) if matched[i] is not None), ref_len)
+    return left, max(left, right)
 
 
 def replacements(ref, off, on, terms):
     """(corrections, false replacements, changed stretches) between off and on."""
     ref_w, off_w, on_w = words(ref), words(off), words(on)
-    right = correct_mask(ref_w, off_w)
+    matched = alignment(ref_w, off_w)
     term_words = [words(t) for t in terms]
     fixes, false, changes = 0, 0, []
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=off_w, b=on_w, autojunk=False).get_opcodes():
@@ -53,8 +63,9 @@ def replacements(ref, off, on, terms):
             continue
         new = on_w[j1:j2]
         new_is_term = any(new[k:k + len(t)] == t for t in term_words for k in range(len(new) - len(t) + 1))
-        in_ref = " ".join(new) in " ".join(ref_w)
-        broke_right = any(right[i1:i2])
+        left, right = reference_span(matched, len(ref_w), i1, i2)
+        in_ref = new == ref_w[left:right]
+        broke_right = any(m is not None for m in matched[i1:i2])
         good = new_is_term and in_ref and not broke_right
         fixes += good
         false += not good

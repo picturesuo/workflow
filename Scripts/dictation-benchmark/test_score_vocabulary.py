@@ -49,6 +49,21 @@ class ReplacementTests(unittest.TestCase):
             "Restart Kubernetes cluster.", TERMS)
         self.assertEqual((fixes, false), (0, 1))
 
+    def test_a_term_the_reference_has_elsewhere_is_false(self):
+        # Review finding: the reference says Saoirse where "seer sha" was
+        # heard; writing Siobhan there is wrong although the sentence also
+        # names Siobhan.
+        terms = ["Siobhan", "Saoirse"]
+        fixes, false, changes = replacements(
+            "Siobhan and Saoirse are presenting.", "Siobhan and seer sha are presenting.",
+            "Siobhan and Siobhan are presenting.", terms)
+        self.assertEqual((fixes, false), (0, 1))
+        self.assertEqual(changes, [("seer sha", "siobhan", "FALSE")])
+        fixes, false, _ = replacements(
+            "Siobhan and Saoirse are presenting.", "Siobhan and seer sha are presenting.",
+            "Siobhan and Saoirse are presenting.", terms)
+        self.assertEqual((fixes, false), (1, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

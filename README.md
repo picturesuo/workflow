@@ -40,14 +40,14 @@ WorkFlow is shaped around one person's writing, so the best way to get the featu
 
 - **Custom filters:** Settings > Cleanup. Write your own, or use Create with AI. The card lives in `OpenSuperWhisper/CustomCleanupFilterViews.swift`.
 - **Provider:** Settings > Provider & Cost. Providers are listed in `OpenSuperWhisper/Services/CleanupProvider.swift`.
-- **Vocabulary:** Settings > Personalize > Personal vocabulary, for names and terms the recognizer gets wrong.
+- **Vocabulary:** Settings > Personalize > Personal vocabulary, for names and terms the recognizer gets wrong. Exact phrases are replaced on this Mac, and AI cleanup is asked to prefer the 50 newest spellings. **Help Parakeet hear these words** (off by default) also checks the audio against them with a second, 98 MB model; see `docs/perf/vocabulary-boosting.md` for what it gains and costs.
 - **Shortcut:** Settings > Dictation > Shortcut.
 
 Bug reports and focused bug fixes are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Privacy
 
-Audio never leaves your Mac. With cleanup on, only transcript text goes to the one provider you pick. Once a cleanup has reached that provider, each later dictation that will be cleaned up opens the connection to it when you press the shortcut: an empty `HEAD` request to the provider's address, with no key, cookie or text, so the cleanup at the end of the dictation does not wait to connect. It is not sent for an app whose cleanup is off, for a provider on your Mac, or after a monthly Bedrock limit is reached. **Send** in Create with AI shares your request and any pasted example. **Learn** shares only the short matched edits with a few words around each, and **Check matches** shares nothing, nor does checking a Finished folder; documents are read on your Mac and not stored. New dictations keep their original transcript on your Mac until you delete them. Keys live in macOS Keychain, and credentials and transcripts are never logged.
+Audio never leaves your Mac. With cleanup on, only transcript text and your 50 newest vocabulary spellings, with their Heard as words, go to the one provider you pick. Once a cleanup has reached that provider, each later dictation that will be cleaned up opens the connection to it when you press the shortcut: an empty `HEAD` request to the provider's address, with no key, cookie or text, so the cleanup at the end of the dictation does not wait to connect. It is not sent for an app whose cleanup is off, for a provider on your Mac, or after a monthly Bedrock limit is reached. **Send** in Create with AI shares your request and any pasted example. **Learn** shares only the short matched edits with a few words around each, and **Check matches** shares nothing, nor does checking a Finished folder; documents are read on your Mac and not stored. New dictations keep their original transcript on your Mac until you delete them. Keys live in macOS Keychain, and credentials and transcripts are never logged.
 
 ## Install
 

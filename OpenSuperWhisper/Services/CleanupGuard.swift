@@ -1098,9 +1098,11 @@ enum CleanupPromptBuilder {
         let lines: [String] = terms.prefix(VocabularyTerms.limit).compactMap { term in
             let text = String(sanitizeDelimited(term.text).prefix(VocabularyTerms.maximumLength))
             guard !text.isEmpty else { return nil }
-            guard let heardAs = term.heardAs.map({ String(sanitizeDelimited($0).prefix(VocabularyTerms.maximumLength)) }),
-                  !heardAs.isEmpty else { return "- \(text)" }
-            return "- \(text) (may be heard as '\(heardAs)')"
+            let heardAs = term.heardAs.prefix(VocabularyTerms.maximumHeardAs)
+                .map { String(sanitizeDelimited($0).prefix(VocabularyTerms.maximumLength)) }
+                .filter { !$0.isEmpty }
+            guard !heardAs.isEmpty else { return "- \(text)" }
+            return "- \(text) (may be heard as " + heardAs.map { "'\($0)'" }.joined(separator: ", ") + ")"
         }
         guard !lines.isEmpty else { return nil }
         return """

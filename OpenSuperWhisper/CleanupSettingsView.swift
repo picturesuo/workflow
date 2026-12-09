@@ -522,7 +522,7 @@ struct ProviderCostSettingsView: View {
     private var providerGroup: some View {
         SettingsGroup(
             title: "Provider",
-            footer: "Keys are kept in macOS Keychain and remote providers must use HTTPS. Audio never leaves this Mac; only transcript text is sent."
+            footer: "Keys are kept in macOS Keychain and remote providers must use HTTPS. Audio never leaves this Mac; only transcript text and your vocabulary spellings are sent."
         ) {
             SettingsRow(title: "Cleanup provider", detail: providerDetail) {
                 Picker("Cleanup provider", selection: $providerID) {
@@ -1277,6 +1277,7 @@ struct PersonalizationSettingsView: View {
             .toggleStyle(.switch)
             .controlSize(.small)
             .accessibilityLabel("Help Parakeet hear vocabulary words")
+            .accessibilityHint(Self.boostingDetail(boosting.state, isEnabled: boosting.isEnabled))
         }
         .padding(16)
         .settingsSurface()

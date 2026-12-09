@@ -293,8 +293,13 @@ final class RecordControlTests: XCTestCase {
 
         let background = ThemePalette.chromeBackground(.light)
         func ringPixel(level: CGFloat) throws -> NSColor {
+            // These pixels check the halo that grows, so Reduce Motion is
+            // pinned off. GitHub's macOS runner images turn it on, which
+            // draws the still halo over the sampled point even at silence;
+            // its size and strength are checked above.
             let bitmap = try ShareReadyRenders.render(
-                AnyView(RecordButtonFace(phase: .listening, level: level).background(background)),
+                AnyView(RecordButtonFace(phase: .listening, level: level).background(background)
+                    .environment(\.reduceMotionOverride, false)),
                 size: CGSize(width: WFRecordControl.size, height: WFRecordControl.size), scheme: .light
             )
             // Between the disc (radius 20) and the ring (radius 24.5).

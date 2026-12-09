@@ -529,15 +529,32 @@ class RecordingStore: ObservableObject {
     }
 
     nonisolated func fetchRecordings(limit: Int, offset: Int) async throws -> [Recording] {
+        try await fetchRecordings(limit: limit, offset: offset, mode: nil)
+    }
+
+    /// One page of History, newest first; only recordings of `mode` when given.
+    nonisolated func fetchRecordings(limit: Int, offset: Int, mode: RecordingMode?) async throws -> [Recording] {
         try await dbQueue.read { db in
             try Self.attachSpeaking(
-                Recording
+                Self.filtered(Recording.all(), mode: mode)
                     .order(Recording.Columns.timestamp.desc)
                     .limit(limit, offset: offset)
                     .fetchAll(db),
                 db: db
             )
         }
+    }
+
+    /// How many recordings History holds; only those of `mode` when given.
+    nonisolated func recordingCount(mode: RecordingMode? = nil) async throws -> Int {
+        try await dbQueue.read { db in
+            try Self.filtered(Recording.all(), mode: mode).fetchCount(db)
+        }
+    }
+
+    private nonisolated static func filtered(_ request: QueryInterfaceRequest<Recording>, mode: RecordingMode?) -> QueryInterfaceRequest<Recording> {
+        guard let mode else { return request }
+        return request.filter(Recording.Columns.mode == mode.rawValue)
     }
 
     nonisolated func bedrockUsage(since startDate: Date) async throws -> BedrockUsageSummary {
@@ -1685,10 +1702,10 @@ class RecordingStore: ObservableObject {
         }
     }
     
-    nonisolated func searchRecordingsAsync(query: String, limit: Int = 100, offset: Int = 0) async throws -> [Recording] {
+    nonisolated func searchRecordingsAsync(query: String, limit: Int = 100, offset: Int = 0, mode: RecordingMode? = nil) async throws -> [Recording] {
         try await dbQueue.read { db in
             try Self.attachSpeaking(
-                Recording
+                Self.filtered(Recording.all(), mode: mode)
                     .filter(sql: "transcription LIKE ? ESCAPE '!'", arguments: [Self.literalSearchPattern(query)])
                     .order(Recording.Columns.timestamp.desc)
                     .limit(limit, offset: offset)

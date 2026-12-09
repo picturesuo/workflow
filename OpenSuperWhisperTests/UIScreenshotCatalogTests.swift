@@ -243,7 +243,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 )
                 try windowShot(
                     "search-matches", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "TranscriptionView", method: "Typed into the toolbar search field through its delegate",
+                    view: "HistoryRow", method: "Typed into the toolbar search field through its delegate",
                     note: "Query “review”, highlighted in each match",
                     prepare: { window in
                         window.search("review")
@@ -267,18 +267,19 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 )
                 try windowShot(
                     "dictation-connecting", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "DictationDock", method: "ContentViewModel.state = .connecting",
+                    view: "LiveDictationRow", method: "ContentViewModel.state = .connecting and its live row",
                     prepare: { window in
                         window.model.state = .connecting
+                        window.model.live.set(.connecting)
                         window.host.settle(0.8)
                         return true
                     }
                 )
                 try windowShot(
                     "dictation-listening", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    scripted: true, view: "DictationDock",
+                    scripted: true, view: "LiveDictationRow",
                     method: "A scripted recorder session and synthetic input levels",
-                    note: "The window's clock starts at 0:00; the dock family shows 0:07 and 12:34",
+                    note: "The window's clock starts at 0:00; the record control family shows 0:07 and 12:34",
                     prepare: { window in
                         (window.model as? CatalogRecordingViewModel)?.scriptedRecording = true
                         window.model.updateRecorderState(isRecording: true, isConnecting: false)
@@ -290,9 +291,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 )
                 try windowShot(
                     "dictation-transcribing", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "DictationDock", method: "ContentViewModel.state = .decoding",
+                    view: "LiveDictationRow", method: "ContentViewModel.state = .decoding and its live row",
                     prepare: { window in
                         window.model.state = .decoding
+                        window.model.live.set(.transcribing)
                         window.host.settle(0.8)
                         return true
                     }
@@ -300,7 +302,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 let gate = CatalogGate()
                 try windowShot(
                     "dictation-processing-queue", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    engine: CatalogEngine(gate: gate), view: "DictationDock",
+                    engine: CatalogEngine(gate: gate), view: "RecordControlView",
                     method: "The injected TranscriptionService is held mid-transcription by a gated engine",
                     prepare: { window in
                         let service = window.service
@@ -317,7 +319,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 )
                 try windowShot(
                     "no-microphone", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "DictationDock", method: "MicrophoneService.shared with no input devices",
+                    view: "RecordControlView", method: "MicrophoneService.shared with no input devices",
                     prepare: { window in
                         MicrophoneService.shared.availableMicrophones = []
                         MicrophoneService.shared.currentMicrophone = nil
@@ -340,42 +342,72 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     finish: { _ in FileDropHandler.shared.isDragging = false }
                 )
                 try windowShot(
-                    "long-transcript-expanded", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "TranscriptionView", method: "Show full text clicked with performClick",
-                    prepare: { window in window.expandLongTranscript() }
+                    "inspector-heard", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                    view: "HistoryInspector", method: "The inspector's Written and Heard control set to Heard",
+                    note: "Shown only where the window has room for the inspector",
+                    prepare: { window in window.showHeard() }
+                )
+                try windowShot(
+                    "inspector-closed", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                    view: "HistoryToolbar", method: "The toolbar's inspector toggle clicked with performClick",
+                    note: "Shown only where the window has room for the inspector",
+                    prepare: { window in window.closeInspector() }
+                )
+                try windowShot(
+                    "meetings-list", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                    view: "MainWindowSidebar", method: "ContentViewModel.show(.meetings), what the sidebar's Meetings item does",
+                    prepare: { window in
+                        window.model.show(.meetings)
+                        window.host.settle(0.3, timeout: 3) { window.model.recordings.allSatisfy { $0.mode == .meeting } }
+                        return !window.model.recordings.isEmpty && window.model.recordings.allSatisfy { $0.mode == .meeting }
+                    }
                 )
             }
         }
 
-        // The toolbar alone, for the meeting states the whole window cannot reach.
-        let toolbarCases: [(String, String, Bool, Bool, Bool, String)] = [
-            ("idle", "", false, false, true, ""),
-            ("search-text", "design review", false, false, true, ""),
-            ("meeting-recording", "", true, true, true, "The stop button joins the toolbar"),
-            ("meeting-saving", "", false, true, false, "The stop button is disabled while the meeting saves"),
+        // The toolbar alone, with its search text and without room for the inspector.
+        let toolbarCases: [(state: String, search: String, inspector: Bool?, canStartMeeting: Bool)] = [
+            ("idle", "", true, true),
+            ("search-text", "design review", true, true),
+            ("inspector-closed", "", false, true),
+            ("no-inspector-room", "", nil, false),
         ]
-        for (state, search, recording, inProgress, available, note) in toolbarCases {
-            for width in [CGFloat(560), 440] {
+        for item in toolbarCases {
+            for width in [CGFloat(780), 440] {
                 for scheme in schemes {
                     let toolbarSearch = HistorySearch(onQuery: { _ in })
-                    toolbarSearch.text = search
-                    let toolbar = MainToolbar(
-                        search: toolbarSearch,
-                        meetingLabel: recording ? "Stop & save meeting" : "Start meeting",
-                        isMeetingRecording: recording,
-                        isMeetingInProgress: inProgress,
-                        isMeetingAvailable: available,
-                        canDeleteAll: true,
-                        onMeeting: {}, onDeleteAll: {}, onSettings: {}
+                    toolbarSearch.text = item.search
+                    let toolbar = HistoryToolbar(
+                        title: "History", subtitle: "30 dictations", leadingInset: WFSpace.lg, search: toolbarSearch,
+                        more: MoreMenuItem.items(canStartMeeting: item.canStartMeeting, canDeleteAll: true), onMore: { _ in },
+                        inspectorToggle: item.inspector.map { (isShown: $0, toggle: {}) },
+                        filterChip: { ToolbarFilterChip(onOpenSettings: {}) },
+                        recordControl: { RecordControlView(status: .ready, shortcut: "⌃ / fn", onRecord: {}) }
                     )
                     try shot(
-                        toolbar, screen: "main-toolbar", state: state, scheme: scheme,
+                        toolbar, screen: "main-toolbar", state: item.state, scheme: scheme,
                         size: CGSize(width: width, height: WFChrome.titleBarHeight),
                         background: ThemePalette.chromeBackground(scheme), family: CatalogFamily.main,
-                        view: "MainToolbar", method: "MainToolbar(search:meetingLabel:isMeetingRecording:isMeetingInProgress:...)",
-                        note: [note, "Standalone, so the window's traffic lights are not drawn"].filter { !$0.isEmpty }.joined(separator: "; ")
+                        view: "HistoryToolbar", method: "HistoryToolbar(title:subtitle:leadingInset:search:more:...)",
+                        note: "Standalone, so the window's traffic lights are not drawn"
                     )
                 }
+            }
+        }
+
+        // The sidebar alone, with a saved filter and files waiting to learn.
+        for (state, filters, badge) in [("default", [CustomCleanupFilter](), 0), ("saved-filters-learn-badge", Catalog.threeFilters, 2)] {
+            for scheme in schemes {
+                let sidebar = MainWindowSidebar(
+                    scope: .all, counts: HistoryCounts(all: 30, meetings: 2), customFilters: filters, learnBadge: badge,
+                    speaking: SpeakingPresentation(summary: .empty, typingWPM: SpeakingEfficiency.defaultTypingWPM), onOpen: { _ in }
+                )
+                try shot(
+                    sidebar, screen: "main-sidebar", state: state, scheme: scheme,
+                    size: CGSize(width: MainWindowPanes.sidebarWidth, height: 680),
+                    background: nil, family: CatalogFamily.main,
+                    view: "MainWindowSidebar", method: "MainWindowSidebar(scope:counts:customFilters:learnBadge:speaking:onOpen:)"
+                )
             }
         }
     }
@@ -389,7 +421,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             ("both-missing", false, false),
         ]
         for (state, microphone, accessibility) in cases {
-            for size in [CGSize(width: 560, height: 720), CGSize(width: 440, height: 460)] {
+            for size in [MainWindowPanes.opening, MainWindowPanes.minimum] {
                 for scheme in schemes {
                     try windowShot(
                         state, screen: "permissions", size: size, scheme: scheme,
@@ -401,7 +433,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             }
         }
         suite.set(true, forKey: RenamedAppMigration.didMigrateFromChatKey)
-        for size in [CGSize(width: 560, height: 720), CGSize(width: 440, height: 460)] {
+        for size in [MainWindowPanes.opening, MainWindowPanes.minimum] {
             for scheme in schemes {
                 try windowShot(
                     "both-missing-after-rename", screen: "permissions", size: size, scheme: scheme,
@@ -446,19 +478,19 @@ final class UIScreenshotCatalogTests: XCTestCase {
         allBadges.cleanupFilterReason = .triggers(["changelog", "release"])
 
         let cases: [CatalogRowCase] = [
-            CatalogRowCase("collapsed-long-transcript", make(Catalog.longText, seconds: 91, source: .bedrock, tokens: (980, 640), model: BedrockCleanupConfiguration.defaultModelID, mode: .writing), widths: [560, 440]),
-            CatalogRowCase("expanded-long-transcript", make(Catalog.longText, seconds: 91, source: .bedrock, tokens: (980, 640), model: BedrockCleanupConfiguration.defaultModelID, mode: .writing), widths: [560, 440], expand: true),
+            CatalogRowCase("collapsed-long-transcript", make(Catalog.longText, seconds: 91, source: .bedrock, tokens: (980, 640), model: BedrockCleanupConfiguration.defaultModelID, mode: .writing), widths: [480, 440]),
+            CatalogRowCase("selected-long-transcript", make(Catalog.longText, seconds: 91, source: .bedrock, tokens: (980, 640), model: BedrockCleanupConfiguration.defaultModelID, mode: .writing), widths: [480, 440], selected: true, note: "The selected row shows its buttons"),
             CatalogRowCase("short-one-line", make("Move the design review to Thursday afternoon.", seconds: 3)),
             CatalogRowCase("multi-line-short", make("A small plan\nKeep the details\nMake it clear\nLeave room to think", seconds: 9)),
             CatalogRowCase("playing", make("Remind me to water the tomatoes after work.", seconds: 4), playing: true, note: "isPlaying: true shows Stop beside Copy"),
-            CatalogRowCase("failed-with-audio", make("Failed to transcribe: The speech model could not process the audio.", seconds: 12, status: .failed, progress: 0, source: nil), widths: [560, 440], note: "Regenerate is the visible action"),
+            CatalogRowCase("failed-with-audio", make("Failed to transcribe: The speech model could not process the audio.", seconds: 12, status: .failed, progress: 0, source: nil), widths: [480, 440], note: "Regenerate is the visible action"),
             CatalogRowCase("failed-without-audio", make("Failed to transcribe: The speech model could not process the audio.", seconds: 12, status: .failed, progress: 0, source: nil), audio: false, note: "Only the actions menu remains"),
             CatalogRowCase("status-pending-import", make("In queue...", seconds: 1_820, status: .pending, progress: 0, source: nil, file: "/Users/Shared/Fixtures/Weekly sync.m4a")),
             CatalogRowCase("status-converting-import", make("", seconds: 1_820, status: .converting, progress: 0.1, source: nil, file: "/Users/Shared/Fixtures/Lecture 12.m4a")),
             CatalogRowCase("status-transcribing-40-percent", make("", seconds: 1_820, status: .transcribing, progress: 0.4, source: nil, file: "/Users/Shared/Fixtures/Lecture 12.m4a")),
             CatalogRowCase("status-regenerating", regenerating, note: "isRegeneration with status .transcribing"),
             CatalogRowCase("status-completed-no-speech", make("", seconds: 2), note: "An empty completed transcript"),
-            CatalogRowCase("meeting", make("We agreed to keep the current shortcuts, make failures easy to recover from, and review the first version on Friday.", seconds: 1_820, meeting: "Planning sync"), widths: [560, 440]),
+            CatalogRowCase("meeting", make("We agreed to keep the current shortcuts, make failures easy to recover from, and review the first version on Friday.", seconds: 1_820, meeting: "Planning sync"), widths: [480, 440]),
             CatalogRowCase("badge-bedrock-priced", make("Let's ship the smaller fix first and test the rest tomorrow.", source: .bedrock, tokens: (212, 31), model: BedrockCleanupConfiguration.defaultModelID, mode: .technical)),
             CatalogRowCase("badge-bedrock-tokens-unpriced", make("Add a retry with backoff to the upload client.", source: .bedrock, tokens: (198, 45), model: "us.fixture.unpriced-model-v1", mode: .technical)),
             CatalogRowCase("badge-bedrock-plain", make("Summarize the survey results in three bullet points.", source: .bedrock)),
@@ -474,20 +506,18 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CatalogRowCase("filter-auto-triggers", autoTriggers),
             CatalogRowCase("filter-auto-fallback", autoFallback),
             CatalogRowCase("speaking-badge", withSpeaking),
-            CatalogRowCase("all-badges", allBadges, widths: [560, 440], note: "Cleanup, speaking, and Auto badges together, which wrap when narrow"),
+            CatalogRowCase("all-badges", allBadges, widths: [480, 440], note: "Cleanup, speaking, and Auto badges together, which wrap when narrow"),
             CatalogRowCase("search-highlight", make("Move the design review to Thursday and review the slides first.", seconds: 4), query: "review"),
         ]
         for item in cases {
             for width in item.widths {
                 for scheme in schemes {
-                    let row = historyRow(item.recording, query: item.query, playing: item.playing, audio: item.audio)
+                    let row = historyRow(item.recording, query: item.query, playing: item.playing, audio: item.audio, selected: item.selected)
                     try shot(
                         row, screen: "history-row", state: item.state, scheme: scheme, width: width,
                         background: ThemePalette.contentBackground(scheme), family: CatalogFamily.rows,
-                        view: item.recording.status == .completed && !item.recording.transcription.isEmpty && item.expand ? "TranscriptionView" : "HistoryRow",
-                        method: item.expand ? "Show full text clicked with performClick" : "HistoryRow(recording:searchQuery:isPlaying:hasAudio:...)",
-                        note: item.note, settle: item.query.isEmpty ? 0.3 : 0.6,
-                        prepare: { host in item.expand ? Self.clickWideButton(in: host) : true }
+                        view: "HistoryRow", method: "HistoryRow(recording:searchQuery:isPlaying:hasAudio:...)",
+                        note: item.note, settle: item.query.isEmpty ? 0.3 : 0.6
                     )
                 }
             }
@@ -509,91 +539,81 @@ final class UIScreenshotCatalogTests: XCTestCase {
         }
     }
 
-    private func historyRow(_ recording: Recording, query: String = "", playing: Bool = false, audio: Bool = true) -> HistoryRow {
+    private func historyRow(_ recording: Recording, query: String = "", playing: Bool = false, audio: Bool = true,
+                            selected: Bool = false) -> HistoryRow {
         HistoryRow(
             recording: recording, searchQuery: query, isPlaying: playing, hasAudio: audio,
             onPlay: {}, onCopy: {}, onDelete: {}, onRegenerate: {},
-            onRegenerateWith: { _ in }, regenerationFilters: Catalog.threeFilters
+            onRegenerateWith: { _ in }, regenerationFilters: Catalog.threeFilters, isSelected: selected
         )
     }
 
-    private static func clickWideButton(in host: CatalogHost) -> Bool {
-        guard let toggle = host.buttons.first(where: { $0.frame.width > 40 }) else { return false }
-        toggle.performClick(nil)
-        host.settle(0.5)
-        return true
-    }
+    // MARK: - Toolbar record control and filter chip
 
-    // MARK: - Dictation dock
-
-    func testDictationDock() throws {
+    func testToolbarRecordControl() throws {
         let three = Catalog.threeFilters
         let large = Catalog.largeCollection
-        var cases: [CatalogDockCase] = [
-            CatalogDockCase("ready", .ready, widths: [560, 440]),
-            CatalogDockCase("connecting", .connecting, widths: [560, 440]),
-            CatalogDockCase("recording-0-07", .recording(7), widths: [560, 440], live: true),
-            CatalogDockCase("recording-12-34", .recording(754), widths: [560, 440], live: true),
-            CatalogDockCase("transcribing", .transcribing, widths: [560, 440]),
-            CatalogDockCase("loading-model", .loadingModel, widths: [560, 440]),
-            CatalogDockCase("processing-queue", .processingQueue, widths: [560, 440]),
-            CatalogDockCase("meeting-1-02-05", .meeting(3_725), widths: [560, 440], live: true),
-            CatalogDockCase("saving-meeting", .savingMeeting, widths: [560, 440]),
-            CatalogDockCase("no-microphone", .noMicrophone, widths: [560, 440], microphones: []),
+        var cases: [CatalogRecordControlCase] = [
+            CatalogRecordControlCase("ready", .ready),
+            CatalogRecordControlCase("connecting", .connecting),
+            CatalogRecordControlCase("recording-0-07", .recording(7), live: true),
+            CatalogRecordControlCase("recording-12-34", .recording(754), live: true),
+            CatalogRecordControlCase("transcribing", .transcribing),
+            CatalogRecordControlCase("loading-model", .loadingModel),
+            CatalogRecordControlCase("processing-queue", .processingQueue),
+            CatalogRecordControlCase("meeting-connecting", .meetingConnecting),
+            CatalogRecordControlCase("meeting-1-02-05", .meeting(3_725), live: true),
+            CatalogRecordControlCase("saving-meeting", .savingMeeting),
+            CatalogRecordControlCase("no-microphone", .noMicrophone, microphones: []),
         ]
         cases += [
-            CatalogDockCase("ready-no-shortcut", .ready, shortcut: "", note: "No saved shortcut"),
-            CatalogDockCase("ready-long-shortcut", .ready, widths: [560, 440], shortcut: Catalog.longShortcut, note: "A long shortcut description"),
-            CatalogDockCase("recording-long-shortcut", .recording(7), widths: [440], shortcut: Catalog.longShortcut, live: true),
-            CatalogDockCase("ready-three-filters", .ready, widths: [560, 440], filters: three, selection: .custom(three[0].id), note: "Saved filters turn the modes into a menu"),
-            CatalogDockCase("ready-large-collection", .ready, filters: large, selection: .custom(large[3].id), note: "More than 8 filters use a pull-down with submenus"),
-            CatalogDockCase("ready-auto-on", .ready, auto: true, note: "Auto without saved filters"),
-            CatalogDockCase("ready-auto-on-three-filters", .ready, widths: [560, 440], filters: three, auto: true),
-            CatalogDockCase("ready-auto-off-three-filters", .ready, filters: three, auto: false, note: "Auto offered but off"),
-            CatalogDockCase("recording-auto-on", .recording(7), widths: [560, 440], filters: three, auto: true, live: true, note: "The detail line says Auto picks the filter after"),
-            CatalogDockCase("recording-quiet-level", .recording(7), live: false, note: "Listening with a silent microphone"),
-            CatalogDockCase("ready-without-learn-and-microphone-menu", .ready, learn: false, microphoneMenu: false),
-            CatalogDockCase("ready-external-microphone", .ready, microphones: [Catalog.headset, Catalog.microphone], note: "An external microphone selected"),
+            CatalogRecordControlCase("ready-three-filters", .ready, filters: three, selection: .custom(three[0].id), note: "A saved filter shows its base filter's symbol"),
+            CatalogRecordControlCase("ready-large-collection", .ready, filters: large, selection: .custom(large[3].id), note: "More than 8 filters use submenus"),
+            CatalogRecordControlCase("ready-auto-on", .ready, auto: true, note: "Auto shows sparkles"),
+            CatalogRecordControlCase("ready-technical", .ready, selection: .builtIn(.technical)),
+            CatalogRecordControlCase("ready-homework", .ready, selection: .builtIn(.homework)),
+            CatalogRecordControlCase("ready-writing", .ready, selection: .builtIn(.writing)),
+            CatalogRecordControlCase("recording-auto-on", .recording(7), filters: three, auto: true, live: true),
+            CatalogRecordControlCase("recording-quiet-level", .recording(7), live: false, note: "Listening with a silent microphone"),
+            CatalogRecordControlCase("ready-external-microphone", .ready, microphones: [Catalog.headset, Catalog.microphone], note: "An external microphone selected"),
         ]
         for item in cases {
-            for width in item.widths {
-                for scheme in schemes {
-                    if item.live {
-                        InputLevelMeter.shared.reset()
-                        Catalog.loudLevels.forEach { InputLevelMeter.shared.push($0) }
-                    } else {
-                        InputLevelMeter.shared.reset()
-                    }
-                    try shot(
-                        dock(item), screen: "dictation-dock", state: item.state, scheme: scheme, width: width,
-                        background: ThemePalette.chromeBackground(scheme), family: CatalogFamily.dock,
-                        view: "DictationDock", method: "DictationDock(status:shortcut:writingSelection:...)",
-                        note: [item.note, item.live ? "Synthetic loud input levels" : ""].filter { !$0.isEmpty }.joined(separator: "; "),
-                        settle: 0.8
-                    )
+            resetSuite()
+            CustomCleanupFilterStore.save(item.filters, to: suite)
+            CustomCleanupFilterStore.select(item.selection, in: suite)
+            FilterAutoSettings.setEnabled(item.auto, in: suite)
+            for scheme in schemes {
+                if item.live {
+                    InputLevelMeter.shared.reset()
+                    Catalog.loudLevels.forEach { InputLevelMeter.shared.push($0) }
+                } else {
+                    InputLevelMeter.shared.reset()
                 }
+                try shot(
+                    controls(item), screen: "toolbar-record-control", state: item.state, scheme: scheme, width: 360,
+                    background: ThemePalette.chromeBackground(scheme), family: CatalogFamily.recordControl,
+                    view: "RecordControlView", method: "ToolbarFilterChip and RecordControlView(status:shortcut:microphones:...)",
+                    note: [item.note, item.live ? "Synthetic loud input levels" : ""].filter { !$0.isEmpty }.joined(separator: "; "),
+                    settle: 0.8
+                )
             }
         }
+        resetSuite()
         InputLevelMeter.shared.reset()
     }
 
-    private func dock(_ item: CatalogDockCase) -> DictationDock {
-        let learn: (() -> Void)? = item.learn ? {} : nil
-        let select: ((MicrophoneService.AudioDevice) -> Void)? = item.microphoneMenu ? { _ in } : nil
-        return DictationDock(
-            status: item.status,
-            shortcut: item.shortcut,
-            writingSelection: .constant(item.selection),
-            writingAuto: item.auto.map { Binding.constant($0) },
-            autoFallbackName: CleanupMode.everyday.displayName,
-            customFilters: item.filters,
-            writingHelp: "",
-            onLearn: learn,
-            microphones: item.microphones,
-            currentMicrophoneID: item.microphones.first?.id,
-            onSelectMicrophone: select,
-            onRecord: {}
-        )
+    /// The toolbar's filter chip and record control, as the toolbar lays them out.
+    private func controls(_ item: CatalogRecordControlCase) -> some View {
+        HStack(spacing: WFSpace.sm) {
+            Spacer(minLength: 0)
+            ToolbarFilterChip(onOpenSettings: {})
+            RecordControlView(
+                status: item.status, shortcut: item.shortcut, microphones: item.microphones,
+                currentMicrophoneID: item.microphones.first?.id, onRecord: {}
+            )
+        }
+        .padding(.horizontal, WFSpace.md)
+        .frame(height: WFChrome.titleBarHeight)
     }
 
     // MARK: - Record button
@@ -619,7 +639,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 try shot(
                     face, screen: "record-button", state: state, scheme: scheme,
                     size: CGSize(width: WFRecordControl.size, height: WFRecordControl.size),
-                    background: ThemePalette.chromeBackground(scheme), family: CatalogFamily.dock,
+                    background: ThemePalette.chromeBackground(scheme), family: CatalogFamily.recordControl,
                     view: "RecordButtonFace",
                     method: reduceMotion == nil ? "RecordButtonFace(phase:level:)" : "RecordButtonFace(phase:level:) with reduceMotionOverride",
                     note: note
@@ -1305,7 +1325,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                      family: CatalogFamily.other, view: "SettingsView",
                      method: "SettingsView(selection:credentials:size:finishedFolder:) observing the session with files waiting",
                      note: "Badge \(pending.badgeCount)", settle: 0.6)
-            try windowShot("main-window-settings-badge", screen: "finished-folder", size: CGSize(width: 560, height: 720), scheme: scheme,
+            try windowShot("main-window-settings-badge", screen: "finished-folder", size: MainWindowPanes.opening, scheme: scheme,
                            view: "ContentView", method: "ContentView(viewModel:permissionsManager:finishedFolder:) observing the session with files waiting",
                            note: "Badge \(pending.badgeCount)", finishedFolder: pending)
             pending.forgetFolder()
@@ -1371,13 +1391,12 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 try recordNatural(host, screen: "finished-folder", state: "settings-tab-badge", scheme: scheme, family: CatalogFamily.other,
                                   view: "SettingsPaneBar", method: "SettingsPaneBar(selection:badges:) with 2 files waiting")
             }
-            try withHost(MainToolbar(search: HistorySearch(onQuery: { _ in }), meetingLabel: "Start meeting", isMeetingRecording: false,
-                                     isMeetingAvailable: true, canDeleteAll: true, onMeeting: {}, onDeleteAll: {}, onSettings: {},
-                                     settingsBadge: 2),
-                         width: 560, scheme: scheme, background: background) { host in
-                try recordNatural(host, screen: "finished-folder", state: "toolbar-settings-badge", scheme: scheme, family: CatalogFamily.other,
-                                  view: "MainToolbar", method: "MainToolbar(settingsBadge: 2)")
-            }
+            try shot(MainWindowSidebar(scope: .all, counts: HistoryCounts(all: 30, meetings: 2), customFilters: [], learnBadge: 2,
+                                       speaking: SpeakingPresentation(summary: .empty, typingWPM: SpeakingEfficiency.defaultTypingWPM),
+                                       onOpen: { _ in }),
+                     screen: "finished-folder", state: "sidebar-learn-badge", scheme: scheme,
+                     size: CGSize(width: MainWindowPanes.sidebarWidth, height: 680), background: nil, family: CatalogFamily.other,
+                     view: "MainWindowSidebar", method: "MainWindowSidebar(learnBadge: 2)")
         }
         resetSuite()
     }
@@ -1430,7 +1449,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         let presentation = SpeakingPresentation(summary: summary, typingWPM: typingWPM)
         for scheme in schemes {
             if presentation.stripText != nil {
-                for width in [CGFloat(560), 440] {
+                for width in [MainWindowPanes.sidebarWidth - 2 * WFSpace.sm] {
                     try shot(
                         VStack(spacing: 0) { SpeakingSummaryStrip(presentation: presentation) {} },
                         screen: "speaking-strip", state: state, scheme: scheme, width: width,
@@ -1672,7 +1691,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         case "record-button":
             // Reduce Motion replaces the arc with a steady ring.
             return ["connecting", "working"].contains(state)
-        case "dictation-dock":
+        case "toolbar-record-control":
             // Statuses whose record control is connecting or working.
             return ["connecting", "transcribing", "loading-model", "processing-queue", "saving-meeting"].contains(state)
         case "main-window":
@@ -2046,17 +2065,32 @@ private final class CatalogWindow {
         host.settle(0.6)
     }
 
+    /// The History list: the widest scroll view right of the sidebar, which
+    /// leaves out the sidebar's own list and the narrower inspector.
     var historyScrollView: NSScrollView? {
-        host.allViews.compactMap { $0 as? NSScrollView }
-            .first { !($0.documentView is NSTextView) && host.frameInHost($0).height > 60 }
+        let width = host.window.contentView?.bounds.width ?? 0
+        let columnStart = MainWindowPanes.visibility(width: width).sidebar ? MainWindowPanes.sidebarWidth : 0
+        return host.allViews.compactMap { $0 as? NSScrollView }
+            .filter { !($0.documentView is NSTextView) && host.frameInHost($0).height > 60 && host.frameInHost($0).minX >= columnStart }
+            .max { host.frameInHost($0).width < host.frameInHost($1).width }
     }
 
-    /// Show full text on the long transcript at the top of History.
-    func expandLongTranscript() -> Bool {
-        guard let list = historyScrollView,
-              let toggle = host.buttons.first(where: { $0.isDescendant(of: list) && $0.frame.width > 40 }) else { return false }
+    /// Sets the inspector's Written and Heard control to Heard.
+    func showHeard() -> Bool {
+        guard let tabs = host.allViews.compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.segmentCount == 2 }) else { return false }
+        tabs.selectedSegment = 1
+        _ = tabs.sendAction(tabs.action, to: tabs.target)
+        host.settle(0.5)
+        return true
+    }
+
+    /// Clicks the toolbar's inspector toggle, its rightmost button.
+    func closeInspector() -> Bool {
+        let toolbar = host.buttons.filter { host.frameInHost($0).maxY <= WFChrome.titleBarHeight }
+        guard let toggle = toolbar.max(by: { host.frameInHost($0).minX < host.frameInHost($1).minX }),
+              abs(host.frameInHost(toggle).maxX - host.hosting.bounds.width) < 40 else { return false }
         toggle.performClick(nil)
-        host.settle(0.6)
+        host.settle(0.5)
         return true
     }
 }
@@ -2197,50 +2231,44 @@ private struct CatalogRowCase {
     var query: String
     var playing: Bool
     var audio: Bool
-    var expand: Bool
+    var selected: Bool
     var note: String
 
-    init(_ state: String, _ recording: Recording, widths: [CGFloat] = [560], query: String = "", playing: Bool = false,
-         audio: Bool = true, expand: Bool = false, note: String = "") {
+    init(_ state: String, _ recording: Recording, widths: [CGFloat] = [480], query: String = "", playing: Bool = false,
+         audio: Bool = true, selected: Bool = false, note: String = "") {
         self.state = state
         self.recording = recording
         self.widths = widths
         self.query = query
         self.playing = playing
         self.audio = audio
-        self.expand = expand
+        self.selected = selected
         self.note = note
     }
 }
 
-private struct CatalogDockCase {
+private struct CatalogRecordControlCase {
     let state: String
-    let status: DictationDockStatus
-    var widths: [CGFloat]
+    let status: DictationStatus
     var shortcut: String
     var filters: [CustomCleanupFilter]
-    var auto: Bool?
+    var auto: Bool
     var selection: CleanupFilterSelection
     var microphones: [MicrophoneService.AudioDevice]
-    var learn: Bool
-    var microphoneMenu: Bool
     var live: Bool
     var note: String
 
-    init(_ state: String, _ status: DictationDockStatus, widths: [CGFloat] = [560], shortcut: String = "⌃ / fn",
-         filters: [CustomCleanupFilter] = [], auto: Bool? = nil, selection: CleanupFilterSelection = .builtIn(.everyday),
+    init(_ state: String, _ status: DictationStatus, shortcut: String = "⌃ / fn",
+         filters: [CustomCleanupFilter] = [], auto: Bool = false, selection: CleanupFilterSelection = .builtIn(.everyday),
          microphones: [MicrophoneService.AudioDevice] = [Catalog.microphone, Catalog.headset],
-         learn: Bool = true, microphoneMenu: Bool = true, live: Bool = false, note: String = "") {
+         live: Bool = false, note: String = "") {
         self.state = state
         self.status = status
-        self.widths = widths
         self.shortcut = shortcut
         self.filters = filters
         self.auto = auto
         self.selection = selection
         self.microphones = microphones
-        self.learn = learn
-        self.microphoneMenu = microphoneMenu
         self.live = live
         self.note = note
     }
@@ -2318,11 +2346,11 @@ private struct CatalogSettingsVariant {
 private enum CatalogFamily {
     static let main = "main-window"
     static let rows = "history-rows"
-    static let dock = "dock-and-button"
+    static let recordControl = "record-control-and-button"
     static let indicator = "indicator"
     static let settings = "settings"
     static let other = "other"
-    static let order = [main, rows, dock, indicator, settings, other]
+    static let order = [main, rows, recordControl, indicator, settings, other]
 }
 
 private struct CatalogRow: Codable {
@@ -2396,6 +2424,12 @@ private enum CatalogSource {
     static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     static let viewFiles = [
         "OpenSuperWhisper/ContentView.swift",
+        "OpenSuperWhisper/MainWindow/HistoryList.swift",
+        "OpenSuperWhisper/MainWindow/HistoryToolbar.swift",
+        "OpenSuperWhisper/MainWindow/HistoryInspector.swift",
+        "OpenSuperWhisper/MainWindow/MainWindowSidebar.swift",
+        "OpenSuperWhisper/MainWindow/DictationStatus.swift",
+        "OpenSuperWhisper/Design/FilterChips.swift",
         "OpenSuperWhisper/Indicator/IndicatorWindow.swift",
         "OpenSuperWhisper/Design/RecordButton.swift",
         "OpenSuperWhisper/Design/WorkFlowDesign.swift",
@@ -2447,23 +2481,23 @@ private struct CatalogNotCapturable {
 
     static let all: [CatalogNotCapturable] = [
         CatalogNotCapturable(
-            state: "Whole window while a meeting records or saves", view: "ContentView / DictationControls",
+            state: "Whole window while a meeting records or saves", view: "ContentView / ToolbarRecordControl",
             file: "OpenSuperWhisper/MeetingSessionController.swift", needle: "@Published private(set) var state",
-            why: "MeetingSessionController.shared.state is private(set), and only a real microphone session moves it. MainToolbar and DictationDock are rendered standalone in the meeting and saving states instead."
+            why: "MeetingSessionController.shared.state is private(set), and only a real microphone session moves it. The record control is rendered standalone in the meeting and saving states instead."
         ),
         CatalogNotCapturable(
-            state: "Whole window listening with a running clock (0:07, 12:34)", view: "DictationControls",
+            state: "Whole window listening with a running clock (0:07, 12:34)", view: "ToolbarRecordControl",
             file: "OpenSuperWhisper/ContentView.swift", needle: "@Published private(set) var recordingStartedAt",
-            why: "Set to the current time when recording starts, so the window shows 0:00. The dock family renders DictationDockStatus.recording(7) and .recording(754)."
+            why: "Set to the current time when recording starts, so the window shows 0:00. The record control family renders DictationStatus.recording(7) and .recording(754)."
         ),
         CatalogNotCapturable(
-            state: "Whole window while the speech model loads", view: "DictationControls",
+            state: "Whole window while the speech model loads", view: "ToolbarRecordControl",
             file: "OpenSuperWhisper/TranscriptionService.swift", needle: "@Published private(set) var isLoading",
-            why: "Set only while a real speech engine loads. The dock family renders .loadingModel."
+            why: "Set only while a real speech engine loads. The record control family renders .loadingModel."
         ),
         CatalogNotCapturable(
             state: "A row playing inside the window", view: "RecordingRow",
-            file: "OpenSuperWhisper/ContentView.swift", needle: "@State private var isPlaying = false",
+            file: "OpenSuperWhisper/MainWindow/HistoryList.swift", needle: "@State private var isPlaying = false",
             why: "Private @State that follows AudioRecorder.shared playback, which needs real audio output. HistoryRow is rendered with isPlaying: true instead."
         ),
         CatalogNotCapturable(
@@ -2478,12 +2512,12 @@ private struct CatalogNotCapturable {
         ),
         CatalogNotCapturable(
             state: "History row hover", view: "HistoryRow",
-            file: "OpenSuperWhisper/ContentView.swift", needle: "private var rowActions: some View",
-            why: "Not a state: the row's actions are always visible, so there is no hovered variant beyond ToolbarGlyph's plate above."
+            file: "OpenSuperWhisper/MainWindow/HistoryList.swift", needle: "@State private var isHovered = false",
+            why: "Private @State set only by onHover, which needs a real pointer. A hovered row looks like the selected row, which is captured, with a lighter fill."
         ),
         CatalogNotCapturable(
             state: "Pressed state of any button", view: "Button with system styles",
-            file: "OpenSuperWhisper/ContentView.swift", needle: "Button(action: onRecord)",
+            file: "OpenSuperWhisper/MainWindow/HistoryToolbar.swift", needle: "Button(action: onRecord)",
             why: "AppKit draws the pressed look only while a real mouse button is held down."
         ),
         CatalogNotCapturable(
@@ -2492,8 +2526,8 @@ private struct CatalogNotCapturable {
             why: "Focus rings draw only in the key window, and an offscreen window that is never ordered in cannot become key."
         ),
         CatalogNotCapturable(
-            state: "Open menus and pickers", view: "MainToolbar More menu, HistoryRow actions and context menu, MicrophoneMenu, WritingFilterPicker, every Picker",
-            file: "OpenSuperWhisper/ContentView.swift", needle: "Menu {",
+            state: "Open menus and pickers", view: "HistoryToolbar More menu, ToolbarFilterChip, HistoryRow actions and context menu, MicrophoneMenu, every Picker",
+            file: "OpenSuperWhisper/MainWindow/HistoryToolbar.swift", needle: "Menu {",
             why: "A menu opens in its own window, which would appear on screen."
         ),
         CatalogNotCapturable(
@@ -2558,7 +2592,7 @@ private struct CatalogNotCapturable {
         ),
         CatalogNotCapturable(
             state: "Tooltips", view: ".help(_:) on every control",
-            file: "OpenSuperWhisper/ContentView.swift", needle: ".help(",
+            file: "OpenSuperWhisper/MainWindow/HistoryList.swift", needle: ".help(",
             why: "AppKit shows them in a separate window after a real pointer rests on a control."
         ),
         CatalogNotCapturable(
@@ -2639,9 +2673,10 @@ private enum Catalog {
     static let longShortcut = "⌃⌥⇧⌘ Space / Middle mouse button"
     static let loudLevels: [CGFloat] = [0.18, 0.42, 0.66, 0.51, 0.83, 0.62, 0.74, 0.47, 0.58]
     static let syntheticAudioURL = FileManager.default.temporaryDirectory.appendingPathComponent("catalog-synthetic.wav")
-    static let mainSizes = [CGSize(width: 440, height: 460), CGSize(width: 560, height: 720), CGSize(width: 900, height: 800)]
+    /// The opening size with all three panes, one too narrow for the inspector, and the minimum.
+    static let mainSizes = [MainWindowPanes.opening, CGSize(width: 740, height: 680), MainWindowPanes.minimum]
     static let onboardingSizes: [(size: CGSize, label: String)] = [
-        (CGSize(width: 560, height: 720), "the window's default size"),
+        (CGSize(width: 980, height: 680), "the window's default size"),
         (CGSize(width: 440, height: 460), "the window's minimum size"),
         (CGSize(width: 440, height: 720), "the narrowest width, tall enough to show the shortcut cards"),
         (CGSize(width: 720, height: 720), "a wide window"),

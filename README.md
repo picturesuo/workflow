@@ -11,9 +11,9 @@
 WorkFlow is my personal Mac dictation and meeting-transcription app, built by [Ben Suo (picturesuo)](https://github.com/picturesuo) and published open source (MIT) so you can fork it and adapt it to how you write. There's no WorkFlow subscription. Speech-to-text runs on your Mac with Parakeet or Whisper, so transcription needs no account and has no API fees. Optional AI cleanup rewrites what you said through a provider you pick and pay directly.
 
 <p align="center">
-  <img src="docs/main-window-listening.png" width="560" alt="WorkFlow's main window in a listening state: this month's minutes saved and times faster than typing, three cleaned-up dictations with their own figures, one filed under a Calculus filter that Auto picked, the Auto filter choice, and the record button with a small stop square">
+  <img src="docs/main-window-listening.png" width="700" alt="WorkFlow's main window while listening: a sidebar with History, Meetings and filters that each have their own icon; History in the middle with a live Listening row above three cleaned-up dictations; an inspector showing the selected dictation's written words with the words cleanup changed marked; and a toolbar with search, the Auto filter chip, a running timer and the record button with a stop square">
 </p>
-<p align="center"><sub>The main window from the current source, rendered offscreen by the test suite in a synthetic listening state. The dictations, times, and figures are synthetic; no microphone or live speech was used.</sub></p>
+<p align="center"><sub>The main window from the current source, rendered offscreen by the test suite in a synthetic listening state at its opening size. The dictations, times, and figures are synthetic; no microphone or live speech was used.</sub></p>
 
 ## What it costs
 

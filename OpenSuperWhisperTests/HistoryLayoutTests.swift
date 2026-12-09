@@ -3,14 +3,15 @@ import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
 
-/// Renders the production History rows and dictation bar without opening,
+/// Renders the production History rows and the toolbar's record control without opening,
 /// activating, or capturing a window. `MainWindowLayoutTests` renders them
 /// inside the whole window.
 /// Attachments use synthetic transcripts and are safe to share for visual review.
 @MainActor
 final class HistoryLayoutTests: XCTestCase {
     func testHistoryAtCompactAndWideSizes() throws {
-        for width in [440.0, 640.0] {
+        // 900: the History column with the inspector closed in a wide window.
+        for width in [440.0, 480.0, 900.0] {
             for scheme in [ColorScheme.light, .dark] {
                 let content = HistoryFixture(scheme: scheme)
                     .frame(width: width, height: 720)
@@ -76,7 +77,8 @@ private struct HistoryFixture: View {
                 }
             }
             .background(ThemePalette.contentBackground(scheme))
-            DictationDock(status: .ready, shortcut: "fn", writingSelection: .constant(.builtIn(.technical)), onRecord: {})
+            RecordControlView(status: .ready, shortcut: "fn", onRecord: {})
+                .padding(WFSpace.sm)
         }
         .background(ThemePalette.chromeBackground(scheme))
     }

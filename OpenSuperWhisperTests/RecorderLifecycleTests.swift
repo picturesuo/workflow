@@ -955,29 +955,29 @@ final class MeetingLifecycleTests: XCTestCase {
         XCTAssertFalse(meeting.isConnecting)
     }
 
-    // MARK: The dock's record control
+    // MARK: The toolbar's record control
 
-    /// The window's own dock, wired to the meeting as the window wires it.
-    private func dock(_ status: DictationDockStatus) -> OffscreenHost<DictationDock> {
+    /// The window's own record control, wired to the meeting as the window wires it.
+    private func recordControl(_ status: DictationStatus) -> OffscreenHost<RecordControlView> {
         OffscreenHost(
-            DictationDock(status: status, shortcut: "fn", writingSelection: .constant(.builtIn(.everyday)),
-                          onRecord: { [meeting] in Task { await meeting?.stop() } }),
-            size: CGSize(width: 560, height: DictationDock.expectedHeight)
+            RecordControlView(status: status, shortcut: "fn",
+                              onRecord: { [meeting] in Task { await meeting?.stop() } }),
+            size: CGSize(width: 240, height: WFChrome.titleBarHeight)
         )
     }
 
-    /// A Bluetooth microphone that never delivers audio: the dock's record
+    /// A Bluetooth microphone that never delivers audio: the toolbar's record
     /// control still ends the meeting, and nothing is left behind.
-    func testTheDockStopsAMeetingWhoseMicrophoneNeverConnects() async throws {
+    func testTheRecordControlStopsAMeetingWhoseMicrophoneNeverConnects() async throws {
         hardware.requireConnection()
         XCTAssertTrue(meeting.start(title: "Headset"))
         await wait("the meeting to show connecting") { meeting.isConnecting }
         await wait("the microphone to open") { hardware.captures.count == 1 }
 
-        let status = DictationDockStatus.startedMeeting(isConnecting: meeting.isConnecting)
-        XCTAssertEqual(status.title, "Connecting microphone…", "The dock does not claim to record")
-        let host = dock(status)
-        XCTAssertEqual(host.buttons.count, 1, "The record control is the dock's one button here")
+        let status = DictationStatus.startedMeeting(isConnecting: meeting.isConnecting)
+        XCTAssertEqual(status.title, "Connecting microphone…", "The record control does not claim to record")
+        let host = recordControl(status)
+        XCTAssertEqual(host.buttons.count, 1, "The record control is its one button")
         let record = try XCTUnwrap(host.buttons.first)
         XCTAssertTrue(record.isEnabled)
         record.performClick(nil)
@@ -996,7 +996,7 @@ final class MeetingLifecycleTests: XCTestCase {
 
     /// A slow microphone: the meeting waits, records once audio arrives, and
     /// the same control then stops and saves it.
-    func testTheDockStopsAndSavesAMeetingOnceItsSlowMicrophoneDeliversAudio() async throws {
+    func testTheRecordControlStopsAndSavesAMeetingOnceItsSlowMicrophoneDeliversAudio() async throws {
         hardware.requireConnection()
         XCTAssertTrue(meeting.start(title: "Slow headset"))
         await wait("the meeting to show connecting") { meeting.isConnecting }
@@ -1004,9 +1004,9 @@ final class MeetingLifecycleTests: XCTestCase {
         hardware.captures[0].feed(seconds: 2)
         await wait("the meeting's clock to start") { meeting.startedAt != nil }
 
-        let status = DictationDockStatus.startedMeeting(isConnecting: meeting.isConnecting)
+        let status = DictationStatus.startedMeeting(isConnecting: meeting.isConnecting)
         XCTAssertEqual(status, .meeting(0))
-        try XCTUnwrap(dock(status).buttons.first).performClick(nil)
+        try XCTUnwrap(recordControl(status).buttons.first).performClick(nil)
 
         await wait("the meeting to be saved") { meeting.state == .idle && queued.count == 1 }
         XCTAssertNil(meeting.issue)
@@ -1014,11 +1014,11 @@ final class MeetingLifecycleTests: XCTestCase {
         XCTAssertEqual(files(), [try XCTUnwrap(queued.first).url.lastPathComponent])
     }
 
-    /// A dictation that is connecting has nothing to stop from the dock.
-    func testTheDockIgnoresAPressWhileADictationConnects() async throws {
+    /// A dictation that is connecting has nothing to stop from the record control.
+    func testTheRecordControlIgnoresAPressWhileADictationConnects() async throws {
         XCTAssertTrue(meeting.start(title: "Untouched"))
         await wait("the meeting's clock to start") { meeting.startedAt != nil }
-        let host = dock(.connecting)
+        let host = recordControl(.connecting)
         let record = try XCTUnwrap(host.buttons.first)
         XCTAssertFalse(record.isEnabled)
         record.performClick(nil)

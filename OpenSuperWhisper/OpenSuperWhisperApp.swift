@@ -29,12 +29,13 @@ struct OpenSuperWhisperApp: App {
                     ContentView()
                 }
             }
-            .frame(minWidth: 440, idealWidth: 560, minHeight: 460)
+            .frame(minWidth: MainWindowPanes.minimum.width, idealWidth: MainWindowPanes.opening.width,
+                   minHeight: MainWindowPanes.minimum.height)
             .environmentObject(appState)
             .tint(ThemePalette.controlTint)
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 560, height: 720)
+        .defaultSize(MainWindowPanes.opening)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
@@ -562,7 +563,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private func adoptMainWindow(_ window: NSWindow) {
         mainWindow = window
         window.delegate = self
-        window.minSize = NSSize(width: 440, height: 460)
+        window.minSize = MainWindowPanes.minimum
+        // SwiftUI restores a saved frame over defaultSize, so an install that
+        // opened the narrower single-column window would keep it.
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: MainWindowPanes.savedFrameWidenedKey) {
+            defaults.set(true, forKey: MainWindowPanes.savedFrameWidenedKey)
+            if let visible = (window.screen ?? NSScreen.main)?.visibleFrame,
+               let widened = MainWindowPanes.widenedFrame(window.frame, within: visible) {
+                window.setFrame(widened, display: true)
+            }
+        }
 
         if hideMainWindowAtLaunch {
             hideMainWindowAtLaunch = false

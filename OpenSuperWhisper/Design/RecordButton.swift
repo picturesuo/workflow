@@ -35,6 +35,20 @@ enum WFRecordControl {
     static let stopSquare: CGFloat = 12
     /// One turn of the progress arc.
     static let spinPeriod: TimeInterval = 1.1
+
+    /// The proportions of one size of the control.
+    struct Metrics: Equatable {
+        var size: CGFloat
+        var disc: CGFloat
+        var stopSquare: CGFloat
+        var glyph: CGFloat
+        var ring: CGFloat
+
+        static let standard = Metrics(size: WFRecordControl.size, disc: WFRecordControl.disc,
+                                      stopSquare: WFRecordControl.stopSquare, glyph: 16, ring: 1.5)
+        /// The main window's toolbar control.
+        static let toolbar = Metrics(size: 30, disc: 24, stopSquare: 8, glyph: 11, ring: 1.25)
+    }
 }
 
 /// The record control: an ink disc inside a hairline ring, like a camera
@@ -48,6 +62,7 @@ struct RecordButtonFace: View {
     let phase: RecordButtonPhase
     /// Microphone level, 0...1; read only while live.
     var level: CGFloat = 0
+    var metrics: WFRecordControl.Metrics = .standard
     @Environment(\.colorScheme) private var colorScheme
     @WFReduceMotion private var reduceMotion
     @State private var isHovered = false
@@ -64,17 +79,17 @@ struct RecordButtonFace: View {
             disc
             glyph
         }
-        .frame(width: WFRecordControl.size, height: WFRecordControl.size)
+        .frame(width: metrics.size, height: metrics.size)
         .contentShape(Circle())
         .onHover { isHovered = $0 }
         .animation(WFMotion.unlessReduced(WFMotion.snap, reduceMotion), value: phase)
         .animation(WFMotion.unlessReduced(WFMotion.snap, reduceMotion), value: isLifted)
     }
 
-    static func haloDiameter(level: CGFloat, reduceMotion: Bool) -> CGFloat {
+    static func haloDiameter(level: CGFloat, reduceMotion: Bool, metrics: WFRecordControl.Metrics = .standard) -> CGFloat {
         let level = min(max(level, 0), 1)
-        let span = WFRecordControl.size - WFRecordControl.disc
-        return reduceMotion ? WFRecordControl.size - 4 : WFRecordControl.disc + span * (0.18 + 0.82 * level)
+        let span = metrics.size - metrics.disc
+        return reduceMotion ? metrics.size - span / 3 : metrics.disc + span * (0.18 + 0.82 * level)
     }
 
     static func haloOpacity(level: CGFloat, reduceMotion: Bool) -> Double {
@@ -88,7 +103,7 @@ struct RecordButtonFace: View {
     /// voice. With Reduce Motion it keeps its size and the level changes only
     /// its strength.
     private var halo: some View {
-        let diameter = Self.haloDiameter(level: clampedLevel, reduceMotion: reduceMotion)
+        let diameter = Self.haloDiameter(level: clampedLevel, reduceMotion: reduceMotion, metrics: metrics)
         return Circle()
             .fill(ink.opacity(Self.haloOpacity(level: clampedLevel, reduceMotion: reduceMotion)))
             .frame(width: diameter, height: diameter)
@@ -98,7 +113,7 @@ struct RecordButtonFace: View {
 
     @ViewBuilder
     private var ring: some View {
-        let base = Circle().strokeBorder(lineWidth: 1.5)
+        let base = Circle().strokeBorder(lineWidth: metrics.ring)
         switch phase {
         case .ready:
             base.foregroundStyle(ink.opacity(isLifted ? 0.34 : 0.18))
@@ -110,7 +125,7 @@ struct RecordButtonFace: View {
             } else {
                 ZStack {
                     base.foregroundStyle(ink.opacity(0.12))
-                    ProgressArc(color: ink)
+                    ProgressArc(color: ink, lineWidth: metrics.ring + 0.5)
                 }
             }
         case .unavailable:
@@ -140,7 +155,7 @@ struct RecordButtonFace: View {
                     startPoint: .top, endPoint: .center
                 ), lineWidth: 1)
             )
-            .frame(width: WFRecordControl.disc, height: WFRecordControl.disc)
+            .frame(width: metrics.disc, height: metrics.disc)
             .shadow(color: shadowColor, radius: isLifted ? 5 : 2, y: isLifted ? 2 : 1)
             .scaleEffect(isLifted && !reduceMotion ? 1.04 : 1)
             .opacity(discOpacity)
@@ -165,13 +180,13 @@ struct RecordButtonFace: View {
         let onDisc = ThemePalette.onInk(colorScheme)
         Group {
             if phase.showsStop {
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                RoundedRectangle(cornerRadius: metrics.stopSquare / 4, style: .continuous)
                     .fill(signal)
-                    .frame(width: WFRecordControl.stopSquare, height: WFRecordControl.stopSquare)
+                    .frame(width: metrics.stopSquare, height: metrics.stopSquare)
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
             } else {
                 Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: metrics.glyph, weight: .semibold))
                     .foregroundStyle(onDisc)
                     .contentTransition(.symbolEffect(.replace))
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -194,15 +209,16 @@ struct RecordButtonFace: View {
 /// holds still there instead of redrawing for nobody.
 private struct ProgressArc: View {
     let color: Color
+    var lineWidth: CGFloat = 2
     @Environment(\.isWindowOnScreen) private var isWindowOnScreen
 
     var body: some View {
         TimelineView(.animation(paused: !isWindowOnScreen)) { context in
             let turns = context.date.timeIntervalSinceReferenceDate / WFRecordControl.spinPeriod
             Circle()
-                .inset(by: 0.75)
+                .inset(by: lineWidth / 2 - 0.25)
                 .trim(from: 0, to: 0.26)
-                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(turns.truncatingRemainder(dividingBy: 1) * 360))
         }
         .accessibilityHidden(true)
@@ -215,11 +231,12 @@ private struct ProgressArc: View {
 /// redraw for the meter at all: its halo rests until it is seen again.
 struct LiveRecordButtonFace: View {
     let phase: RecordButtonPhase
+    var metrics: WFRecordControl.Metrics = .standard
     @StateObject private var feed = InputLevelFeed()
     @Environment(\.isWindowOnScreen) private var isWindowOnScreen
 
     var body: some View {
-        RecordButtonFace(phase: phase, level: phase.isLive ? feed.level : 0)
+        RecordButtonFace(phase: phase, level: phase.isLive ? feed.level : 0, metrics: metrics)
             .onChange(of: phase.isLive && isWindowOnScreen, initial: true) { _, followsMeter in
                 feed.isOn = followsMeter
             }

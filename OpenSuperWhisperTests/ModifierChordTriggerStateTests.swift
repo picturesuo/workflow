@@ -223,7 +223,7 @@ final class RecordingTriggerConfigurationTests: XCTestCase {
         XCTAssertEqual(RecordingTriggerConfiguration.modifierKeys(primary: .fn, secondary: .leftControl).symbol, "fn / ⌃")
         XCTAssertEqual(RecordingTriggerConfiguration.modifierKeys(primary: .fn, secondary: .fn).symbol, "fn")
         XCTAssertNil(RecordingTriggerConfiguration.keyCombination.symbol)
-        XCTAssertEqual(DictationDockStatus.ready.detail(shortcut: "⌃ + fn"), "Press ⌃ + fn to dictate anywhere")
+        XCTAssertEqual(DictationStatus.ready.detail(shortcut: "⌃ + fn"), "Press ⌃ + fn to dictate anywhere")
     }
 
     func testUnsetChordPreferenceKeepsTodaysTrigger() {

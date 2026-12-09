@@ -69,7 +69,7 @@ During a recording of almost an hour the installed app's main thread read 82 to 
 Two changes:
 
 - The meter publishes a reading only when it changes the level or its history.
-- The dictation bar tracks whether its window is on screen. The record control follows the meter, and its arc turns, only while it is. The halo rests while the window is closed, hidden, minimized, covered or on another Space, and follows the voice again when the window is seen.
+- The toolbar's record control tracks whether its window is on screen. The record control follows the meter, and its arc turns, only while it is. The halo rests while the window is closed, hidden, minimized, covered or on another Space, and follows the voice again when the window is seen.
 
 `RecordingMeterCostBenchmarkTests` (see `Scripts/perf/README.md`), same session, load average 5 to 10, 4 s per row. The main window is recording, in a window that is never shown. "Before" is the same tree with the three old behaviors restored. Main-thread CPU in milliseconds per second, then SwiftUI layout passes per second:
 
@@ -79,10 +79,10 @@ Two changes:
 | Off screen, silence | 101.7, 46 passes | 15.3 and 19.4, 1 pass |
 | Drawn as on screen, silence | 110.4, 46 passes | 15.2 and 20.4, 1 pass |
 | Drawn as on screen, speech-like level | 399.3, 119 passes | 240.4 and 346.7, 120 passes |
-| Dictation bar alone, transcribing arc, off screen | 84.9, 60 passes | 0.1, 0 passes |
+| Record control alone, transcribing arc, off screen | 84.9, 60 passes | 0.1, 0 passes |
 
-- The pass that remains off screen is the bar's clock, once a second.
-- "Drawn as on screen" tells the bar its window is on screen without showing one. The speech-like row is what following a voice costs before any pixel reaches a display. Its passes are unchanged by design, because that halo is meant to be seen; its CPU moved from run to run, and no claim is made for it.
+- The pass that remains off screen is the record control's clock, once a second.
+- "Drawn as on screen" tells the record control its window is on screen without showing one. The speech-like row is what following a voice costs before any pixel reaches a display. Its passes are unchanged by design, because that halo is meant to be seen; its CPU moved from run to run, and no claim is made for it.
 - The redesign in PR #21 did not cause this. The commit before it, measured the same way, cost 439.8 ms per s off screen with a speech-like level, against 286.9 to 390.4 on PR #21.
 - These are Debug builds in a test host. The installed app showed more (82 to 92 percent of a core) than the test host reproduces (29 to 39 percent). The reason for the difference was not established.
 - `RecordingMeterCostTests` pins both changes by counting layout passes. With the old behaviors restored, 4 of its 5 tests fail.

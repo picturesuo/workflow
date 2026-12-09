@@ -92,16 +92,36 @@ final class SpeakingLayoutTests: XCTestCase {
                         .background(ThemePalette.windowBackground(scheme)),
                     size: CGSize(width: width, height: 560), scheme: scheme, name: "speaking-settings-\(Int(width))"
                 )
-                try render(
-                    VStack(spacing: 0) {
-                        SpeakingSummaryStrip(presentation: SpeakingPresentation(summary: model.speakingSummary, typingWPM: 40)) {}
-                        Spacer()
-                    }
-                    .background(ThemePalette.contentBackground(scheme)),
-                    size: CGSize(width: width, height: 44), scheme: scheme, name: "speaking-strip-\(Int(width))"
-                )
             }
+            // The summary sits at the foot of the main window's sidebar.
+            try render(
+                VStack(spacing: 0) {
+                    Spacer()
+                    SpeakingSummaryStrip(presentation: SpeakingPresentation(summary: model.speakingSummary, typingWPM: 40)) {}
+                }
+                .padding(WFSpace.sm)
+                .background(ThemePalette.sidebarBackground(scheme)),
+                size: CGSize(width: MainWindowPanes.sidebarWidth, height: 80), scheme: scheme, name: "speaking-strip-sidebar"
+            )
         }
+    }
+
+    /// Review finding: the strip reads as one element, which replaced the
+    /// button's own; VoiceOver must still be able to press it open.
+    func testVoiceOverCanPressTheSummaryOpen() async throws {
+        let store = try await fixtureStore()
+        let model = SettingsViewModel(credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }))
+        await model.refreshSpeakingSummary(store: store)
+        let presentation = SpeakingPresentation(summary: model.speakingSummary, typingWPM: 40)
+        let line = try XCTUnwrap(presentation.stripText)
+        var opened = 0
+        let strip = OffscreenHost(SpeakingSummaryStrip(presentation: presentation) { opened += 1 },
+                                  size: CGSize(width: MainWindowPanes.sidebarWidth, height: 80))
+        let pressed = AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: strip.host) { HostedAction.read("accessibilityLabel", of: $0) as? String == line }?.press()
+        }
+        XCTAssertEqual(pressed, true, "VoiceOver finds the strip by its line and presses it")
+        XCTAssertEqual(opened, 1, "The press opens the details")
     }
 
     func testAssumedTypingSpeedWritesThroughAndIsClamped() {

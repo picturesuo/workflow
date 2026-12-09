@@ -13,13 +13,18 @@ import XCTest
 /// microphone, or the user's History, and nothing presents a sheet or alert.
 @MainActor
 final class MainWindowLayoutTests: XCTestCase {
-    /// The screenshot the captain reviewed, the window's minimum, and a wide window.
+    /// The opening size with all three panes, a window too narrow for the
+    /// inspector, one too narrow for the sidebar too, and the minimum.
     static let sizes: [(name: String, size: CGSize)] = [
-        ("screenshot", CGSize(width: 560, height: 720)),
-        ("minimum", CGSize(width: 440, height: 460)),
-        ("wide", CGSize(width: 900, height: 720)),
+        ("opening", MainWindowPanes.opening),
+        ("no-inspector", CGSize(width: 740, height: 680)),
+        ("history-only", CGSize(width: 680, height: 680)),
+        ("minimum", MainWindowPanes.minimum),
     ]
-    nonisolated static let screenshot = CGSize(width: 560, height: 720)
+    nonisolated static let opening = CGSize(width: 980, height: 680)
+    nonisolated static let minimum = CGSize(width: 440, height: 460)
+    /// The size most window tests use.
+    nonisolated static let screenshot = opening
 
     private static let savedKeys = [
         "modifierOnlyHotkey", "secondaryModifierOnlyHotkey", "mouseButtonHotkey",
@@ -76,7 +81,7 @@ final class MainWindowLayoutTests: XCTestCase {
 
     private func host(
         _ recordings: [Recording] = MainWindowFixtures.history(),
-        size: CGSize = MainWindowLayoutTests.screenshot,
+        size: CGSize = MainWindowLayoutTests.opening,
         scheme: ColorScheme = .light,
         appStorage: UserDefaults? = nil,
         permissions: PermissionsManager? = nil,
@@ -88,7 +93,7 @@ final class MainWindowLayoutTests: XCTestCase {
 
     // MARK: - Renders
 
-    func testWholeWindowAtScreenshotMinimumAndWideSizes() throws {
+    func testWholeWindowAtEveryWidthLightAndDark() throws {
         for (name, size) in Self.sizes {
             for scheme in [ColorScheme.light, .dark] {
                 let window = try host(size: size, scheme: scheme)
@@ -99,6 +104,116 @@ final class MainWindowLayoutTests: XCTestCase {
                 window.close()
             }
         }
+    }
+
+    /// Review finding: an install keeps the 560 x 720 frame the old window
+    /// saved, which would open with no sidebar or inspector. It opens once at
+    /// the opening size, top edge kept, inside its screen.
+    func testASavedSingleColumnFrameOpensWithThePanes() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
+        let saved = CGRect(x: 1000, y: 100, width: 560, height: 720)
+        XCTAssertEqual(MainWindowPanes.widenedFrame(saved, within: screen),
+                       CGRect(x: 460, y: 100, width: 980, height: 720),
+                       "980 wide, the saved 720 height and top edge kept, pulled left to stay on screen")
+        XCTAssertEqual(MainWindowPanes.widenedFrame(CGRect(x: 0, y: 300, width: 560, height: 500), within: screen),
+                       CGRect(x: 0, y: 120, width: 980, height: 680), "A shorter window grows to 680 below its top edge")
+        XCTAssertNil(MainWindowPanes.widenedFrame(CGRect(x: 0, y: 0, width: 800, height: 600), within: screen),
+                     "A frame wide enough for the inspector is left alone")
+        XCTAssertEqual(MainWindowPanes.widenedFrame(saved, within: CGRect(x: 0, y: 0, width: 900, height: 600))?.size,
+                       CGSize(width: 900, height: 600), "A small screen caps the size")
+    }
+
+    /// The plan's three panes: a 200-point sidebar and a 300-point
+    /// inspector beside History at the opening size; the inspector gives
+    /// its room to History below 760 points, the sidebar below 700.
+    func testPanesFollowTheWindowWidth() throws {
+        let cases: [(width: CGFloat, sidebar: Bool, inspector: Bool)] = [
+            (980, true, true), (760, true, true), (759, true, false), (700, true, false), (699, false, false), (440, false, false),
+        ]
+        for item in cases {
+            XCTAssertEqual(MainWindowPanes.visibility(width: item.width),
+                           .init(sidebar: item.sidebar, inspector: item.inspector), "At \(item.width) points")
+        }
+        XCTAssertEqual(MainWindowPanes.visibility(width: 980, inspectorRequested: false), .init(sidebar: true, inspector: false),
+                       "A closed inspector stays closed in a wide window")
+
+        for (name, size) in Self.sizes {
+            let window = try host(size: size)
+            let list = window.frameInHost(try XCTUnwrap(window.historyScrollView))
+            let shown = MainWindowPanes.visibility(width: size.width)
+            // Each side pane is followed by a one-point hairline.
+            let start: CGFloat = shown.sidebar ? MainWindowPanes.sidebarWidth + 1 : 0
+            let end: CGFloat = size.width - (shown.inspector ? MainWindowPanes.inspectorWidth + 1 : 0)
+            XCTAssertEqual(list.minX, start, accuracy: 0.5, "History starts after the sidebar at \(name)")
+            XCTAssertEqual(list.maxX, end, accuracy: 0.5, "History ends before the inspector at \(name)")
+            XCTAssertEqual(list.maxY, window.host.bounds.height, accuracy: 0.5, "History reaches the window's bottom edge at \(name)")
+            window.close()
+        }
+    }
+
+    /// Review findings: between about 700 and 800 points the toolbar cut its
+    /// count to "8 dictati…", and while recording its title to a lone
+    /// ellipsis; each now gives way whole instead, while VoiceOver still
+    /// hears the heading and its count where neither is drawn.
+    func testTheToolbarTitleGivesWayWholeAndKeepsItsSpokenHeading() throws {
+        let rows = MainWindowFixtures.history()
+        for width: CGFloat in [980, 760, 740, 700] {
+            let window = try host(rows, size: CGSize(width: width, height: 680)) {
+                ScriptedRecordingViewModel(transcriptionService: $0, transcriptionQueue: $1, recordingStore: $2)
+            }
+            window.settle { window.textField(containing: "Move the design review") != nil }
+            // The recording clock takes the toolbar's room where the inspector does not fit.
+            if width < 760, let model = window.viewModel as? ScriptedRecordingViewModel {
+                model.scriptedRecording = true
+                model.updateRecorderState(isRecording: true, isConnecting: false)
+                window.settle(timeout: 0.8)
+            }
+            let heading = AccessibilityTree.withSwiftUITree { () -> (label: String, value: String, width: CGFloat)? in
+                // The sidebar's History row is no heading; the toolbar title is.
+                HostedAction.first(in: window.host) {
+                    HostedAction.read("accessibilityRole", of: $0) as? String == "AXHeading"
+                        && HostedAction.read("accessibilityLabel", of: $0) as? String == "History"
+                }.map { found -> (label: String, value: String, width: CGFloat) in
+                    let value = HostedAction.read("accessibilityValue", of: found.node)
+                    return ("History",
+                            (value as? String) ?? (value as? NSAttributedString)?.string ?? "",
+                            (found.node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue.width ?? -1)
+                }
+            }
+            let spoken = try XCTUnwrap(heading, "At \(width) points VoiceOver hears the History heading")
+            XCTAssertEqual(spoken.value, "\(rows.count) dictations",
+                           "At \(width) points VoiceOver hears the count beside the heading")
+
+            let title = NSHostingView(rootView: Text("History").font(.headline)).fittingSize.width
+            let count = NSHostingView(rootView: Text(spoken.value).font(.caption).monospacedDigit()).fittingSize.width
+            let fallbacks: [(name: String, width: CGFloat)] = [("title with count", max(title, count)),
+                                                                ("title alone", title), ("nothing", 0)]
+            let drawn = fallbacks.first { abs($0.width - spoken.width) <= 0.5 }
+            XCTAssertNotNil(drawn, "At \(width) points the title is drawn \(spoken.width) points wide, "
+                            + "which is none of \(fallbacks.map { "\($0.name) \($0.width)" })")
+            if width == 980 {
+                XCTAssertEqual(drawn?.name, "title with count", "The opening size has room for the count")
+            }
+            window.close()
+        }
+    }
+
+    func testTheInspectorToggleHidesAndShowsTheInspector() throws {
+        let window = try host(size: Self.opening)
+        let toggle = try XCTUnwrap(window.inspectorToggle, "The toolbar offers the inspector toggle where it fits")
+        toggle.performClick(nil)
+        window.settle()
+        XCTAssertEqual(window.frameInHost(try XCTUnwrap(window.historyScrollView)).maxX, Self.opening.width, accuracy: 0.5,
+                       "History takes the inspector's room")
+        try XCTUnwrap(window.inspectorToggle).performClick(nil)
+        window.settle()
+        XCTAssertEqual(window.frameInHost(try XCTUnwrap(window.historyScrollView)).maxX,
+                       Self.opening.width - MainWindowPanes.inspectorWidth - 1, accuracy: 0.5, "and gives it back")
+        window.close()
+
+        let narrow = try host(size: Self.sizes[2].size)
+        XCTAssertNil(narrow.inspectorToggle, "No toggle for an inspector the window has no room for")
+        narrow.close()
     }
 
     func testDictationStatesKeepHistoryInPlace() throws {
@@ -123,6 +238,7 @@ final class MainWindowLayoutTests: XCTestCase {
                     model.updateRecorderState(isRecording: true, isConnecting: false)
                 case "transcribing":
                     model.state = .decoding
+                    model.live.set(.transcribing)
                 default:
                     break
                 }
@@ -132,16 +248,17 @@ final class MainWindowLayoutTests: XCTestCase {
                 window.assertControlsFitWithoutOverlapping()
 
                 let record = try XCTUnwrap(window.recordButton)
-                XCTAssertNil(window.meetingStopButton, "Meeting recording lives in More until a meeting runs")
-                XCTAssertEqual(window.popUps.filter { window.frameInHost($0).maxY <= WFChrome.titleBarHeight }.count, 1, "More")
-                let canStartMeeting = MainToolbar.meetingAvailable(isMeetingRecording: false, isMeetingBusy: false, dictationState: model.state)
+                XCTAssertLessThanOrEqual(window.frameInHost(record).maxY, WFChrome.titleBarHeight, "The record control is in the toolbar")
+                let canStartMeeting = MoreMenuItem.meetingAvailable(isMeetingBusy: false, dictationState: model.state)
                 switch state {
                 case "ready":
                     XCTAssertTrue(record.isEnabled, "Start recording is available when ready")
                     XCTAssertTrue(canStartMeeting, "A meeting can start when ready")
+                    XCTAssertNil(model.live.phase, "No live row when nothing records")
                 case "recording":
                     XCTAssertTrue(record.isEnabled, "Stop stays available while recording")
                     XCTAssertFalse(canStartMeeting, "No meeting over a dictation")
+                    guard case .listening? = model.live.phase else { return XCTFail("History's first row listens") }
                 case "transcribing":
                     XCTAssertFalse(record.isEnabled, "No second recording while transcribing")
                     XCTAssertFalse(canStartMeeting)
@@ -151,58 +268,42 @@ final class MainWindowLayoutTests: XCTestCase {
                 window.close()
             }
         }
-        XCTAssertEqual(Set(historyHeights.values).count, 1, "The dictation bar must not grow over History: \(historyHeights)")
+        XCTAssertEqual(Set(historyHeights.values).count, 1, "No dictation state changes History's height: \(historyHeights)")
     }
 
-    /// The dictation bar floats: History runs to the window's bottom edge
-    /// behind it instead of ending above it, and the bar sits inside
-    /// History's frame with a margin on every side.
-    func testTheDictationBarFloatsOverHistory() throws {
-        for (name, size) in Self.sizes {
-            let window = try host(size: size)
-            let list = window.frameInHost(try XCTUnwrap(window.historyScrollView))
-            let record = window.frameInHost(try XCTUnwrap(window.recordButton))
-            XCTAssertEqual(list.maxY, window.host.bounds.height, accuracy: 0.5, "History reaches the window's bottom edge at \(name)")
-            XCTAssertTrue(list.contains(record), "The record control floats over History at \(name)")
-            XCTAssertLessThanOrEqual(record.maxY, window.host.bounds.height - DictationDock.margin, "The bar keeps its margin from the window edge at \(name)")
-            XCTAssertLessThanOrEqual(record.maxX, window.host.bounds.width - DictationDock.margin, "and from its side at \(name)")
-            window.close()
-        }
+    /// The live row is the dictation this window records: Listening, then
+    /// Transcribing, until History shows the saved row in its place.
+    func testTheLiveRowGivesWayToTheSavedDictation() {
+        let live = LiveDictation()
+        let started = Date()
+        live.set(.listening(since: started))
+        XCTAssertEqual(live.phase, .listening(since: started))
+        live.set(.transcribing)
+        let saved = MainWindowFixtures.history()[0]
+        live.await(saved.id, in: [])
+        XCTAssertEqual(live.phase, .transcribing, "Transcribing until History shows the saved row")
+        live.historyChanged(Array(MainWindowFixtures.history().dropFirst()))
+        XCTAssertEqual(live.phase, .transcribing, "Other rows do not end it")
+        live.historyChanged([saved])
+        XCTAssertNil(live.phase, "The saved row takes its place")
+
+        live.set(.transcribing)
+        live.await(saved.id, in: [saved])
+        XCTAssertNil(live.phase, "A row History already shows ends it at once")
+
+        live.set(.transcribing)
+        live.await(saved.id, in: [])
+        live.stopAwaiting()
+        XCTAssertNil(live.phase, "A search or another list ends the wait")
     }
 
-    /// At the width the window opens with, the mode row keeps its label and
-    /// its segments at their own width with room to spare, so choosing a
-    /// segment never flips the row to its narrower form. Narrow windows drop
-    /// the label and let the segments fill the bar.
-    func testModeRowKeepsItsLabelAtTheOpeningWidthWithRoomToSpare() throws {
-        func segments(width: CGFloat) throws -> (frame: CGRect, natural: CGFloat) {
-            let dock = OffscreenHost(
-                DictationDock(status: .ready, shortcut: "⌃ / fn", writingSelection: .constant(.builtIn(.everyday)),
-                              onLearn: {}, microphones: [MainWindowFixtures.microphone],
-                              currentMicrophoneID: MainWindowFixtures.microphone.id, onSelectMicrophone: { _ in }, onRecord: {}),
-                size: CGSize(width: width, height: 140)
-            )
-            let control = try XCTUnwrap(dock.segmentedControls.first)
-            return withExtendedLifetime(dock) { (dock.frameInHost(control), control.fittingSize.width) }
-        }
-        for width in [CGFloat(560), 550] {
-            let row = try segments(width: width)
-            XCTAssertEqual(row.frame.width, row.natural, accuracy: 1, "The segments keep their own width at \(width)")
-            XCTAssertGreaterThan(row.frame.minX, 90, "The Dictation mode label sits before them at \(width)")
-        }
-        let narrow = try segments(width: 440)
-        XCTAssertLessThan(narrow.frame.minX, 40, "No label in a narrow window")
-        XCTAssertGreaterThan(narrow.frame.width, 300, "The segments fill the bar")
-    }
-
-    /// The bar is a sibling of History, not part of it: when History reloads,
-    /// as it does after every dictation, the bar keeps the same controls, so
-    /// a menu that is open, keyboard focus, and the record control's state
-    /// are not thrown away.
-    func testAHistoryRefreshKeepsTheDictationBarsControls() async throws {
+    /// History is a sibling of the toolbar, not its parent: when History
+    /// reloads, as it does after every dictation, the toolbar keeps the same
+    /// controls, so an open menu, focus and the record control's state stay.
+    func testAHistoryRefreshKeepsTheToolbarsControls() async throws {
         for recordings in [[], MainWindowFixtures.history()] {
             let window = try host(recordings, appStorage: .standard)
-            let picker = try XCTUnwrap(window.segmentedControls.first)
+            let chip = try XCTUnwrap(window.filterChip)
             let record = try XCTUnwrap(window.recordButton)
 
             NotificationCenter.default.post(name: RecordingStore.recordingsDidUpdateNotification, object: nil)
@@ -211,16 +312,16 @@ final class MainWindowLayoutTests: XCTestCase {
             window.settle()
 
             let name = recordings.isEmpty ? "an empty History" : "a History with rows"
-            XCTAssertTrue(window.segmentedControls.first === picker, "The mode picker survives a refresh of \(name)")
-            XCTAssertNotNil(picker.window, "and is still in the window")
+            XCTAssertTrue(window.filterChip === chip, "The filter chip survives a refresh of \(name)")
+            XCTAssertNotNil(chip.window, "and is still in the window")
             XCTAssertTrue(window.recordButton === record, "The record control survives a refresh of \(name)")
             window.close()
         }
     }
 
     /// The README preview: the window listening under Auto, with three
-    /// successful synthetic dictations and their time saved. It is rendered
-    /// from the real view like every other state here; nothing is recorded.
+    /// successful synthetic dictations, the first selected in the inspector.
+    /// It is rendered from the real view like every other state here.
     func testReadmePreviewListensUnderAutoAboveSuccessfulDictations() throws {
         try CustomCleanupFilterStore.upsert(MainWindowFixtures.calculus, in: appStorage)
         try CustomCleanupFilterStore.upsert(MainWindowFixtures.standup, in: appStorage)
@@ -228,7 +329,7 @@ final class MainWindowLayoutTests: XCTestCase {
         let history = MainWindowFixtures.readmeHistory()
         for scheme in [ColorScheme.light, .dark] {
             let window = try MainWindowHost(
-                recordings: history.recordings, sources: history.sources, size: CGSize(width: 560, height: 460), scheme: scheme,
+                recordings: history.recordings, sources: history.sources, size: Self.opening, scheme: scheme,
                 appStorage: appStorage, pasteboard: pasteboard.name
             ) { ScriptedRecordingViewModel(transcriptionService: $0, transcriptionQueue: $1, recordingStore: $2) }
             let model = try XCTUnwrap(window.viewModel as? ScriptedRecordingViewModel)
@@ -270,6 +371,55 @@ final class MainWindowLayoutTests: XCTestCase {
         }
     }
 
+    /// Meetings in the sidebar shows only meetings, with the count beside
+    /// its title; History shows every recording again.
+    func testMeetingsListShowsOnlyMeetings() throws {
+        let window = try host()
+        window.settle { window.viewModel.counts.all == MainWindowFixtures.history().count }
+        XCTAssertEqual(window.viewModel.counts, HistoryCounts(all: 8, meetings: 1))
+        window.viewModel.show(.meetings)
+        window.settle { window.viewModel.recordings.count == 1 }
+        XCTAssertEqual(window.viewModel.recordings.map(\.fileName), ["fixture-f.wav"])
+        save(try window.render(), name: "state-meetings-light")
+        window.viewModel.show(.all)
+        window.settle { window.viewModel.recordings.count == 8 }
+        XCTAssertEqual(window.viewModel.recordings.count, 8)
+        window.close()
+    }
+
+    /// Filters, Words, Apps and Learn open today's Settings panes until
+    /// they have pages of their own.
+    func testSidebarItemsOpenTheirSettingsPanes() {
+        XCTAssertNil(SidebarDestination.scope(.meetings).settingsPane(learnBadge: 0), "Lists change History")
+        for filter in [SidebarDestination.auto, .builtIn(.technical), .custom(UUID()), .newFilter] {
+            XCTAssertEqual(filter.settingsPane(learnBadge: 0), .cleanup, "\(filter) opens Cleanup")
+        }
+        for teach in [SidebarDestination.words, .apps, .learn] {
+            XCTAssertEqual(teach.settingsPane(learnBadge: 0), .personalize, "\(teach) opens Personalize")
+        }
+        XCTAssertEqual(SidebarDestination.timeSaved.settingsPane(learnBadge: 0), .dictation)
+        XCTAssertNil(SidebarDestination.settings.settingsPane(learnBadge: 0), "Settings opens its last pane")
+        XCTAssertEqual(SidebarDestination.settings.settingsPane(learnBadge: 2), .personalize, "Files waiting to learn open Learn")
+
+        // One SF Symbol per filter, each one AppKit can draw.
+        let planned: [CleanupMode: String] = [
+            .everyday: "text.bubble", .technical: "chevron.left.forwardslash.chevron.right",
+            .homework: "graduationcap", .writing: "pencil",
+        ]
+        for mode in CleanupMode.allCases {
+            XCTAssertEqual(FilterSymbol.symbol(for: mode), planned[mode], "\(mode)")
+        }
+        XCTAssertEqual(FilterSymbol.auto, "sparkles")
+        let symbols = [FilterSymbol.auto] + CleanupMode.allCases.map(FilterSymbol.symbol(for:))
+        XCTAssertEqual(Set(symbols).count, symbols.count, "Every filter has its own symbol")
+        for symbol in symbols + ["character.book.closed", "square.grid.2x2", "doc.text.magnifyingglass", "gearshape",
+                                 HistoryScope.all.symbol, HistoryScope.meetings.symbol] {
+            XCTAssertNotNil(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), symbol)
+        }
+        XCTAssertEqual(FilterSymbol.symbol(for: MainWindowFixtures.calculus), FilterSymbol.symbol(for: .homework),
+                       "A saved filter shows its base filter's symbol")
+    }
+
     func testRecoveryQueueCustomFiltersAndInputMonitoringRender() throws {
         let failed = try MainWindowFixtures.failedWithAudio()
         fixtureAudio.append(failed.url)
@@ -282,7 +432,7 @@ final class MainWindowLayoutTests: XCTestCase {
             window.assertControlsFitWithoutOverlapping()
             window.close()
         }
-        let minimum = try host([failed] + MainWindowFixtures.history(), size: Self.sizes[1].size,
+        let minimum = try host([failed] + MainWindowFixtures.history(), size: Self.minimum,
                                permissions: PermissionsManager(microphone: true, accessibility: true, inputMonitoring: false))
         save(try minimum.render(), name: "state-recovery-filters-notice-minimum-light")
         minimum.assertControlsFitWithoutOverlapping()
@@ -291,38 +441,177 @@ final class MainWindowLayoutTests: XCTestCase {
 
     // MARK: - Text
 
-    func testLongTranscriptIsWhollySelectableExpandsAndCopiesInFull() throws {
-        for (name, size) in Self.sizes {
-            let window = try host(size: size)
-            let essay = try XCTUnwrap(window.textField(containing: "The French Revolution began"))
-            XCTAssertEqual(essay.stringValue, MainWindowFixtures.longEssay, "Collapsed rows still hold every word")
-            XCTAssertTrue(essay.isSelectable, "The transcript can be selected")
-            let collapsedHeight = essay.frame.height
+    /// A row shows three lines of a long text; the inspector holds every
+    /// word, selectable, and Copy takes them all.
+    func testLongTranscriptShowsThreeLinesAndTheInspectorCopiesItInFull() throws {
+        // History lists newest first: dropping the three newer rows makes
+        // the essay the first row, which the inspector shows.
+        let rows = Array(MainWindowFixtures.history().drop { $0.transcription != MainWindowFixtures.longEssay })
+        XCTAssertEqual(rows.first?.transcription, MainWindowFixtures.longEssay)
+        let window = try host(rows, size: Self.opening)
+        window.settle { window.textField(containing: "The French Revolution began") != nil }
+        let text = try XCTUnwrap(window.textField(containing: "The French Revolution began"), "The inspector shows the first row")
+        XCTAssertEqual(text.stringValue, MainWindowFixtures.longEssay, "The inspector holds every word")
+        XCTAssertTrue(text.isSelectable, "The transcript can be selected")
+        XCTAssertFalse(text.isDescendant(of: try XCTUnwrap(window.historyScrollView)), "Rows are not text fields")
 
-            let toggles = window.expandButtons
-            XCTAssertEqual(toggles.count, 1, "Only the long transcript offers Show full text at \(name)")
-            toggles.first?.performClick(nil)
-            window.settle()
-            let expanded = try XCTUnwrap(window.textField(containing: "The French Revolution began"))
-            XCTAssertGreaterThan(expanded.frame.height, collapsedHeight + 30, "Show full text reveals the hidden lines at \(name)")
-            if name == "screenshot" { save(try window.render(), name: "state-long-expanded-light") }
+        XCTAssertEqual(window.inspectorAction("inspector.copy") { $0.press() }, true, "The inspector shows Copy")
+        window.settle()
+        XCTAssertEqual(pasteboard.string(forType: .string), MainWindowFixtures.longEssay, "Copy takes the whole transcript")
+        pasteboard.clearContents()
 
-            let copy = try XCTUnwrap(window.rowButton(below: expanded), "The row shows a Copy button")
-            copy.performClick(nil)
-            XCTAssertEqual(pasteboard.string(forType: .string), MainWindowFixtures.longEssay, "Copy takes the whole transcript")
-            pasteboard.clearContents()
-            window.close()
-        }
+        let rowCopy = try XCTUnwrap(window.selectedRowButtons.first, "The selected row shows its Copy button")
+        rowCopy.performClick(nil)
+        XCTAssertEqual(pasteboard.string(forType: .string), MainWindowFixtures.longEssay, "The row's Copy takes it all too")
+        window.close()
+
+        let row = NSHostingView(rootView:
+            HistoryRow(recording: rows[0], searchQuery: "", isPlaying: false, onPlay: {}, onCopy: {}, onDelete: {}, onRegenerate: {})
+                .frame(width: 480)
+        )
+        let lineHeight = NSFont.preferredFont(forTextStyle: .body).boundingRectForFont.height
+        // Three lines of words, the time's button row, and the row's padding.
+        XCTAssertLessThan(row.fittingSize.height, 4 * lineHeight + 30, "Three lines of the essay, not all of it")
+        XCTAssertGreaterThan(row.fittingSize.height, 3 * lineHeight, "and all three of them")
     }
 
-    func testShortTranscriptsNeedNoExpansion() throws {
-        let window = try host()
-        let short = try XCTUnwrap(window.textField(containing: "Move the design review"))
-        XCTAssertEqual(short.stringValue, "Move the design review to Thursday afternoon.")
-        XCTAssertLessThan(short.frame.height, 24, "One line")
-        try XCTUnwrap(window.rowButton(below: short)).performClick(nil)
-        XCTAssertEqual(pasteboard.string(forType: .string), "Move the design review to Thursday afternoon.")
+    /// Review finding: below 760 points no inspector shows, so a row offers
+    /// its whole text itself; with the inspector beside it, it does not.
+    func testWithoutTheInspectorARowShowsItsFullText() throws {
+        let rows = Array(MainWindowFixtures.history().drop { $0.transcription != MainWindowFixtures.longEssay })
+        func link(_ label: String, in window: MainWindowHost) -> Bool {
+            AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: window.host) { HostedAction.read("accessibilityLabel", of: $0) as? String == label } != nil
+            }
+        }
+
+        func textHeight(in window: MainWindowHost) -> CGFloat {
+            AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: window.host) { HostedAction.spokenText(of: $0) == MainWindowFixtures.longEssay }
+                    .flatMap { ($0.node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue.height } ?? 0
+            }
+        }
+
+        let wide = try host(rows, size: Self.opening)
+        wide.settle { wide.textField(containing: "The French Revolution began") != nil }
+        XCTAssertFalse(link("Show full text", in: wide), "The inspector holds the whole text")
+        wide.close()
+
+        let narrow = try host(rows, size: CGSize(width: 440, height: 680))
+        narrow.settle { link("Show full text", in: narrow) }
+        let threeLines = textHeight(in: narrow)
+        let pressed = AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: narrow.host) { HostedAction.read("accessibilityLabel", of: $0) as? String == "Show full text" }?.press()
+        }
+        XCTAssertEqual(pressed, true, "A long row offers its full text")
+        narrow.settle { link("Show less", in: narrow) }
+        XCTAssertTrue(link("Show less", in: narrow), "and shows it")
+        XCTAssertGreaterThan(threeLines, 0, "The row's words are found")
+        XCTAssertGreaterThan(textHeight(in: narrow), threeLines * 2, "The whole essay takes far more than three lines")
+        save(try narrow.render(), name: "row-full-text-440-light")
+        narrow.close()
+
+        // Review finding: the expanded text dropped its search marks. "Terror"
+        // ends the essay's last paragraph, past the three lines a row shows.
+        let expanded = HistoryRow.rowText(MainWindowFixtures.longEssay, query: "terror", expanded: true)
+        let marked = expanded.runs.filter { $0.backgroundColor != nil }.map { String(expanded[$0.range].characters) }
+        XCTAssertEqual(marked, ["Terror"], "An expanded row keeps the search match marked")
+        XCTAssertEqual(String(expanded.characters), MainWindowFixtures.longEssay, "and holds every word")
+
+        // A dictation longer than the 1,000 characters a folded row lays out:
+        // the essay twice, so its second "Terror" sits past the limit.
+        let twice = MainWindowFixtures.longEssay + "\n\n" + MainWindowFixtures.longEssay
+        let full = HistoryRow.rowText(twice, query: "terror", expanded: true)
+        XCTAssertEqual(String(full.characters), twice, "An expanded row holds every character past the limit")
+        XCTAssertEqual(full.runs.filter { $0.backgroundColor != nil }.count, 2, "and marks the match past it")
+        let folded = HistoryRow.rowText(twice, query: "terror", expanded: false)
+        XCTAssertEqual(folded.characters.count, HistoryRow.shownCharacterLimit, "A folded row lays out only the first 1,000")
+        XCTAssertEqual(folded.runs.filter { $0.backgroundColor != nil }.count, 1)
+    }
+
+    /// Review finding: deleting a selected row that is not first, from a
+    /// page that stays full, left the inspector empty. The selection is kept
+    /// again whenever the selected row leaves the list, even when the first
+    /// row and the count stay the same.
+    func testSelectionIsKeptAgainWhenTheSelectedRowLeavesAFullPage() {
+        let page = MainWindowFixtures.history()
+        let refilled = page.filter { $0.id != page[1].id } + [MainWindowFixtures.history()[0]]
+        XCTAssertEqual(refilled.count, page.count, "The page refills to the same count")
+        XCTAssertEqual(refilled.first?.id, page.first?.id, "and keeps its first row")
+        XCTAssertNotEqual(SelectionAnchor(refilled, selection: page[1].id), SelectionAnchor(page, selection: page[1].id),
+                          "The selected row leaving the list asks for a new selection")
+        XCTAssertEqual(SelectionAnchor(refilled, selection: page[0].id), SelectionAnchor(page, selection: page[0].id),
+                       "A selection still listed is left alone")
+    }
+
+    /// The same finding in the window: History's first page holds 100 rows,
+    /// so deleting the selected second row of 101 refills the page to the
+    /// same count under the same first row, and the inspector still shows a row.
+    func testDeletingTheSelectedRowOfAFullPageKeepsTheInspectorFilled() throws {
+        let now = Date()
+        let page = (0...100).map { index in
+            Recording(id: UUID(), timestamp: now.addingTimeInterval(TimeInterval(-60 * (index + 1))), fileName: "page-\(index).wav",
+                      transcription: "Dictation \(index) of a full page.", duration: 2, status: .completed, progress: 1)
+        }
+        let window = try host(page, size: Self.opening)
+        window.settle { window.textField(containing: "Dictation 0 of") != nil }
+        let selected = AccessibilityTree.withSwiftUITree {
+            // The row holds its words as a child element and carries the action itself.
+            HostedAction.first(in: window.host) { node in
+                HostedAction(node: node).customActionNames.contains("Show details")
+                    && HostedAction.first(in: node) { HostedAction.spokenText(of: $0) == page[1].transcription } != nil
+            }
+            .flatMap { $0.perform(customAction: "Show details") }
+        }
+        XCTAssertEqual(selected, true, "VoiceOver selects the second row through Show details")
+        window.settle { window.textField(containing: "Dictation 1 of") != nil }
+        XCTAssertNotNil(window.textField(containing: "Dictation 1 of"), "The inspector shows the selected row")
+
+        window.viewModel.deleteRecording(page[1])
+        window.settle { window.textField(containing: "Dictation 1 of") == nil && window.textField(containing: "Dictation") != nil }
+        XCTAssertNil(window.textField(containing: "Dictation 1 of"), "The deleted row is gone")
+        XCTAssertNotNil(window.textField(containing: "Dictation 0 of"), "The inspector falls back to the first row, not to empty")
         window.close()
+    }
+
+    /// Written marks the words cleanup changed against what was heard; Heard
+    /// shows the recognizer's words; a dictation from before evidence was
+    /// kept says so.
+    func testInspectorShowsWrittenAndHeardWithChanges() throws {
+        let history = MainWindowFixtures.readmeHistory()
+        let window = try MainWindowHost(recordings: history.recordings, sources: history.sources, size: Self.opening,
+                                        scheme: .light, appStorage: appStorage, pasteboard: pasteboard.name)
+        window.settle { window.textField(containing: "The derivative") != nil }
+        let tabs = try XCTUnwrap(window.segmentedControls.first, "Written and Heard")
+        XCTAssertEqual((0..<tabs.segmentCount).map { tabs.label(forSegment: $0) }, ["Written", "Heard"])
+        save(try window.render(), name: "inspector-written-light")
+
+        tabs.selectedSegment = 1
+        XCTAssertTrue(tabs.sendAction(tabs.action, to: tabs.target))
+        window.settle()
+        let heard = try XCTUnwrap(window.textField(containing: "the derivative of three"), "Heard shows the recognizer's words")
+        XCTAssertEqual(heard.stringValue, history.sources[0].recognizerText)
+        XCTAssertEqual(window.inspectorAction("inspector.copyHeard") { $0.press() }, true, "The inspector shows Copy Heard")
+        window.settle()
+        XCTAssertEqual(pasteboard.string(forType: .string), history.sources[0].recognizerText)
+        save(try window.render(), name: "inspector-heard-light")
+        window.close()
+
+        let ranges = CleanupChangeMarks.changedRanges(
+            written: "The derivative of 3x² is 6x.", heard: "the derivative of three x squared is six x"
+        )
+        let written = "The derivative of 3x² is 6x."
+        XCTAssertEqual(ranges.map { String(written[$0]) }, ["The", "3x²", "6x"],
+                       "Changed words are marked, a new capital included; kept words are not")
+
+        let legacy = try host([MainWindowFixtures.history()[2]], size: Self.opening)
+        let legacyTabs = try XCTUnwrap(legacy.segmentedControls.first)
+        legacyTabs.selectedSegment = 1
+        XCTAssertTrue(legacyTabs.sendAction(legacyTabs.action, to: legacyTabs.target))
+        legacy.settle()
+        XCTAssertEqual(legacy.inspectorAction("inspector.copyHeard") { $0.isEnabled }, false, "Copy Heard shows, with nothing heard to copy")
+        save(try legacy.render(), name: "inspector-no-heard-light")
+        legacy.close()
     }
 
     // MARK: - Actions
@@ -361,78 +650,134 @@ final class MainWindowLayoutTests: XCTestCase {
         }
     }
 
-    func testToolbarButtonsCallTheirActions() throws {
-        var calls: [String] = []
-        func toolbar(recording: Bool = false, inProgress: Bool = false, meetingAvailable: Bool = true) -> some View {
-            MainToolbar(
-                search: HistorySearch(onQuery: { _ in }), meetingLabel: recording ? "Stop & save meeting" : "Start meeting",
-                isMeetingRecording: recording, isMeetingInProgress: inProgress,
-                isMeetingAvailable: meetingAvailable, canDeleteAll: true,
-                onMeeting: { calls.append("meeting") }, onDeleteAll: { calls.append("delete") }, onSettings: { calls.append("settings") }
-            )
+    func testToolbarMoreMenuAndInspectorToggle() throws {
+        var toggles = 0
+        let toolbar = OffscreenHost(
+            HistoryToolbar(
+                title: "History", subtitle: "8 dictations", leadingInset: WFSpace.lg,
+                search: HistorySearch(onQuery: { _ in }),
+                more: MoreMenuItem.items(canStartMeeting: true, canDeleteAll: true), onMore: { _ in },
+                inspectorToggle: (isShown: true, toggle: { toggles += 1 }),
+                filterChip: { EmptyView() }, recordControl: { EmptyView() }
+            ),
+            size: CGSize(width: 780, height: WFChrome.titleBarHeight)
+        )
+        XCTAssertEqual(toolbar.buttons.count, 1, "Only the inspector toggle is a button")
+        XCTAssertEqual(toolbar.popUps.count, 1, "More opens a menu")
+        XCTAssertEqual(toolbar.searchFields.first?.placeholderString, "Search History")
+        toolbar.buttons.forEach { $0.performClick(nil) }
+        XCTAssertEqual(toggles, 1)
+
+        XCTAssertEqual(MoreMenuItem.items(canStartMeeting: true, canDeleteAll: true).map(\.title),
+                       ["Start Meeting Recording…", "Settings…", "Delete All Recordings…"])
+        XCTAssertEqual(MoreMenuItem.items(canStartMeeting: false, canDeleteAll: false).map(\.isEnabled), [false, true, false],
+                       "No second meeting; nothing to delete; Settings always opens")
+        XCTAssertEqual(MoreMenuItem.items(canStartMeeting: true, canDeleteAll: true, learnBadge: 2).map(\.badge), [0, 2, 0],
+                       "Review finding: with the sidebar hidden, More's Settings carries the Learn count")
+
+        let badged = OffscreenHost(
+            HistoryToolbar(
+                title: "History", subtitle: "8 dictations", leadingInset: WFSpace.lg,
+                search: HistorySearch(onQuery: { _ in }),
+                more: MoreMenuItem.items(canStartMeeting: true, canDeleteAll: true, learnBadge: 2), onMore: { _ in },
+                moreBadge: 2,
+                filterChip: { EmptyView() }, recordControl: { EmptyView() }
+            ),
+            size: CGSize(width: 440, height: WFChrome.titleBarHeight)
+        )
+        let moreValue = AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: badged.host) { HostedAction.read("accessibilityLabel", of: $0) as? String == "More History actions" }
+                .flatMap { HostedAction.read("accessibilityValue", of: $0.node) as? String }
         }
-        let idle = OffscreenHost(toolbar(), size: CGSize(width: 560, height: 40))
-        XCTAssertEqual(idle.buttons.count, 1, "Only Settings is a button; meetings start from More")
-        XCTAssertEqual(idle.popUps.count, 1, "More opens a menu")
-        XCTAssertEqual(idle.searchFields.first?.placeholderString, "Search History")
-        let idleToolbar = MainToolbar(search: HistorySearch(onQuery: { _ in }), meetingLabel: "Start meeting", isMeetingRecording: false,
-                                      isMeetingAvailable: true, canDeleteAll: true, onMeeting: {}, onDeleteAll: {}, onSettings: {})
-        XCTAssertEqual(idleToolbar.moreMenuItems, [.init(title: "Start Meeting Recording…", isEnabled: true),
-                                                   .init(title: "Delete All Recordings…", isEnabled: true)])
-        idle.buttons.forEach { $0.performClick(nil) }
-        XCTAssertEqual(calls, ["settings"], "Delete All is only reachable through the More menu and its confirmation")
-
-        calls = []
-        let recording = OffscreenHost(toolbar(recording: true, inProgress: true), size: CGSize(width: 560, height: 40))
-        let buttons = recording.buttons.sorted { recording.frameInHost($0).minX < recording.frameInHost($1).minX }
-        XCTAssertEqual(buttons.count, 2, "A running meeting puts its stop button in the toolbar")
-        buttons.forEach { $0.performClick(nil) }
-        XCTAssertEqual(calls, ["meeting", "settings"])
-        let recordingToolbar = MainToolbar(search: HistorySearch(onQuery: { _ in }), meetingLabel: "Stop & save meeting", isMeetingRecording: true,
-                                           isMeetingInProgress: true, isMeetingAvailable: true, canDeleteAll: false,
-                                           onMeeting: {}, onDeleteAll: {}, onSettings: {})
-        XCTAssertEqual(recordingToolbar.moreMenuItems.map(\.isEnabled), [false, false], "No second meeting; nothing to delete")
-
-        let saving = OffscreenHost(toolbar(inProgress: true, meetingAvailable: false), size: CGSize(width: 560, height: 40))
-        let stop = try XCTUnwrap(saving.buttons.min { saving.frameInHost($0).minX < saving.frameInHost($1).minX })
-        XCTAssertFalse(stop.isEnabled, "Nothing to stop while the meeting saves")
-        withExtendedLifetime((idle, recording, saving)) {}
+        XCTAssertEqual(moreValue, FinishedFolderCard.waitingDescription(2), "More says files are waiting")
+        badged.host.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(badged.host.bitmapImageRepForCachingDisplay(in: badged.host.bounds))
+        badged.host.cacheDisplay(in: badged.host.bounds, to: bitmap)
+        save(bitmap, name: "toolbar-440-learn-count-light")
+        withExtendedLifetime(badged) {}
+        XCTAssertTrue(MoreMenuItem.meetingAvailable(isMeetingBusy: false, dictationState: .idle))
+        XCTAssertFalse(MoreMenuItem.meetingAvailable(isMeetingBusy: true, dictationState: .idle))
+        XCTAssertFalse(MoreMenuItem.meetingAvailable(isMeetingBusy: false, dictationState: .recording))
+        withExtendedLifetime(toolbar) {}
     }
 
-    func testDockLearnAndRecordRouteAndModePickerSaves() throws {
+    /// The 30-point record button records or stops; its menu and its
+    /// chevron choose the microphone.
+    func testRecordControlRecordsAndChoosesTheMicrophone() throws {
         var calls: [String] = []
-        let dock = OffscreenHost(
-            DictationDock(status: .ready, shortcut: "⌃ / fn", writingSelection: .constant(.builtIn(.homework)),
-                          onLearn: { calls.append("learn") },
-                          microphones: [MainWindowFixtures.microphone], currentMicrophoneID: MainWindowFixtures.microphone.id,
-                          onSelectMicrophone: { _ in calls.append("microphone") },
-                          onRecord: { calls.append("record") }),
-            size: CGSize(width: 560, height: 120)
+        let second = MicrophoneService.AudioDevice(id: "fixture-usb", name: "Fixture USB", manufacturer: nil, isBuiltIn: false)
+        let control = OffscreenHost(
+            RecordControlView(status: .ready, shortcut: "⌃ / fn", microphones: [MainWindowFixtures.microphone, second],
+                              currentMicrophoneID: MainWindowFixtures.microphone.id,
+                              onSelectMicrophone: { calls.append($0.id) }, onRecord: { calls.append("record") }),
+            size: CGSize(width: 200, height: WFChrome.titleBarHeight)
         )
-        let buttons = dock.buttons.sorted { dock.frameInHost($0).minY < dock.frameInHost($1).minY }
-        XCTAssertEqual(buttons.count, 2, "Learn and the record button")
-        buttons.forEach { $0.performClick(nil) }
-        XCTAssertEqual(calls, ["learn", "record"])
-        XCTAssertEqual(dock.popUps.count, 1, "The microphone menu sits beside the record button")
-        XCTAssertEqual(dock.segmentedControls.first?.segmentCount, 4, "Homework, Technical, Everyday, Writing")
+        let record = try XCTUnwrap(control.buttons.first)
+        XCTAssertEqual(record.frame.size, CGSize(width: 30, height: 30), "A 30-point toolbar button")
+        record.performClick(nil)
+        XCTAssertEqual(calls, ["record"])
+        let microphones = try XCTUnwrap(control.popUps.first, "The microphone menu sits beside the record button")
+        XCTAssertTrue(microphones.itemTitles.contains("Fixture USB"), "\(microphones.itemTitles)")
+        microphones.menu?.performActionForItem(at: microphones.indexOfItem(withTitle: "Fixture USB"))
+        XCTAssertEqual(calls, ["record", "fixture-usb"])
 
-        // In the whole window the segmented control writes the mode dictation uses.
+        XCTAssertEqual(DictationStatus.recording(75).toolbarLabel, "1:15", "The timer while recording")
+        XCTAssertEqual(DictationStatus.meeting(5).toolbarLabel, "Meeting 0:05")
+        XCTAssertNil(DictationStatus.ready.toolbarLabel)
+        XCTAssertNil(DictationStatus.transcribing.toolbarLabel, "History's live row says Transcribing")
+        withExtendedLifetime(control) {}
+    }
+
+    /// The mic-menu scenario at its signal: a pick in the window's toolbar
+    /// becomes the microphone MicrophoneService records from. Two fixture
+    /// inputs stand in for the Mac's own, which are put back afterwards.
+    func testPickingAMicrophoneInTheWindowSelectsItForRecording() throws {
+        let service = MicrophoneService.shared
+        let kept = (service.availableMicrophones, service.selectedMicrophone, service.currentMicrophone,
+                    AppPreferences.shared.selectedMicrophoneData)
+        defer {
+            service.availableMicrophones = kept.0
+            service.selectedMicrophone = kept.1
+            service.currentMicrophone = kept.2
+            AppPreferences.shared.selectedMicrophoneData = kept.3
+        }
+        let usb = MicrophoneService.AudioDevice(id: "fixture-usb", name: "Fixture USB", manufacturer: nil, isBuiltIn: false)
+        service.availableMicrophones = [MainWindowFixtures.microphone, usb]
+        service.selectedMicrophone = MainWindowFixtures.microphone
+        service.currentMicrophone = MainWindowFixtures.microphone
+
+        let window = try host(size: Self.opening)
+        window.settle { window.popUps.contains { $0.itemTitles.contains("Fixture USB") } }
+        let menu = try XCTUnwrap(window.popUps.first { $0.itemTitles.contains("Fixture USB") }, "The toolbar lists the inputs")
+        menu.menu?.performActionForItem(at: menu.indexOfItem(withTitle: "Fixture USB"))
+        XCTAssertEqual(service.currentMicrophone?.id, "fixture-usb", "The pick is the microphone recording uses")
+        window.close()
+    }
+
+    /// The toolbar's filter chip writes the filter dictation uses.
+    func testFilterChipShowsTheFilterAndSavesAChoice() throws {
         let window = try host()
-        let picker = try XCTUnwrap(window.segmentedControls.first)
-        XCTAssertEqual(picker.selectedSegment, 0, "Homework")
-        picker.selectedSegment = 1
-        XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+        let chip = try XCTUnwrap(window.filterChip)
+        XCTAssertTrue(chip.itemTitles.contains("Technical"), "\(chip.itemTitles)")
+        chip.menu?.performActionForItem(at: chip.indexOfItem(withTitle: "Technical"))
         window.settle()
+        // Choosing a filter writes the app's own defaults, which dictation reads.
         XCTAssertEqual(CustomCleanupFilterStore.currentSnapshot().mode, .technical)
         window.close()
-        withExtendedLifetime(dock) {}
+
+        let names = AccessibilityTree.withSwiftUITree {
+            let chip = OffscreenHost(ToolbarFilterChip(onOpenSettings: {}).defaultAppStorage(appStorage),
+                                     size: CGSize(width: 220, height: WFChrome.titleBarHeight))
+            return AccessibilityTree.labels(in: chip.host, roles: [.popUpButton, .menuButton])
+        }
+        XCTAssertEqual(names, ["Filter"], "The chip says what it is once")
     }
 
-    /// Every switch in the dictation bar reaches the next dictation and
+    /// Every switch in the filter chip reaches the next dictation and
     /// survives a reload. The model keeps spoken numbers as words, as Nova
     /// Micro did in the user's Homework dictations, so Homework's digits come
     /// from WorkFlow itself.
-    func testEveryModeSwitchReachesTheNextDictationAndSurvivesReload() async throws {
+    func testEveryFilterSwitchReachesTheNextDictationAndSurvivesReload() async throws {
         let store = try RecordingStore(database: DatabaseQueue(), recordingsDirectory: Recording.recordingsDirectory,
                                        cancelQueuedRecording: { _ in }, stopPlayback: { _ in })
         let engine = MainWindowFixtures.SpokenWords()
@@ -453,12 +798,9 @@ final class MainWindowLayoutTests: XCTestCase {
         let words = "Fifteen percent of the one hundred five students finished by twenty twenty six."
 
         let window = try host([], appStorage: .standard)
-        let picker = try XCTUnwrap(window.segmentedControls.first)
-        let order: [CleanupMode] = [.homework, .technical, .everyday, .writing]
-        XCTAssertEqual((0..<picker.segmentCount).map { picker.label(forSegment: $0) }, order.map(\.displayName))
+        let chip = try XCTUnwrap(window.filterChip)
         for mode in [CleanupMode.writing, .homework, .technical, .everyday, .homework] {
-            picker.selectedSegment = try XCTUnwrap(order.firstIndex(of: mode))
-            XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+            chip.menu?.performActionForItem(at: chip.indexOfItem(withTitle: mode.displayName))
             window.settle()
             XCTAssertEqual(CustomCleanupFilterStore.currentSnapshot().mode, mode)
 
@@ -485,31 +827,14 @@ final class MainWindowLayoutTests: XCTestCase {
 
         let reopened = try host([], appStorage: .standard)
         defer { reopened.close() }
-        XCTAssertEqual(try XCTUnwrap(reopened.segmentedControls.first).selectedSegment, 0, "Homework after reload")
-        XCTAssertEqual(CustomCleanupFilterStore.currentSnapshot().mode, .homework)
-    }
-
-    /// The picker's hidden "Dictation mode" title already names it for
-    /// VoiceOver; a second label made it read the name twice. The group is
-    /// not called "Writing mode", which read as the Writing option.
-    func testDockDictationModeSpeaksItsNameOnce() {
-        for filters in [[], [CustomCleanupFilterStore.examples[0]]] {
-            let names = AccessibilityTree.withSwiftUITree {
-                let dock = OffscreenHost(
-                    DictationDock(status: .ready, shortcut: "⌃ / fn", writingSelection: .constant(.builtIn(.homework)),
-                                  customFilters: filters, onRecord: {}),
-                    size: CGSize(width: 560, height: 120)
-                )
-                return AccessibilityTree.labels(in: dock.host, roles: [.popUpButton, .radioGroup])
-            }
-            XCTAssertEqual(names, ["Dictation mode"], filters.isEmpty ? "Segmented modes" : "Menu with custom filters")
-        }
+        XCTAssertNotNil(reopened.filterChip)
+        XCTAssertEqual(CustomCleanupFilterStore.currentSnapshot().mode, .homework, "Homework after reload")
     }
 
     func testShortcutHintFollowsTheSavedShortcut() {
         let standard = UserDefaults.standard
         XCTAssertEqual(ContentView.shortcutDescription(), "⌃ / fn")
-        XCTAssertEqual(DictationDockStatus.ready.detail(shortcut: ContentView.shortcutDescription()), "Press ⌃ / fn to dictate anywhere")
+        XCTAssertEqual(DictationStatus.ready.detail(shortcut: ContentView.shortcutDescription()), "Press ⌃ / fn to dictate anywhere")
         standard.set(ModifierKey.none.rawValue, forKey: "secondaryModifierOnlyHotkey")
         XCTAssertEqual(ContentView.shortcutDescription(), "⌃")
         standard.set(MouseButton.middle.rawValue, forKey: "mouseButtonHotkey")
@@ -538,6 +863,69 @@ final class MainWindowLayoutTests: XCTestCase {
         let directory = MainWindowHost.renderDirectory
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? data.write(to: directory.appendingPathComponent("\(name).png"))
+    }
+}
+
+/// A SwiftUI control reached through accessibility. SwiftUI's own elements
+/// are not `NSAccessibilityProtocol` values in Swift, so each is read and
+/// pressed through its Objective-C accessibility methods.
+@MainActor
+struct HostedAction {
+    let node: NSObject
+
+    var isEnabled: Bool { (node.value(forKey: "accessibilityEnabled") as? NSNumber)?.boolValue ?? false }
+
+    func press() -> Bool {
+        let selector = NSSelectorFromString("accessibilityPerformPress")
+        guard node.responds(to: selector) else { return false }
+        // perform(_:) would read the BOOL result as an object pointer.
+        typealias Press = @convention(c) (NSObject, Selector) -> Bool
+        return unsafeBitCast(node.method(for: selector), to: Press.self)(node, selector)
+    }
+
+    static func read(_ getter: String, of node: NSObject) -> Any? {
+        let selector = NSSelectorFromString(getter)
+        guard node.responds(to: selector) else { return nil }
+        return node.perform(selector)?.takeUnretainedValue()
+    }
+
+    /// What VoiceOver reads for the element: its label, else its value,
+    /// each of which SwiftUI may hand back as plain or attributed text.
+    static func spokenText(of node: NSObject) -> String? {
+        for getter in ["accessibilityLabel", "accessibilityValue", "accessibilityTitle"] {
+            switch read(getter, of: node) {
+            case let text as String where !text.isEmpty: return text
+            case let text as NSAttributedString where text.length > 0: return text.string
+            default: continue
+            }
+        }
+        return nil
+    }
+
+    private var customActions: [NSAccessibilityCustomAction] {
+        HostedAction.read("accessibilityCustomActions", of: node) as? [NSAccessibilityCustomAction] ?? []
+    }
+
+    var customActionNames: [String] { customActions.map(\.name) }
+
+    /// Runs the element's named custom action, such as a row's Show details.
+    func perform(customAction name: String) -> Bool {
+        guard let action = customActions.first(where: { $0.name == name }) else { return false }
+        if let handler = action.handler { return handler() }
+        guard let target = action.target as? NSObject, let selector = action.selector else { return false }
+        target.perform(selector, with: action)
+        return true
+    }
+
+    /// The first element below `root`, in tree order, that `matches`. Call it
+    /// inside `AccessibilityTree.withSwiftUITree`.
+    static func first(in root: Any, depth: Int = 0, where matches: (NSObject) -> Bool) -> HostedAction? {
+        guard depth < 60, let node = root as? NSObject else { return nil }
+        if matches(node) { return HostedAction(node: node) }
+        for child in read("accessibilityChildren", of: node) as? [Any] ?? [] {
+            if let found = first(in: child, depth: depth + 1, where: matches) { return found }
+        }
+        return nil
     }
 }
 
@@ -721,44 +1109,56 @@ final class MainWindowHost: HostedControls {
         settle()
     }
 
+    /// The History list: the widest scroll view right of the sidebar, which
+    /// leaves out the sidebar's own list and the narrower inspector.
     var historyScrollView: NSScrollView? {
-        allViews().compactMap { $0 as? NSScrollView }.first { !($0.documentView is NSTextView) && frameInHost($0).height > 60 }
+        let columnStart = MainWindowPanes.visibility(width: host.bounds.width).sidebar ? MainWindowPanes.sidebarWidth : 0
+        return allViews().compactMap { $0 as? NSScrollView }
+            .filter { !($0.documentView is NSTextView) && frameInHost($0).height > 60 && frameInHost($0).minX >= columnStart }
+            .max { frameInHost($0).width < frameInHost($1).width }
     }
 
-    /// Selectable transcript text, which SwiftUI backs with a text field.
+    /// Selectable text, which SwiftUI backs with a text field.
     func textField(containing prefix: String) -> NSTextField? {
         allViews().compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix(prefix) && !($0 is NSSearchField) }
     }
 
-    /// Show full text / Show less: the only wide borderless buttons in History.
-    var expandButtons: [NSButton] {
+    /// The buttons of the selected row, the only row showing them without
+    /// a pointer over it.
+    var selectedRowButtons: [NSButton] {
         guard let list = historyScrollView else { return [] }
-        return buttons.filter { $0.isDescendant(of: list) && $0.frame.width > 40 }
+        return buttons.filter { $0.isDescendant(of: list) }
     }
 
-    /// The visible row button (Copy, or Regenerate after a failure) on the
-    /// metadata line just under a transcript.
-    func rowButton(below text: NSView) -> NSButton? {
-        guard let list = historyScrollView else { return nil }
-        let textBottom = frameInHost(text).maxY
-        return buttons
-            .filter { $0.isDescendant(of: list) && $0.frame.width <= 30 && frameInHost($0).minY >= textBottom - 4 }
-            .min { frameInHost($0).minY < frameInHost($1).minY }
+    /// Finds an inspector action by its identifier and reads or presses it
+    /// while SwiftUI's accessibility tree exists. SwiftUI draws bordered
+    /// buttons itself, with no AppKit button behind them, and builds that
+    /// tree only while an assistive client is present.
+    func inspectorAction<T>(_ identifier: String, _ body: (HostedAction) -> T) -> T? {
+        AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: host) { HostedAction.read("accessibilityIdentifier", of: $0) as? String == identifier }.map(body)
+        }
     }
 
     private var toolbarButtons: [NSButton] {
         buttons.filter { frameInHost($0).maxY <= WFChrome.titleBarHeight }
     }
 
-    /// The toolbar's stop-meeting button, present only while a meeting runs.
-    var meetingStopButton: NSButton? { toolbarButtons.count > 1 ? toolbarButtons.min { frameInHost($0).minX < frameInHost($1).minX } : nil }
+    /// The toolbar's inspector toggle: its rightmost button.
+    var inspectorToggle: NSButton? {
+        let toggle = toolbarButtons.max { frameInHost($0).minX < frameInHost($1).minX }
+        return toggle.flatMap { abs(frameInHost($0).maxX - host.bounds.width) < 40 && $0 !== recordButton ? $0 : nil }
+    }
 
-    /// The record control: the one button with its frame, wherever the
-    /// floating dictation bar puts it.
+    /// The toolbar's filter chip: the menu that lists the built-in filters.
+    var filterChip: NSPopUpButton? {
+        popUps.first { frameInHost($0).maxY <= WFChrome.titleBarHeight && $0.itemTitles.contains(CleanupMode.technical.displayName) }
+    }
+
+    /// The record control: the one button of its size.
     var recordButton: NSButton? {
-        buttons.first {
-            abs($0.frame.width - WFRecordControl.size) < 1 && abs($0.frame.height - WFRecordControl.size) < 1
-        }
+        let size = RecordControlView.metrics.size
+        return buttons.first { abs($0.frame.width - size) < 1 && abs($0.frame.height - size) < 1 }
     }
 
     /// macOS 26 stretches a scroll view that touches the toolbar band up under
@@ -771,23 +1171,24 @@ final class MainWindowHost: HostedControls {
         XCTAssertTrue(backdrops.isEmpty, "A glass edge would cover the toolbar row", file: file, line: line)
     }
 
-    /// Toolbar and dictation-bar controls are wholly inside the window, clear
-    /// of the traffic lights, and never on top of each other.
+    /// Toolbar, sidebar and inspector controls are wholly inside the window,
+    /// clear of the traffic lights, and never on top of each other.
     func assertControlsFitWithoutOverlapping(file: StaticString = #filePath, line: UInt = #line) {
         let list = historyScrollView
         let chrome: [NSView] = (buttons as [NSView]) + popUps + searchFields + segmentedControls
         let controls = chrome.filter { view in list.map { !view.isDescendant(of: $0) } ?? true }
         let frames = controls.map { frameInHost($0) }
-        XCTAssertGreaterThanOrEqual(frames.count, 6, "Search, More, Settings, modes, microphone, record", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(frames.count, 5, "Search, More, filter, microphone, record", file: file, line: line)
         for (index, frame) in frames.enumerated() {
             XCTAssertTrue(host.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(controls[index]) at \(frame) is clipped", file: file, line: line)
             if frame.maxY <= WFChrome.titleBarHeight {
                 XCTAssertGreaterThanOrEqual(frame.minX, WFChrome.trafficLightInset - 0.5, "\(controls[index]) sits on the traffic lights", file: file, line: line)
             }
-            for other in frames[(index + 1)...] {
+            for otherIndex in frames.indices where otherIndex > index {
+                let other = frames[otherIndex]
                 let overlap = frame.intersection(other)
                 XCTAssertTrue(overlap.isNull || overlap.width < 0.5 || overlap.height < 0.5,
-                              "\(controls[index]) at \(frame) overlaps a control at \(other)", file: file, line: line)
+                              "\(controls[index]) at \(frame) overlaps \(controls[otherIndex]) at \(other)", file: file, line: line)
             }
         }
         if let search = searchFields.first {

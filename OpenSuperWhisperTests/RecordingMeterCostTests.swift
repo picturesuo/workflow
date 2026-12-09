@@ -108,22 +108,22 @@ final class ScriptedOcclusionWindow: NSWindow {
     override var occlusionState: NSWindow.OcclusionState { isOnScreen ? .visible : [] }
 }
 
-/// The dictation bar alone in a window whose occlusion the test scripts.
+/// The toolbar's record control alone in a window whose occlusion the test scripts.
 @MainActor
-private final class DictationBarHost: HostedControls {
-    static let size = CGSize(width: 560, height: DictationDock.expectedHeight)
+private final class RecordControlHost: HostedControls {
+    static let size = CGSize(width: 200, height: WFChrome.titleBarHeight)
 
     let window: ScriptedOcclusionWindow
     let hosting: LayoutCountingHostingView<AnyView>
     var host: NSView { hosting }
 
-    init(status: DictationDockStatus, windowOnScreenOverride: Bool? = nil) {
-        let dock = DictationDock(
-            status: status, shortcut: "⌃ / fn", writingSelection: .constant(.builtIn(.everyday)),
+    init(status: DictationStatus, windowOnScreenOverride: Bool? = nil) {
+        let control = RecordControlView(
+            status: status, shortcut: "⌃ / fn",
             microphones: [MainWindowFixtures.microphone], currentMicrophoneID: MainWindowFixtures.microphone.id,
             onSelectMicrophone: { _ in }, onRecord: {}
         )
-        .frame(width: Self.size.width, height: Self.size.height, alignment: .bottom)
+        .frame(width: Self.size.width, height: Self.size.height)
         .background(ThemePalette.contentBackground(.light))
         .environment(\.colorScheme, .light)
         .environment(\.windowOnScreenOverride, windowOnScreenOverride)
@@ -131,7 +131,7 @@ private final class DictationBarHost: HostedControls {
                                          backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
-        hosting = LayoutCountingHostingView(rootView: AnyView(dock))
+        hosting = LayoutCountingHostingView(rootView: AnyView(control))
         window.contentView = hosting
         hosting.frame = NSRect(origin: .zero, size: Self.size)
         settle()
@@ -181,17 +181,20 @@ private final class DictationBarHost: HostedControls {
         }
     }
 
-    /// The color between the record control's disc (radius 20) and its ring
-    /// (radius 24.5): the bar's surface while the halo rests, tinted while
-    /// the halo has grown with a voice.
+    /// The color between the resting halo and the record control's ring:
+    /// the toolbar's surface while the halo rests, tinted while the halo has
+    /// grown with a voice.
     func haloPixel() throws -> NSColor {
+        let metrics = RecordControlView.metrics
         let record = try XCTUnwrap(buttons.first {
-            abs($0.frame.width - WFRecordControl.size) < 1 && abs($0.frame.height - WFRecordControl.size) < 1
+            abs($0.frame.width - metrics.size) < 1 && abs($0.frame.height - metrics.size) < 1
         }, "No record control")
         let frame = frameInHost(record)
         let bitmap = try render()
         let scale = CGFloat(bitmap.pixelsWide) / hosting.bounds.width
-        let offset = 23 * CGFloat(0.5).squareRoot()
+        let restingHalo = RecordButtonFace.haloDiameter(level: 0, reduceMotion: false, metrics: metrics) / 2
+        let ringInside = metrics.size / 2 - metrics.ring
+        let offset = (restingHalo + ringInside) / 2 * CGFloat(0.5).squareRoot()
         let color = bitmap.colorAt(x: Int((frame.midX + offset) * scale), y: Int((frame.midY + offset) * scale))
         return try XCTUnwrap(color?.usingColorSpace(.sRGB))
     }
@@ -314,7 +317,7 @@ final class RecordingMeterCostTests: XCTestCase {
     /// while it is not, and SwiftUI lays the window out for none of the
     /// readings that arrive meanwhile.
     func testTheRecordControlFollowsTheMeterOnlyWhileItsWindowIsOnScreen() throws {
-        let bar = DictationBarHost(status: .meeting(65))
+        let bar = RecordControlHost(status: .meeting(65))
         defer { bar.close() }
         let resting = try bar.haloPixel()
         func follows() throws -> Bool { colorDistance(try bar.haloPixel(), resting) > 0.04 }
@@ -344,7 +347,7 @@ final class RecordingMeterCostTests: XCTestCase {
     /// The arc that turns while the app transcribes turns on screen and
     /// holds still off screen.
     func testTheTurningArcHoldsStillWhileItsWindowIsOffScreen() throws {
-        let bar = DictationBarHost(status: .transcribing)
+        let bar = RecordControlHost(status: .transcribing)
         defer { bar.close() }
 
         bar.window.isOnScreen = true
@@ -494,10 +497,10 @@ final class RecordingMeterCostBenchmarkTests: XCTestCase {
         }
     }
 
-    /// The dictation bar alone, without History beneath it: a meeting, a
+    /// The toolbar's record control alone, without History beside it: a meeting, a
     /// dictation, and the turning arc it shows while transcribing.
-    func testDictationBarAlone() throws {
-        let cases: [(name: String, status: DictationDockStatus, windowOnScreen: Bool?, meter: SyntheticMeterFeed.Pattern)] = [
+    func testRecordControlAlone() throws {
+        let cases: [(name: String, status: DictationStatus, windowOnScreen: Bool?, meter: SyntheticMeterFeed.Pattern)] = [
             ("ready", .ready, nil, .none),
             ("meeting", .meeting(3_725), nil, .silent),
             ("meeting", .meeting(3_725), nil, .speech),
@@ -508,7 +511,7 @@ final class RecordingMeterCostBenchmarkTests: XCTestCase {
             ("transcribing", .transcribing, true, .none),
         ]
         for item in cases {
-            let bar = DictationBarHost(status: item.status, windowOnScreenOverride: item.windowOnScreen)
+            let bar = RecordControlHost(status: item.status, windowOnScreenOverride: item.windowOnScreen)
             try measure(surface: "dictation_bar", state: item.name, window: bar.window,
                         windowLabel: Self.windowLabel(item.windowOnScreen), meter: item.meter,
                         layoutPasses: { bar.hosting.layoutPasses })

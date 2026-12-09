@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Give AI cleanup your 50 newest vocabulary spellings to prefer, for every provider, and add an off-by-default switch that lets Parakeet check the audio against your vocabulary with a second, 98 MB model.
+- Rename Settings' Provider & Cost pane to AI and lead it with plans you already pay for: Sign in with ChatGPT to run cleanup, Create with AI, and Learn on your ChatGPT plan's allowance, or use a Claude Max, Ultra, or Team plan's monthly API credits through a guided key setup. When a plan's allowance runs out or its sign-in ends, dictations keep their original transcript and Settings links to Manage usage or asks you to sign in again. Pay-per-use providers and the Bedrock monthly stop are unchanged.
 - Give WorkFlow a new icon, a white wave W on a black rounded square, drawn from vectors at every size in the Dock, Finder, the menu bar, and the main window.
 - Watch one Finished folder: new or changed files are matched against all of History on the Mac with a badge, one Learn teaches from every pending file with the newest copy of each dictation winning, Learn can wait for a click or run on its own, and words a saved filter's finished work uses far more than the rest of History are offered as Auto words to approve.
 - Let Auto recognize math and science dictations on the Mac and send them to a math filter, with a Math & science starter that writes every quantity as digits, a sensitivity choice, your own subject and everyday words, and the reason in History.

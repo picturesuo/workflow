@@ -26,8 +26,10 @@ enum CleanupConnectionWarmer {
             endpoint = BedrockCleanupService.converseURL(BedrockCleanupConfiguration(
                 region: preferences.bedrockRegion, modelID: preferences.bedrockModelID
             ))
-        case .anthropic:
+        case .anthropic, .claudePlan:
             endpoint = AnthropicCleanupService.endpoint
+        case .chatGPTPlan:
+            endpoint = ChatGPTPlan.responsesURL
         case .openAI:
             endpoint = try? OpenAIChatCleanupService.endpointURL(providerID: .openAI, baseURL: OpenAIChatCleanupService.openAIBaseURL)
         case .openAICompatible:
@@ -52,7 +54,8 @@ enum CleanupConnectionWarmer {
     static func session(for providerID: CleanupProviderID) -> URLSession {
         switch providerID {
         case .bedrock: BedrockCleanupService.shared.session
-        case .anthropic: AnthropicCleanupService.sharedSession
+        case .anthropic, .claudePlan: AnthropicCleanupService.sharedSession
+        case .chatGPTPlan: ChatGPTPlanCleanupService.sharedSession
         case .openAI, .openAICompatible, .azureOpenAI, .ollama: OpenAIChatCleanupService.sharedSession
         }
     }

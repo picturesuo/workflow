@@ -585,9 +585,14 @@ class RecordingStore: ObservableObject {
                 summary.localCleanedDictations += 1
                 summary.inputTokens += recording.cleanupInputTokens ?? 0
                 summary.outputTokens += recording.cleanupOutputTokens ?? 0
-            case .openAICompatible, .azureOpenAI, .openAI, .anthropic:
+            case .openAICompatible, .azureOpenAI, .openAI, .anthropic, .claudePlan:
                 summary.cleanedDictations += 1
                 summary.unpricedDictations += 1
+                summary.inputTokens += recording.cleanupInputTokens ?? 0
+                summary.outputTokens += recording.cleanupOutputTokens ?? 0
+            case .chatGPTPlan:
+                // Paid from the plan's allowance; there is no price to add.
+                summary.cleanedDictations += 1
                 summary.inputTokens += recording.cleanupInputTokens ?? 0
                 summary.outputTokens += recording.cleanupOutputTokens ?? 0
             case .rawFallback:

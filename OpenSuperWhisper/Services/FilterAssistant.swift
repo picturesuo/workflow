@@ -257,8 +257,11 @@ enum FilterAssistantUsageStore {
             } else {
                 usage.unpricedRequests += 1
             }
-        case .openAICompatible, .azureOpenAI, .openAI, .anthropic:
+        case .openAICompatible, .azureOpenAI, .openAI, .anthropic, .claudePlan:
             usage.unpricedRequests += 1
+        case .chatGPTPlan:
+            // Paid from the plan's allowance; there is no price to add.
+            break
         }
         months[key] = usage
         let kept = months.keys.sorted().suffix(retainedMonths)

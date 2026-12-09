@@ -1,7 +1,8 @@
 import Foundation
 
 /// Cleanup and bounded chat through Anthropic's Messages API with the user's
-/// own Anthropic API key.
+/// own Anthropic API key, either a pay-per-use key or one from the Console
+/// organization a Claude plan's monthly API credits go to.
 final class AnthropicCleanupService: TranscriptCleanupProviding, CleanupChatCompleting {
     static let sharedSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -17,13 +18,20 @@ final class AnthropicCleanupService: TranscriptCleanupProviding, CleanupChatComp
     /// Anthropic's models overview lists Claude Haiku 5.5 as its fastest model.
     static let recommendedModelID = "claude-haiku-5-5"
 
-    let providerID: CleanupProviderID = .anthropic
+    let providerID: CleanupProviderID
     let modelID: String
     let apiKey: String
     let timeout: TimeInterval
     private let session: URLSession
 
-    init(modelID: String, apiKey: String, timeout: TimeInterval, session: URLSession? = nil) {
+    init(
+        providerID: CleanupProviderID = .anthropic,
+        modelID: String,
+        apiKey: String,
+        timeout: TimeInterval,
+        session: URLSession? = nil
+    ) {
+        self.providerID = providerID
         self.modelID = modelID
         self.apiKey = apiKey
         self.timeout = timeout

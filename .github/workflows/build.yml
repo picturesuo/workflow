@@ -110,6 +110,9 @@ jobs:
             -only-testing:OpenSuperWhisperTests/StopTailRuleTests \
             -only-testing:OpenSuperWhisperTests/StopTailGateTests \
             -only-testing:OpenSuperWhisperTests/CleanupConnectionWarmerTests \
+            -only-testing:OpenSuperWhisperTests/ChatGPTPlanSignInTests \
+            -only-testing:OpenSuperWhisperTests/ChatGPTPlanTokenTests \
+            -only-testing:OpenSuperWhisperTests/ChatGPTPlanTransportTests \
             -only-testing:OpenSuperWhisperTests/MeetingLifecycleTests \
             -only-testing:OpenSuperWhisperTests/RecordControlTests \
             -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAReadingThatChangesNothingIsNotPublished \

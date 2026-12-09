@@ -1,13 +1,14 @@
 import SwiftUI
 
 /// The four places a setting can live. Dictation holds the few things
-/// everyone sets once; Cleanup and Personalize are the product; Provider &
-/// Cost keeps connection and spending in one place.
+/// everyone sets once; Cleanup and Personalize are the product; AI keeps
+/// where requests run - a plan or a pay-per-use provider - and spending in
+/// one place.
 enum SettingsPane: String, CaseIterable, Identifiable {
     case dictation
     case cleanup
     case personalize
-    case providerCost
+    case ai
 
     var id: String { rawValue }
 
@@ -16,7 +17,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .dictation: "Dictation"
         case .cleanup: "Cleanup"
         case .personalize: "Personalize"
-        case .providerCost: "Provider & Cost"
+        case .ai: "AI"
         }
     }
 
@@ -25,7 +26,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .dictation: "mic"
         case .cleanup: "wand.and.stars"
         case .personalize: "person.crop.circle"
-        case .providerCost: "dollarsign.circle"
+        case .ai: "sparkles"
         }
     }
 }
@@ -84,17 +85,22 @@ struct SettingsView: View {
         mode: CustomCleanupFilterStore.currentSnapshot().mode
     )
     @ObservedObject private var finishedFolder: FinishedFolderSession
+    @StateObject private var chatGPTPlan: ChatGPTPlanSettingsModel
     @State private var previousModelURL: URL?
     private let fixedSize: CGSize?
 
-    /// - Parameter finishedFolder: nil uses the shared Finished folder.
+    /// - Parameters:
+    ///   - finishedFolder: nil uses the shared Finished folder.
+    ///   - chatGPTPlan: nil shows the sign-in `credentials` names.
     init(
         selection: Binding<SettingsPane>,
         credentials: StoredCredentialStatus = .keychain,
         size: CGSize? = nil,
-        finishedFolder: FinishedFolderSession? = nil
+        finishedFolder: FinishedFolderSession? = nil,
+        chatGPTPlan: ChatGPTPlanSettingsModel? = nil
     ) {
         _selection = selection
+        _chatGPTPlan = StateObject(wrappedValue: chatGPTPlan ?? .forSettings(account: credentials.chatGPTPlan))
         _viewModel = StateObject(wrappedValue: SettingsViewModel(credentials: credentials))
         _finishedFolder = ObservedObject(wrappedValue: finishedFolder ?? .shared)
         fixedSize = size
@@ -161,11 +167,11 @@ struct SettingsView: View {
         case .dictation:
             DictationSettingsView(viewModel: viewModel, permissionsManager: permissionsManager)
         case .cleanup:
-            CleanupSettingsView(viewModel: viewModel) { selection = .providerCost }
+            CleanupSettingsView(viewModel: viewModel) { selection = .ai }
         case .personalize:
             PersonalizationSettingsView(learningSession: learningSession, finishedFolder: finishedFolder)
-        case .providerCost:
-            ProviderCostSettingsView(viewModel: viewModel) { selection = .cleanup }
+        case .ai:
+            AISettingsView(viewModel: viewModel, chatGPTPlan: chatGPTPlan) { selection = .cleanup }
         }
     }
 

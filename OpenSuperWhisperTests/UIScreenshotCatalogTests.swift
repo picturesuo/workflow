@@ -822,35 +822,42 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CatalogSettingsVariant(.personalize, "learning-off", defaults: [LearnedPreferenceStore.enabledKey: false]),
             CatalogSettingsVariant(.personalize, "vocabulary-boosting-on", defaults: ["vocabularyBoostingEnabled": true],
                                    note: "Help Parakeet hear these words turned on; its model is not loaded in the catalog"),
-            CatalogSettingsVariant(.providerCost, "bedrock-no-key", credentials: Catalog.credentials(bedrock: false)),
-            CatalogSettingsVariant(.providerCost, "bedrock-error", defaults: [
+            CatalogSettingsVariant(.ai, "bedrock-no-key", credentials: Catalog.credentials(bedrock: false)),
+            CatalogSettingsVariant(.ai, "bedrock-error", defaults: [
                 "bedrockLastErrorMessage": "The provider did not answer within 3 seconds.",
                 "bedrockLastErrorDate": Date().addingTimeInterval(-7_200),
             ], credentials: Catalog.credentials(failing: true), note: "A Keychain status error from the credential stub and a recorded failure"),
-            CatalogSettingsVariant(.providerCost, "bedrock-unpriced-model", defaults: ["bedrockModelID": "us.fixture.unpriced-model-v1"]),
-            CatalogSettingsVariant(.providerCost, "cost-stop-partly-used", standard: { Catalog.recordDraftUsage(input: 400_000, output: 600_000) },
+            CatalogSettingsVariant(.ai, "bedrock-unpriced-model", defaults: ["bedrockModelID": "us.fixture.unpriced-model-v1"]),
+            CatalogSettingsVariant(.ai, "cost-stop-partly-used", standard: { Catalog.recordDraftUsage(input: 400_000, output: 600_000) },
                                    note: "About $0.10 of the $0.25 stop, from synthetic filter-drafting usage"),
-            CatalogSettingsVariant(.providerCost, "cost-stop-reached", standard: { Catalog.recordDraftUsage(input: 1_000_000, output: 2_000_000) },
+            CatalogSettingsVariant(.ai, "cost-stop-reached", standard: { Catalog.recordDraftUsage(input: 1_000_000, output: 2_000_000) },
                                    note: "About $0.32 of the $0.25 stop"),
-            CatalogSettingsVariant(.providerCost, "cost-stop-off", defaults: ["bedrockMonthlyBudgetEnabled": false]),
-            CatalogSettingsVariant(.providerCost, "cleanup-off", defaults: ["bedrockCleanupEnabled": false]),
-            CatalogSettingsVariant(.providerCost, "ollama", defaults: [
+            CatalogSettingsVariant(.ai, "cost-stop-off", defaults: ["bedrockMonthlyBudgetEnabled": false]),
+            CatalogSettingsVariant(.ai, "cleanup-off", defaults: ["bedrockCleanupEnabled": false]),
+            CatalogSettingsVariant(.ai, "ollama", defaults: [
                 "cleanupProviderID": CleanupProviderID.ollama.rawValue, "ollamaModelID": "llama3.2:3b",
             ]),
-            CatalogSettingsVariant(.providerCost, "openai-compatible-no-key", defaults: [
+            CatalogSettingsVariant(.ai, "openai-compatible-no-key", defaults: [
                 "cleanupProviderID": CleanupProviderID.openAICompatible.rawValue,
                 "openAICompatibleBaseURL": "https://api.example.com/v1", "openAICompatibleModelID": "fixture-model",
             ]),
-            CatalogSettingsVariant(.providerCost, "azure-openai-stored-key", defaults: [
+            CatalogSettingsVariant(.ai, "azure-openai-stored-key", defaults: [
                 "cleanupProviderID": CleanupProviderID.azureOpenAI.rawValue,
                 "azureOpenAIEndpoint": "https://fixture-resource.openai.azure.com", "azureOpenAIDeployment": "fixture-deployment",
             ], credentials: Catalog.credentials(cleanup: [.azureOpenAI])),
-            CatalogSettingsVariant(.providerCost, "openai-stored-key", defaults: [
+            CatalogSettingsVariant(.ai, "openai-stored-key", defaults: [
                 "cleanupProviderID": CleanupProviderID.openAI.rawValue,
             ], credentials: Catalog.credentials(cleanup: [.openAI])),
-            CatalogSettingsVariant(.providerCost, "anthropic-no-key", defaults: [
+            CatalogSettingsVariant(.ai, "anthropic-no-key", defaults: [
                 "cleanupProviderID": CleanupProviderID.anthropic.rawValue,
             ]),
+            CatalogSettingsVariant(.ai, "chatgpt-plan-in-use", defaults: [
+                "cleanupProviderID": CleanupProviderID.chatGPTPlan.rawValue, "chatGPTPlanModelID": "gpt-6-mini",
+            ], credentials: Catalog.credentials(chatGPTSession: ChatGPTPlanStandIn.session()),
+               note: "Signed in with a stand-in ChatGPT session; models load from a fixture list"),
+            CatalogSettingsVariant(.ai, "claude-plan-credits-in-use", defaults: [
+                "cleanupProviderID": CleanupProviderID.claudePlan.rawValue,
+            ], credentials: Catalog.credentials(cleanup: [.claudePlan])),
         ]
     }
 
@@ -2439,6 +2446,7 @@ private enum CatalogSource {
         "OpenSuperWhisper/SettingsView.swift",
         "OpenSuperWhisper/DictationSettingsView.swift",
         "OpenSuperWhisper/CleanupSettingsView.swift",
+        "OpenSuperWhisper/AISettingsView.swift",
         "OpenSuperWhisper/CustomCleanupFilterViews.swift",
         "OpenSuperWhisper/FilterAssistantView.swift",
         "OpenSuperWhisper/CorrectionLearningView.swift",
@@ -2533,7 +2541,7 @@ private struct CatalogNotCapturable {
             why: "A menu opens in its own window, which would appear on screen."
         ),
         CatalogNotCapturable(
-            state: "Alerts and confirmation dialogs", view: "ContentView, ProviderCostSettingsView, CustomCleanupFiltersCard, CorrectionLearningCard, RecordingStorageSettingsView",
+            state: "Alerts and confirmation dialogs", view: "ContentView, AISettingsView, CustomCleanupFiltersCard, CorrectionLearningCard, RecordingStorageSettingsView",
             file: "OpenSuperWhisper/ContentView.swift", needle: ".confirmationDialog(",
             why: "Delete All, the meeting name prompt, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, and Delete Old Recordings each present a visible window or sheet."
         ),
@@ -2548,13 +2556,13 @@ private struct CatalogNotCapturable {
             why: "A sheet attaches a visible window. FilterAssistantSheet is rendered standalone with injected sessions."
         ),
         CatalogNotCapturable(
-            state: "Provider connection test in progress (Testing…)", view: "ProviderCostSettingsView",
-            file: "OpenSuperWhisper/CleanupSettingsView.swift", needle: "@State private var isTesting = false",
+            state: "Provider connection test in progress (Testing…)", view: "AISettingsView",
+            file: "OpenSuperWhisper/AISettingsView.swift", needle: "@State private var testingProvider: CleanupProviderID?",
             why: "Private @State (and SettingsViewModel.isTestingBedrock is private(set)). Only a real connection test sets it, and that reads Keychain and sends a network request."
         ),
         CatalogNotCapturable(
-            state: "Status after a connection test (Connected, Connection failed, key removed) for direct providers", view: "ProviderCostSettingsView",
-            file: "OpenSuperWhisper/CleanupSettingsView.swift", needle: "@State private var providerStatus = \"\"",
+            state: "Status after a connection test (Connected, Connection failed, key removed) for direct providers", view: "AISettingsView",
+            file: "OpenSuperWhisper/AISettingsView.swift", needle: "@State private var providerStatus = \"\"",
             why: "Private @State set only by a real test or key removal. The Bedrock status line is captured through the credential stub's error."
         ),
         CatalogNotCapturable(
@@ -2568,8 +2576,8 @@ private struct CatalogNotCapturable {
             why: "Private @State toggled only by a plain SwiftUI button, as above."
         ),
         CatalogNotCapturable(
-            state: "Usage this month expanded", view: "ProviderCostSettingsView",
-            file: "OpenSuperWhisper/CleanupSettingsView.swift", needle: "@State private var showsUsage = false",
+            state: "Usage this month expanded", view: "AISettingsView",
+            file: "OpenSuperWhisper/AISettingsView.swift", needle: "@State private var showsUsage = false",
             why: "Private @State toggled only by a plain SwiftUI button, as above."
         ),
         CatalogNotCapturable(
@@ -2789,13 +2797,15 @@ private enum Catalog {
         return #"{"preferences": [{"kind": "semicolon_join", "edits": \#(edits)}]}"#
     }
 
-    static func credentials(bedrock: Bool = true, cleanup: Set<CleanupCredentialAccount> = [], failing: Bool = false) -> StoredCredentialStatus {
+    static func credentials(bedrock: Bool = true, cleanup: Set<CleanupCredentialAccount> = [], failing: Bool = false,
+                            chatGPTSession: ChatGPTPlanSession? = nil) -> StoredCredentialStatus {
         StoredCredentialStatus(
             bedrock: {
                 if failing { throw BedrockCredentialStoreError.keychain(-25308) }
                 return bedrock
             },
-            cleanup: { cleanup.contains($0) }
+            cleanup: { cleanup.contains($0) },
+            chatGPTPlan: ChatGPTPlanStandIn.account(chatGPTSession)
         )
     }
 
@@ -2809,7 +2819,7 @@ private enum Catalog {
         case .dictation: "DictationSettingsView"
         case .cleanup: "CleanupSettingsView"
         case .personalize: "PersonalizationSettingsView"
-        case .providerCost: "ProviderCostSettingsView"
+        case .ai: "AISettingsView"
         }
     }
 
@@ -2818,7 +2828,7 @@ private enum Catalog {
         case .dictation: 1450
         case .cleanup: 1500
         case .personalize: 1250
-        case .providerCost: 1350
+        case .ai: 2000
         }
     }
 

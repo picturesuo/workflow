@@ -493,7 +493,8 @@ struct FilterCard: View {
                         Text(base)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 4)
                     if isInUse {
@@ -770,11 +771,13 @@ struct FilterPage: View {
                     Text("Heard").font(.caption).foregroundStyle(.secondary)
                     Text(shown.heard).font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 GridRow {
                     Text("Written").font(.caption).foregroundStyle(.secondary)
                     Text(shown.written).font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -1358,6 +1361,7 @@ struct NewFilterPage: View {
                         .foregroundStyle(tryOut.result == nil ? Color.secondary : Color.primary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             if let note = tryOut.note {
@@ -1427,7 +1431,7 @@ private struct DraftReviewCard: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        PageCard(title: "Review the draft", detail: "Edit anything before saving.") {
+        PageCard(title: "Review the draft") {
             if session.isGenerating {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)

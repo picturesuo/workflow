@@ -84,3 +84,45 @@ enum VocabularyRewriter {
         return result
     }
 }
+
+/// The spellings Vocabulary asks for, as cleanup and the recognizer receive
+/// them: each enabled entry's "Write as" text, newest entry first, without
+/// repeats. Entries are appended as they are added, so the newest is last in
+/// the store.
+enum VocabularyTerms {
+    /// At most this many spellings reach the cleanup prompt or the
+    /// recognizer. A longer list makes every cleanup request larger, and a
+    /// larger list of terms gives the recognizer more words it could put in
+    /// place of one heard correctly.
+    static let limit = 50
+    /// Longer spellings are cut to this many characters.
+    static let maximumLength = 80
+
+    struct Term: Equatable {
+        /// The spelling to write.
+        let text: String
+        /// The entry's "Heard as" words, when they differ from the spelling
+        /// by more than letter case.
+        let heardAs: String?
+    }
+
+    static func preferred(_ entries: [VocabularyEntry], limit: Int = limit) -> [Term] {
+        var seen = Set<String>()
+        var terms: [Term] = []
+        for entry in entries.reversed() where entry.isEnabled {
+            guard terms.count < limit else { break }
+            let text = clean(entry.replacement)
+            guard !text.isEmpty, seen.insert(text.lowercased()).inserted else { continue }
+            let spoken = clean(entry.spoken)
+            let heardAs = spoken.isEmpty || spoken.caseInsensitiveCompare(text) == .orderedSame ? nil : spoken
+            terms.append(Term(text: text, heardAs: heardAs))
+        }
+        return terms
+    }
+
+    private static func clean(_ value: String) -> String {
+        String(
+            value.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(maximumLength)
+        )
+    }
+}

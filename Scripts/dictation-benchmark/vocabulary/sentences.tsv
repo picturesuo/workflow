@@ -1,0 +1,41 @@
+id	label	voice	spoken
+t01	term	Samantha	Can you restart the Kubernetes cluster before lunch?
+t02	term	Daniel	Siobhan will review the pull request tomorrow morning.
+t03	term	Karen	Please send the invoice to Linh Nguyen in accounting.
+t04	term	Moira	The survey results are in Qualtrics now.
+t05	term	Rishi	We moved the project generation to Tuist last week.
+t06	term	Tessa	Train the model with PyTorch and export it afterwards.
+t07	term	Samantha	The latency chart in Grafana looks much better today.
+t08	term	Daniel	Store the user profiles in Supabase for the prototype.
+t09	term	Karen	Set up a Zapier hook that posts new orders to the channel.
+t10	term	Moira	The migration failed because Postgres ran out of disk space.
+t11	term	Rishi	Saoirse asked for the slides by Friday.
+t12	term	Tessa	I left comments on the Figma file for the new onboarding.
+t13	term	Samantha	Run Terraform plan before you apply anything.
+t14	term	Daniel	The Fable Orchestrator schedules every nightly job.
+t15	term	Karen	Siobhan and Saoirse both joined the call late.
+t16	term	Moira	Grafana alerts fire when Postgres replication lags.
+t17	term	Rishi	Ask Nguyen whether the Kubernetes upgrade is done.
+t18	term	Tessa	Export the Figma frames and drop them in the Supabase bucket.
+t19	term	Samantha	Connect Qualtrics to Zapier so responses land in the sheet.
+t20	term	Daniel	Terraform manages the Kubernetes namespaces now.
+t21	term	Karen	Hand the Fable Orchestrator logs to Siobhan.
+t22	term	Moira	Tuist and PyTorch both need an update this sprint.
+s01	soundalike	Samantha	Serve the drink with a twist of lime.
+s02	soundalike	Daniel	The analytics team shared the new dashboard.
+s03	soundalike	Karen	She knew when to stop talking.
+s04	soundalike	Moira	The post grew to two thousand likes overnight.
+s05	soundalike	Rishi	The figure matched the drawing exactly.
+s06	soundalike	Tessa	We were glad to stand on terra firma after the boat ride.
+s07	soundalike	Samantha	Paint the super base coat on first.
+s08	soundalike	Daniel	Grab a banana and some granola for the road.
+s09	soundalike	Karen	The cluster of grapes was heavy.
+s10	soundalike	Moira	He would rather torch the pie than serve it cold.
+p01	plain	Rishi	Remind me to call the dentist on Thursday afternoon.
+p02	plain	Tessa	The train was late again, so I missed the first meeting.
+p03	plain	Samantha	Let's keep the agenda short and finish by noon.
+p04	plain	Daniel	Thanks for the quick reply, that answers my question.
+p05	plain	Karen	Can you forward the report to the whole team?
+p06	plain	Moira	The weather is supposed to clear up by the weekend.
+p07	plain	Rishi	I'll review the draft tonight and send notes tomorrow.
+p08	plain	Tessa	Please book a table for four at seven thirty.

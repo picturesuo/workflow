@@ -237,6 +237,12 @@ final class AppPreferences {
     @OptionalUserDefault(key: "personalVocabularyData")
     var personalVocabularyData: Data?
 
+    /// Whether Parakeet also uses the vocabulary while it recognizes. Off by
+    /// default: see docs/perf/vocabulary-boosting.md for the measurement
+    /// that decided it.
+    @UserDefault(key: "vocabularyBoostingEnabled", defaultValue: false)
+    var vocabularyBoostingEnabled: Bool
+
     @OptionalUserDefault(key: "targetAppRulesData")
     var targetAppRulesData: Data?
 

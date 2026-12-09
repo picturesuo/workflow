@@ -53,6 +53,11 @@ jobs:
             -only-testing:OpenSuperWhisperTests/VocabularyAndRulesTests \
             -only-testing:OpenSuperWhisperTests/OpenAIChatCleanupServiceTests \
             -only-testing:OpenSuperWhisperTests/ProviderPipelineTests \
+            -only-testing:OpenSuperWhisperTests/VocabularyTermsTests \
+            -only-testing:OpenSuperWhisperTests/VocabularyPromptTests \
+            -only-testing:OpenSuperWhisperTests/VocabularyCleanupTransportTests \
+            -only-testing:OpenSuperWhisperTests/VocabularyBoosterTests \
+            -only-testing:OpenSuperWhisperTests/VocabularyBoostingSettingTests \
             -only-testing:OpenSuperWhisperTests/LocalTokenEstimatorTests \
             -only-testing:OpenSuperWhisperTests/SpeakingEfficiencyTests \
             -only-testing:OpenSuperWhisperTests/SpeakingEfficiencyStoreTests \

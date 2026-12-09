@@ -32,10 +32,30 @@ class FluidAudioEngine: TranscriptionEngine {
     let modelVersion: String
     /// FluidAudio's own cache when nil; tests give a private copy.
     private let modelDirectory: URL?
+    /// Writes vocabulary terms in where the audio supports them better than
+    /// the words heard; nil never boosts.
+    private let booster: ParakeetVocabularyBooster?
+    /// The terms to boost, read as each recognition starts; nil when
+    /// boosting is off.
+    private let boostTerms: @Sendable () -> [VocabularyTerms.Term]?
 
-    init(modelVersion: String = AppPreferences.shared.fluidAudioModelVersion, modelDirectory: URL? = nil) {
+    init(
+        modelVersion: String = AppPreferences.shared.fluidAudioModelVersion,
+        modelDirectory: URL? = nil,
+        booster: ParakeetVocabularyBooster? = VocabularyBoosting.booster,
+        boostTerms: @escaping @Sendable () -> [VocabularyTerms.Term]? = { VocabularyBoosting.currentTerms() }
+    ) {
         self.modelVersion = modelVersion
         self.modelDirectory = modelDirectory
+        self.booster = booster
+        self.boostTerms = boostTerms
+    }
+
+    /// The rescorer this recognition uses, or nil when boosting is off, the
+    /// vocabulary is empty or the CTC model has not loaded yet.
+    func vocabularyRescorer() async -> (any PieceRescoring)? {
+        guard let booster, let terms = boostTerms(), !terms.isEmpty else { return nil }
+        return await booster.rescorer(for: terms)
     }
 
     func initialize() async throws {
@@ -48,6 +68,9 @@ class FluidAudioEngine: TranscriptionEngine {
         asrManager = manager
         asrModels = models
         pieceManagers = [manager] + (1..<Self.pieceConcurrency).map { _ in AsrManager(config: .default, models: models) }
+        if let booster, let terms = boostTerms(), !terms.isEmpty {
+            await booster.prepare()
+        }
     }
 
     func transcribeAudio(url: URL, settings: Settings) async throws -> String {
@@ -70,7 +93,9 @@ class FluidAudioEngine: TranscriptionEngine {
         if seconds > Self.segmentedLimitSeconds {
             text = try await transcribeLongForm(url: url, manager: asrManager, settings: settings)
         } else {
-            text = try await transcribeSegmented(Self.segmentedSamples(of: url), settings: settings)
+            text = try await transcribeSegmented(
+                Self.segmentedSamples(of: url), settings: settings, rescorer: await vocabularyRescorer()
+            )
         }
 
         guard !isCancelled else {
@@ -95,7 +120,9 @@ class FluidAudioEngine: TranscriptionEngine {
     func makeLiveTranscription(audioAt url: URL, settings: Settings, onEnd: (@Sendable () -> Void)? = nil) -> LiveTranscription? {
         guard asrManager != nil, let asrModels else { return nil }
         let manager = AsrManager(config: .default, models: asrModels)
-        let transcriber = makeTranscriber(manager: manager, settings: settings)
+        // Built while the person speaks, so the first piece does not wait for it.
+        let rescorer = Task { await self.vocabularyRescorer() }
+        let transcriber = makeTranscriber(manager: manager, settings: settings, rescorer: rescorer)
         return LiveTranscription(
             reader: GrowingWAVReader(url: url),
             transcriber: transcriber,
@@ -107,7 +134,9 @@ class FluidAudioEngine: TranscriptionEngine {
 
     /// Recognizes a finished recording piece by piece, several pieces at a
     /// time. The pieces and their texts are those live recognition makes.
-    private func transcribeSegmented(_ samples: [Float], settings: Settings) async throws -> String {
+    func transcribeSegmented(
+        _ samples: [Float], settings: Settings, rescorer: (any PieceRescoring)?
+    ) async throws -> String {
         var segmenter = SpeechSegmenter()
         var pieces = segmenter.append(samples)
         if let last = segmenter.finish() { pieces.append(last) }
@@ -125,7 +154,7 @@ class FluidAudioEngine: TranscriptionEngine {
                 let manager = managers[slot]
                 next += 1
                 group.addTask {
-                    (index, slot, try await Self.recognize(piece, manager: manager, language: languageHint))
+                    (index, slot, try await Self.recognize(piece, manager: manager, language: languageHint, rescorer: rescorer))
                 }
             }
             for slot in managers.indices { add(slot: slot) }
@@ -142,15 +171,19 @@ class FluidAudioEngine: TranscriptionEngine {
     }
 
     /// Follows a recording as it is written, one piece at a time.
-    private func makeTranscriber(manager: AsrManager, settings: Settings) -> SegmentedTranscriber {
+    private func makeTranscriber(
+        manager: AsrManager, settings: Settings, rescorer: Task<(any PieceRescoring)?, Never>
+    ) -> SegmentedTranscriber {
         let languageHint = Language(rawValue: settings.selectedLanguage)
         return SegmentedTranscriber { piece, _ in
-            try await Self.recognize(piece, manager: manager, language: languageHint)
+            try await Self.recognize(piece, manager: manager, language: languageHint, rescorer: await rescorer.value)
         }
     }
 
     /// One piece in Parakeet's single 15 s window.
-    private static func recognize(_ piece: [Float], manager: AsrManager, language: Language?) async throws -> String {
+    private static func recognize(
+        _ piece: [Float], manager: AsrManager, language: Language?, rescorer: (any PieceRescoring)?
+    ) async throws -> String {
         try Task.checkCancellation()
         let minimumSamples = ASRConstants.minimumRequiredSamples(forSampleRate: SpeechSegmenter.sampleRate)
         var samples = piece
@@ -163,7 +196,11 @@ class FluidAudioEngine: TranscriptionEngine {
         // Parakeet v3 can use the selected language as a script constraint.
         // Passing it prevents acoustically similar tokens from another script
         // from winning while preserving automatic behavior for unsupported IDs.
-        return try await manager.transcribe(samples, decoderState: &decoderState, language: language).text
+        let result = try await manager.transcribe(samples, decoderState: &decoderState, language: language)
+        guard let rescorer, let timings = result.tokenTimings, !timings.isEmpty else { return result.text }
+        try Task.checkCancellation()
+        // The timings start at the piece's first sample, the clock of `samples`.
+        return await rescorer.rescoredText(result.text, tokenTimings: timings, audioSamples: samples) ?? result.text
     }
 
     private func transcribeLongForm(url: URL, manager asrManager: AsrManager, settings: Settings) async throws -> String {

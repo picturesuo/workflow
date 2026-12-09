@@ -190,7 +190,7 @@ enum CapsuleTone {
     /// as a deep tone rather than a vivid one.
     static let deepFillLuminance = 0.018
     static let deepFillSaturationScale = 0.9
-    /// The Capsule look's wash over Liquid Glass: the glass tone at this
+    /// The Capsule look's wash inside Liquid Glass: the glass tone at this
     /// opacity, light enough that the glass keeps choosing dark or light words.
     static let glassWashOpacity = 0.3
     /// The deep fill's opacity over the thin material. The charcoal pill's

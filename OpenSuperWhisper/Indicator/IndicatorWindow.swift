@@ -749,7 +749,7 @@ struct CapsuleInk: Equatable {
     var fill: Color = BrandPalette.charcoal
     var fillOpacity: Double = IndicatorWindow.fillOpacity
     /// A wash inside the Liquid Glass, or none for the plain glass.
-    var glassTint: Color? = nil
+    var glassWash: Color? = nil
     /// A ring around the red dot, or none.
     var dotRing: Color? = nil
 
@@ -791,9 +791,9 @@ struct CapsuleInk: Equatable {
 
     /// The ink for a picked color: nil keeps today's capsule. The Waveform
     /// look gives the bars the color's tone for the surface; the Capsule
-    /// look tints the glass or fills the charcoal pill with a deep tone,
-    /// keeps words and bars neutral, and rings the red dot in the words'
-    /// color. The dot, warnings and countdown keep their colors.
+    /// look washes the inside of the glass or fills the charcoal pill with
+    /// a deep tone, keeps words and bars neutral, and rings the red dot in
+    /// the words' color. The dot, warnings and countdown keep their colors.
     static func on(_ surface: CapsuleSurface, color source: CapsuleRGB?, target: CapsuleColorTarget) -> CapsuleInk {
         var ink = on(surface)
         guard let source else { return ink }
@@ -803,7 +803,7 @@ struct CapsuleInk: Equatable {
         case (.waveform, .charcoal):
             ink = ink.withWaveform(source.tone(luminance: CapsuleTone.charcoalBarLuminance).color)
         case (.capsule, .glass):
-            ink.glassTint = source.tone(luminance: CapsuleTone.glassBarLuminance).color.opacity(CapsuleTone.glassWashOpacity)
+            ink.glassWash = source.tone(luminance: CapsuleTone.glassBarLuminance).color.opacity(CapsuleTone.glassWashOpacity)
             ink.dotRing = ink.words
         case (.capsule, .charcoal):
             ink.fill = source.tone(luminance: CapsuleTone.deepFillLuminance, saturationScale: CapsuleTone.deepFillSaturationScale).color
@@ -1067,11 +1067,11 @@ extension View {
             // macOS draws a tinted glass grey while its app is in the
             // background, which is where the capsule always is.
             GlassEffectContainer {
-                self
-                    .background {
-                        if let wash = ink.glassTint { shape.fill(wash) }
-                    }
-                    .glassEffect(.regular, in: shape)
+                if let wash = ink.glassWash {
+                    self.background { shape.fill(wash) }.glassEffect(.regular, in: shape)
+                } else {
+                    self.glassEffect(.regular, in: shape)
+                }
             }
         } else {
             self

@@ -78,13 +78,13 @@ final class CapsuleColorTests: XCTestCase {
     func testGlassWashKeepsWordsReadableForEveryColor() {
         for (name, pick) in Self.picks {
             let ink = CapsuleInk.on(.glass, color: pick, target: .capsule)
-            let tint = resolved(try! XCTUnwrap(ink.glassTint), .light)
+            let wash = resolved(try! XCTUnwrap(ink.glassWash), .light)
             XCTAssertEqual(ink.waveform, CapsuleInk.glass.waveform, "\(name): bars stay neutral in the Capsule look")
             XCTAssertEqual(ink.words, CapsuleInk.glass.words, "\(name): words stay adaptive")
             XCTAssertEqual(ink.dotRing, ink.words, "\(name): the red dot is ringed in the words' color")
             for (page, color, appearance) in [("white page", NSColor.white, ColorScheme.light), ("black page", .black, .dark),
                                               ("dark glass", Self.darkGlass, .dark)] {
-                let glass = blend(tint, over: color, alpha: tint.alphaComponent)
+                let glass = blend(wash, over: color, alpha: wash.alphaComponent)
                 let words = resolved(ink.words, appearance)
                 XCTAssertGreaterThanOrEqual(contrast(blend(words, over: glass, alpha: words.alphaComponent), glass), 4.5,
                                             "\(name) words on the washed glass over the \(page)")
@@ -105,7 +105,7 @@ final class CapsuleColorTests: XCTestCase {
             XCTAssertEqual(today.fill, BrandPalette.charcoal)
             XCTAssertEqual(today.fillOpacity, 0.82)
             XCTAssertEqual(today.waveformFade, 0.4...0.7)
-            XCTAssertNil(today.glassTint)
+            XCTAssertNil(today.glassWash)
             XCTAssertNil(today.dotRing)
         }
     }

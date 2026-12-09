@@ -190,9 +190,65 @@ final class HistoryPerformanceBehaviorTests: XCTestCase {
         }
     }
 
+    /// A refresh keeps the rows on screen when `hasSameContent(as:)` finds no
+    /// difference, so a stored property it skips leaves that value stale in
+    /// History. The property names come from Recording itself, so a new stored
+    /// property fails here by name until it has a changed copy below.
     func testRecordingContentComparisonCoversEveryStoredProperty() {
-        XCTAssertEqual(Mirror(reflecting: row("alpha")).children.count, 27,
-                       "Recording's stored properties changed: extend Recording.hasSameContent(as:) to compare the new ones, then update this count")
+        let original = row("alpha")
+        // `let` properties take their new value through the initializer.
+        func rebuilt(id: UUID? = nil, timestamp: Date? = nil, duration: TimeInterval? = nil) -> Recording {
+            Recording(id: id ?? original.id, timestamp: timestamp ?? original.timestamp, fileName: original.fileName,
+                      transcription: original.transcription, duration: duration ?? original.duration,
+                      status: original.status, progress: original.progress)
+        }
+        func changed(_ change: (inout Recording) -> Void) -> Recording {
+            var copy = original
+            change(&copy)
+            return copy
+        }
+        let copies = [
+            rebuilt(id: UUID()),
+            rebuilt(timestamp: original.timestamp.addingTimeInterval(60)),
+            changed { $0.fileName = "fixture.m4a" },
+            changed { $0.transcription = "alpha, regenerated" },
+            rebuilt(duration: 42),
+            changed { $0.status = .failed },
+            changed { $0.progress = 0.5 },
+            changed { $0.sourceFileURL = "/tmp/moved.wav" },
+            changed { $0.cleanupSource = .bedrock },
+            changed { $0.cleanupInputTokens = 412 },
+            changed { $0.cleanupOutputTokens = 96 },
+            changed { $0.cleanupModelID = "us.amazon.nova-micro-v1:0" },
+            changed { $0.title = "Lecture notes" },
+            changed { $0.mode = .meeting },
+            changed { $0.cleanupRequested = true },
+            changed { $0.targetBundleID = "com.apple.TextEdit" },
+            changed { $0.cleanupMode = .homework },
+            changed { $0.cleanupFilterName = "Math & science" },
+            changed { $0.cleanupFilterInstructions = "Write every quantity as digits." },
+            changed { $0.cleanupFilterWritesDigits = true },
+            changed { $0.cleanupFilterEveryQuantityAsDigits = true },
+            changed { $0.cleanupFilterReason = .subject(["derivative", "x squared"]) },
+            changed { $0.cleanupFilterAuto = FilterAutoConfig(candidates: [], fallback: .builtIn(.everyday, learned: [])) },
+            changed { $0.rawTokenEstimate = 120 },
+            changed { $0.finalTokenEstimate = 118 },
+            changed { $0.tokenEstimatorID = LocalTokenEstimator.identifier },
+            changed { $0.isRegeneration = true },
+            changed { $0.speaking = .excluded(.meeting) },
+        ]
+
+        let originalValues = storedValues(of: original)
+        var covered: Set<String> = []
+        for copy in copies {
+            let differing = storedValues(of: copy).filter { originalValues[$0.key] != $0.value }.keys.sorted()
+            XCTAssertEqual(differing.count, 1, "Each copy changes exactly one stored property, not \(differing)")
+            guard differing.count == 1, let property = differing.first else { continue }
+            covered.insert(property)
+            XCTAssertFalse(original.hasSameContent(as: copy), "hasSameContent(as:) ignores a changed \(property)")
+        }
+        XCTAssertEqual(Set(originalValues.keys).subtracting(covered).sorted(), [],
+                       "Add a changed copy above for each new stored property of Recording")
     }
 
     // MARK: The first page is read early
@@ -371,6 +427,14 @@ final class HistoryPerformanceBehaviorTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         return true
+    }
+
+    /// Values are compared as `String(reflecting:)` text because the stored
+    /// properties have different types.
+    private func storedValues(of recording: Recording) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: Mirror(reflecting: recording).children.map {
+            ($0.label ?? "", String(reflecting: $0.value))
+        })
     }
 
     private func row(_ text: String, daysAgo: Double = 0) -> Recording {

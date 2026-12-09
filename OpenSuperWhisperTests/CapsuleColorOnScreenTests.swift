@@ -4,8 +4,10 @@ import XCTest
 @testable import OpenSuperWhisper
 
 /// Photographs the colored capsule and the Settings sample on screen, where
-/// macOS 26 draws their Liquid Glass; offscreen renders draw no glass, and a
-/// tinted glass blanks an offscreen render entirely. Skipped unless
+/// macOS 26 draws their Liquid Glass; offscreen renders draw no glass. It
+/// asserts the Capsule look's wash shows its hue: the test app is normally
+/// in the background, as WorkFlow is while someone dictates, and there
+/// macOS draws a glass's own tint grey. Skipped unless
 /// WF_CAPSULE_COLOR_ONSCREEN_OUT names a new or empty folder for the PNGs.
 ///
 /// It orders in a small backdrop (a white page beside a dark editor) and the
@@ -81,7 +83,21 @@ final class CapsuleColorOnScreenTests: XCTestCase {
                     panel.setFrameOrigin(IndicatorPlacement.windowOrigin(forCardCenter: center, windowSize: panel.frame.size))
                     spin(1.2)
                     XCTAssertTrue(panel.isVisible, "\(name) \(target) over \(half): the capsule is on screen")
-                    try capture(backdrop, on: screen, to: out.appendingPathComponent("capsule-\(name)-\(target.rawValue)-over-\(half).png"))
+                    let bitmap = try capture(backdrop, on: screen, to: out.appendingPathComponent("capsule-\(name)-\(target.rawValue)-over-\(half).png"))
+                    // Just above the pill's bottom edge, below the bars.
+                    let scale = CGFloat(bitmap.pixelsWide) / backdropSize.width
+                    let fill = try XCTUnwrap(bitmap.colorAt(x: Int(backdropSize.width * fraction * scale),
+                                                            y: Int((backdropSize.height / 2 + IndicatorWindow.cardSize.height / 2 - 4) * scale))?
+                        .usingColorSpace(.sRGB))
+                    // Chroma, not saturation: the dark glass is a near-black
+                    // grey whose saturation reads high.
+                    let chroma = max(fill.redComponent, fill.greenComponent, fill.blueComponent)
+                        - min(fill.redComponent, fill.greenComponent, fill.blueComponent)
+                    if target == .capsule {
+                        XCTAssertGreaterThan(chroma, 0.06, "\(name) Capsule over \(half): the glass shows the color, not grey (\(fill))")
+                    } else {
+                        XCTAssertLessThan(chroma, 0.03, "\(name) Waveform over \(half): the glass stays neutral (\(fill))")
+                    }
                 }
                 manager.stopForce()
                 XCTAssertTrue(spin(until: { manager.viewModel == nil }, timeout: 5), "hide() did not finish")
@@ -125,9 +141,10 @@ final class CapsuleColorOnScreenTests: XCTestCase {
         return window
     }
 
-    /// Writes this process's windows inside `window`'s frame, after checking
-    /// the image is not one flat color.
-    private func capture(_ window: NSWindow, on screen: NSScreen, to url: URL) throws {
+    /// Writes and returns this process's windows inside `window`'s frame,
+    /// after checking the image is not one flat color.
+    @discardableResult
+    private func capture(_ window: NSWindow, on screen: NSScreen, to url: URL) throws -> NSBitmapImageRep {
         let frame = window.frame
         let rect = CGRect(x: frame.minX, y: screen.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
         let image = try XCTUnwrap(Self.captureOwnWindows(in: rect), "No capture for \(url.lastPathComponent)")
@@ -141,6 +158,7 @@ final class CapsuleColorOnScreenTests: XCTestCase {
         }
         XCTAssertGreaterThan(colors.count, 20, "\(url.lastPathComponent) is nearly one color")
         try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url, options: .atomic)
+        return bitmap
     }
 
     /// CGWindowListCreateImage is unavailable to Swift in the macOS 15 and

@@ -748,7 +748,7 @@ struct CapsuleInk: Equatable {
     /// The charcoal pill's fill and its opacity over the thin material.
     var fill: Color = BrandPalette.charcoal
     var fillOpacity: Double = IndicatorWindow.fillOpacity
-    /// A wash over the Liquid Glass, or none for the plain glass.
+    /// A wash inside the Liquid Glass, or none for the plain glass.
     var glassTint: Color? = nil
     /// A ring around the red dot, or none.
     var dotRing: Color? = nil
@@ -1056,19 +1056,22 @@ struct IndicatorWindow: View {
 
 extension View {
     /// The capsule's surface under a pill-shaped view: Liquid Glass, washed
-    /// with the ink's tint when it has one, or the charcoal pill in the
+    /// with the ink's wash when it has one, or the solid pill in the
     /// ink's fill. Shared by the floating capsule and the Settings sample.
     @ViewBuilder
     func capsuleSurface(_ surface: CapsuleSurface, ink: CapsuleInk) -> some View {
         let shape = IndicatorWindow.shape
         if surface == .glass, #available(macOS 26.0, *) {
             // The glass draws its own rim and shadow, so neither is added.
+            // The wash is a fill inside the glass, not the glass's own tint:
+            // macOS draws a tinted glass grey while its app is in the
+            // background, which is where the capsule always is.
             GlassEffectContainer {
-                if let tint = ink.glassTint {
-                    self.glassEffect(.regular.tint(tint), in: shape)
-                } else {
-                    self.glassEffect(.regular, in: shape)
-                }
+                self
+                    .background {
+                        if let wash = ink.glassTint { shape.fill(wash) }
+                    }
+                    .glassEffect(.regular, in: shape)
             }
         } else {
             self

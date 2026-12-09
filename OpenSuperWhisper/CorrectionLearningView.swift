@@ -348,7 +348,6 @@ struct LearnedPreferencesList: View {
         return parts.joined(separator: " · ")
     }
 }
-}
 
 /// The local details behind one Check matches or Learn: which dictations the
 /// document holds and what each teaches, the exact lines sent (or that Learn

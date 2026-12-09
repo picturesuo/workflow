@@ -718,8 +718,9 @@ enum CapsuleSurface: Equatable {
     /// Liquid Glass, macOS 26 and later: the system frost, whose primary
     /// words turn dark over light pages and light over dark ones.
     case glass
-    /// The charcoal pill with ivory words: macOS 14 and 15, and whenever
+    /// A solid pill with ivory words: macOS 14 and 15, and whenever
     /// Reduce Transparency or Increase Contrast asks for a solid surface.
+    /// It is charcoal, or a deep tone of the picked color in the Capsule look.
     case charcoal
 
     static func resolve(glassAvailable: Bool, reduceTransparency: Bool, increaseContrast: Bool) -> CapsuleSurface {
@@ -831,8 +832,9 @@ struct CapsuleInk: Equatable {
 
 /// The small capsule beside the caret. On macOS 26 and later it is Liquid
 /// Glass; otherwise, and with Reduce Transparency or Increase Contrast, it
-/// is a quiet charcoal pill with ivory type that reads the same over any
-/// document. Listening is only a steady dot, a thin waveform, and the clock; words
+/// is a quiet solid pill with ivory type that reads the same over any
+/// document: charcoal, or a deep tone of the picked color when the capsule
+/// itself is colored. Listening is only a steady dot, a thin waveform, and the clock; words
 /// appear only for states that need them. It hugs its content, and the user
 /// can drag it anywhere (IndicatorWindowManager keeps where they put it).
 struct IndicatorWindow: View {

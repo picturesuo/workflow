@@ -224,6 +224,9 @@ final class CapsuleColorRenderTests: XCTestCase {
                         setting: (AnyView) -> AnyView = { AnyView($0.environment(\._accessibilityReduceTransparency, true)) }) throws -> NSBitmapImageRep {
         defaults.set(choice.storedValue, forKey: CapsuleColorChoice.key)
         defaults.set(target.rawValue, forKey: CapsuleColorTarget.key)
+        // Reset per render so every render's clock reads 0:07; compared
+        // renders would differ by a tick if one crossed a second.
+        viewModel.recordingStartedAt = Date().addingTimeInterval(-7.5)
         let view = IndicatorWindow(viewModel: viewModel, defaults: defaults).environment(\.reduceMotionOverride, true)
         return try ShareReadyRenders.render(AnyView(setting(AnyView(view)).background(Color.white)), size: size, scheme: .light)
     }
@@ -271,7 +274,6 @@ final class CapsuleColorRenderTests: XCTestCase {
         )
         defer { viewModel.cleanup() }
         for _ in 0..<InputLevelMeter.historyLength { InputLevelMeter.shared.push(1) }
-        viewModel.recordingStartedAt = Date().addingTimeInterval(-7)
         viewModel.state = .recording
 
         let neutral = try render(.standard, .waveform, viewModel)
@@ -325,7 +327,6 @@ final class CapsuleColorRenderTests: XCTestCase {
         )
         defer { viewModel.cleanup() }
         for _ in 0..<InputLevelMeter.historyLength { InputLevelMeter.shared.push(1) }
-        viewModel.recordingStartedAt = Date().addingTimeInterval(-7)
         viewModel.state = .recording
         let increase: (AnyView) -> AnyView = { AnyView($0.environment(\._colorSchemeContrast, .increased)) }
         let today = try render(.standard, .waveform, viewModel, setting: increase)

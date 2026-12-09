@@ -9,8 +9,9 @@ import XCTest
 /// WF_CAPSULE_COLOR_ONSCREEN_OUT names a new or empty folder for the PNGs.
 ///
 /// It orders in a small backdrop (a white page beside a dark editor) and the
-/// real panel from IndicatorWindowManager with the color in private
-/// preferences, then a Settings group window in light and dark. Every window
+/// real panel from IndicatorWindowManager, then a Settings group window in
+/// light and dark, both reading the color from private preferences so
+/// WorkFlow's own settings are never written. Every window
 /// ignores clicks. No microphone is opened: the meter gets fixed levels. A
 /// process may capture its own windows without the Screen Recording grant,
 /// and the window server composites the glass in that capture.
@@ -18,22 +19,15 @@ import XCTest
 final class CapsuleColorOnScreenTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName: String!
-    private var savedColor: Any?
-    private var savedTarget: Any?
 
     override func setUp() {
         super.setUp()
         suiteName = "CapsuleColorOnScreenTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
-        savedColor = UserDefaults.standard.object(forKey: CapsuleColorChoice.key)
-        savedTarget = UserDefaults.standard.object(forKey: CapsuleColorTarget.key)
     }
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
-        for (key, value) in [(CapsuleColorChoice.key, savedColor), (CapsuleColorTarget.key, savedTarget)] {
-            if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-        }
         InputLevelMeter.shared.reset()
         NSApp.appearance = nil
         super.tearDown()
@@ -100,10 +94,11 @@ final class CapsuleColorOnScreenTests: XCTestCase {
         for (appearanceName, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             NSApp.appearance = NSAppearance(named: appearance)
             for target in CapsuleColorTarget.allCases {
-                UserDefaults.standard.set(CapsuleColorChoice.preset(.blue).storedValue, forKey: CapsuleColorChoice.key)
-                UserDefaults.standard.set(target.rawValue, forKey: CapsuleColorTarget.key)
+                defaults.set(CapsuleColorChoice.preset(.blue).storedValue, forKey: CapsuleColorChoice.key)
+                defaults.set(target.rawValue, forKey: CapsuleColorTarget.key)
                 let size = NSSize(width: 620, height: 230)
                 let group = RecordingCapsuleSettingsGroup()
+                    .defaultAppStorage(defaults)
                     .padding(.horizontal, 28).padding(.vertical, WFSpace.lg)
                     .frame(width: size.width, height: size.height)
                     .background(Color(nsColor: .windowBackgroundColor))

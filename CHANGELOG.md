@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Color the recording capsule from Settings → Dictation: Default, your Mac's accent, eight accent colors or any custom color, on the waveform or the whole capsule, drawn in tones that stay readable; Increase Contrast keeps the standard look.
 - Give AI cleanup your 50 newest vocabulary spellings to prefer, for every provider, and add an off-by-default switch that lets Parakeet check the audio against your vocabulary with a second, 98 MB model.
 - Rename Settings' Provider & Cost pane to AI and lead it with plans you already pay for: Sign in with ChatGPT to run cleanup, Create with AI, and Learn on your ChatGPT plan's allowance, or use a Claude Max, Ultra, or Team plan's monthly API credits through a guided key setup. When a plan's allowance runs out or its sign-in ends, dictations keep their original transcript and Settings links to Manage usage or asks you to sign in again. Pay-per-use providers and the Bedrock monthly stop are unchanged.
 - Give WorkFlow a new icon, a white wave W on a black rounded square, drawn from vectors at every size in the Dock, Finder, the menu bar, and the main window.

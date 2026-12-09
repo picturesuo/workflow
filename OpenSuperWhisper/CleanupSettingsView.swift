@@ -1285,7 +1285,7 @@ struct PersonalizationSettingsView: View {
 
     /// The line under the boosting switch: what it does, and its model's state while on.
     static func boostingDetail(_ state: VocabularyBoostingState, isEnabled: Bool) -> String {
-        let what = "Checks your 50 newest spellings against the audio with a second, 98 MB model. Off by default, because it can change a word that was heard correctly."
+        let what = "Checks your 50 newest spellings against the audio with a second, 98 MB model. Off by default, because it can add a moment before the text appears."
         guard isEnabled else { return what }
         switch state {
         case .idle: return what

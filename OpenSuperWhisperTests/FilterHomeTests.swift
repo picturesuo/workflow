@@ -276,7 +276,9 @@ final class FilterHomeTests: XCTestCase {
     /// A built-in filter's page cannot edit it; Create with AI drafts a new
     /// filter built on it, and the built-in stays as it is.
     func testABuiltInFilterPageDraftsANewFilterBuiltOnIt() async throws {
-        let finished = try await suggestingSession()
+        // No saved filter here, so no Auto word suggestions either.
+        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] },
+                                             chatResolver: { throw URLError(.cancelled) })
         let drafter = Drafter(reply: Self.reply(name: "Plain Writing"))
         let host = filterPageHost(.builtIn(.writing), finished: finished, drafter: drafter)
         let labels = AccessibilityTree.withSwiftUITree { AccessibilityTree.labels(in: host.host, roles: [.button]) }
@@ -335,10 +337,13 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(opened.last, .filter(.custom(saved.id)))
     }
 
-    /// New filter's Start from half: the open editor's icon is the one
-    /// saved. The page's own Icon and Builds on cards, which the editor
-    /// never reads, are hidden while it is open, and Try, which runs only
-    /// the AI's draft, is off (an icon not kept is the plan's adverse case).
+    /// New filter's Start from half: an icon picked before the editor
+    /// opens goes into the editor and is the one saved. The page's own
+    /// Icon and Builds on cards, which the open editor never reads, are
+    /// hidden while it is open, and Try, which runs only the AI's draft, is
+    /// off (an icon not kept is the plan's adverse case). The icon is
+    /// picked before the editor opens because the editor's own icon menu is
+    /// a SwiftUI Menu, which hosts no AppKit menu a test can choose from.
     func testAFilterStartedFromAnExampleKeepsTheEditorsIcon() throws {
         let example = try XCTUnwrap(CustomCleanupFilterStore.examples.first)
         var opened: [MainWindowPage] = []
@@ -353,29 +358,18 @@ final class FilterHomeTests: XCTestCase {
         }
         XCTAssertNotNil(control("Icon: leaf"), "The page's icon grid shows before an editor opens")
         XCTAssertEqual(control("Sentence to try")?.isEnabled, true, "Try's field reads as on before an editor opens")
+        XCTAssertTrue(press("Icon: leaf", in: host))
 
         XCTAssertTrue(press("Start from \(example.name)", in: host))
         XCTAssertNil(control("Icon: leaf"), "The page's icon grid is hidden while the editor is open")
         XCTAssertEqual(host.segmentedControls.count, 1, "Only the editor's own Based on remains")
         XCTAssertEqual(control("Sentence to try")?.isEnabled, false, "Try is off while the editor is open")
 
-        let iconMenu = try XCTUnwrap(host.popUps.compactMap(\.menu).first { menu in
-            menu.delegate?.menuNeedsUpdate?(menu)
-            return menu.items.contains { $0.title == "Leaf" }
-        }, "The editor's Change icon menu")
-        menu(iconMenu, choose: "Leaf")
-        settle(host)
         XCTAssertTrue(press("Save", in: host))
-
         let saved = try XCTUnwrap(CustomCleanupFilterStore.load(from: defaults).first)
         XCTAssertEqual(saved.name, example.name)
         XCTAssertEqual(saved.symbol, "leaf", "The editor's icon is kept")
         XCTAssertEqual(opened.last, .filter(.custom(saved.id)))
-    }
-
-    private func menu(_ menu: NSMenu, choose title: String) {
-        guard let index = menu.items.firstIndex(where: { $0.title == title }) else { return XCTFail("No \(title) in the menu") }
-        menu.performActionForItem(at: index)
     }
 
     /// Stands in for the provider Create with AI drafts with.

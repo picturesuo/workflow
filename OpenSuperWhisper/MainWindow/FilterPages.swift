@@ -1055,17 +1055,15 @@ struct AutoWordChip: View {
 struct AutoFilterPage: View {
     let writingFilter: WritingFilterPreferences
     let onOpen: (MainWindowPage) -> Void
-    @State private var width: CGFloat = 800
 
+    /// One column at every width: the settings rows need about 460 points
+    /// each to keep their labels on one line, and the page is at most
+    /// WritingPage.maximumWidth wide, so two columns would squeeze them.
     var body: some View {
-        WritingPage(intro: "Auto reads only the transcribed words, on this Mac, before cleanup. It makes no extra request, never looks at your screen, and a filter you pick by hand always wins.") {
-            PageColumns(isWide: width >= PageColumns<EmptyView, EmptyView>.minimumWidth) {
-                AutoFilterSettingsGroup(writingFilter: writingFilter)
-            } trailing: {
-                listeningCard
-            }
+        WritingPage(intro: "Auto picks a filter for each dictation from the words you say.") {
+            listeningCard
+            AutoFilterSettingsGroup(writingFilter: writingFilter)
         }
-        .readingWidth($width)
     }
 
     private var listeningCard: some View {
@@ -1098,7 +1096,7 @@ struct AutoFilterPage: View {
     }
 
     /// A filter Auto listens for. The math row has no action: its settings
-    /// sit beside it on this page.
+    /// sit below it on this page.
     @ViewBuilder
     private func listenRow(symbol: String, name: String, detail: String, action: (() -> Void)?) -> some View {
         let row = HStack(alignment: .top, spacing: 10) {

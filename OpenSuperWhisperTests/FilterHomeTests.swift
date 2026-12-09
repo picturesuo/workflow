@@ -188,6 +188,221 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(other.map(\.id), [legacy.id])
     }
 
+    // MARK: Pages with a stand-in provider
+
+    /// The plan's describe-or-drop box: a dropped file is named and its
+    /// text, cut to the example limit rather than refused, becomes the
+    /// style example; dropped plain text is taken as is.
+    func testDroppedWritingIsNamedAndCutToTheExampleLimit() async throws {
+        let folder = try scratchFolder()
+        let entry = "Day 4: the titration of 25.0 mL of HCl with 0.100 M NaOH reached the end point at 24.6 mL, read at eye level.\n"
+        let long = String(repeating: entry, count: 60)
+        XCTAssertGreaterThan(long.count, FilterAssistantPrompt.maximumExampleLength)
+        let longURL = folder.appendingPathComponent("lab-notebook.txt")
+        try long.write(to: longURL, atomically: true, encoding: .utf8)
+        let shortURL = folder.appendingPathComponent("one-entry.txt")
+        try entry.write(to: shortURL, atomically: true, encoding: .utf8)
+
+        let dropped = await FilterComposer.read([NSItemProvider(object: longURL as NSURL)])
+        guard case .example(let example) = dropped else { return XCTFail("The long file was refused: \(String(describing: dropped))") }
+        XCTAssertEqual(example.name, "lab-notebook.txt")
+        XCTAssertEqual(example.text.count, FilterAssistantPrompt.maximumExampleLength)
+        XCTAssertTrue(long.hasPrefix(example.text), "The example is the file's opening")
+
+        let short = await FilterComposer.read([NSItemProvider(object: shortURL as NSURL)])
+        XCTAssertEqual(short, .example(DroppedWriting(name: "one-entry.txt", text: entry.trimmingCharacters(in: .whitespacesAndNewlines))))
+
+        let text = await FilterComposer.read([NSItemProvider(object: "Past tense, SI units." as NSString)])
+        XCTAssertEqual(text, .example(DroppedWriting(name: "Dropped text", text: "Past tense, SI units.")))
+    }
+
+    /// Dropping writing on a filter page's teach area hands every file to
+    /// Learn and opens it. Review found a multi-file drop kept one file.
+    func testWritingDroppedToTeachAFilterLandsInLearn() async throws {
+        let folder = try scratchFolder()
+        let first = "The titration took four minutes."
+        let second = "Then the burette read 12.5 mL."
+        let urls = [folder.appendingPathComponent("monday.txt"), folder.appendingPathComponent("tuesday.txt")]
+        try first.write(to: urls[0], atomically: true, encoding: .utf8)
+        try second.write(to: urls[1], atomically: true, encoding: .utf8)
+        let session = learningSession()
+        var opened: [MainWindowPage] = []
+
+        await FilterPage.teach(from: urls.map { NSItemProvider(object: $0 as NSURL) }, into: session) { opened.append($0) }
+        for _ in 0..<300 where session.isLoadingFile || session.document.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+
+        XCTAssertEqual(opened, [.learn])
+        XCTAssertEqual(session.document, first + "\n\n" + second, "Both files, in the order dropped")
+    }
+
+    /// A custom filter's page: a suggested Auto word is added, a word is
+    /// removed and typed words are saved, each onto the stored filter.
+    func testAutoWordsChangedOnAFilterPageAreSaved() async throws {
+        CustomCleanupFilterStore.save([Self.lab], to: defaults)
+        let finished = try await suggestingSession()
+        let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: Drafter(reply: ""))
+
+        XCTAssertTrue(press("Add titration to Lab report", in: host))
+        XCTAssertEqual(storedLab()?.triggers, ["procedure", "beaker", "titration"])
+        XCTAssertTrue(press("Remove Auto word beaker", in: host))
+        XCTAssertEqual(storedLab()?.triggers, ["procedure", "titration"])
+
+        let current = try XCTUnwrap(storedLab())
+        XCTAssertTrue(try FilterPage.addWords("burette, pipette", to: current, in: defaults))
+        XCTAssertEqual(storedLab()?.triggers, ["procedure", "titration", "burette", "pipette"])
+        XCTAssertFalse(try FilterPage.addWords("  ", to: try XCTUnwrap(storedLab()), in: defaults), "Nothing typed, nothing saved")
+        withExtendedLifetime(host) {}
+    }
+
+    /// Create with AI on a custom filter's page sends what was asked to the
+    /// provider and saves nothing until the draft is reviewed.
+    func testCreateWithAIOnAFilterPageSendsTheChangeAndSavesNothing() async throws {
+        CustomCleanupFilterStore.save([Self.lab], to: defaults)
+        let finished = try await suggestingSession()
+        let drafter = Drafter(reply: Self.reply(name: "Lab report"))
+        let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: drafter)
+        let change = try XCTUnwrap(FilterChangeSuggestions.suggestions(for: Self.lab.baseMode).first)
+
+        XCTAssertTrue(press("Add the change: \(change)", in: host))
+        XCTAssertTrue(press("Improve Lab report with AI", in: host))
+        for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+
+        XCTAssertEqual(drafter.requests.count, 1)
+        XCTAssertTrue(drafter.sent.contains(change), "The change reaches the provider")
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [Self.lab], "Nothing is saved before Save")
+        withExtendedLifetime(host) {}
+    }
+
+    /// A built-in filter's page cannot edit it; Create with AI drafts a new
+    /// filter built on it, and the built-in stays as it is.
+    func testABuiltInFilterPageDraftsANewFilterBuiltOnIt() async throws {
+        let finished = try await suggestingSession()
+        let drafter = Drafter(reply: Self.reply(name: "Plain Writing"))
+        let host = filterPageHost(.builtIn(.writing), finished: finished, drafter: drafter)
+        let labels = AccessibilityTree.withSwiftUITree { AccessibilityTree.labels(in: host.host, roles: [.button]) }
+        XCTAssertFalse(labels.contains { $0.hasPrefix("Edit") }, "A built-in has no Edit: \(labels)")
+        let change = try XCTUnwrap(FilterChangeSuggestions.suggestions(for: .writing).first)
+
+        XCTAssertTrue(press("Add the change: \(change)", in: host))
+        XCTAssertTrue(press("Make a new filter from Writing with AI", in: host))
+        for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+
+        XCTAssertTrue(drafter.sent.contains("builds on the built-in Writing filter"), drafter.sent)
+        XCTAssertTrue(drafter.sent.contains(change))
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [], "Writing stays built in; nothing is saved")
+        withExtendedLifetime(host) {}
+    }
+
+    /// New filter: a description and dropped writing go to the provider,
+    /// Try runs a sentence through the draft without saving it, and Save
+    /// keeps the picked icon.
+    func testNewFilterDraftsTriesAndSavesWithThePickedIcon() async throws {
+        let drafter = Drafter(reply: Self.reply(name: "Lab notebook"))
+        var tried: [(String, CleanupFilterSnapshot)] = []
+        let tryOut = FilterTryOut(defaults: defaults) { text, filter in
+            tried.append((text, filter))
+            return TranscriptCleanupOutcome(text: "The burette read 12.5 mL.", source: .ollama, inputTokens: 40, outputTokens: 9, modelID: "local")
+        }
+        let notes = DroppedWriting(name: "notes.txt", text: "Day 3: titrated 25.0 mL of HCl; end point at 24.6 mL.")
+        var opened: [MainWindowPage] = []
+        let host = OffscreenHost(AnyView(
+            NewFilterPage(writingFilter: WritingFilterPreferences(), request: "Lab notebook entries in past tense.",
+                          example: notes, startsDrafting: true, tryOut: tryOut, defaults: defaults,
+                          chatResolver: { drafter }) { opened.append($0) }
+                .defaultAppStorage(defaults)
+        ), size: CGSize(width: 900, height: 2_000))
+        for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        settle(host)
+
+        XCTAssertTrue(drafter.sent.contains("Lab notebook entries in past tense."))
+        XCTAssertTrue(drafter.sent.contains(notes.text), "The dropped writing goes as the style example")
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [], "A draft is not saved")
+
+        tryOut.sentence = "the burette read twelve point five milliliters"
+        settle(host)
+        XCTAssertTrue(press("Try the draft", in: host))
+        for _ in 0..<300 where tryOut.result == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(tryOut.result, "The burette read 12.5 mL.")
+        XCTAssertEqual(tried.map { $0.0 }, ["the burette read twelve point five milliliters"])
+        XCTAssertEqual(tried.first?.1.customName, "Lab notebook", "Try runs the draft")
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [], "Trying saves nothing")
+
+        XCTAssertTrue(press("Icon: leaf", in: host))
+        XCTAssertTrue(press("Save filter", in: host))
+        let saved = try XCTUnwrap(CustomCleanupFilterStore.load(from: defaults).first)
+        XCTAssertEqual(saved.name, "Lab notebook")
+        XCTAssertEqual(saved.symbol, "leaf", "The picked icon is kept")
+        XCTAssertEqual(opened.last, .filter(.custom(saved.id)))
+    }
+
+    /// Stands in for the provider Create with AI drafts with.
+    private final class Drafter: CleanupChatCompleting {
+        let providerID = CleanupProviderID.ollama
+        let reply: String
+        private(set) var requests: [ProviderChatRequest] = []
+        init(reply: String) { self.reply = reply }
+        var sent: String { requests.flatMap(\.messages).map(\.content).joined(separator: "\n") }
+        func complete(_ request: ProviderChatRequest) async throws -> CleanupProviderResult {
+            requests.append(request)
+            return CleanupProviderResult(text: reply, inputTokens: 10, outputTokens: 10, modelID: "local")
+        }
+    }
+
+    private static func reply(name: String) -> String {
+        let object: [String: Any] = [
+            "message": "Here is a draft.",
+            "filter": ["name": name, "base_mode": "homework", "instructions": "Past tense, SI units, one line per step.", "digits": true],
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func storedLab() -> CustomCleanupFilter? {
+        CustomCleanupFilterStore.load(from: defaults).first { $0.id == Self.lab.id }
+    }
+
+    private func scratchFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FilterHomeTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    private func learningSession() -> CorrectionLearningSession {
+        CorrectionLearningSession(
+            mode: .everyday,
+            destination: CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true),
+            chatResolver: { throw URLError(.cancelled) }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults
+        )
+    }
+
+    private func filterPageHost(_ selection: CleanupFilterSelection, finished: FinishedFolderSession, drafter: Drafter) -> OffscreenHost<AnyView> {
+        let store = try! RecordingStore(
+            database: try! DatabaseQueue(), recordingsDirectory: Recording.recordingsDirectory,
+            cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
+        )
+        let page = FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
+                              learningSession: learningSession(), finishedFolder: finished,
+                              onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults, chatResolver: { drafter })
+        let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: 900, height: 2_400))
+        settle(host)
+        return host
+    }
+
+    private func settle(_ host: OffscreenHost<AnyView>) {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        host.host.layoutSubtreeIfNeeded()
+    }
+
+    /// Presses the control VoiceOver names `label`, as VoiceOver would.
+    private func press(_ label: String, in host: OffscreenHost<AnyView>) -> Bool {
+        let pressed = AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == label }?.press() ?? false
+        }
+        settle(host)
+        return pressed
+    }
+
     @MainActor
     private final class MenuTarget: NSObject {
         var managed = 0

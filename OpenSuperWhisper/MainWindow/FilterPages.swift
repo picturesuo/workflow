@@ -171,52 +171,73 @@ struct FilterComposer: View {
         )
         .onDrop(of: [.fileURL, .plainText], isTargeted: $isTargeted, perform: receive)
         .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: DocumentTextExtractor.supportedTypes) { result in
-            if case .success(let url) = result { read(url) }
+            if case .success(let url) = result { Task { show(await Self.read(url)) } }
         }
     }
 
     private func receive(_ providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first else { return false }
-        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                guard let url else { return }
-                Task { @MainActor in read(url) }
-            }
-            return true
-        }
-        _ = provider.loadObject(ofClass: String.self) { string, _ in
-            guard let string, !string.isEmpty else { return }
-            Task { @MainActor in
-                example = DroppedWriting(name: "Dropped text", text: String(string.prefix(FilterAssistantPrompt.maximumExampleLength)))
-                readError = nil
-            }
-        }
+        guard !providers.isEmpty else { return false }
+        Task { if let read = await Self.read(providers) { show(read) } }
         return true
+    }
+
+    private func show(_ read: ExampleRead) {
+        switch read {
+        case .example(let dropped):
+            example = dropped
+            readError = nil
+        case .failure(let message):
+            readError = message
+        }
+    }
+
+    enum ExampleRead: Equatable {
+        case example(DroppedWriting)
+        case failure(String)
+    }
+
+    /// The first dropped item: a file is read, plain text is taken as is.
+    @MainActor
+    static func read(_ providers: [NSItemProvider]) async -> ExampleRead? {
+        guard let provider = providers.first else { return nil }
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            guard let url = await provider.loadedURL() else { return nil }
+            return await read(url)
+        }
+        let string: String? = await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: String.self) { string, _ in continuation.resume(returning: string) }
+        }
+        guard let string, !string.isEmpty else { return nil }
+        return .example(DroppedWriting(name: "Dropped text", text: String(string.prefix(FilterAssistantPrompt.maximumExampleLength))))
     }
 
     /// Reads off the main thread. A long file is cut to the example limit,
     /// not refused: the read bound is the Learn page's, far above it.
-    private func read(_ url: URL) {
+    @MainActor
+    static func read(_ url: URL) async -> ExampleRead {
         let limit = FilterAssistantPrompt.maximumExampleLength
         let bound = CorrectionLearningSession.maximumLoadedCharacters
-        Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) {
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                return Result { try DocumentTextExtractor.text(from: url, maximumCharacters: bound) }
-            }.value
-            switch result {
-            case .success(let text):
-                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else {
-                    readError = "\(url.lastPathComponent) has no text to read."
-                    return
-                }
-                example = DroppedWriting(name: url.lastPathComponent, text: String(trimmed.prefix(limit)))
-                readError = nil
-            case .failure(let error):
-                readError = (error as? LocalizedError)?.errorDescription ?? "That file could not be read."
-            }
+        let result = await Task.detached(priority: .userInitiated) {
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            return Result { try DocumentTextExtractor.text(from: url, maximumCharacters: bound) }
+        }.value
+        switch result {
+        case .success(let text):
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return .failure("\(url.lastPathComponent) has no text to read.") }
+            return .example(DroppedWriting(name: url.lastPathComponent, text: String(trimmed.prefix(limit))))
+        case .failure(let error):
+            return .failure((error as? LocalizedError)?.errorDescription ?? "That file could not be read.")
+        }
+    }
+}
+
+extension NSItemProvider {
+    /// The file a drag carries, or nil when it carries none.
+    func loadedURL() async -> URL? {
+        await withCheckedContinuation { continuation in
+            _ = loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
         }
     }
 }
@@ -535,6 +556,7 @@ struct FilterPage: View {
     let onOpen: (MainWindowPage) -> Void
     let onOpenDictation: (UUID) -> Void
     var defaults: UserDefaults = .standard
+    var chatResolver: () throws -> any CleanupChatCompleting = { try CleanupProviderFactory.makeSelectedChat() }
 
     @State private var request = ""
     @State private var example: DroppedWriting?
@@ -905,9 +927,9 @@ struct FilterPage: View {
     private func openAssistant() {
         let session: FilterAssistantSession
         if let filter {
-            session = FilterAssistantSession(target: .existing(filter), defaults: defaults)
+            session = FilterAssistantSession(target: .existing(filter), chatResolver: chatResolver, defaults: defaults)
         } else {
-            session = FilterAssistantSession(target: .new, basedOn: baseMode, defaults: defaults)
+            session = FilterAssistantSession(target: .new, basedOn: baseMode, chatResolver: chatResolver, defaults: defaults)
         }
         session.request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         session.example = example?.text ?? ""
@@ -925,18 +947,25 @@ struct FilterPage: View {
     }
 
     private func addWord(to filter: CustomCleanupFilter) {
-        let words = FilterTriggers.parse(newWord)
-        guard !words.isEmpty else { return }
-        var updated = filter
-        updated.triggers = filter.triggers + words.filter { !filter.triggers.contains($0) }
         do {
-            try CustomCleanupFilterStore.upsert(updated, in: defaults)
-            NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+            guard try Self.addWords(newWord, to: filter, in: defaults) else { return }
             newWord = ""
             wordError = nil
         } catch {
             wordError = error.localizedDescription
         }
+    }
+
+    /// Saves the typed Auto words onto the filter; false when none was typed.
+    @MainActor
+    static func addWords(_ typed: String, to filter: CustomCleanupFilter, in defaults: UserDefaults) throws -> Bool {
+        let words = FilterTriggers.parse(typed)
+        guard !words.isEmpty else { return false }
+        var updated = filter
+        updated.triggers = filter.triggers + words.filter { !filter.triggers.contains($0) }
+        try CustomCleanupFilterStore.upsert(updated, in: defaults)
+        NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+        return true
     }
 
     private func removeWord(_ word: String, from filter: CustomCleanupFilter) {
@@ -953,23 +982,24 @@ struct FilterPage: View {
         onOpen(.filters)
     }
 
-    /// Loads every dropped file into Learn at once: each load replaces the
-    /// last, so the files are gathered first.
     private func teach(from providers: [NSItemProvider]) -> Bool {
         guard !providers.isEmpty else { return false }
-        Task { @MainActor in
-            var urls: [URL] = []
-            for provider in providers {
-                let url: URL? = await withCheckedContinuation { continuation in
-                    _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
-                }
-                if let url { urls.append(url) }
-            }
-            guard !urls.isEmpty else { return }
-            learningSession.load(urls)
-            onOpen(.learn)
-        }
+        Task { await Self.teach(from: providers, into: learningSession, onOpen: onOpen) }
         return true
+    }
+
+    /// Loads every dropped file into Learn at once, then opens Learn: each
+    /// load replaces the last, so the files are gathered first.
+    @MainActor
+    static func teach(from providers: [NSItemProvider], into session: CorrectionLearningSession,
+                      onOpen: (MainWindowPage) -> Void) async {
+        var urls: [URL] = []
+        for provider in providers {
+            if let url = await provider.loadedURL() { urls.append(url) }
+        }
+        guard !urls.isEmpty else { return }
+        session.load(urls)
+        onOpen(.learn)
     }
 
     private func loadRecent() async {
@@ -1174,6 +1204,7 @@ struct NewFilterPage: View {
     @StateObject private var tryOut: FilterTryOut
     @State private var width: CGFloat = 800
     private let startsDrafting: Bool
+    private let chatResolver: () throws -> any CleanupChatCompleting
 
     init(
         writingFilter: WritingFilterPreferences,
@@ -1182,9 +1213,11 @@ struct NewFilterPage: View {
         startsDrafting: Bool = false,
         tryOut: FilterTryOut? = nil,
         defaults: UserDefaults = .standard,
+        chatResolver: @escaping () throws -> any CleanupChatCompleting = { try CleanupProviderFactory.makeSelectedChat() },
         onOpen: @escaping (MainWindowPage) -> Void
     ) {
         self.writingFilter = writingFilter
+        self.chatResolver = chatResolver
         self.onOpen = onOpen
         self.defaults = defaults
         self.startsDrafting = startsDrafting
@@ -1348,7 +1381,7 @@ struct NewFilterPage: View {
 
     private func draft() {
         guard !isFull else { return }
-        let current = session ?? FilterAssistantSession(target: .new, basedOn: basedOn, defaults: defaults)
+        let current = session ?? FilterAssistantSession(target: .new, basedOn: basedOn, chatResolver: chatResolver, defaults: defaults)
         if let pickedSymbol { current.pickSymbol(pickedSymbol) }
         current.request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         current.example = example?.text ?? ""

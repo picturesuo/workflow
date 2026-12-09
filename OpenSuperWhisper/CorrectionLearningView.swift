@@ -38,6 +38,7 @@ struct CorrectionLearningCard: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             DocumentDropEditor(
+                label: "Finished document",
                 text: $session.document,
                 isEditable: !session.isBusy && !session.isLoadingFile && learningEnabled,
                 isDropTargeted: $isDropTargeted,
@@ -62,7 +63,6 @@ struct CorrectionLearningCard: View {
                         .allowsHitTesting(false)
                 }
             }
-            .accessibilityLabel("Finished document")
 
             actions
 
@@ -494,6 +494,9 @@ struct CorrectionLearningDetails: View {
 /// A plain-text editor that hands dropped files to `onFileDrop` instead of
 /// inserting their paths, so a PDF dropped on the document is read as text.
 struct DocumentDropEditor: NSViewRepresentable {
+    /// Set on the text view itself: SwiftUI's label on a representable reaches
+    /// the hosted NSTextView only some of the time, so VoiceOver could find it unnamed.
+    let label: String
     @Binding var text: String
     var isEditable: Bool
     @Binding var isDropTargeted: Bool
@@ -525,6 +528,7 @@ struct DocumentDropEditor: NSViewRepresentable {
         textView.delegate = context.coordinator
         textView.string = text
         textView.registerForDraggedTypes([.fileURL])
+        textView.setAccessibilityLabel(label)
         scrollView.documentView = textView
         return scrollView
     }

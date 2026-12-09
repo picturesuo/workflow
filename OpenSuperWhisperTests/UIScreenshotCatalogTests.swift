@@ -1270,7 +1270,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 method: "NewFilterPage(startsDrafting: true) with a scripted provider and a stand-in Try",
                 note: "The AI's draft under review, its suggested icon, and Try's result", settle: 0.5
             ) { host in
-                func tryButton() -> HostedAction? {
+                @MainActor func tryButton() -> HostedAction? {
                     HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == "Try the draft" }
                 }
                 host.settle(0.2, timeout: 10) { AccessibilityTree.withSwiftUITree { tryButton()?.isEnabled == true } }

@@ -336,9 +336,9 @@ final class FilterHomeTests: XCTestCase {
     }
 
     /// New filter's Start from half: the open editor's icon is the one
-    /// saved, and the page's own Icon and Builds on controls, which the
-    /// editor never reads, are off while it is open (an icon not kept is
-    /// the plan's adverse case).
+    /// saved. The page's own Icon and Builds on cards, which the editor
+    /// never reads, are hidden while it is open, and Try, which runs only
+    /// the AI's draft, is off (an icon not kept is the plan's adverse case).
     func testAFilterStartedFromAnExampleKeepsTheEditorsIcon() throws {
         let example = try XCTUnwrap(CustomCleanupFilterStore.examples.first)
         var opened: [MainWindowPage] = []
@@ -346,15 +346,17 @@ final class FilterHomeTests: XCTestCase {
             NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults) { opened.append($0) }
                 .defaultAppStorage(defaults)
         ), size: CGSize(width: 900, height: 2_000))
-        XCTAssertEqual(host.segmentedControls.filter { !$0.isEnabled }.count, 0, "Builds on is open before an editor")
+        func control(_ label: String) -> HostedAction? {
+            AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == label }
+            }
+        }
+        XCTAssertNotNil(control("Icon: leaf"), "The page's icon grid shows before an editor opens")
 
         XCTAssertTrue(press("Start from \(example.name)", in: host))
-        let gridLeaf = AccessibilityTree.withSwiftUITree {
-            HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Icon: leaf" }?.isEnabled
-        }
-        XCTAssertEqual(gridLeaf, false, "The page's icon grid is off while the editor is open")
-        XCTAssertEqual(host.segmentedControls.filter { !$0.isEnabled }.count, 1,
-                       "Builds on is off; the editor's own Based on stays on")
+        XCTAssertNil(control("Icon: leaf"), "The page's icon grid is hidden while the editor is open")
+        XCTAssertEqual(host.segmentedControls.count, 1, "Only the editor's own Based on remains")
+        XCTAssertEqual(control("Sentence to try")?.isEnabled, false, "Try is off while the editor is open")
 
         let iconMenu = try XCTUnwrap(host.popUps.compactMap(\.menu).first { menu in
             menu.delegate?.menuNeedsUpdate?(menu)

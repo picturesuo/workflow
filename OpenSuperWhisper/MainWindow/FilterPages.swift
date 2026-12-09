@@ -1274,26 +1274,27 @@ struct NewFilterPage: View {
                     }
                 }
             }
-            PageColumns(isWide: width >= PageColumns<EmptyView, EmptyView>.minimumWidth) {
-                PageCard(title: "Icon", detail: "Create with AI suggests one; pick any.") {
-                    FilterIconGrid(selection: shownSymbol) { symbol in
-                        pickedSymbol = symbol
-                        session?.pickSymbol(symbol)
-                    }
-                    // An open editor keeps its own icon and base, so a pick
-                    // here would be shown but never saved.
-                    .disabled(manualDraft != nil)
-                }
-            } trailing: {
-                PageCard(title: "Builds on", detail: "Its length and safety rules still apply. Create with AI picks one unless you do.") {
-                    Picker("Builds on", selection: Binding(get: { shownBase }, set: { basedOn = $0 })) {
-                        ForEach(CleanupMode.allCases) { mode in
-                            Text(mode.displayName).tag(Optional(mode))
+            // An open editor has its own icon menu and Based on picker; the
+            // page's would show a pick the editor never saves.
+            if manualDraft == nil {
+                PageColumns(isWide: width >= PageColumns<EmptyView, EmptyView>.minimumWidth) {
+                    PageCard(title: "Icon", detail: "Create with AI suggests one; pick any.") {
+                        FilterIconGrid(selection: shownSymbol) { symbol in
+                            pickedSymbol = symbol
+                            session?.pickSymbol(symbol)
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .disabled(session != nil || manualDraft != nil)
+                } trailing: {
+                    PageCard(title: "Builds on", detail: "Its length and safety rules still apply. Create with AI picks one unless you do.") {
+                        Picker("Builds on", selection: Binding(get: { shownBase }, set: { basedOn = $0 })) {
+                            ForEach(CleanupMode.allCases) { mode in
+                                Text(mode.displayName).tag(Optional(mode))
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .disabled(session != nil)
+                    }
                 }
             }
             tryItCard
@@ -1336,6 +1337,8 @@ struct NewFilterPage: View {
                 TextField("Type a sentence the way you’d say it…", text: $tryOut.sentence)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(runTry)
+                    // Try runs only the AI's draft, never the open editor's.
+                    .disabled(manualDraft != nil)
                     .accessibilityLabel("Sentence to try")
                 if tryOut.isRunning {
                     ProgressView().controlSize(.small)
@@ -1349,7 +1352,7 @@ struct NewFilterPage: View {
                 GridRow {
                     Text("Written").font(.caption).foregroundStyle(.secondary)
                     Text(tryOut.result ?? (trySnapshot == nil
-                         ? "Appears here once Create with AI drafts the filter, or you start one."
+                         ? "Appears here once Create with AI drafts the filter."
                          : "Appears here after Try."))
                         .font(.callout)
                         .foregroundStyle(tryOut.result == nil ? Color.secondary : Color.primary)

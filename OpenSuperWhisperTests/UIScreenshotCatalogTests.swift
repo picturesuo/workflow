@@ -1232,6 +1232,25 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 }
             }
         }
+        // New filter with Start Blank's editor open: the page's own Icon and
+        // Builds on cards give way to the editor's, and Try is off.
+        for scheme in schemes {
+            resetSuite()
+            try shot(
+                AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in })),
+                screen: "new-filter-page", state: "start-blank-editor", scheme: scheme,
+                size: CGSize(width: pageSize.width, height: 1_300), background: ThemePalette.contentBackground(scheme),
+                family: CatalogFamily.main, view: "NewFilterPage, FilterEditor",
+                method: "NewFilterPage with Start Blank pressed the way VoiceOver presses it",
+                note: "The blank filter's editor open", settle: 0.5
+            ) { host in
+                let pressed = AccessibilityTree.withSwiftUITree {
+                    HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == "Start a blank filter" }?.press() ?? false
+                }
+                host.settle(0.3)
+                return pressed
+            }
+        }
         // New filter after Create with AI drafted and Try ran: a scripted
         // provider drafts, and Try is pressed the way VoiceOver presses it.
         for scheme in schemes {

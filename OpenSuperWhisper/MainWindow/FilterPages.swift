@@ -196,7 +196,8 @@ struct FilterComposer: View {
         case failure(String)
     }
 
-    /// The first dropped item: a file is read, plain text is taken as is.
+    /// The first dropped item: a file is read, plain text is used directly;
+    /// either is cut to the example limit.
     @MainActor
     static func read(_ providers: [NSItemProvider]) async -> ExampleRead? {
         guard let provider = providers.first else { return nil }
@@ -1279,6 +1280,9 @@ struct NewFilterPage: View {
                         pickedSymbol = symbol
                         session?.pickSymbol(symbol)
                     }
+                    // An open editor keeps its own icon and base, so a pick
+                    // here would be shown but never saved.
+                    .disabled(manualDraft != nil)
                 }
             } trailing: {
                 PageCard(title: "Builds on", detail: "Its length and safety rules still apply. Create with AI picks one unless you do.") {
@@ -1289,7 +1293,7 @@ struct NewFilterPage: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .disabled(session != nil)
+                    .disabled(session != nil || manualDraft != nil)
                 }
             }
             tryItCard

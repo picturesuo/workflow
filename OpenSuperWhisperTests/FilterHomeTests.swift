@@ -192,7 +192,7 @@ final class FilterHomeTests: XCTestCase {
 
     /// The plan's describe-or-drop box: a dropped file is named and its
     /// text, cut to the example limit rather than refused, becomes the
-    /// style example; dropped plain text is taken as is.
+    /// style example; dropped plain text is used directly, under the same limit.
     func testDroppedWritingIsNamedAndCutToTheExampleLimit() async throws {
         let folder = try scratchFolder()
         let entry = "Day 4: the titration of 25.0 mL of HCl with 0.100 M NaOH reached the end point at 24.6 mL, read at eye level.\n"
@@ -217,7 +217,7 @@ final class FilterHomeTests: XCTestCase {
     }
 
     /// Dropping writing on a filter page's teach area hands every file to
-    /// Learn and opens it. Review found a multi-file drop kept one file.
+    /// Learn and opens it. Two files, because each Learn load replaces the last.
     func testWritingDroppedToTeachAFilterLandsInLearn() async throws {
         let folder = try scratchFolder()
         let first = "The titration took four minutes."
@@ -333,6 +333,46 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(saved.name, "Lab notebook")
         XCTAssertEqual(saved.symbol, "leaf", "The picked icon is kept")
         XCTAssertEqual(opened.last, .filter(.custom(saved.id)))
+    }
+
+    /// New filter's Start from half: the open editor's icon is the one
+    /// saved, and the page's own Icon and Builds on controls, which the
+    /// editor never reads, are off while it is open (an icon not kept is
+    /// the plan's adverse case).
+    func testAFilterStartedFromAnExampleKeepsTheEditorsIcon() throws {
+        let example = try XCTUnwrap(CustomCleanupFilterStore.examples.first)
+        var opened: [MainWindowPage] = []
+        let host = OffscreenHost(AnyView(
+            NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults) { opened.append($0) }
+                .defaultAppStorage(defaults)
+        ), size: CGSize(width: 900, height: 2_000))
+        XCTAssertEqual(host.segmentedControls.filter { !$0.isEnabled }.count, 0, "Builds on is open before an editor")
+
+        XCTAssertTrue(press("Start from \(example.name)", in: host))
+        let gridLeaf = AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Icon: leaf" }?.isEnabled
+        }
+        XCTAssertEqual(gridLeaf, false, "The page's icon grid is off while the editor is open")
+        XCTAssertEqual(host.segmentedControls.filter { !$0.isEnabled }.count, 1,
+                       "Builds on is off; the editor's own Based on stays on")
+
+        let iconMenu = try XCTUnwrap(host.popUps.compactMap(\.menu).first { menu in
+            menu.delegate?.menuNeedsUpdate?(menu)
+            return menu.items.contains { $0.title == "Leaf" }
+        }, "The editor's Change icon menu")
+        menu(iconMenu, choose: "Leaf")
+        settle(host)
+        XCTAssertTrue(press("Save", in: host))
+
+        let saved = try XCTUnwrap(CustomCleanupFilterStore.load(from: defaults).first)
+        XCTAssertEqual(saved.name, example.name)
+        XCTAssertEqual(saved.symbol, "leaf", "The editor's icon is kept")
+        XCTAssertEqual(opened.last, .filter(.custom(saved.id)))
+    }
+
+    private func menu(_ menu: NSMenu, choose title: String) {
+        guard let index = menu.items.firstIndex(where: { $0.title == title }) else { return XCTFail("No \(title) in the menu") }
+        menu.performActionForItem(at: index)
     }
 
     /// Stands in for the provider Create with AI drafts with.

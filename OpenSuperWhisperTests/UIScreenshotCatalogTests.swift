@@ -1232,6 +1232,34 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 }
             }
         }
+        // New filter after Create with AI drafted and Try ran: a scripted
+        // provider drafts, and Try is pressed the way VoiceOver presses it.
+        for scheme in schemes {
+            resetSuite()
+            let tryOut = FilterTryOut(defaults: defaults) { _, _ in
+                TranscriptCleanupOutcome(text: "A ball dropped from 20 m falls for about 2 s.", source: .ollama,
+                                         inputTokens: 40, outputTokens: 12, modelID: "llama3.2:3b")
+            }
+            tryOut.sentence = "a ball dropped from twenty meters falls for about two seconds"
+            let page = NewFilterPage(writingFilter: WritingFilterPreferences(),
+                                     request: "Write numbers as digits and use × for times.", startsDrafting: true,
+                                     tryOut: tryOut, defaults: defaults, chatResolver: { CatalogChat() }, onOpen: { _ in })
+            try shot(
+                AnyView(page), screen: "new-filter-page", state: "draft-review-tried", scheme: scheme,
+                size: CGSize(width: pageSize.width, height: 1_500), background: ThemePalette.contentBackground(scheme),
+                family: CatalogFamily.main, view: "NewFilterPage, DraftReviewCard",
+                method: "NewFilterPage(startsDrafting: true) with a scripted provider and a stand-in Try",
+                note: "The AI's draft under review, its suggested icon, and Try's result", settle: 0.5
+            ) { host in
+                func tryButton() -> HostedAction? {
+                    HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == "Try the draft" }
+                }
+                host.settle(0.2, timeout: 10) { AccessibilityTree.withSwiftUITree { tryButton()?.isEnabled == true } }
+                guard AccessibilityTree.withSwiftUITree({ tryButton()?.press() }) == true else { return false }
+                host.settle(0.3, timeout: 10) { tryOut.result != nil }
+                return tryOut.result != nil
+            }
+        }
         resetSuite()
     }
 
@@ -2719,11 +2747,6 @@ private struct CatalogNotCapturable {
             state: "A filter's page with its editor open, and the editor's validation error", view: "FilterPage, FilterEditor",
             file: "OpenSuperWhisper/MainWindow/FilterPages.swift", needle: "@State private var isEditing = false",
             why: "Private @State set only by the Edit button, which SwiftUI draws itself. FilterEditor is captured on its own with each kind of draft."
-        ),
-        CatalogNotCapturable(
-            state: "New filter page reviewing an AI draft, and its try-it result", view: "NewFilterPage, DraftReviewCard",
-            file: "OpenSuperWhisper/MainWindow/FilterPages.swift", needle: "@State private var session: FilterAssistantSession?",
-            why: "Private @State set only by Create with AI. FilterAssistantSheet's proposal editor, the same FilterProposalEditor, is captured with injected sessions."
         ),
         CatalogNotCapturable(
             state: "Drop target highlight on a filter's type-or-drop box and teach area", view: "FilterComposer, FilterPage",

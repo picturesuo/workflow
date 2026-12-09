@@ -300,7 +300,8 @@ final class TranscriptCleanupPipeline {
             setReadyProvider(provider.providerID)
             let systemPrompt = CleanupPromptBuilder.systemPrompt(
                 filter: filter,
-                instruction: appRule?.cleanupInstruction
+                instruction: appRule?.cleanupInstruction,
+                vocabulary: VocabularyTerms.preferred(vocabulary)
             )
             let chunks = TranscriptChunker.chunks(localTranscript)
             var cleanedTranscript = ""

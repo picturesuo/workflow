@@ -1,0 +1,58 @@
+[
+ {
+  "spoken": "kubernetes",
+  "replacement": "Kubernetes"
+ },
+ {
+  "spoken": "siobhan",
+  "replacement": "Siobhan"
+ },
+ {
+  "spoken": "nguyen",
+  "replacement": "Nguyen"
+ },
+ {
+  "spoken": "qualtrics",
+  "replacement": "Qualtrics"
+ },
+ {
+  "spoken": "tuist",
+  "replacement": "Tuist"
+ },
+ {
+  "spoken": "pytorch",
+  "replacement": "PyTorch"
+ },
+ {
+  "spoken": "grafana",
+  "replacement": "Grafana"
+ },
+ {
+  "spoken": "supabase",
+  "replacement": "Supabase"
+ },
+ {
+  "spoken": "zapier",
+  "replacement": "Zapier"
+ },
+ {
+  "spoken": "postgres",
+  "replacement": "Postgres"
+ },
+ {
+  "spoken": "saoirse",
+  "replacement": "Saoirse"
+ },
+ {
+  "spoken": "figma",
+  "replacement": "Figma"
+ },
+ {
+  "spoken": "terraform",
+  "replacement": "Terraform"
+ },
+ {
+  "spoken": "fable orchestrator",
+  "replacement": "Fable Orchestrator"
+ }
+]

@@ -522,7 +522,7 @@ struct ProviderCostSettingsView: View {
     private var providerGroup: some View {
         SettingsGroup(
             title: "Provider",
-            footer: "Keys are kept in macOS Keychain and remote providers must use HTTPS. Audio never leaves this Mac; only transcript text is sent."
+            footer: "Keys are kept in macOS Keychain and remote providers must use HTTPS. Audio never leaves this Mac; only transcript text and your vocabulary spellings are sent."
         ) {
             SettingsRow(title: "Cleanup provider", detail: providerDetail) {
                 Picker("Cleanup provider", selection: $providerID) {
@@ -1153,6 +1153,7 @@ struct PersonalizationSettingsView: View {
     let finishedFolder: FinishedFolderSession?
 
     @State private var vocabulary = VocabularyStore.load()
+    @ObservedObject private var boosting = VocabularyBoosting.shared
     @State private var rules = TargetAppRuleStore.load()
     @State private var runningApps: [RunningApp] = []
     @State private var selectedBundleID = ""
@@ -1194,7 +1195,7 @@ struct PersonalizationSettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Personal vocabulary")
                         .font(.headline)
-                    Text("Fix names, products, and terms the recognizer gets wrong. Whole phrases only, applied on this Mac before cleanup.")
+                    Text("Fix names, products, and terms the recognizer gets wrong. Whole phrases are replaced on this Mac, and AI cleanup is asked to prefer your 50 newest spellings.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1262,9 +1263,36 @@ struct PersonalizationSettingsView: View {
                     .accessibilityLabel("Delete \(name)")
                 }
             }
+
+            Divider()
+            Toggle(isOn: Binding(get: { boosting.isEnabled }, set: { boosting.isEnabled = $0 })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Help Parakeet hear these words")
+                    Text(Self.boostingDetail(boosting.state, isEnabled: boosting.isEnabled))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .accessibilityLabel("Help Parakeet hear vocabulary words")
+            .accessibilityHint(Self.boostingDetail(boosting.state, isEnabled: boosting.isEnabled))
         }
         .padding(16)
         .settingsSurface()
+    }
+
+    /// The line under the boosting switch: what it does, and its model's state while on.
+    static func boostingDetail(_ state: VocabularyBoostingState, isEnabled: Bool) -> String {
+        let what = "Checks your 50 newest spellings against the audio with a second, 98 MB model. Off by default, because it can add a moment before the text appears."
+        guard isEnabled else { return what }
+        switch state {
+        case .idle: return what
+        case .loading: return "Getting the 98 MB model ready. Dictations are recognized as before until it is."
+        case .ready: return "On. " + what
+        case .failed: return "The model could not be downloaded. Turn this off and on to try again."
+        }
     }
 
     /// What VoiceOver calls a vocabulary row, even before its fields are filled.

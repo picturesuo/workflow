@@ -1,0 +1,42 @@
+[
+ {
+  "spoken": "tuist",
+  "replacement": "Tuist"
+ },
+ {
+  "spoken": "qualtrics",
+  "replacement": "Qualtrics"
+ },
+ {
+  "spoken": "nguyen",
+  "replacement": "Nguyen"
+ },
+ {
+  "spoken": "postgres",
+  "replacement": "Postgres"
+ },
+ {
+  "spoken": "figma",
+  "replacement": "Figma"
+ },
+ {
+  "spoken": "terraform",
+  "replacement": "Terraform"
+ },
+ {
+  "spoken": "supabase",
+  "replacement": "Supabase"
+ },
+ {
+  "spoken": "grafana",
+  "replacement": "Grafana"
+ },
+ {
+  "spoken": "pytorch",
+  "replacement": "PyTorch"
+ },
+ {
+  "spoken": "kubernetes",
+  "replacement": "Kubernetes"
+ }
+]

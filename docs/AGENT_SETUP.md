@@ -51,6 +51,11 @@ This runbook lets a local coding agent install and verify WorkFlow without recei
      -only-testing:OpenSuperWhisperTests/CleanupConnectionWarmerTests \
      -only-testing:OpenSuperWhisperTests/BedrockCleanupServiceTests \
      -only-testing:OpenSuperWhisperTests/ProviderPipelineTests \
+     -only-testing:OpenSuperWhisperTests/VocabularyTermsTests \
+     -only-testing:OpenSuperWhisperTests/VocabularyPromptTests \
+     -only-testing:OpenSuperWhisperTests/VocabularyCleanupTransportTests \
+     -only-testing:OpenSuperWhisperTests/VocabularyBoosterTests \
+     -only-testing:OpenSuperWhisperTests/VocabularyBoostingSettingTests \
      -only-testing:OpenSuperWhisperTests/OpenAIDirectTransportTests \
      -only-testing:OpenSuperWhisperTests/AnthropicTransportTests \
      -only-testing:OpenSuperWhisperTests/ProviderErrorTextTests \

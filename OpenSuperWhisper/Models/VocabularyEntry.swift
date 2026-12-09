@@ -84,3 +84,59 @@ enum VocabularyRewriter {
         return result
     }
 }
+
+/// The spellings Vocabulary asks for, as cleanup and the recognizer receive
+/// them: each enabled entry's "Write as" text, newest entry first, without
+/// repeats. Entries are appended as they are added, so the newest is last in
+/// the store.
+enum VocabularyTerms {
+    /// At most this many spellings reach the cleanup prompt or the
+    /// recognizer. A longer list makes every cleanup request larger, and a
+    /// larger list of terms gives the recognizer more words it could put in
+    /// place of one heard correctly.
+    static let limit = 50
+    /// Longer spellings are cut to this many characters.
+    static let maximumLength = 80
+
+    /// At most this many "Heard as" phrases are kept for one spelling.
+    static let maximumHeardAs = 5
+
+    struct Term: Equatable {
+        /// The spelling to write.
+        let text: String
+        /// The "Heard as" words of every enabled entry with this spelling,
+        /// newest first, leaving out those that differ from the spelling
+        /// only in letter case.
+        let heardAs: [String]
+    }
+
+    static func preferred(_ entries: [VocabularyEntry], limit: Int = limit) -> [Term] {
+        var order: [String] = []
+        var texts: [String: String] = [:]
+        var heard: [String: [String]] = [:]
+        for entry in entries.reversed() where entry.isEnabled {
+            let text = clean(entry.replacement)
+            guard !text.isEmpty else { continue }
+            let key = text.lowercased()
+            if texts[key] == nil {
+                guard order.count < limit else { continue }
+                order.append(key)
+                texts[key] = text
+                heard[key] = []
+            }
+            let spoken = clean(entry.spoken)
+            if !spoken.isEmpty, spoken.caseInsensitiveCompare(text) != .orderedSame,
+               heard[key]!.count < maximumHeardAs,
+               !heard[key]!.contains(where: { $0.caseInsensitiveCompare(spoken) == .orderedSame }) {
+                heard[key]!.append(spoken)
+            }
+        }
+        return order.map { Term(text: texts[$0]!, heardAs: heard[$0]!) }
+    }
+
+    private static func clean(_ value: String) -> String {
+        String(
+            value.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(maximumLength)
+        )
+    }
+}

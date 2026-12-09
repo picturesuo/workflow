@@ -820,6 +820,8 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 _ = LearnedPreferenceStore.merge(Catalog.learnedPreferences(.everyday), into: .everyday, in: .standard)
             }, note: "Learned preferences for Everyday"),
             CatalogSettingsVariant(.personalize, "learning-off", defaults: [LearnedPreferenceStore.enabledKey: false]),
+            CatalogSettingsVariant(.personalize, "vocabulary-boosting-on", defaults: ["vocabularyBoostingEnabled": true],
+                                   note: "Help Parakeet hear these words turned on; its model is not loaded in the catalog"),
             CatalogSettingsVariant(.providerCost, "bedrock-no-key", credentials: Catalog.credentials(bedrock: false)),
             CatalogSettingsVariant(.providerCost, "bedrock-error", defaults: [
                 "bedrockLastErrorMessage": "The provider did not answer within 3 seconds.",

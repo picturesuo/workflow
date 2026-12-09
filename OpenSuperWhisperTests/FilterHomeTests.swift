@@ -352,6 +352,7 @@ final class FilterHomeTests: XCTestCase {
             }
         }
         XCTAssertNotNil(control("Icon: leaf"), "The page's icon grid shows before an editor opens")
+        XCTAssertEqual(control("Sentence to try")?.isEnabled, true, "Try's field reads as on before an editor opens")
 
         XCTAssertTrue(press("Start from \(example.name)", in: host))
         XCTAssertNil(control("Icon: leaf"), "The page's icon grid is hidden while the editor is open")

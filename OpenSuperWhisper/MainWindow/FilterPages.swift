@@ -1402,6 +1402,7 @@ struct NewFilterPage: View {
         var filter = filter
         filter.symbol = pickedSymbol
         watched.session = nil
+        tryOut.clear()
         manualDraft = filter
     }
 }

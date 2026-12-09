@@ -1198,15 +1198,15 @@ final class UIScreenshotCatalogTests: XCTestCase {
             PageCase(screen: "new-filter-page", state: "fifty-filters-limit", view: "NewFilterPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(fifty, to: defaults)
             }, make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in })) }),
-            PageCase(screen: "words-page", state: "empty", view: "WordsPage", sizes: [pageSize, narrow], setUp: { defaults in
-                defaults.removeObject(forKey: "personalVocabularyData")
+            PageCase(screen: "words-page", state: "empty", view: "WordsPage", sizes: [pageSize, narrow], setUp: { _ in
+                UserDefaults.standard.removeObject(forKey: "personalVocabularyData")
             }, make: { AnyView(WordsPage()) }),
             PageCase(screen: "words-page", state: "vocabulary-boosting-on", view: "WordsPage", sizes: [pageSize], setUp: { _ in
                 UserDefaults.standard.set(true, forKey: "vocabularyBoostingEnabled")
             }, make: { AnyView(WordsPage()) },
                      note: "Synthetic vocabulary with Help Parakeet hear these words turned on; its model is not loaded in the catalog"),
-            PageCase(screen: "apps-page", state: "empty", view: "AppsPage", sizes: [pageSize, narrow], setUp: { defaults in
-                defaults.removeObject(forKey: "targetAppRulesData")
+            PageCase(screen: "apps-page", state: "empty", view: "AppsPage", sizes: [pageSize, narrow], setUp: { _ in
+                UserDefaults.standard.removeObject(forKey: "targetAppRulesData")
             }, make: { AnyView(AppsPage()) }),
             PageCase(screen: "learn-page", state: "default", view: "LearnPage", sizes: [pageSize, narrow], setUp: { _ in },
                      make: { AnyView(LearnPage(learningSession: Catalog.learningSession(defaults), finishedFolder: finished(), defaults: defaults)) }),
@@ -1214,6 +1214,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 defaults.set(false, forKey: LearnedPreferenceStore.enabledKey)
             }, make: { AnyView(LearnPage(learningSession: Catalog.learningSession(defaults), finishedFolder: finished(), defaults: defaults)) }),
         ]
+        captureBaseline()
         for item in cases {
             for size in item.sizes {
                 for scheme in schemes {

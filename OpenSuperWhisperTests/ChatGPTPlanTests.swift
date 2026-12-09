@@ -578,9 +578,15 @@ final class ChatGPTPlanTransportTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func account(_ store: InMemoryChatGPTPlanSessionStore = InMemoryChatGPTPlanSessionStore(ChatGPTPlanStandIn.session()),
+    /// The stored sign-in's token expires an hour after the account's own
+    /// clock, not the wall clock, so a test set at a fixed date sends its
+    /// request instead of refreshing a token that date has outlived.
+    private func account(_ store: InMemoryChatGPTPlanSessionStore? = nil,
                          now: Date = Date()) -> ChatGPTPlanAccount {
-        ChatGPTPlanStandIn.account(store: store, defaults: defaults, session: session, now: { now })
+        ChatGPTPlanStandIn.account(
+            store: store ?? InMemoryChatGPTPlanSessionStore(ChatGPTPlanStandIn.session(expiresAt: now.addingTimeInterval(3600))),
+            defaults: defaults, session: session, now: { now }
+        )
     }
 
     private func environment(_ account: ChatGPTPlanAccount, keys: [CleanupCredentialAccount: String] = [:]) -> CleanupProviderFactory.Environment {

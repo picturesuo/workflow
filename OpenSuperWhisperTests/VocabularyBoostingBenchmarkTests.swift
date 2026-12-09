@@ -5,8 +5,10 @@ import XCTest
 
 /// Opt-in measurement of Parakeet vocabulary boosting on a fixed set of
 /// recordings: each recording is recognized through the engine's own
-/// piece-by-piece path without boosting, with WorkFlow's dictation
-/// thresholds, and with FluidAudio's default thresholds, interleaved, and
+/// piece-by-piece path without boosting (`off`), with WorkFlow's dictation
+/// settings (`dictation`), with those thresholds but FluidAudio's acoustic
+/// rescue left on (`dictation-rescue`), and with FluidAudio's defaults
+/// (`fluid-default`), interleaved, and
 /// each call is written as one JSON line with its text and time. It also
 /// writes the CTC model's load time and the process's memory before and
 /// after. `Scripts/dictation-benchmark/score_vocabulary.py` scores the rows.
@@ -81,13 +83,19 @@ final class VocabularyBoostingBenchmarkTests: XCTestCase {
         let vocabulary = ParakeetVocabularyBooster.vocabulary(terms)
         start = ContinuousClock.now
         let dictation = try await VocabularyBoostingSession(
-            vocabulary: vocabulary, ctcModels: models, thresholds: ParakeetVocabularyBooster.dictationThresholds
+            vocabulary: vocabulary, ctcModels: models, config: ParakeetVocabularyBooster.dictationConfig,
+            thresholds: ParakeetVocabularyBooster.dictationThresholds
         )
         write(Row(cell: "session-build", fixture: "-", iteration: 0, audioSeconds: 0,
                   wallSeconds: Self.seconds(start.duration(to: .now)), rssBytes: Self.footprint(), text: ""))
+        let dictationRescue = try await VocabularyBoostingSession(
+            vocabulary: vocabulary, ctcModels: models, thresholds: ParakeetVocabularyBooster.dictationThresholds
+        )
         let fluidDefault = try await VocabularyBoostingSession(vocabulary: vocabulary, ctcModels: models)
 
-        let arms: [(String, (any PieceRescoring)?)] = [("off", nil), ("dictation", dictation), ("fluid-default", fluidDefault)]
+        let arms: [(String, (any PieceRescoring)?)] = [
+            ("off", nil), ("dictation", dictation), ("dictation-rescue", dictationRescue), ("fluid-default", fluidDefault),
+        ]
         for iteration in 0..<iterations {
             for file in files {
                 let samples = try FluidAudioEngine.segmentedSamples(of: file)

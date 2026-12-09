@@ -172,12 +172,20 @@ extension VocabularyBooster where Models == CtcModels {
     /// the words it replaces at least 0.7. FluidAudio's own defaults (weight
     /// 4.5, similarity 0.5 to 0.6) are tuned for recall and, on its dictation
     /// clips, replaced three correctly heard words that these thresholds kept
-    /// (FluidAudio issue #967). With 10 or fewer terms FluidAudio also runs
-    /// an acoustic rescue that places a term where the CTC model hears it,
-    /// with no similarity floor; the similarity above does not bound that
-    /// path. docs/perf/vocabulary-boosting.md measures both sizes.
+    /// (FluidAudio issue #967).
     static var dictationThresholds: VocabularyBoostingSession.Thresholds {
         VocabularyBoostingSession.Thresholds(cbw: 0, minSimilarity: 0.7)
+    }
+
+    /// FluidAudio's rescorer with its acoustic rescue turned off. For a list
+    /// of 10 or fewer terms the rescue places a term wherever the CTC model
+    /// hears one, with no similarity floor, and Parakeet writes numbers as
+    /// digits, so on the benchmark it put terms over spoken numbers ("60
+    /// miles" became "Postgres") 234 times in 360 recognitions. Above 10
+    /// terms the rescue never runs. docs/perf/vocabulary-boosting.md has
+    /// the numbers.
+    static var dictationConfig: VocabularyRescorer.Config {
+        VocabularyRescorer.Config(spotterRescueEnabled: false)
     }
 
     static func vocabulary(_ terms: [VocabularyTerms.Term]) -> CustomVocabularyContext {
@@ -194,7 +202,7 @@ extension VocabularyBooster where Models == CtcModels {
             loadModels: { try await CtcModels.downloadAndLoad(variant: .ctc110m) },
             makeRescorer: { models, terms in
                 try await VocabularyBoostingSession(
-                    vocabulary: vocabulary(terms), ctcModels: models, thresholds: thresholds
+                    vocabulary: vocabulary(terms), ctcModels: models, config: dictationConfig, thresholds: thresholds
                 )
             },
             onStateChange: onStateChange

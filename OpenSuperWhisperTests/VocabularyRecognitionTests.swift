@@ -320,6 +320,26 @@ final class VocabularyBoosterTests: XCTestCase {
         XCTAssertEqual(counts.loads, 3)
     }
 
+    // Review finding: turning boosting off must free the CTC model.
+    func testReleaseDropsTheModelAndItsRescorers() async {
+        let counts = Counts()
+        let booster = booster(counts: counts)
+        await booster.prepare()
+        await booster.waitForLoad()
+        _ = await booster.rescorer(for: kubernetes)
+
+        await booster.release()
+        let state = await booster.state
+        XCTAssertEqual(state, .idle)
+        let afterRelease = await booster.rescorer(for: kubernetes)
+        XCTAssertNil(afterRelease, "The released model is not used again")
+        await booster.waitForLoad()
+        let reloaded = await text(booster.rescorer(for: kubernetes))
+        XCTAssertEqual(reloaded, "Kubernetes")
+        XCTAssertEqual(counts.loads, 2)
+        XCTAssertEqual(counts.builds, 2)
+    }
+
     private final class Clock: @unchecked Sendable {
         private let lock = NSLock()
         private var value: Date

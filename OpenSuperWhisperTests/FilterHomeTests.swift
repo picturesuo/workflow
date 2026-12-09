@@ -68,6 +68,26 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(CustomCleanupFilterStore.load(from: defaults).first).symbol)
     }
 
+    /// The plan: every filter has its own icon in History rows, the
+    /// inspector and the toolbar chip, not only in the sidebar. Review
+    /// found rows and the inspector still drew the base filter's icon.
+    func testAPickedIconShowsInHistoryAndTheToolbarChip() {
+        var picked = Self.lab
+        picked.symbol = "flask"
+        let row = Recording(
+            id: UUID(), timestamp: Date(), fileName: "row.m4a", transcription: "The beaker held 50 mL.", duration: 2,
+            status: .completed, progress: 1, sourceFileURL: nil, cleanupSource: .ollama,
+            cleanupMode: picked.baseMode, cleanupFilterName: picked.name
+        )
+        XCTAssertEqual(DictationFacts(recording: row, savedFilters: [picked]).filterSymbol, "flask",
+                       "History rows and the inspector both read this")
+        XCTAssertEqual(DictationFacts(recording: row, savedFilters: [Self.lab]).filterSymbol, "graduationcap",
+                       "A filter with no picked icon shows its base's")
+        XCTAssertEqual(DictationFacts(recording: row, savedFilters: []).filterSymbol, "graduationcap",
+                       "A deleted filter's rows show their base's icon")
+        XCTAssertEqual(FilterSymbol.symbol(for: .custom(picked.id), filters: [picked]), "flask", "The toolbar chip's icon")
+    }
+
     // MARK: Routing
 
     /// The menu bar's Manage Filters and Learn ask before any window shows;

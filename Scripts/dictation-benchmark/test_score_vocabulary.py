@@ -64,6 +64,16 @@ class ReplacementTests(unittest.TestCase):
             "Siobhan and Saoirse are presenting.", terms)
         self.assertEqual((fixes, false), (1, 0))
 
+    def test_a_fix_beside_another_misheard_word_is_a_correction(self):
+        # Review finding: "nanospaces" stays wrong, but writing Kubernetes
+        # over "kuba needs" is still a fix.
+        fixes, false, changes = replacements(
+            "Terraform manages the Kubernetes namespaces now.",
+            "Terraform manages the Kuba Needs Nanospaces now.",
+            "Terraform manages the Kubernetes Nanospaces now.", TERMS)
+        self.assertEqual((fixes, false), (1, 0))
+        self.assertEqual(changes, [("kuba needs", "kubernetes", "fix")])
+
 
 if __name__ == "__main__":
     unittest.main()

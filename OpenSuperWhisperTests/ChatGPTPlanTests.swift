@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import Network
+import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
 
@@ -251,7 +252,8 @@ final class ChatGPTPlanSignInTests: XCTestCase {
     /// The reopened pane showed signed out with no Cancel, and a sign-in
     /// finished afterwards skipped the switch to the plan and the welcome.
     /// Each Settings opening asks forSettings for its model, so this opens it
-    /// twice around one browser sign-in through the real loopback listener.
+    /// twice around one browser sign-in through the real loopback listener,
+    /// with the second pane open while the sign-in finishes.
     @MainActor
     func testSignInStartedBeforeSettingsReopensFinishesInTheReopenedPane() async throws {
         let savedProvider = UserDefaults.standard.object(forKey: "cleanupProviderID")
@@ -270,8 +272,23 @@ final class ChatGPTPlanSignInTests: XCTestCase {
         first.signIn()
         await fulfillment(of: [browserOpened], timeout: 5)
 
-        let reopened = ChatGPTPlanSettingsModel.forSettings(account: account) { _ in XCTFail("A reopened pane opens no second sign-in") }
+        let reopened = ChatGPTPlanSettingsModel.forSettings(account: account)
         XCTAssertEqual(reopened.phase, .signingIn, "The reopened pane shows the sign-in still waiting, with Cancel")
+        let size = CGSize(width: 720, height: 1400)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        let pane = NSHostingView(rootView: SettingsView(
+            selection: .constant(.ai),
+            credentials: StoredCredentialStatus(bedrock: { true }, cleanup: { _ in false }, chatGPTPlan: account),
+            size: size, chatGPTPlan: reopened
+        ))
+        window.contentView = pane
+        pane.frame = NSRect(origin: .zero, size: size)
+        pane.layoutSubtreeIfNeeded()
+        settle(pane)
+        // While Bedrock is in use, picking another pay-per-use provider
+        // switches to it, so the picker here drives the real pane.
+        try pick(.openAI, in: pane)
+        XCTAssertEqual(AppPreferences.shared.cleanupProviderID, CleanupProviderID.openAI.rawValue)
 
         let sent = query(try XCTUnwrap(authorize))
         let nonce = try XCTUnwrap(sent["nonce"])
@@ -290,7 +307,35 @@ final class ChatGPTPlanSignInTests: XCTestCase {
 
         XCTAssertEqual(AppPreferences.shared.cleanupProviderID, CleanupProviderID.chatGPTPlan.rawValue)
         XCTAssertTrue(reopened.showsWelcome, "The reopened pane shows the one-time welcome")
+        // With the plan in use, picking a pay-per-use provider in the pane
+        // only shows its fields; a pane still holding Bedrock as in use
+        // would switch cleanup to it, away from the plan just signed in.
+        try pick(.anthropic, in: pane)
+        XCTAssertEqual(AppPreferences.shared.cleanupProviderID, CleanupProviderID.chatGPTPlan.rawValue,
+                       "The reopened pane treats the plan as in use")
         XCTAssertEqual(store.stored?.accessToken, "fixture-access-1")
+    }
+
+    /// Lets SwiftUI apply pending state changes and their onChange actions,
+    /// which it does on later turns of the main run loop.
+    @MainActor
+    private func settle(_ view: NSView) {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        view.layoutSubtreeIfNeeded()
+    }
+
+    /// Chooses `provider` in the AI pane's pay-per-use picker, as a click would.
+    @MainActor
+    private func pick(_ provider: CleanupProviderID, in pane: NSView) throws {
+        let picker = try XCTUnwrap(popUpButtons(in: pane).first { $0.itemTitles.contains(provider.displayName) })
+        let index = picker.indexOfItem(withTitle: provider.displayName)
+        // SwiftUI's picker listens to its menu items, not the button's action.
+        picker.menu?.performActionForItem(at: index)
+        settle(pane)
+    }
+
+    private func popUpButtons(in view: NSView) -> [NSPopUpButton] {
+        (view as? NSPopUpButton).map { [$0] } ?? view.subviews.flatMap(popUpButtons(in:))
     }
 
     func testLoopbackListenerTimesOut() async throws {

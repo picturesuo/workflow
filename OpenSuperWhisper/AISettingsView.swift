@@ -175,6 +175,15 @@ struct AISettingsView: View {
         .onChange(of: providerID) { _, value in
             AppPreferences.shared.cleanupProviderID = value.rawValue
         }
+        .onChange(of: chatGPTPlan.phase) { _, phase in
+            // The sign-in saves the plan as the provider in use, possibly
+            // after this pane opened (it may have been started from an
+            // earlier Settings sheet), so the pane takes it from there.
+            if case .signedIn = phase,
+               let saved = CleanupProviderID(rawValue: AppPreferences.shared.cleanupProviderID) {
+                providerID = saved
+            }
+        }
         .onChange(of: payPerUseID) { _, value in
             // Picking a pay-per-use provider while another one is in use
             // switches to it, as the single picker always did; while a plan
@@ -295,7 +304,7 @@ struct AISettingsView: View {
 
     private var continueWithChatGPTButton: some View {
         Button {
-            chatGPTPlan.signIn { providerID = .chatGPTPlan }
+            chatGPTPlan.signIn()
         } label: {
             Text("Continue with ChatGPT")
         }

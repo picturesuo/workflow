@@ -88,9 +88,8 @@ final class ChatGPTPlanSettingsModel: ObservableObject {
 
     /// Opens OpenAI's sign-in in the browser and waits for its reply. Once
     /// the session is stored, the plan becomes the AI in use - saved here,
-    /// so it holds even if the pane that started the sign-in has closed -
-    /// and `onSignedIn` runs.
-    func signIn(onSignedIn: @escaping () -> Void = {}) {
+    /// so it holds even if the pane that started the sign-in has closed.
+    func signIn() {
         guard phase != .signingIn else { return }
         phase = .signingIn
         status = ""
@@ -110,7 +109,6 @@ final class ChatGPTPlanSettingsModel: ObservableObject {
                     account.identity.welcomeShown = true
                     self.showsWelcome = true
                 }
-                onSignedIn()
                 await self.loadModels()
             } catch {
                 guard let self else { return }

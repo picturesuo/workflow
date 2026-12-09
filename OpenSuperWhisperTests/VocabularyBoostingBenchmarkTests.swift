@@ -82,10 +82,7 @@ final class VocabularyBoostingBenchmarkTests: XCTestCase {
 
         let vocabulary = ParakeetVocabularyBooster.vocabulary(terms)
         start = ContinuousClock.now
-        let dictation = try await VocabularyBoostingSession(
-            vocabulary: vocabulary, ctcModels: models, config: ParakeetVocabularyBooster.dictationConfig,
-            thresholds: ParakeetVocabularyBooster.dictationThresholds
-        )
+        let dictation = try await ParakeetVocabularyBooster.dictationSession(terms: terms, models: models)
         write(Row(cell: "session-build", fixture: "-", iteration: 0, audioSeconds: 0,
                   wallSeconds: Self.seconds(start.duration(to: .now)), rssBytes: Self.footprint(), text: ""))
         let dictationRescue = try await VocabularyBoostingSession(

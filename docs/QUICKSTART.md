@@ -226,6 +226,8 @@ When a ChatGPT plan's allowance runs out, dictations keep their original transcr
 2. Sign in to ChatGPT in your browser and allow WorkFlow to use your plan. The browser hands the sign-in back to WorkFlow on this Mac; WorkFlow never sees your password and keeps the sign-in in Keychain.
 3. Back in WorkFlow, pick a model from the ones your account may use and select **Test**.
 
+If OpenAI says your organization restricts this app, the account belongs to a work or school workspace whose admin must allow WorkFlow; OpenAI doesn't send that answer back to WorkFlow, so WorkFlow only reports that sign-in didn't finish. A personal ChatGPT plan works without an admin.
+
 If the plan's allowance runs out, WorkFlow says so in Settings, keeps your original transcript, and tries again after 15 minutes or when you choose **Try now**. If ChatGPT ends the sign-in, Settings asks you to sign in again. **Disconnect** ends the sign-in with OpenAI and removes it from Keychain.
 
 ## Use Claude plan credits

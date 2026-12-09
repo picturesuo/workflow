@@ -278,7 +278,7 @@ enum ChatGPTPlanSignInError: LocalizedError, Equatable {
         case .invalidIDToken(let reason): "OpenAI’s sign-in reply couldn’t be verified (\(reason)). Try again."
         case .tokenExchangeFailed(let reason): "Sign-in couldn’t finish: \(reason)"
         case .listenerFailed: "WorkFlow couldn’t open a sign-in port on this Mac."
-        case .timedOut: "Sign-in timed out. Try again."
+        case .timedOut: "Sign-in didn’t finish. If OpenAI said your workspace restricts this app, ask its admin to allow WorkFlow or use a personal ChatGPT plan. Otherwise, try again."
         }
     }
 }

@@ -400,6 +400,16 @@ final class ChatGPTPlanTokenTests: XCTestCase {
         let afterRejection = try await account.refreshAfterRejection(of: "fixture-access-1")
         XCTAssertEqual(afterRejection, "fixture-access-2", "A request refused with the old token takes the new one")
         XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1)
+
+        // A caller that read the session before the rotation refreshes from
+        // that copy after the refresh has ended.
+        let replaced = ChatGPTPlanStandIn.session(expiresAt: Date().addingTimeInterval(-1))
+        let fromOldCopy = try await account.refresh(from: replaced)
+        XCTAssertEqual(fromOldCopy.accessToken, "fixture-access-2")
+        let forcedFromOldCopy = try await account.refresh(from: replaced, ignoringEarliest: true)
+        XCTAssertEqual(forcedFromOldCopy.accessToken, "fixture-access-2")
+        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1, "The replaced refresh token is never sent again")
+        XCTAssertEqual(store.stored?.refreshToken, "fixture-refresh-2")
     }
 
     /// Review finding: a refresh still in flight when the person disconnects
@@ -408,8 +418,7 @@ final class ChatGPTPlanTokenTests: XCTestCase {
         let store = InMemoryChatGPTPlanSessionStore(ChatGPTPlanStandIn.session(expiresAt: Date().addingTimeInterval(-1)))
         let release = DispatchSemaphore(value: 0)
         let refreshArrived = expectation(description: "refresh request sent")
-        ProviderFixtureProtocol.handler = { request, _ in
-            if request.url == ChatGPTPlan.revokeURL { return .http(status: 200, body: "") }
+        ProviderFixtureProtocol.handler = { _, _ in
             refreshArrived.fulfill()
             release.wait()
             return .http(status: 200, body: Self.rotated)
@@ -417,7 +426,10 @@ final class ChatGPTPlanTokenTests: XCTestCase {
         let account = account(store)
         let refreshing = Task { try await account.validAccessToken() }
         await fulfillment(of: [refreshArrived], timeout: 5)
-        _ = try await account.disconnect()
+        // The local removal is the step the race is about; disconnect's
+        // revoke would wait behind this held reply on URLSession's one
+        // protocol thread.
+        try account.signOutLocally(needsSignIn: false)
         release.signal()
         do {
             _ = try await refreshing.value
@@ -425,6 +437,30 @@ final class ChatGPTPlanTokenTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? ChatGPTPlanError, .notSignedIn)
         }
+        XCTAssertNil(store.stored)
+        XCTAssertFalse(account.isSignedIn)
+    }
+
+    /// Review finding: disconnecting while a refresh is in flight must revoke
+    /// the refresh token that refresh brings back, not the one it replaced.
+    func testDisconnectDuringARefreshRevokesTheTokenItBringsBack() async throws {
+        let store = InMemoryChatGPTPlanSessionStore(ChatGPTPlanStandIn.session(expiresAt: Date().addingTimeInterval(-1)))
+        let refreshArrived = expectation(description: "refresh request sent")
+        let earlyRevoke = expectation(description: "revoke sent while the refresh is unanswered")
+        earlyRevoke.isInverted = true
+        HeldRefreshProtocol.start(refreshArrived: refreshArrived, revokeSent: earlyRevoke)
+        let held = HeldRefreshProtocol.session()
+        defer { held.invalidateAndCancel() }
+        let account = ChatGPTPlanStandIn.account(store: store, defaults: defaults, session: held)
+        let refreshing = Task { try await account.validAccessToken() }
+        await fulfillment(of: [refreshArrived], timeout: 5)
+        let disconnecting = Task { try await account.disconnect() }
+        await fulfillment(of: [earlyRevoke], timeout: 0.5)
+        HeldRefreshProtocol.answerRefresh(Self.rotated)
+        _ = try? await refreshing.value
+        let outcome = try await disconnecting.value
+        XCTAssertEqual(outcome, .revoked)
+        XCTAssertEqual(HeldRefreshProtocol.revoked.map { form($0)["token"] }, ["fixture-refresh-2"])
         XCTAssertNil(store.stored)
         XCTAssertFalse(account.isSignedIn)
     }
@@ -454,6 +490,59 @@ final class ChatGPTPlanTokenTests: XCTestCase {
         let outcome = try await account(store).disconnect()
         XCTAssertEqual(outcome, .signedOutLocally)
         XCTAssertNil(store.stored)
+    }
+}
+
+/// Keeps the token endpoint's reply until `answerRefresh` without blocking
+/// the one thread URLSession starts URL protocols on, so a revoke can go out
+/// while a refresh is unanswered; answers each revoke with 200 and keeps its body.
+private final class HeldRefreshProtocol: URLProtocol {
+    private static var heldRefresh: HeldRefreshProtocol?
+    private static var refreshArrived: XCTestExpectation?
+    private static var revokeSent: XCTestExpectation?
+    private(set) static var revoked: [Data] = []
+
+    static func start(refreshArrived: XCTestExpectation, revokeSent: XCTestExpectation) {
+        heldRefresh = nil
+        revoked = []
+        self.refreshArrived = refreshArrived
+        self.revokeSent = revokeSent
+    }
+
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HeldRefreshProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+
+    static func answerRefresh(_ body: String) {
+        revokeSent = nil
+        heldRefresh?.answer(status: 200, body: body)
+        heldRefresh = nil
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        if request.url == ChatGPTPlan.tokenURL {
+            Self.heldRefresh = self
+            Self.refreshArrived?.fulfill()
+            return
+        }
+        Self.revoked.append(ProviderFixtureProtocol.body(of: request))
+        Self.revokeSent?.fulfill()
+        answer(status: 200, body: "")
+    }
+
+    override func stopLoading() {}
+
+    private func answer(status: Int, body: String) {
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
     }
 }
 

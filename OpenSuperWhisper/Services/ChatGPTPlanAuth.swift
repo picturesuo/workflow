@@ -546,6 +546,10 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
     private let fetchKeys: () async throws -> [String: SecKey]
 
     private let lock = NSLock()
+    /// Held across a store write and the cache update after it, so a
+    /// refresh's check that its session is still stored and its save are one
+    /// step that a removal can't fall between. Taken before `lock`, never inside it.
+    private let storeLock = NSLock()
     private var cachedSession: ChatGPTPlanSession?
     private var hasLoaded = false
     private var refreshTask: Task<ChatGPTPlanSession, Error>?
@@ -589,15 +593,26 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
 
     var isSignedIn: Bool { currentSession?.allowsPlanUsage == true }
 
-    private func keep(_ session: ChatGPTPlanSession?) throws {
-        if let session { try store.save(session) } else { try store.delete() }
-        lock.withLock {
-            cachedSession = session
-            hasLoaded = true
+    /// Stores `session`, or removes the stored one when nil. With
+    /// `expected`, does so only while `expected` is still the stored session,
+    /// and says whether it did.
+    @discardableResult
+    private func keep(_ session: ChatGPTPlanSession?, replacing expected: ChatGPTPlanSession? = nil) throws -> Bool {
+        let kept = try storeLock.withLock { () throws -> Bool in
+            if let expected, !isStillStored(expected) { return false }
+            if let session { try store.save(session) } else { try store.delete() }
+            lock.withLock {
+                cachedSession = session
+                hasLoaded = true
+            }
+            return true
         }
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(name: .chatGPTPlanDidChange, object: nil)
+        if kept {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .chatGPTPlanDidChange, object: nil)
+            }
         }
+        return kept
     }
 
     // MARK: Sign in
@@ -722,7 +737,7 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
     /// copy of the session may be stale, so the stored one decides: a newer
     /// access token is returned as it is, and a removed session is not
     /// refreshed.
-    private func refresh(from current: ChatGPTPlanSession, ignoringEarliest: Bool = false) async throws -> ChatGPTPlanSession {
+    func refresh(from current: ChatGPTPlanSession, ignoringEarliest: Bool = false) async throws -> ChatGPTPlanSession {
         let result = try await joinOrStartRefresh(from: current, ignoringEarliest: ignoringEarliest)
         // A rejected token can join a refresh that kept it because it was too
         // early to refresh; that refresh has ended, so force one, once.
@@ -790,8 +805,7 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
         refreshed.earliestRefreshAt = tokens.earliestRefreshAt
         if let scope = tokens.scope { refreshed.scopes = ChatGPTPlanAuthorization.scopes(in: scope) }
         if let idToken = tokens.idToken { refreshed.idToken = idToken }
-        guard isStillStored(current) else { throw ChatGPTPlanError.notSignedIn }
-        try keep(refreshed)
+        guard try keep(refreshed, replacing: current) else { throw ChatGPTPlanError.notSignedIn }
         guard refreshed.allowsPlanUsage else {
             try signOutLocally(needsSignIn: true)
             throw ChatGPTPlanError.signInAgain
@@ -800,7 +814,7 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
     }
 
     private func signOutIfStillStored(_ session: ChatGPTPlanSession) throws {
-        if isStillStored(session) { try signOutLocally(needsSignIn: true) }
+        if try keep(nil, replacing: session) { attention.set(.signInAgain) }
     }
 
     static let terminalRefreshErrors: Set<String> = [
@@ -823,15 +837,20 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
         case signedOutLocally
     }
 
-    /// Revokes the refresh token, then removes the session from Keychain.
+    /// Removes the session from Keychain, then revokes its refresh token.
+    /// A refresh in flight finishes first, so the token revoked is the last
+    /// one OpenAI issued rather than one it has just replaced.
     @discardableResult
     func disconnect() async throws -> DisconnectOutcome {
-        guard let current = currentSession else {
-            try signOutLocally(needsSignIn: false)
-            return .signedOutLocally
+        var waited: Task<ChatGPTPlanSession, Error>?
+        while let pending = lock.withLock({ refreshTask }), pending != waited {
+            waited = pending
+            _ = try? await pending.value
         }
+        let current = currentSession
+        try signOutLocally(needsSignIn: false)
         var outcome = DisconnectOutcome.signedOutLocally
-        if let refreshToken = current.refreshToken {
+        if let current, let refreshToken = current.refreshToken {
             var request = URLRequest(url: ChatGPTPlan.revokeURL)
             request.httpMethod = "POST"
             request.timeoutInterval = 10
@@ -846,7 +865,6 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
                 outcome = .revoked
             }
         }
-        try signOutLocally(needsSignIn: false)
         return outcome
     }
 

@@ -34,6 +34,8 @@ jobs:
       # test's 180 s wait (cause not established). The rest of
       # SpeakingEfficiencyStoreTests still runs, including the real-detector
       # long-idle test. SpeechActivityTests are local-only.
+      # GitHub's macOS images turn Reduce Motion and Reduce Transparency on,
+      # so a render test pins whichever of them its pixels depend on.
       - name: Run deterministic tests
         run: |
           xcodebuild test -quiet \
@@ -104,6 +106,7 @@ jobs:
             -only-testing:OpenSuperWhisperTests/StopTailGateTests \
             -only-testing:OpenSuperWhisperTests/CleanupConnectionWarmerTests \
             -only-testing:OpenSuperWhisperTests/MeetingLifecycleTests \
+            -only-testing:OpenSuperWhisperTests/RecordControlTests \
             -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAReadingThatChangesNothingIsNotPublished \
             -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAFeedFollowsTheMeterOnlyWhileItIsOn \
             -only-testing:OpenSuperWhisperTests/RecordingAudioCompressorTests \

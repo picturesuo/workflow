@@ -120,7 +120,7 @@ final class FilterHomeTests: XCTestCase {
             manage: #selector(MenuTarget.manage)
         )
         XCTAssertEqual(menu.items.map(\.title).filter { !$0.isEmpty },
-                       ["Auto", "Everyday", "Technical", "Homework", "Writing", "Lab report", "Manage Filters…"])
+                       ["Auto"] + CleanupMode.allCases.map(\.displayName) + ["Lab report", "Manage Filters…"])
         let manage = try XCTUnwrap(menu.items.firstIndex { $0.title == "Manage Filters…" })
         menu.performActionForItem(at: manage)
         XCTAssertEqual(target.managed, 1)

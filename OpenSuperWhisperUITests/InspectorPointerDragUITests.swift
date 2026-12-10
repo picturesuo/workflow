@@ -6,9 +6,11 @@ import XCTest
 /// in-process events cannot: that each drag moves the pane and never the
 /// window.
 ///
-/// It launches WorkFlow, takes the pointer and rewrites WorkFlow's saved
-/// window and History, so it runs only when WF_UI_POINTER_DRAG is set
-/// (passed as TEST_RUNNER_WF_UI_POINTER_DRAG), on a machine kept for tests.
+/// It launches WorkFlow, takes the pointer, deletes every WorkFlow preference
+/// and adds made-up dictations to History, so it runs only on a GitHub
+/// Actions runner with GITHUB_ACTIONS and WF_UI_POINTER_DRAG set, which
+/// reach the test as TEST_RUNNER_GITHUB_ACTIONS and
+/// TEST_RUNNER_WF_UI_POINTER_DRAG, never on someone's own Mac.
 /// Pictures go to WF_UI_POINTER_SHOTS when that names a folder.
 final class InspectorPointerDragUITests: XCTestCase {
     private let bundleID = "com.picturesuo.WorkFlow"
@@ -16,7 +18,11 @@ final class InspectorPointerDragUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        guard ProcessInfo.processInfo.environment["WF_UI_POINTER_DRAG"] == "1" else {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["GITHUB_ACTIONS"] == "true" else {
+            throw XCTSkip("Runs only on a GitHub Actions runner: it deletes WorkFlow's preferences and adds to History")
+        }
+        guard environment["WF_UI_POINTER_DRAG"] == "1" else {
             throw XCTSkip("Set TEST_RUNNER_WF_UI_POINTER_DRAG=1 to drag the inspector edge in the running app")
         }
         app = XCUIApplication(bundleIdentifier: bundleID)

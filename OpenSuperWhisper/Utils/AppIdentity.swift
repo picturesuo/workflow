@@ -2,11 +2,8 @@ import Foundation
 
 enum AppIdentity {
     static let productName = "WorkFlow"
-    static let bundleIdentifier = "com.picturesuo.WorkFlow"
-    static let legacyBundleIdentifiers = [
-        "com.picturesuo.Chat",
-        "com.picturesuo.GlowScribe"
-    ]
+    static let bundleIdentifier = "com.picturesuo.WorkFlow.proof"
+    static let legacyBundleIdentifiers: [String] = []
 }
 
 enum RenamedAppMigration {

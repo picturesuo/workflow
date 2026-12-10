@@ -830,7 +830,7 @@
 					"$(inherited)",
 					"-lomp",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.picturesuo.WorkFlow;
+				PRODUCT_BUNDLE_IDENTIFIER = com.picturesuo.WorkFlow.proof;
 				PRODUCT_MODULE_NAME = OpenSuperWhisper;
 				PRODUCT_NAME = WorkFlow;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -895,7 +895,7 @@
 					"$(inherited)",
 					"-lomp",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.picturesuo.WorkFlow;
+				PRODUCT_BUNDLE_IDENTIFIER = com.picturesuo.WorkFlow.proof;
 				PRODUCT_MODULE_NAME = OpenSuperWhisper;
 				PRODUCT_NAME = WorkFlow;
 				PROVISIONING_PROFILE_SPECIFIER = "";

@@ -63,6 +63,8 @@ Settings (⌘,) has four panes; ⌘1 to ⌘4 switch between them, and Settings r
 
 While you speak, a small capsule just above the text cursor (or near the top of the screen when there isn't one) shows a dot, a thin waveform, and the clock. Drag it anywhere and later dictations appear there too; double-click it and the next dictation appears by the cursor again. Dragging it doesn't stop the recording or take focus from your app.
 
+To color the capsule, open **Settings → Dictation → Recording capsule** and pick a **Color**: one of the Mac's accent colors, **Follow macOS accent**, or **Custom** for any color from the Mac's color picker. **Color the** chooses whether the waveform takes the color or the whole capsule does; the sample beside it shows the result. WorkFlow keeps the color's hue and sets its lightness so the capsule stays readable, which draws a pale pick darker. **Default** keeps the standard capsule, and with Increase Contrast on the capsule always uses it.
+
 With Parakeet, a long dictation is recognized while you speak. WorkFlow cuts it at pauses into pieces of up to about 14 seconds and recognizes each one as soon as it's complete, so when you release the shortcut only the last piece is left, however long you talked. The words are the same as recognizing the whole recording afterward, and if the recording isn't exactly what was heard, WorkFlow recognizes the saved file instead.
 
 Use Homework for developed prose, Technical for compact commands sent to computers or coding agents, and Everyday for natural messages.

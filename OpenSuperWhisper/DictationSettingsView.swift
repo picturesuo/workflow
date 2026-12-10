@@ -34,6 +34,7 @@ struct DictationSettingsView: View {
             recordingGroup
             speechGroup
             afterDictationGroup
+            RecordingCapsuleSettingsGroup()
             SpeakingSettingsGroup(viewModel: viewModel)
             moreOptions
         }

@@ -590,12 +590,24 @@ class IndicatorViewModel: ObservableObject {
 /// It does not pulse; the waveform beside it is what moves with the voice.
 struct RecordingIndicator: View {
     static let diameter: CGFloat = 6
+    static let ringWidth: CGFloat = 1
     var color: Color = ThemePalette.signalText(.dark)
+    /// A ring around the dot, drawn outside its frame so the capsule's
+    /// layout does not move. A colored capsule needs it: a wash takes the
+    /// red dot to about 2.2:1 on dark glass.
+    var ring: Color? = nil
 
     var body: some View {
         Circle()
             .fill(color)
             .frame(width: Self.diameter, height: Self.diameter)
+            .background {
+                if let ring {
+                    Circle()
+                        .fill(ring)
+                        .frame(width: Self.diameter + 2 * Self.ringWidth, height: Self.diameter + 2 * Self.ringWidth)
+                }
+            }
             .accessibilityHidden(true)
     }
 }
@@ -605,6 +617,8 @@ struct RecordingIndicator: View {
 struct IndicatorWaveform: View {
     let levels: [CGFloat]
     var color: Color = BrandPalette.ivory
+    /// The oldest bar's opacity to the newest's.
+    var fade: ClosedRange<Double> = CapsuleInk.neutralFade
     static let barWidth: CGFloat = 2
     static let spacing: CGFloat = 2
     static let minHeight: CGFloat = 2
@@ -615,11 +629,16 @@ struct IndicatorWaveform: View {
         CGFloat(bars) * barWidth + CGFloat(max(bars - 1, 0)) * spacing
     }
 
+    /// Newer bars are stronger; the newest reaches the fade's upper bound.
+    static func opacity(bar index: Int, of count: Int, fade: ClosedRange<Double>) -> Double {
+        fade.lowerBound + (fade.upperBound - fade.lowerBound) * Double(index + 1) / Double(max(count, 1))
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: Self.spacing) {
             ForEach(Array(levels.enumerated()), id: \.offset) { index, level in
                 Capsule()
-                    .fill(color.opacity(0.4 + 0.3 * Double(index + 1) / Double(max(levels.count, 1))))
+                    .fill(color.opacity(Self.opacity(bar: index, of: levels.count, fade: fade)))
                     .frame(width: Self.barWidth,
                            height: Self.minHeight + (Self.maxHeight - Self.minHeight) * min(max(level, 0), 1))
             }
@@ -633,10 +652,11 @@ struct IndicatorWaveform: View {
 /// The waveform fed by the shared meter; only this view redraws at its rate.
 struct LiveIndicatorWaveform: View {
     var color: Color = BrandPalette.ivory
+    var fade: ClosedRange<Double> = CapsuleInk.neutralFade
     @ObservedObject private var meter = InputLevelMeter.shared
 
     var body: some View {
-        IndicatorWaveform(levels: meter.history, color: color)
+        IndicatorWaveform(levels: meter.history, color: color, fade: fade)
     }
 }
 
@@ -645,6 +665,7 @@ struct LiveIndicatorWaveform: View {
 struct IndicatorProcessingWave: View {
     var bars = 5
     var color: Color = BrandPalette.ivory
+    var fade: ClosedRange<Double> = CapsuleInk.neutralFade
     @WFReduceMotion private var reduceMotion
 
     static func levels(bars: Int, at time: TimeInterval) -> [CGFloat] {
@@ -657,10 +678,10 @@ struct IndicatorProcessingWave: View {
 
     var body: some View {
         if reduceMotion {
-            IndicatorWaveform(levels: (0..<bars).map { CGFloat(0.2 + 0.1 * Double($0 % 3)) }, color: color)
+            IndicatorWaveform(levels: (0..<bars).map { CGFloat(0.2 + 0.1 * Double($0 % 3)) }, color: color, fade: fade)
         } else {
             TimelineView(.animation) { context in
-                IndicatorWaveform(levels: Self.levels(bars: bars, at: context.date.timeIntervalSinceReferenceDate), color: color)
+                IndicatorWaveform(levels: Self.levels(bars: bars, at: context.date.timeIntervalSinceReferenceDate), color: color, fade: fade)
             }
         }
     }
@@ -697,8 +718,9 @@ enum CapsuleSurface: Equatable {
     /// Liquid Glass, macOS 26 and later: the system frost, whose primary
     /// words turn dark over light pages and light over dark ones.
     case glass
-    /// The charcoal pill with ivory words: macOS 14 and 15, and whenever
+    /// A solid pill with ivory words: macOS 14 and 15, and whenever
     /// Reduce Transparency or Increase Contrast asks for a solid surface.
+    /// It is charcoal, or a deep tone of the picked color in the Capsule look.
     case charcoal
 
     static func resolve(glassAvailable: Bool, reduceTransparency: Bool, increaseContrast: Bool) -> CapsuleSurface {
@@ -711,16 +733,30 @@ enum CapsuleSurface: Equatable {
 }
 
 /// The capsule's colors on each surface.
-struct CapsuleInk {
+struct CapsuleInk: Equatable {
     let words: Color
     let clock: Color
     /// The waveform's base color; the bars add their own fade on top.
-    let waveform: Color
+    var waveform: Color
     let dot: Color
     /// Warning symbols and the cancel countdown bar.
     let caution: Color
     /// Warning words.
     let cautionWords: Color
+    /// The oldest bar's opacity to the newest's.
+    var waveformFade: ClosedRange<Double> = CapsuleInk.neutralFade
+    /// The charcoal pill's fill and its opacity over the thin material.
+    var fill: Color = BrandPalette.charcoal
+    var fillOpacity: Double = IndicatorWindow.fillOpacity
+    /// A wash inside the Liquid Glass, or none for the plain glass.
+    var glassWash: Color? = nil
+    /// A ring around the red dot, or none.
+    var dotRing: Color? = nil
+
+    /// Today's neutral bars, faint to clear.
+    static let neutralFade: ClosedRange<Double> = 0.4...0.7
+    /// Colored bars are already a mid-tone, so they fade less.
+    static let coloredFade: ClosedRange<Double> = 0.7...1.0
 
     /// Ivory and amber on charcoal, as the capsule has always been.
     static let charcoal = CapsuleInk(
@@ -752,12 +788,53 @@ struct CapsuleInk {
     static func on(_ surface: CapsuleSurface) -> CapsuleInk {
         surface == .glass ? .glass : .charcoal
     }
+
+    /// The ink for a picked color: nil keeps today's capsule. The Waveform
+    /// look gives the bars the color's tone for the surface; the Capsule
+    /// look washes the inside of the glass or fills the charcoal pill with
+    /// a deep tone, keeps words and bars neutral, and rings the red dot in
+    /// the words' color. The dot, warnings and countdown keep their colors.
+    static func on(_ surface: CapsuleSurface, color source: CapsuleRGB?, target: CapsuleColorTarget) -> CapsuleInk {
+        var ink = on(surface)
+        guard let source else { return ink }
+        switch (target, surface) {
+        case (.waveform, .glass):
+            ink = ink.withWaveform(source.tone(luminance: CapsuleTone.glassBarLuminance).color)
+        case (.waveform, .charcoal):
+            ink = ink.withWaveform(source.tone(luminance: CapsuleTone.charcoalBarLuminance).color)
+        case (.capsule, .glass):
+            ink.glassWash = source.tone(luminance: CapsuleTone.glassBarLuminance).color.opacity(CapsuleTone.glassWashOpacity)
+            ink.dotRing = ink.words
+        case (.capsule, .charcoal):
+            ink.fill = source.tone(luminance: CapsuleTone.deepFillLuminance, saturationScale: CapsuleTone.deepFillSaturationScale).color
+            ink.fillOpacity = CapsuleTone.deepFillOpacity
+            ink.dotRing = ink.words
+        }
+        return ink
+    }
+
+    /// The ink the capsule draws in the current settings. Increase Contrast
+    /// ignores the color, as it already ignores the glass.
+    static func resolve(
+        surface: CapsuleSurface, choice: CapsuleColorChoice, target: CapsuleColorTarget,
+        accent: CapsuleRGB, increaseContrast: Bool
+    ) -> CapsuleInk {
+        on(surface, color: increaseContrast ? nil : choice.source(accent: accent), target: target)
+    }
+
+    private func withWaveform(_ color: Color) -> CapsuleInk {
+        var ink = self
+        ink.waveform = color
+        ink.waveformFade = Self.coloredFade
+        return ink
+    }
 }
 
 /// The small capsule beside the caret. On macOS 26 and later it is Liquid
 /// Glass; otherwise, and with Reduce Transparency or Increase Contrast, it
-/// is a quiet charcoal pill with ivory type that reads the same over any
-/// document. Listening is only a steady dot, a thin waveform, and the clock; words
+/// is a quiet solid pill with ivory type that reads the same over any
+/// document: charcoal, or a deep tone of the picked color when the capsule
+/// itself is colored. Listening is only a steady dot, a thin waveform, and the clock; words
 /// appear only for states that need them. It hugs its content, and the user
 /// can drag it anywhere (IndicatorWindowManager keeps where they put it).
 struct IndicatorWindow: View {
@@ -800,6 +877,24 @@ struct IndicatorWindow: View {
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
+    @AppStorage private var colorValue: String
+    @AppStorage private var targetValue: String
+    @ObservedObject private var accent: SystemAccentColor
+
+    /// `defaults` holds the Recording capsule color setting; Settings writes
+    /// the standard defaults, and the capsule redraws when they change.
+    init(
+        viewModel: IndicatorViewModel,
+        defaults: UserDefaults = .standard,
+        accent: SystemAccentColor = .shared,
+        onCardWidthChange: ((CGFloat) -> Void)? = nil
+    ) {
+        self.viewModel = viewModel
+        self.onCardWidthChange = onCardWidthChange
+        _colorValue = AppStorage(wrappedValue: CapsuleColorChoice.standard.storedValue, CapsuleColorChoice.key, store: defaults)
+        _targetValue = AppStorage(wrappedValue: CapsuleColorTarget.waveform.rawValue, CapsuleColorTarget.key, store: defaults)
+        self.accent = accent
+    }
 
     private var surface: CapsuleSurface {
         CapsuleSurface.resolve(
@@ -809,7 +904,13 @@ struct IndicatorWindow: View {
         )
     }
 
-    private var ink: CapsuleInk { .on(surface) }
+    private var ink: CapsuleInk {
+        .resolve(
+            surface: surface, choice: CapsuleColorChoice(storedValue: colorValue),
+            target: CapsuleColorTarget(storedValue: targetValue), accent: accent.rgb,
+            increaseContrast: contrast == .increased
+        )
+    }
 
     /// What the capsule says for each message state; nil while recording,
     /// connecting, or transcribing, which draw live content instead.
@@ -860,7 +961,7 @@ struct IndicatorWindow: View {
         // waveform redraws while recording.
     }
 
-    private static let shape = Capsule(style: .continuous)
+    static let shape = Capsule(style: .continuous)
 
     /// The pill's content, sized, with the cancel countdown along its foot.
     private var pill: some View {
@@ -877,26 +978,8 @@ struct IndicatorWindow: View {
             .clipShape(Self.shape)
     }
 
-    @ViewBuilder
     private var surfaced: some View {
-        if surface == .glass, #available(macOS 26.0, *) {
-            // The glass draws its own rim and shadow, so neither is added.
-            GlassEffectContainer {
-                pill.glassEffect(.regular, in: Self.shape)
-            }
-        } else {
-            pill
-                .background {
-                    Self.shape
-                        .fill(BrandPalette.charcoal.opacity(Self.fillOpacity))
-                        .background { Self.shape.fill(Material.thinMaterial) }
-                }
-                .overlay {
-                    Self.shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
-                }
-                .shadow(color: Color.black.opacity(0.18), radius: Self.shadowRadius, y: Self.shadowOffset)
-                .environment(\.colorScheme, .dark)
-        }
+        pill.capsuleSurface(surface, ink: ink)
     }
 
     @ViewBuilder
@@ -913,12 +996,12 @@ struct IndicatorWindow: View {
 
         case .recording:
             HStack(spacing: Self.spacing) {
-                RecordingIndicator(color: ink.dot)
+                RecordingIndicator(color: ink.dot, ring: ink.dotRing)
                 if viewModel.isConfirmingCancel {
                     label("Press Esc to cancel", color: ink.cautionWords)
                         .transition(.opacity)
                 } else {
-                    LiveIndicatorWaveform(color: ink.waveform)
+                    LiveIndicatorWaveform(color: ink.waveform, fade: ink.waveformFade)
                         .transition(.opacity)
                     elapsed
                 }
@@ -927,7 +1010,7 @@ struct IndicatorWindow: View {
 
         case .decoding:
             HStack(spacing: Self.spacing) {
-                IndicatorProcessingWave(color: ink.waveform)
+                IndicatorProcessingWave(color: ink.waveform, fade: ink.waveformFade)
                 label(viewModel.isFinalizing ? "Refining…" : "Transcribing…", color: ink.words)
             }
 
@@ -967,6 +1050,41 @@ struct IndicatorWindow: View {
                     .foregroundStyle(ink.clock)
                     .fixedSize()
             }
+        }
+    }
+}
+
+extension View {
+    /// The capsule's surface under a pill-shaped view: Liquid Glass, washed
+    /// with the ink's wash when it has one, or the solid pill in the
+    /// ink's fill. Shared by the floating capsule and the Settings sample.
+    @ViewBuilder
+    func capsuleSurface(_ surface: CapsuleSurface, ink: CapsuleInk) -> some View {
+        let shape = IndicatorWindow.shape
+        if surface == .glass, #available(macOS 26.0, *) {
+            // The glass draws its own rim and shadow, so neither is added.
+            // The wash is a fill inside the glass, not the glass's own tint:
+            // macOS draws a tinted glass grey while its app is in the
+            // background, which is where the capsule always is.
+            GlassEffectContainer {
+                if let wash = ink.glassWash {
+                    self.background { shape.fill(wash) }.glassEffect(.regular, in: shape)
+                } else {
+                    self.glassEffect(.regular, in: shape)
+                }
+            }
+        } else {
+            self
+                .background {
+                    shape
+                        .fill(ink.fill.opacity(ink.fillOpacity))
+                        .background { shape.fill(Material.thinMaterial) }
+                }
+                .overlay {
+                    shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+                }
+                .shadow(color: Color.black.opacity(0.18), radius: IndicatorWindow.shadowRadius, y: IndicatorWindow.shadowOffset)
+                .environment(\.colorScheme, .dark)
         }
     }
 }

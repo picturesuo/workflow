@@ -1376,6 +1376,47 @@ final class SubjectNotationTransportTests: XCTestCase {
         XCTAssertEqual(date.source, .rawFallback)
     }
 
+    /// Cleanup never adds a sign nobody said: a "±", or a minus written as an
+    /// en dash, for a spoken "plus" falls back to the transcript, and a
+    /// spoken "plus or minus" is written "±", never a lone minus.
+    func testAPlusOrMinusOrEnDashMinusNobodySaidFallsBackToTheTranscript() async {
+        let (plusMinus, _) = await finalize("x equals three plus four", reply: "x = 3 ± 4")
+        XCTAssertEqual(plusMinus.selectedFilter?.customName, "Math & science")
+        XCTAssertEqual(plusMinus.source, .rawFallback)
+        XCTAssertNotEqual(plusMinus.text, "x = 3 ± 4")
+        let (enDash, _) = await finalize("x equals three plus four", reply: "x = 3 – 4")
+        XCTAssertEqual(enDash.source, .rawFallback)
+        XCTAssertNotEqual(enDash.text, "x = 3 – 4")
+        // "Squared" with "equals" clears Balanced; "three plus or minus four"
+        // alone is no "plus or minus" cue, which needs an operand beside it.
+        let (loneMinus, _) = await finalize("x squared equals three plus or minus four", reply: "x² = 3 − 4")
+        XCTAssertEqual(loneMinus.selectedFilter?.customName, "Math & science")
+        XCTAssertEqual(loneMinus.source, .rawFallback)
+        let (said, _) = await finalize("x squared equals three plus or minus four", reply: "x² = 3 ± 4")
+        XCTAssertEqual(said.selectedFilter?.customName, "Math & science")
+        XCTAssertEqual(said.source, .ollama)
+        XCTAssertEqual(said.text, "x² = 3 ± 4")
+    }
+
+    /// "∓" is "minus or plus", "plus-minus" is "±", and an en dash is a minus
+    /// wherever a hyphen would be one: before a number with nothing joined to
+    /// it, or spaced between operands, never inside a range such as "5–10",
+    /// "5%–10%" or "20°–30°".
+    func testPlusMinusSignsAndEnDashMinusesAreCountedAgainstWhatWasSaid() {
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 3 ∓ 4", source: "x equals three plus or minus four"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("x = 3 ∓ 4", source: "x equals three minus or plus four"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 3 ± 4", source: "x equals three minus or plus four"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("x = 3 ± 4", source: "x equals three plus-minus four"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("x = 3 ± 4 ± 5", source: "x equals three plus or minus four plus five"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("It was –4 degrees.", source: "it was four degrees"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("It was –4 degrees.", source: "it was negative four degrees"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("x = 3 – 4", source: "x equals three minus four"))
+        XCTAssertFalse(MathNotationGuard.isGrounded("y = x – a", source: "y equals x plus a"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("Allow 5–10 minutes.", source: "allow five to ten minutes"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("Expect 5%–10% growth.", source: "expect five percent to ten percent growth"))
+        XCTAssertTrue(MathNotationGuard.isGrounded("Keep it at 20°–30°.", source: "keep it at twenty degrees to thirty degrees"))
+    }
+
     private static func systemMessage(_ request: URLRequest) throws -> String {
         var data = request.httpBody ?? Data()
         if data.isEmpty, let stream = request.httpBodyStream {

@@ -10,22 +10,39 @@ enum MathNotationGuard {
     private struct SpokenSymbol {
         let written: NSRegularExpression
         let spoken: NSRegularExpression
+        /// Phrases in which this symbol's spoken word says another sign, so
+        /// it pays for none of this one: the "plus" of "plus or minus" is "±".
+        var saysAnotherSign: NSRegularExpression?
     }
 
     private static func pattern(_ value: String) -> NSRegularExpression {
         try! NSRegularExpression(pattern: value, options: [.caseInsensitive])
     }
 
+    private static let plusOrMinus = #"\bplus(?:\s+or\s+|-)minus\b"#
+    private static let minusOrPlus = #"\bminus(?:\s+or\s+|-)plus\b"#
+    /// Each holds exactly one "plus" and one "minus", so "three plus or minus
+    /// four" says "3 ± 4" and never "3 − 4".
+    private static let plusAndMinusPairs = pattern(plusOrMinus + "|" + minusOrPlus)
+
     /// Each symbol may be added at most as many times as the source says it.
     private static let spokenSymbols = [
         SpokenSymbol(written: pattern(#"[%％]"#), spoken: pattern(#"\bper\s?cent\b"#)),
-        SpokenSymbol(written: pattern(#"\+"#), spoken: pattern(#"\bplus\b"#)),
+        SpokenSymbol(written: pattern("±"), spoken: pattern(plusOrMinus)),
+        SpokenSymbol(written: pattern("∓"), spoken: pattern(minusOrPlus)),
+        SpokenSymbol(written: pattern(#"\+"#), spoken: pattern(#"\bplus\b"#), saysAnotherSign: plusAndMinusPairs),
         SpokenSymbol(written: pattern(#"="#), spoken: pattern(#"\bequals?\b|\bequal\s+to\b"#)),
-        // A minus sign: "−", "-4" with no word before it, or " - " between
-        // operands on one line; a "- " list marker is not one.
+        // A minus sign: "−"; a hyphen or en dash before a number with no word
+        // before it, "-4" or "–4"; or one spaced between operands on one
+        // line, "5 - 3" or "5 – 3". A "- " list marker and the en dash of a
+        // range, "5–10", "5%–10%" or "20°–30°", are not one.
         SpokenSymbol(
-            written: pattern(#"−|(?<![\p{L}\p{N}\-])-(?=\d)|(?<=[\p{N})]|\b[a-z])[ \t]+-[ \t]+(?=[\p{N}(√]|[a-z]\b)"#),
-            spoken: pattern(#"\bminus\b|\bnegative\b|\bdash\b"#)
+            written: pattern(
+                #"−|(?<![\p{L}\p{N}\-])-(?=\d)|(?<![\p{L}\p{N}\-–%％°′″])–(?=\d)"#
+                    + #"|(?<=[\p{N})]|\b[a-z])[ \t]+[-–][ \t]+(?=[\p{N}(√]|[a-z]\b)"#
+            ),
+            spoken: pattern(#"\bminus\b|\bnegative\b|\bdash\b"#),
+            saysAnotherSign: plusAndMinusPairs
         ),
         SpokenSymbol(
             written: pattern(#"[\^⁰¹²³⁴⁵⁶⁷⁸⁹]+"#),
@@ -36,10 +53,11 @@ enum MathNotationGuard {
     static func isGrounded(_ cleaned: String, source: String) -> Bool {
         for (index, symbol) in spokenSymbols.enumerated() {
             let added = max(0, matches(symbol.written, in: cleaned) - matches(symbol.written, in: source))
+            let said = matches(symbol.spoken, in: source) - (symbol.saysAnotherSign.map { matches($0, in: source) } ?? 0)
             // "square meters per second" says the power of m²/s only through
             // its unit, so "square" pays only for a rate the reply writes.
             let unitPowers = index == spokenSymbols.count - 1 ? writtenUnitPrefixPowers(cleaned, source: source) : 0
-            guard added <= matches(symbol.spoken, in: source) + unitPowers else { return false }
+            guard added <= said + unitPowers else { return false }
         }
 
         let addedRoots = max(0, count("√", in: cleaned) - count("√", in: source))

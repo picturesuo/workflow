@@ -1288,37 +1288,38 @@ final class UIScreenshotCatalogTests: XCTestCase {
     /// A filter's What it asks for and How much it changes cards, with
     /// learned rules from edits and from a named file and 20 synthetic
     /// dictations in History; and a built-in filter with too few.
-    func testFilterInsight() async throws {
+    func testFilterInsight() throws {
         let defaults = suite!
         let calculus = Catalog.threeFilters[0]
-        let (_, store) = try CatalogWindow.makeStore()
+        let (database, store) = try CatalogWindow.makeStore()
         let pairs = [
             ("um the limit as x goes to zero of sine x over x is one", "The limit as x → 0 of sin x / x is 1."),
             ("so the derivative of x squared is two x", "The derivative of x² is 2x."),
             ("the integral of one over x is ln x plus c", "The integral of 1/x is ln x + C."),
             ("uh f prime of three is twelve", "f′(3) is 12."),
         ]
-        for index in 0..<20 {
-            let pair = pairs[index % pairs.count]
-            let id = UUID()
-            try await store.addRecordingSync(
-                Recording(id: id, timestamp: Date(timeIntervalSince1970: 1_800_000_000 + Double(index) * 60), fileName: "\(id).m4a",
-                          transcription: pair.1, duration: 6, status: .completed, progress: 1, sourceFileURL: nil,
-                          cleanupSource: .ollama, cleanupMode: calculus.baseMode, cleanupFilterName: calculus.name),
-                source: DictationSource(recordingID: id, recognizerText: pair.0, emittedText: pair.1, disposition: .pasteSent,
-                                        filter: CleanupFilterSnapshot(filter: calculus), cleanupSource: .ollama)
-            )
-        }
-        for index in 0..<3 {
-            let id = UUID()
-            try await store.addRecordingSync(
-                Recording(id: id, timestamp: Date(timeIntervalSince1970: 1_800_010_000 + Double(index) * 60), fileName: "\(id).m4a",
-                          transcription: "Pick up the dry cleaning on the way home.", duration: 3, status: .completed, progress: 1,
-                          sourceFileURL: nil, cleanupSource: .ollama, cleanupMode: .everyday),
-                source: DictationSource(recordingID: id, recognizerText: "um pick up the dry cleaning on the way home",
-                                        emittedText: "Pick up the dry cleaning on the way home.", disposition: .pasteSent,
-                                        filter: .builtIn(.everyday), cleanupSource: .ollama)
-            )
+        // Written straight to the private database, as the store's own insert
+        // does: this test runs synchronously on the main thread so the
+        // pages' own loading tasks can run while a shot settles.
+        try database.write { db in
+            for index in 0..<20 {
+                let pair = pairs[index % pairs.count]
+                let id = UUID()
+                try Recording(id: id, timestamp: Date(timeIntervalSince1970: 1_800_000_000 + Double(index) * 60), fileName: "\(id).m4a",
+                              transcription: pair.1, duration: 6, status: .completed, progress: 1, sourceFileURL: nil,
+                              cleanupSource: .ollama, cleanupMode: calculus.baseMode, cleanupFilterName: calculus.name).insert(db)
+                try DictationSource(recordingID: id, recognizerText: pair.0, emittedText: pair.1, disposition: .pasteSent,
+                                    filter: CleanupFilterSnapshot(filter: calculus), cleanupSource: .ollama).insert(db)
+            }
+            for index in 0..<3 {
+                let id = UUID()
+                try Recording(id: id, timestamp: Date(timeIntervalSince1970: 1_800_010_000 + Double(index) * 60), fileName: "\(id).m4a",
+                              transcription: "Pick up the dry cleaning on the way home.", duration: 3, status: .completed, progress: 1,
+                              sourceFileURL: nil, cleanupSource: .ollama, cleanupMode: .everyday).insert(db)
+                try DictationSource(recordingID: id, recognizerText: "um pick up the dry cleaning on the way home",
+                                    emittedText: "Pick up the dry cleaning on the way home.", disposition: .pasteSent,
+                                    filter: .builtIn(.everyday), cleanupSource: .ollama).insert(db)
+            }
         }
         func learned(_ kind: LearnedPreference.Kind, files: [String]) -> LearnedPreference {
             LearnedPreference(mode: calculus.baseMode, kind: kind, from: nil, to: nil, origin: .finalEdit, evidence: [UUID().uuidString],
@@ -1326,7 +1327,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         }
         let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { CatalogChat(respond: Catalog.learningReply) },
                                              budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
-        let size = CGSize(width: 780, height: 2_000)
+        let size = CGSize(width: 780, height: 1_500)
         let pages: [(state: String, selection: CleanupFilterSelection, note: String)] = [
             ("custom-insight", .custom(calculus.id), "Learned rules from edits and from a named file; 20 Calculus dictations in History"),
             ("built-in-too-few", .builtIn(.everyday), "Three Everyday dictations, fewer than the five a share needs"),
@@ -1348,7 +1349,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 )
             }
         }
-        let facts = await FilterFacts.load(store: store, filters: Catalog.threeFilters, defaults: defaults)
+        let facts = try runAsync { await FilterFacts.load(store: store, filters: Catalog.threeFilters, defaults: defaults) }
         for scheme in schemes {
             resetSuite()
             CustomCleanupFilterStore.save(Catalog.threeFilters, to: defaults)

@@ -48,10 +48,8 @@ struct FilterRequestCard: View {
     private var vocabulary: [CleanupInstruction] { instructions.filter { $0.source == .vocabulary } }
 
     var body: some View {
-        PageCard(title: "What it asks for", detail: "Every rule cleanup sends with this filter.") {
-            Text(Self.summary(instructions))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+        PageCard(title: "What it asks for", detail: "Every rule cleanup sends with this filter: \(Self.summary(instructions)).") {
+            EmptyView()
         } content: {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, instruction in

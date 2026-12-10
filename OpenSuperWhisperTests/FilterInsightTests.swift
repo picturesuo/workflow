@@ -98,7 +98,7 @@ final class FilterInsightTests: XCTestCase {
         // 9 safety rules, the opening, and the guards after the filter's
         // words, the learned rules and Vocabulary.
         XCTAssertEqual(card.filter { $0.source == .safety }.count, 13)
-        XCTAssertTrue(sources("Return only the final rewritten text.").allSatisfy { $0 == .safety })
+        XCTAssertEqual(sources("Return only the final rewritten text."), [.safety])
 
         XCTAssertEqual(CleanupInstruction.Source.written.tag, "You wrote it")
         XCTAssertEqual(CleanupInstruction.Source.digitsSetting.tag, "Filter setting: digits")

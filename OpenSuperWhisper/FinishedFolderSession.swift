@@ -339,7 +339,12 @@ final class FinishedFolderSession: ObservableObject {
         defer {
             refreshTask = nil
             isChecking = false
-            if needsRefresh { refresh() }
+            // Every check ends by restarting Learn on its own's quiet period,
+            // even one that finds nothing new to match: the folder event
+            // behind it cancelled the timer (one save can arrive as two event
+            // batches), switching Learn on its own on checks the folder only
+            // to start it, and a Learn the timer started mid-check was refused.
+            if needsRefresh { refresh() } else { scheduleAutomaticLearn() }
         }
         guard folderURL == folder else { return }
         if let problem = read.problem {
@@ -432,7 +437,6 @@ final class FinishedFolderSession: ObservableObject {
             if reusable.count < docs.count || !hasSuggested {
                 await updateSuggestions(history: candidates, current: match)
             }
-            scheduleAutomaticLearn()
         } catch {
             // The next change tries History again instead of keeping this answer.
             lastMatched = nil

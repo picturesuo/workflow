@@ -378,6 +378,24 @@ final class FinishedFolderSessionTests: XCTestCase {
         XCTAssertEqual(session.badgeCount, 0)
     }
 
+    /// One atomic save can reach the watcher as two batches of events, the
+    /// first naming Foundation's temporary file. The second batch cancels the
+    /// quiet timer the first one's match started, and its check finds nothing
+    /// new to match; Learn on its own must still run once the folder is quiet.
+    func testLearnOnItsOwnRunsAfterACheckThatFindsNothingNew() async throws {
+        try write(Finished.notebookNewer, to: folder, "final.txt")
+        let session = session(quietPeriod: 0.3)
+        session.choose(folder)
+        try await wait("the file to be matched") { session.badgeCount == 1 && settled(session) }
+
+        // Turned on only after the match, so no quiet timer is pending, as
+        // after the second batch cancels it, and only the next check can
+        // start Learn on its own.
+        defaults.set(true, forKey: FinishedFolderSettings.learnAutomaticallyKey)
+        session.folderDidChange()
+        try await wait("Learn on its own") { chat.requests.count == 1 && session.pending.isEmpty && settled(session) }
+    }
+
     /// Learn on its own waits for the folder to be quiet: a file saved again
     /// and again sooner than the quiet period sends nothing until it stops.
     func testLearnOnItsOwnWaitsWhileFilesAreStillChanging() async throws {

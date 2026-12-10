@@ -379,6 +379,72 @@ final class CorrectionAlignerTests: XCTestCase {
         XCTAssertEqual(kept.excludedEdits, 0)
     }
 
+    /// Bug fix: with the second dictation's opening "Basically" deleted, its
+    /// leftover "the" matched in the first dictation, so the two passages
+    /// overlapped, read as repeated takes, and neither taught anything.
+    func testDeletingTheOpeningWordsOfTheSecondOfTwoDictationsKeepsBothMatched() {
+        let notebook = "I tried a new note book for my classes, and it made planning the week much easier than before."
+        let budget = "Basically the field trip budget covers the bus and lunch, and parents only pay for the museum tickets."
+        let document = "I tried a new notebook for my classes, and it made planning the week much easier than before.\n\n"
+            + "The field trip budget covers the bus and lunch, and parents only pay for the museum tickets."
+        for budgetMode in [CleanupMode.everyday, .writing] {
+            let a = CorrectionCandidate(emitted: notebook, cleanupInput: notebook, recognizer: notebook, provenance: .mode(.everyday))
+            let b = CorrectionCandidate(emitted: budget, cleanupInput: budget, recognizer: budget, provenance: .mode(budgetMode))
+            let alignment = CorrectionAligner.align(document: document, candidates: [a, b])
+            XCTAssertEqual(alignment.passages.map(\.candidateID), [a.id, b.id], "\(budgetMode)")
+            XCTAssertEqual(alignment.ambiguousRegions, 0, "\(budgetMode)")
+            XCTAssertEqual(alignment.exclusions.map(\.reason), [], "\(budgetMode)")
+            XCTAssertEqual(alignment.edits.map { [$0.emitted, $0.final, $0.origin.rawValue] },
+                           [["note book", "notebook", "recognition"], ["Basically the", "The", "final_edit"]], "\(budgetMode)")
+            XCTAssertEqual(alignment.edits.map(\.candidateID), [a.id, b.id], "\(budgetMode)")
+        }
+    }
+
+    /// The same bug after the first dictation: with its closing ", and so on"
+    /// deleted, its leftover "and" matched in the dictation after it.
+    func testDeletingTheClosingWordsOfTheFirstOfTwoDictationsKeepsBothMatched() {
+        let notebook = "I tried a new note book for my classes, and it made planning the week much easier than before, and so on."
+        let budget = "The field trip budget covers the bus and lunch, and parents only pay for the museum tickets."
+        let a = CorrectionCandidate(emitted: notebook, cleanupInput: notebook, recognizer: notebook, provenance: .mode(.everyday))
+        let b = CorrectionCandidate(emitted: budget, cleanupInput: budget, recognizer: budget, provenance: .mode(.writing))
+        let document = "I tried a new notebook for my classes, and it made planning the week much easier than before.\n\n" + budget
+        let alignment = CorrectionAligner.align(document: document, candidates: [a, b])
+        XCTAssertEqual(Set(alignment.passages.map(\.candidateID)), [a.id, b.id])
+        XCTAssertEqual(alignment.passages.count, 2)
+        XCTAssertEqual(alignment.ambiguousRegions, 0)
+        XCTAssertEqual(alignment.exclusions.map(\.reason), [])
+        XCTAssertEqual(alignment.edits.map { [$0.emitted, $0.final, $0.origin.rawValue] },
+                       [["note book", "notebook", "recognition"], [", and so on", "", "final_edit"]])
+    }
+
+    /// Guards that fix: a short sentence the person split off a dictation's
+    /// opening, right after another dictation, is still the dictation's own
+    /// text, not words borrowed from the sentence before.
+    func testASentenceSplitOffTheOpeningAfterAnotherDictationStaysMatched() throws {
+        let notebook = CorrectionCandidate(emitted: "I tried a new note book for my classes, and it made planning the week much easier than before.")
+        let before = "I tried a new notebook for my classes, and it made planning the week much easier than before.\n\n"
+        // "so first" → ". First," swaps a word, so it is left out rather than
+        // learned; what matters is that "Okay" stays in the passage.
+        let cases: [(emitted: String, finished: String, firstWord: String, edits: [[String]])] = [
+            ("Okay so first we buy the tickets then we pack the bags tonight and leave early in the morning.",
+             "Okay. First, we buy the tickets then we pack the bags tonight and leave early in the morning.",
+             "Okay", []),
+            ("um so we went there and the field trip budget covers the bus and lunch, and parents only pay for the museum tickets.",
+             "We went there. The field trip budget covers the bus and lunch, and parents only pay for the museum tickets.",
+             "We", [["um so we", "We"], ["and the", ". The"]])
+        ]
+        for value in cases {
+            let candidate = CorrectionCandidate(emitted: value.emitted)
+            let document = before + value.finished
+            let alignment = CorrectionAligner.align(document: document, candidates: [notebook, candidate])
+            XCTAssertEqual(alignment.matchedDictations, [notebook.id, candidate.id], value.finished)
+            let passage = try XCTUnwrap(alignment.passages.first { $0.candidateID == candidate.id })
+            XCTAssertEqual(CorrectionText.tokens(document)[passage.documentTokens.lowerBound].text, value.firstWord, value.finished)
+            XCTAssertEqual(alignment.edits.filter { $0.candidateID == candidate.id }.map { [$0.emitted, $0.final] },
+                           value.edits, value.finished)
+        }
+    }
+
     func testRepeatedTakesKeepOnlyEditsBothTakesShow() {
         let takeOne = CorrectionCandidate(emitted: first.replacingOccurrences(of: "crowds", with: "crowd"))
         let takeTwo = CorrectionCandidate(emitted: first.replacingOccurrences(of: "since then", with: "since"))
@@ -1290,6 +1356,44 @@ final class CorrectionLearningSessionTests: XCTestCase {
         XCTAssertEqual(session.report?.status, .noLearnableEdits, session.errorMessage ?? "")
         XCTAssertTrue(chat.requests.isEmpty, "A meaning edit is never sent")
         XCTAssertTrue(LearnedPreferenceStore.load(from: defaults).isEmpty)
+    }
+
+    /// Bug fix: a pasted document holding two dictations, the second without
+    /// its opening "Basically", teaches both in one Learn instead of reading
+    /// the pair as repeated takes and teaching neither.
+    func testAPastedDocumentOfTwoDictationsTeachesBothWhenTheSecondLostItsOpeningWord() async throws {
+        let dictations = [
+            "I tried a new note book for my classes, and it made planning the week much easier than before.",
+            "Basically the field trip budget covers the bus and lunch, and parents only pay for the museum tickets."
+        ]
+        for (index, emitted) in dictations.enumerated() {
+            let outcome = TranscriptCleanupOutcome(
+                text: emitted, source: .ollama, inputTokens: 1, outputTokens: 1, modelID: "m", filter: .builtIn(.everyday),
+                rawTokenEstimate: 1, finalTokenEstimate: 1, tokenEstimatorID: LocalTokenEstimator.identifier, cleanupInput: emitted
+            )
+            let id = UUID()
+            try await store.addRecordingSync(
+                recording(id, text: emitted, at: Date(timeIntervalSince1970: Double(1_000 + index))),
+                source: DictationSource(
+                    recordingID: id, recognizerText: emitted, cleanup: outcome, fallbackFilter: .builtIn(.everyday), disposition: .pasteSent
+                )
+            )
+        }
+        let chat = ScriptedLearningChat()
+        let session = session(chat)
+        session.document = "I tried a new notebook for my classes, and it made planning the week much easier than before.\n\n"
+            + "The field trip budget covers the bus and lunch, and parents only pay for the museum tickets."
+        session.learn()
+        try await finish(session)
+        let report = try XCTUnwrap(session.report, session.errorMessage ?? "")
+        XCTAssertEqual(report.matchedDictations, 2)
+        XCTAssertEqual(report.ambiguousRegions, 0)
+        XCTAssertEqual(chat.requests.count, 1)
+        let sent = chat.requests.flatMap(\.messages).map(\.content).joined(separator: "\n")
+        let editLines = sent.components(separatedBy: "\n").filter { $0.range(of: #"^\d+ \[\w+\] …"#, options: .regularExpression) != nil }
+        XCTAssertEqual(editLines.count, 2, sent)
+        XCTAssertTrue(sent.contains("«note book» → «notebook»"), sent)
+        XCTAssertTrue(sent.contains("«Basically the» → «The»"), sent)
     }
 }
 

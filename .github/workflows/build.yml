@@ -92,6 +92,7 @@ jobs:
             -only-testing:OpenSuperWhisperTests/SubjectSettingsBindingTests \
             -only-testing:OpenSuperWhisperTests/SubjectRegenerationTests \
             -only-testing:OpenSuperWhisperTests/SubjectNotationTransportTests \
+            -only-testing:OpenSuperWhisperTests/CorrectionAlignerTests \
             -only-testing:OpenSuperWhisperTests/FinishedFolderMatchTests \
             -only-testing:OpenSuperWhisperTests/FinishedFolderSessionTests \
             -only-testing:OpenSuperWhisperTests/AutoWordSuggesterTests \

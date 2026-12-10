@@ -162,6 +162,27 @@ final class FinishedFolderMatchTests: XCTestCase {
                        [LearningTarget.mode(.everyday).storageKey, LearningTarget.filter(Finished.labFilter).storageKey])
     }
 
+    /// Bug fix: a file holding two dictations, the second without its opening
+    /// "Basically", matches both, and each teaches its own mode or filter.
+    func testAFileHoldingTwoDictationsMatchesBothWhenTheSecondLostItsOpeningWord() {
+        let essay = FinishedFile(url: URL(fileURLWithPath: "/f/essay.txt"), relativePath: "essay.txt",
+                                 modified: Date(timeIntervalSince1970: 10_000), size: 1)
+        let match = FinishedFolderMatch.match(
+            [FinishedDocument(file: essay, text: Finished.notebookNewer + "\n\n" + Finished.titrationFinished)],
+            candidates: Finished.history
+        )
+        XCTAssertEqual(match.files["essay.txt"]?.dictations, 2)
+        let plan = CorrectionLearningPlan.make(
+            alignment: match.alignment, candidates: Finished.history, filters: [Finished.labFilter],
+            fallbackMode: .everyday, knownEvidence: [:]
+        )
+        XCTAssertEqual(plan.unreviewedEdits, 2)
+        XCTAssertEqual(plan.excludedEdits, 0)
+        XCTAssertEqual(plan.ambiguousRegions, 0)
+        XCTAssertEqual(Set(plan.dictations.compactMap(\.scope.target).map(\.storageKey)),
+                       [LearningTarget.mode(.everyday).storageKey, LearningTarget.filter(Finished.labFilter).storageKey])
+    }
+
     /// Watcher events for files a scan never reads, such as Finder's
     /// .DS_Store, do not start a check.
     func testOnlyChangesAScanCouldSeeStartACheck() throws {

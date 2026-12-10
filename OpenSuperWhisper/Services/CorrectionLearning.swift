@@ -872,6 +872,7 @@ enum CorrectionAligner {
                     documentText: text,
                     documentTokens: documentTokens,
                     window: window,
+                    anchored: anchorStart..<anchorEnd,
                     quoted: quoted,
                     lineEnds: lineEnds,
                     excluded: &alignment.exclusions,
@@ -982,14 +983,23 @@ enum CorrectionAligner {
         documentText: String,
         documentTokens: [CorrectionToken],
         window: Range<Int>,
+        anchored: Range<Int>,
         quoted: Set<Int>,
         lineEnds: Set<Int>,
         excluded: inout [CorrectionExclusion],
         rewritten: inout Bool
     ) -> CorrectionAlignment.Passage? {
         let left = Array(candidateTokens[candidateRange])
+        var window = window
+        var operations = diff(left.map(\.exactKey), documentTokens[window].map(\.exactKey))
+        if let narrowed = withoutBorrowedSentences(
+            operations, left: left, candidateText: candidate.emitted, documentTokens: documentTokens,
+            window: window, anchored: anchored, lineEnds: lineEnds
+        ) {
+            window = narrowed
+            operations = diff(left.map(\.exactKey), documentTokens[window].map(\.exactKey))
+        }
         let right = Array(documentTokens[window])
-        var operations = diff(left.map(\.exactKey), right.map(\.exactKey))
         guard let firstEqual = operations.firstIndex(where: { if case .equal = $0 { true } else { false } }),
               let lastEqual = operations.lastIndex(where: { if case .equal = $0 { true } else { false } }) else { return nil }
         // Unmatched text at either edge is kept only when it is short and in
@@ -1154,6 +1164,67 @@ enum CorrectionAligner {
             }
         }
         return fallback
+    }
+
+    /// The window without the document sentences beside the anchored match
+    /// that the diff took a word or two from, or nil when there are none.
+    ///
+    /// The diff matches as many words as it can anywhere in the window. When
+    /// a dictation's opening words were deleted, the common words left over
+    /// ("the") also appear in the sentence before it, often another
+    /// dictation's. Matching them stretches the passage across a sentence end
+    /// the dictation does not have, so it claims its neighbor's text: the
+    /// neighbor's words become one long, unlearnable edit, and the two
+    /// overlapping passages read as repeated takes, which drops the edits of
+    /// both. The same happens after a dictation whose closing words were
+    /// deleted.
+    ///
+    /// A sentence counts as borrowed when it lies past a sentence end the
+    /// dictation does not share and the dictation matched something in it,
+    /// but fewer than half of its words. A short sentence the person split
+    /// off the dictation ("Okay. First, …") keeps most of its words matched
+    /// and stays.
+    private static func withoutBorrowedSentences(
+        _ operations: [Operation],
+        left: [CorrectionToken],
+        candidateText: String,
+        documentTokens: [CorrectionToken],
+        window: Range<Int>,
+        anchored: Range<Int>,
+        lineEnds: Set<Int>
+    ) -> Range<Int>? {
+        var matchedTo: [Int: Int] = [:]
+        for case .equal(let a, let b) in operations { matchedTo[window.lowerBound + b] = a }
+        let candidateEnds = Set(left.indices.filter { ".!?".contains(left[$0].text) })
+            .union(lineEndTokens(left, in: candidateText))
+        let isEnd = { (index: Int) in ".!?".contains(documentTokens[index].text) || lineEnds.contains(index) }
+        let isUnsharedEnd = { (index: Int) in
+            isEnd(index) && !(matchedTo[index].map { candidateEnds.contains($0) } ?? false)
+        }
+        // A borrowed comma pulls the passage across just as a word does.
+        let borrows = { (sentence: ClosedRange<Int>) -> Bool in
+            let words = sentence.filter { documentTokens[$0].isWord }
+            return sentence.contains { matchedTo[$0] != nil }
+                && 2 * words.filter { matchedTo[$0] != nil }.count < words.count
+        }
+
+        var lower = window.lowerBound
+        if let cut = (window.lowerBound..<anchored.lowerBound).last(where: isUnsharedEnd) {
+            var start = window.lowerBound
+            for end in start...cut where isEnd(end) {
+                if borrows(start...end) { lower = end + 1 }
+                start = end + 1
+            }
+        }
+        var upper = window.upperBound
+        if let cut = (anchored.upperBound..<window.upperBound).first(where: isUnsharedEnd) {
+            var start = cut + 1
+            for end in start..<window.upperBound where isEnd(end) || end == window.upperBound - 1 {
+                if borrows(start...end) { upper = start; break }
+                start = end + 1
+            }
+        }
+        return lower == window.lowerBound && upper == window.upperBound ? nil : lower..<upper
     }
 
     /// The edge operations that belong to the dictation: document text only

@@ -615,6 +615,14 @@ enum FilterAutoSettings {
         in defaults: UserDefaults = .standard
     ) -> FilterAutoConfig? {
         guard isEnabled(in: defaults) else { return nil }
+        return config(in: defaults)
+    }
+
+    /// What Auto would choose from right now, whether or not it is on. It
+    /// only reads preferences: Try a sentence uses it while Auto is off.
+    static func config(
+        in defaults: UserDefaults = .standard
+    ) -> FilterAutoConfig {
         let filters = CustomCleanupFilterStore.load(from: defaults)
         let fallback = capture(fallback(in: defaults, filters: filters), filters: filters, defaults: defaults)
             ?? .builtIn(.everyday, learned: LearnedPreferenceStore.activePreferences(for: .everyday, in: defaults))

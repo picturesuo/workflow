@@ -86,6 +86,7 @@ jobs:
             -only-testing:OpenSuperWhisperTests/FilterAssistantVoiceInputTests \
             -only-testing:OpenSuperWhisperTests/FilterAssistantLayoutTests \
             -only-testing:OpenSuperWhisperTests/FilterHomeTests \
+            -only-testing:OpenSuperWhisperTests/AutoTrialTests \
             -only-testing:OpenSuperWhisperTests/HomeworkNumberFormattingTests \
             -only-testing:OpenSuperWhisperTests/SubjectSignalsTests \
             -only-testing:OpenSuperWhisperTests/SubjectAutoTests \

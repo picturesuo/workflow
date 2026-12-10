@@ -1148,6 +1148,9 @@ final class UIScreenshotCatalogTests: XCTestCase {
                                   budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
         }
         let (_, store) = try CatalogWindow.makeStore()
+        func autoPage(_ sentence: String = "") -> AutoFilterPage {
+            AutoFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, sentence: sentence, onOpen: { _ in })
+        }
         func filterPage(_ selection: CleanupFilterSelection) -> FilterPage {
             FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
                        learningSession: Catalog.learningSession(defaults), finishedFolder: finished(),
@@ -1182,11 +1185,34 @@ final class UIScreenshotCatalogTests: XCTestCase {
                      make: { AnyView(filterPage(.custom(UUID()))) }),
             PageCase(screen: "auto-page", state: "off", view: "AutoFilterPage", sizes: [pageSize, narrow], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
-            }, make: { AnyView(AutoFilterPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in })) }),
+            }, make: { AnyView(autoPage()) }),
             PageCase(screen: "auto-page", state: "on", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
-            }, make: { AnyView(AutoFilterPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in })) }),
+            }, make: { AnyView(autoPage()) }),
+            PageCase(screen: "auto-page", state: "on-careful", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+                CustomCleanupFilterStore.save(three, to: defaults)
+                FilterAutoSettings.setEnabled(true, in: defaults)
+                FilterAutoSettings.setSensitivity(.careful, in: defaults)
+            }, make: { AnyView(autoPage()) }, note: "How sure before switching set to Careful, so math must lead by 4"),
+            PageCase(screen: "auto-page", state: "try-auto-words", view: "AutoFilterPage", sizes: [pageSize, narrow], setUp: { defaults in
+                CustomCleanupFilterStore.save(three, to: defaults)
+                FilterAutoSettings.setEnabled(true, in: defaults)
+            }, make: { AnyView(autoPage("Draft the changelog for this release and thank the testers")) },
+                     note: "Try a sentence holding two of Release notes' Auto words"),
+            PageCase(screen: "auto-page", state: "try-math", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+                CustomCleanupFilterStore.save(three, to: defaults)
+                FilterAutoSettings.setEnabled(true, in: defaults)
+            }, make: { AnyView(autoPage("the derivative of x squared equals two x")) }, note: "Try a sentence of math homework"),
+            PageCase(screen: "auto-page", state: "try-unsure", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+                CustomCleanupFilterStore.save(three, to: defaults)
+                FilterAutoSettings.setEnabled(true, in: defaults)
+            }, make: { AnyView(autoPage("the derivative lawsuit was dismissed and the release is next week")) },
+                     note: "Try a sentence with one Auto word each of two filters"),
+            PageCase(screen: "auto-page", state: "off-try", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+                CustomCleanupFilterStore.save(three, to: defaults)
+            }, make: { AnyView(autoPage("Draft the changelog for this release and thank the testers")) },
+                     note: "Auto off: Try says the hand-picked filter is used and what Auto would pick"),
             PageCase(screen: "new-filter-page", state: "empty", view: "NewFilterPage", sizes: [pageSize, narrow], setUp: { _ in },
                      make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in })) }),
             PageCase(screen: "new-filter-page", state: "typed-request", view: "NewFilterPage", sizes: [pageSize], setUp: { _ in },

@@ -640,7 +640,7 @@ final class FilterHomeTests: XCTestCase {
                                              onOpen: { _ in }, onCreate: { _, _ in }))
         case .builtInPage: return filterPage(.builtIn(.technical))
         case .customPage: return filterPage(.custom(Self.lab.id))
-        case .autoPage: return names(AutoFilterPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }))
+        case .autoPage: return names(AutoFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in }))
         case .newFilterPage: return names(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in }))
         case .editor: return names(FilterEditor(draft: Self.lab, defaults: defaults) { _ in }.padding(), size: CGSize(width: 520, height: 600))
         case .words: return names(WordsPage())

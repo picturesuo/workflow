@@ -158,7 +158,11 @@ enum PasteStyleRenderer {
             rtf += "{\\fonttbl\\f0\\fnil \(escapeRTF(family));}"
         }
         if let rgb = style.rgb {
+            // The expanded table marks the color as sRGB: without it AppKit,
+            // and so Pages, reads the plain table as generic RGB and shows
+            // #8B0000 as about #9E1300. \c is the channel in thousandths of a percent.
             rtf += "{\\colortbl;\\red\(rgb.red)\\green\(rgb.green)\\blue\(rgb.blue);}"
+            rtf += "{\\*\\expandedcolortbl;\\cssrgb\\c\(Self.percent(rgb.red))\\c\(Self.percent(rgb.green))\\c\(Self.percent(rgb.blue));}"
         }
         rtf += "\\pard\\plain"
         if style.fontFamily != nil { rtf += "\\f0" }
@@ -168,6 +172,10 @@ enum PasteStyleRenderer {
         if style.rgb != nil { rtf += "\\cf1" }
         rtf += " " + escapeRTF(text) + "}"
         return Data(rtf.utf8)
+    }
+
+    private static func percent(_ channel: Int) -> Int {
+        Int((Double(channel) / 255 * 100_000).rounded())
     }
 
     /// RTF is 7-bit: every other character is a \u control word with its
@@ -220,7 +228,14 @@ enum CopiedStyleReader {
         if let font = attributes[.font] as? NSFont {
             // AppKit substitutes Helvetica for a font it cannot load, such as
             // Office's own Aptos or Calibri, so the name comes from the RTF.
-            style.fontFamily = type == .rtf ? RTFFontScanner.firstVisibleFont(in: data) : font.familyName
+            // AppKit's own writer (Pages, TextEdit) names fonts by PostScript
+            // name, such as Georgia-Bold, so a name this Mac can load is
+            // turned into its family.
+            if type == .rtf, let named = RTFFontScanner.firstVisibleFont(in: data) {
+                style.fontFamily = NSFont(name: named, size: font.pointSize)?.familyName ?? named
+            } else {
+                style.fontFamily = font.familyName
+            }
             style.pointSize = Double(font.pointSize)
             let traits = NSFontManager.shared.traits(of: font)
             style.bold = traits.contains(.boldFontMask)

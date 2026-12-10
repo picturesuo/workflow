@@ -534,7 +534,7 @@ struct DictationSettingsView: View {
             }
             SettingsGroup(
                 title: "Meetings",
-                footer: "Start a meeting recording from More (⋯) in the main window or from the menu bar. Meetings record the microphone as is and never paste."
+                footer: "Start a meeting recording with Start meeting at the top of Meetings in the main window; More (⋯) and the menu bar open it there. Meetings record the microphone as is and never paste."
             ) {
                 SettingsToggleRow(
                     title: "Clean up meeting transcripts",

@@ -152,6 +152,7 @@ This runbook lets a local coding agent install and verify WorkFlow without recei
      -only-testing:OpenSuperWhisperTests/MultichannelRecognitionTests \
      -only-testing:OpenSuperWhisperTests/RecorderLifecycleTests \
      -only-testing:OpenSuperWhisperTests/MeetingLifecycleTests \
+     -only-testing:OpenSuperWhisperTests/MeetingStartHeaderTests \
      -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests \
      -only-testing:OpenSuperWhisperTests/RecordingAudioCompressorTests \
      -only-testing:OpenSuperWhisperTests/RecordingCompressionStoreTests \

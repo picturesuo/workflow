@@ -114,12 +114,17 @@ final class MeetingStartHeaderTests: XCTestCase {
         XCTAssertEqual(window.headerButtonEnabled(MeetingStartHeader.startTitle), false)
         XCTAssertTrue(window.headerText.contains("A dictation is recording. Start the meeting once it ends."),
                       "The reason shows: \(window.headerText)")
-        XCTAssertEqual(window.pressHeaderButton(MeetingStartHeader.startTitle), false)
-        XCTAssertEqual(meeting.state, .idle, "No meeting over a dictation")
+        _ = window.pressHeaderButton(MeetingStartHeader.startTitle)
+        XCTAssertEqual(meeting.state, .idle, "Pressing Start meeting starts no meeting over a dictation")
+        window.pressReturnInNameField()
+        XCTAssertEqual(meeting.state, .idle, "Return in the name field starts no meeting over a dictation")
 
         window.viewModel.state = .idle
         window.settle()
         XCTAssertEqual(window.headerButtonEnabled(MeetingStartHeader.startTitle), true)
+        window.pressReturnInNameField()
+        window.settle { self.meeting.isRecording }
+        XCTAssertTrue(meeting.isRecording, "Once the dictation ends, Return in the name field starts the meeting")
         window.close()
     }
 
@@ -207,16 +212,26 @@ private extension MainWindowHost {
         }
     }
 
-    /// Presses the button the way VoiceOver does; nil when it is not there.
+    /// Presses the button the way VoiceOver does, enabled or not, so a
+    /// disabled button is shown to ignore the press; nil when it is not there.
     func pressHeaderButton(_ title: String) -> Bool? {
         let result: Bool? = AccessibilityTree.withSwiftUITree {
             guard let button = HostedAction.first(in: host, where: {
                 HostedAction.read("accessibilityRole", of: $0) as? String == NSAccessibility.Role.button.rawValue
                     && HostedAction.spokenText(of: $0) == title
             }) else { return nil }
-            return button.isEnabled && button.press()
+            return button.press()
         }
         settle()
         return result
+    }
+
+    /// Return in the name field, through the field editor as typing sends it.
+    func pressReturnInNameField() {
+        guard let field = nameField else { return XCTFail("No name field") }
+        window.makeFirstResponder(field)
+        guard let editor = window.firstResponder as? NSTextView else { return XCTFail("The name field is not being edited") }
+        editor.insertNewline(nil)
+        settle()
     }
 }

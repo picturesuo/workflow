@@ -1133,7 +1133,12 @@ struct AutoFilterPage: View {
             AutoFilterSettingsGroup(writingFilter: writingFilter)
         }
         .onChange(of: sentence) { _, _ in retry() }
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in retry() }
+        // Preferences change on whichever thread writes them, such as the
+        // cleanup pipeline after a dictation; the page's state changes on main.
+        .onReceive(
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+                .receive(on: DispatchQueue.main)
+        ) { _ in retry() }
     }
 
     // MARK: Auto's checks

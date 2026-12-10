@@ -949,7 +949,8 @@ struct ContentView: View {
             accessibilityLabel: shownWidth == nil ? "Drag to show the inspector" : "Drag to resize the inspector"
         )
         .frame(width: strip)
-        // Mostly over the inspector, so History's scroller stays clickable.
+        // While the inspector shows, mostly over it, so History's scroller
+        // stays clickable; while hidden, 4 points over History's right edge.
         .offset(x: shownWidth.map { -($0 + 1) + strip - 2 } ?? 0)
     }
 

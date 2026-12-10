@@ -35,6 +35,10 @@ struct PaneResizeHandle: NSViewRepresentable {
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+        // The main window moves by its background, and a view that is not
+        // opaque lets a drag on it move the window; this strip resizes.
+        override var mouseDownCanMoveWindow: Bool { false }
+
         override func mouseDown(with event: NSEvent) {
             startX = event.locationInWindow.x
         }

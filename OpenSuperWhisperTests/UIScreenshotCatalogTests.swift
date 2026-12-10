@@ -355,13 +355,13 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 )
                 try windowShot(
                     "inspector-widened", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "PaneResizeHandle", method: "Mouse down, drag and up sent through the window on the inspector's left edge, 120 pt left",
+                    view: "PaneResizeHandle", method: "Mouse down, drag and up sent to the view AppKit's hit test finds on the inspector's left edge, 120 pt left",
                     note: "Shown only where the window has room for the inspector",
                     prepare: { window in window.dragInspectorEdge(by: -120) }
                 )
                 try windowShot(
                     "inspector-dragged-away", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "PaneResizeHandle", method: "Mouse down, drag and up sent through the window on the inspector's left edge, 200 pt right",
+                    view: "PaneResizeHandle", method: "Mouse down, drag and up sent to the view AppKit's hit test finds on the inspector's left edge, 200 pt right",
                     note: "Shown only where the window has room for the inspector",
                     prepare: { window in window.dragInspectorEdge(by: 200) }
                 )

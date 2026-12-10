@@ -355,7 +355,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 )
                 try windowShot(
                     "meetings-list", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "MainWindowSidebar / MeetingStartHeader",
+                    view: "MeetingStartHeader",
                     method: "More's Start Meeting Recording… item, which opens Meetings at every width",
                     prepare: { window in
                         // Chosen in this window's own More menu: a page request goes to

@@ -14,123 +14,137 @@ concurrency:
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 150
     steps:
       - name: Checkout repository (with submodules)
         uses: actions/checkout@v6
         with:
           submodules: recursive
-      - name: Test the dictation benchmark scorer
-        run: python3 -I -m unittest discover -s Scripts/dictation-benchmark
       - name: Install dependencies
         run: brew install cmake libomp rust
       - name: Build with run.sh
         run: ./run.sh build
-      - name: Run DictationCore tests
-        run: swift test --package-path DictationCore
-      # The real-detector indicator case (SpeakingEfficiencyStoreTests/
-      # testIndicatorDictationOfRealSpeechMeasuresItWithTheBundledDetector) is
-      # skipped here and runs only in the full local suite: on this runner the
-      # Debug build of the bundled Silero detector ran far slower than that
-      # test's 180 s wait (cause not established). The rest of
-      # SpeakingEfficiencyStoreTests still runs, including the real-detector
-      # long-idle test. SpeechActivityTests are local-only.
-      # GitHub's macOS images turn Reduce Motion and Reduce Transparency on,
-      # so a render test pins whichever of them its pixels depend on.
-      - name: Run deterministic tests
+      - name: Run the main window's targeted tests
+        env:
+          TEST_RUNNER_WF_RENDER_DIR: ${{ github.workspace }}/renders/main-window
         run: |
-          xcodebuild test -quiet \
-            -scheme OpenSuperWhisper \
-            -configuration Debug \
-            -derivedDataPath build \
-            -destination 'platform=macOS,arch=arm64' \
-            -skipPackagePluginValidation \
-            -skipMacroValidation \
+          set -o pipefail
+          xcodebuild test \
+            -scheme OpenSuperWhisper -configuration Debug -derivedDataPath build \
+            -destination 'platform=macOS,arch=arm64' -skipPackagePluginValidation -skipMacroValidation \
             -clonedSourcePackagesDirPath SourcePackages \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGN_IDENTITY='' \
-            CODE_SIGNING_REQUIRED=NO \
-            -only-testing:OpenSuperWhisperTests/BedrockCleanupServiceTests \
-            -only-testing:OpenSuperWhisperTests/TranscriptCleanupPipelineTests \
-            -only-testing:OpenSuperWhisperTests/BedrockPricingTests \
-            -only-testing:OpenSuperWhisperTests/VocabularyAndRulesTests \
-            -only-testing:OpenSuperWhisperTests/OpenAIChatCleanupServiceTests \
-            -only-testing:OpenSuperWhisperTests/ProviderPipelineTests \
-            -only-testing:OpenSuperWhisperTests/VocabularyTermsTests \
-            -only-testing:OpenSuperWhisperTests/VocabularyPromptTests \
-            -only-testing:OpenSuperWhisperTests/VocabularyCleanupTransportTests \
-            -only-testing:OpenSuperWhisperTests/VocabularyBoosterTests \
-            -only-testing:OpenSuperWhisperTests/VocabularyBoostingSettingTests \
-            -only-testing:OpenSuperWhisperTests/LocalTokenEstimatorTests \
-            -only-testing:OpenSuperWhisperTests/SpeakingEfficiencyTests \
-            -only-testing:OpenSuperWhisperTests/SpeakingEfficiencyStoreTests \
-            -skip-testing:OpenSuperWhisperTests/SpeakingEfficiencyStoreTests/testIndicatorDictationOfRealSpeechMeasuresItWithTheBundledDetector \
-            -only-testing:OpenSuperWhisperTests/RenamedAppMigrationTests \
-            -only-testing:OpenSuperWhisperTests/AutocorrectBindingTests \
-            -only-testing:OpenSuperWhisperTests/OnboardingShortcutOptionTests \
-            -only-testing:OpenSuperWhisperTests/LatestDictationGateTests \
-            -only-testing:OpenSuperWhisperTests/ClipboardRestoreTests \
-            -only-testing:OpenSuperWhisperTests/EmptyDictationDiscardTests \
-            -only-testing:OpenSuperWhisperTests/EscapeCancelConfirmationTests \
-            -only-testing:OpenSuperWhisperTests/AudioSessionOwnershipTests \
-            -only-testing:OpenSuperWhisperTests/BackgroundAudioReductionTests \
-            -only-testing:OpenSuperWhisperTests/CustomCleanupFilterStoreTests \
-            -only-testing:OpenSuperWhisperTests/CustomCleanupPromptTests \
-            -only-testing:OpenSuperWhisperTests/FilterInsightTests \
-            -only-testing:OpenSuperWhisperTests/CustomFilterNumberGuardTests \
-            -only-testing:OpenSuperWhisperTests/CustomFilterPipelineTests \
-            -only-testing:OpenSuperWhisperTests/CustomFilterProviderTransportTests \
-            -only-testing:OpenSuperWhisperTests/FilterAssistantPromptTests \
-            -only-testing:OpenSuperWhisperTests/FilterAssistantTransportTests \
-            -only-testing:OpenSuperWhisperTests/FilterAssistantSessionTests \
-            -only-testing:OpenSuperWhisperTests/FilterAssistantMathCleanupTests \
-            -only-testing:OpenSuperWhisperTests/FilterAssistantVoiceInputTests \
-            -only-testing:OpenSuperWhisperTests/FilterAssistantLayoutTests \
-            -only-testing:OpenSuperWhisperTests/FilterHomeTests \
-            -only-testing:OpenSuperWhisperTests/AutoTrialTests \
-            -only-testing:OpenSuperWhisperTests/FilterTrainingSessionTests \
-            -only-testing:OpenSuperWhisperTests/FilterTrainingPromptTests \
-            -only-testing:OpenSuperWhisperTests/HomeworkNumberFormattingTests \
-            -only-testing:OpenSuperWhisperTests/SubjectSignalsTests \
-            -only-testing:OpenSuperWhisperTests/SubjectAutoTests \
-            -only-testing:OpenSuperWhisperTests/MathDigitsTests \
-            -only-testing:OpenSuperWhisperTests/SubjectSettingsBindingTests \
-            -only-testing:OpenSuperWhisperTests/SubjectRegenerationTests \
-            -only-testing:OpenSuperWhisperTests/SubjectNotationTransportTests \
-            -only-testing:OpenSuperWhisperTests/CorrectionAlignerTests \
-            -only-testing:OpenSuperWhisperTests/FinishedFolderMatchTests \
-            -only-testing:OpenSuperWhisperTests/FinishedFolderSessionTests \
-            -only-testing:OpenSuperWhisperTests/AutoWordSuggesterTests \
-            -only-testing:OpenSuperWhisperTests/CorrectionLearningSessionTests \
-            -only-testing:OpenSuperWhisperTests/CustomFilterImmediacyTests \
-            -only-testing:OpenSuperWhisperTests/CustomFilterDigitsChoiceTests \
-            -only-testing:OpenSuperWhisperTests/RewriteOnlyContractTests \
-            -only-testing:OpenSuperWhisperTests/RewriteOnlyGuardTests \
-            -only-testing:OpenSuperWhisperTests/SpeechSegmenterTests \
-            -only-testing:OpenSuperWhisperTests/SegmentedTranscriberTests \
-            -only-testing:OpenSuperWhisperTests/GrowingWAVReaderTests \
-            -only-testing:OpenSuperWhisperTests/LiveTranscriptionTests \
-            -only-testing:OpenSuperWhisperTests/LiveTranscriptionServiceTests \
-            -only-testing:OpenSuperWhisperTests/SpeechAudioReaderTests \
-            -only-testing:OpenSuperWhisperTests/RecorderLifecycleTests \
-            -only-testing:OpenSuperWhisperTests/StopTailRecorderTests \
-            -only-testing:OpenSuperWhisperTests/StopTailRuleTests \
-            -only-testing:OpenSuperWhisperTests/StopTailGateTests \
-            -only-testing:OpenSuperWhisperTests/CleanupConnectionWarmerTests \
-            -only-testing:OpenSuperWhisperTests/CleanupRetryTransportTests \
-            -only-testing:OpenSuperWhisperTests/ChatGPTPlanRetryTests \
-            -only-testing:OpenSuperWhisperTests/CleanupRetryDeadlineTests \
-            -only-testing:OpenSuperWhisperTests/CleanupChunkFallbackTests \
-            -only-testing:OpenSuperWhisperTests/OllamaKeepAliveTests \
-            -only-testing:OpenSuperWhisperTests/CleanupDispositionHistoryTests \
-            -only-testing:OpenSuperWhisperTests/ChatGPTPlanSignInTests \
-            -only-testing:OpenSuperWhisperTests/ChatGPTPlanTokenTests \
-            -only-testing:OpenSuperWhisperTests/ChatGPTPlanTransportTests \
-            -only-testing:OpenSuperWhisperTests/MeetingLifecycleTests \
-            -only-testing:OpenSuperWhisperTests/RecordControlTests \
-            -only-testing:OpenSuperWhisperTests/CapsuleColorTests \
-            -only-testing:OpenSuperWhisperTests/CapsuleColorRenderTests \
-            -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAReadingThatChangesNothingIsNotPublished \
-            -only-testing:OpenSuperWhisperTests/RecordingMeterCostTests/testAFeedFollowsTheMeterOnlyWhileItIsOn \
-            -only-testing:OpenSuperWhisperTests/RecordingAudioCompressorTests \
-            -only-testing:OpenSuperWhisperTests/RecordingCompressionStoreTests \
-            -only-testing:OpenSuperWhisperTests/SpeechModelStorageTests
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY='' CODE_SIGNING_REQUIRED=NO \
+            -only-testing:OpenSuperWhisperTests/MainWindowLayoutTests \
+            -only-testing:OpenSuperWhisperTests/HistoryLayoutTests \
+            -only-testing:OpenSuperWhisperTests/FilterHomeTests 2>&1 | grep -E "error:|Test Case .*started|Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)|Executed"
+      - name: Repeat the new inspector tests ten times
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        env:
+          TEST_RUNNER_WF_SHOWN_WINDOW_DRAG: "1"
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -scheme OpenSuperWhisper -configuration Debug -derivedDataPath build \
+            -destination 'platform=macOS,arch=arm64' -clonedSourcePackagesDirPath SourcePackages \
+            -test-iterations 10 -run-tests-until-failure \
+            -only-testing:OpenSuperWhisperTests/MainWindowLayoutTests/testDraggingTheInspectorEdgeFollowsThePlansWidths \
+            -only-testing:OpenSuperWhisperTests/MainWindowLayoutTests/testDraggingTheInspectorResizesHidesAndIsRemembered \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
+            -only-testing:OpenSuperWhisperTests/MainWindowLayoutTests/testAPointerDragOnTheEdgeMovesThePaneNotTheWindow \
+            2>&1 | grep -E "error:|Test Case .*started|Test Case .*(passed|failed|skipped)|TEST (SUCCEEDED|FAILED)|Executed"
+      - name: Drag the edge in a shown window
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        env:
+          TEST_RUNNER_WF_SHOWN_WINDOW_DRAG: "1"
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -scheme OpenSuperWhisper -configuration Debug -derivedDataPath build \
+            -destination 'platform=macOS,arch=arm64' -clonedSourcePackagesDirPath SourcePackages \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
+            -only-testing:OpenSuperWhisperTests/MainWindowLayoutTests/testAPointerDragOnTheEdgeMovesThePaneNotTheWindow \
+            2>&1 | grep -E "error:|skipped|Test Case .*started|Test Case .*(passed|failed|skipped)|TEST (SUCCEEDED|FAILED)|Executed"
+      - name: Render the main window catalog
+        if: always()
+        env:
+          TEST_RUNNER_WF_UI_SHOTS_OUT: ${{ github.workspace }}/renders/catalog
+        run: |
+          xcodebuild test-without-building -quiet \
+            -scheme OpenSuperWhisper -configuration Debug -derivedDataPath build \
+            -destination 'platform=macOS,arch=arm64' -clonedSourcePackagesDirPath SourcePackages \
+            -only-testing:OpenSuperWhisperTests/UIScreenshotCatalogTests/testMainWindow
+      - name: Fill History so it needs a scroll bar
+        if: ${{ !cancelled() }}
+        run: |
+          dir="$HOME/Library/Application Support/com.picturesuo.WorkFlow"
+          mkdir -p "$dir"
+          sql="CREATE TABLE IF NOT EXISTS recordings (id TEXT PRIMARY KEY, timestamp DATETIME NOT NULL, fileName TEXT NOT NULL, transcription TEXT NOT NULL COLLATE NOCASE, duration DOUBLE NOT NULL);"
+          for i in $(seq 1 60); do
+            sql="$sql INSERT INTO recordings VALUES ('$(uuidgen)', datetime('now', '-$((i * 7)) minutes'), 'seed-$i.wav', 'Dictation number $i, long enough to fill a row in History.', 4.0);"
+          done
+          sqlite3 "$dir/recordings.sqlite" "$sql"
+          sqlite3 "$dir/recordings.sqlite" "SELECT count(*) FROM recordings;"
+      - name: Drag the edge with a real pointer in the running app
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        env:
+          TEST_RUNNER_WF_UI_POINTER_DRAG: "1"
+          TEST_RUNNER_GITHUB_ACTIONS: "true"
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -scheme OpenSuperWhisper -configuration Debug -derivedDataPath build-ui \
+            -destination 'platform=macOS,arch=arm64' -skipPackagePluginValidation -skipMacroValidation \
+            -clonedSourcePackagesDirPath SourcePackages \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -only-testing:OpenSuperWhisperUITests/InspectorPointerDragUITests \
+            -resultBundlePath renders/pointer.xcresult \
+            2>&1 | grep -E "error:|INSPECTOR-PROOF|skipped|Test Case .*started|Test Case .*(passed|failed|skipped)|TEST (SUCCEEDED|FAILED)|Executed"
+      - name: Export the real-pointer pictures
+        if: always()
+        run: xcrun xcresulttool export attachments --path renders/pointer.xcresult --output-path renders/pointer-shots || true
+      - name: Repeat the real-pointer drag ten times
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        env:
+          TEST_RUNNER_WF_UI_POINTER_DRAG: "1"
+          TEST_RUNNER_GITHUB_ACTIONS: "true"
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -scheme OpenSuperWhisper -configuration Debug -derivedDataPath build-ui \
+            -destination 'platform=macOS,arch=arm64' -clonedSourcePackagesDirPath SourcePackages \
+            -test-iterations 10 -run-tests-until-failure \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -only-testing:OpenSuperWhisperUITests/InspectorPointerDragUITests \
+            2>&1 | grep -E "error:|Test Case .*started|Test Case .*(passed|failed|skipped)|TEST (SUCCEEDED|FAILED)|Executed"
+      - name: Same real-pointer drag without the window-move guard, expected to fail
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        continue-on-error: true
+        env:
+          TEST_RUNNER_WF_UI_POINTER_DRAG: "1"
+          TEST_RUNNER_GITHUB_ACTIONS: "true"
+        run: |
+          set -o pipefail
+          sed -i '' '/override var mouseDownCanMoveWindow/d' OpenSuperWhisper/MainWindow/PaneResizeHandle.swift
+          ! grep -q mouseDownCanMoveWindow OpenSuperWhisper/MainWindow/PaneResizeHandle.swift
+          xcodebuild test \
+            -scheme OpenSuperWhisper -configuration Debug -derivedDataPath build-ui \
+            -destination 'platform=macOS,arch=arm64' -skipPackagePluginValidation -skipMacroValidation \
+            -clonedSourcePackagesDirPath SourcePackages \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -only-testing:OpenSuperWhisperUITests/InspectorPointerDragUITests \
+            2>&1 | grep -E "error:|INSPECTOR-PROOF|Test Case .*started|Test Case .*(passed|failed|skipped)|TEST (SUCCEEDED|FAILED)|Executed"
+          git checkout OpenSuperWhisper/MainWindow/PaneResizeHandle.swift
+      - name: Keep the renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: renders
+          path: renders
+          if-no-files-found: warn

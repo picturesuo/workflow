@@ -47,7 +47,9 @@ struct MeetingStartHeader: View {
 
     static let startTitle = "Start meeting"
     static let stopTitle = "Stop and save"
-    static let note = "Records your microphone until you press Stop. It never pastes."
+    /// Start meeting, Stop and save and the name field share this height, so
+    /// the row keeps its place as a meeting starts and ends.
+    private static let rowHeight: CGFloat = 36
 
     let status: Status
     @Binding var title: String
@@ -81,9 +83,9 @@ struct MeetingStartHeader: View {
                 saving(title: title)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, WFSpace.lg)
-        .padding(.top, WFSpace.md)
-        .padding(.bottom, WFSpace.sm)
+        .padding(.vertical, WFSpace.md)
         .onAppear(perform: takeFocusRequest)
         .onChange(of: focusRequested) { _, _ in takeFocusRequest() }
     }
@@ -95,19 +97,7 @@ struct MeetingStartHeader: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: WFSpace.md) {
                     startButton
-                    nameField.frame(width: 260)
-                    if isReady {
-                        Text(Self.note)
-                            .font(WFType.meta)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(minWidth: 180, alignment: .leading)
-                    }
-                    Spacer(minLength: 0)
-                }
-                HStack(spacing: WFSpace.md) {
-                    startButton
-                    nameField.frame(minWidth: 140, maxWidth: 260)
+                    nameField.frame(width: 280)
                 }
                 VStack(alignment: .leading, spacing: WFSpace.sm) {
                     startButton
@@ -115,18 +105,12 @@ struct MeetingStartHeader: View {
                 }
             }
             if case .unavailable(let reason) = status {
-                Label(reason, systemImage: "exclamationmark.circle")
+                Text(reason)
                     .font(WFType.meta)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(WFSpace.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous)
-                .fill(ThemePalette.panelSurface(colorScheme))
-        )
     }
 
     private var startButton: some View {
@@ -134,15 +118,15 @@ struct MeetingStartHeader: View {
             HStack(spacing: WFSpace.sm) {
                 Circle()
                     .fill(Color.white)
-                    .frame(width: 11, height: 11)
+                    .frame(width: 8, height: 8)
                     .accessibilityHidden(true)
                 Text(Self.startTitle)
-                    .font(.title3.weight(.semibold))
+                    .font(WFType.status)
                     .lineLimit(1)
             }
             .foregroundStyle(Color.white)
-            .padding(.horizontal, WFSpace.xl)
-            .frame(height: 42)
+            .padding(.horizontal, WFSpace.lg + WFSpace.xs)
+            .frame(height: Self.rowHeight)
             .background(Capsule().fill(ThemePalette.signal(colorScheme)))
             .contentShape(Capsule())
         }
@@ -168,10 +152,10 @@ struct MeetingStartHeader: View {
     }
 
     private func live<Clock: View>(title: String, @ViewBuilder clock: () -> Clock) -> some View {
-        HStack(spacing: WFSpace.md) {
+        HStack(spacing: WFSpace.sm) {
             Circle()
                 .fill(ThemePalette.signal(colorScheme))
-                .frame(width: 11, height: 11)
+                .frame(width: 8, height: 8)
                 .accessibilityHidden(true)
             // The status stays on one line; the name beside it truncates instead.
             clock().fixedSize()
@@ -180,28 +164,17 @@ struct MeetingStartHeader: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            Spacer(minLength: WFSpace.sm)
-            Button(action: onStop) {
-                Text(Self.stopTitle)
-                    .font(WFType.status)
-                    .foregroundStyle(ThemePalette.signalText(colorScheme))
-                    .padding(.horizontal, WFSpace.xs)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .fixedSize()
+                .padding(.leading, WFSpace.xs)
+            Spacer(minLength: WFSpace.md)
+            Button(Self.stopTitle, action: onStop)
+                .controlSize(.large)
+                .fixedSize()
         }
-        .padding(.horizontal, WFSpace.md)
-        .frame(height: 58)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous)
-                .fill(ThemePalette.signal(colorScheme).opacity(colorScheme == .dark ? 0.16 : 0.09))
-        )
+        .frame(height: Self.rowHeight)
     }
 
     private func saving(title: String) -> some View {
-        HStack(spacing: WFSpace.md) {
+        HStack(spacing: WFSpace.sm) {
             ProgressView().controlSize(.small)
             Text("Saving meeting…").font(WFType.status).fixedSize()
             Text(title)
@@ -209,15 +182,10 @@ struct MeetingStartHeader: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .padding(.leading, WFSpace.xs)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, WFSpace.md)
-        .frame(height: 58)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous)
-                .fill(ThemePalette.panelSurface(colorScheme))
-        )
+        .frame(height: Self.rowHeight)
     }
 
     private func takeFocusRequest() {

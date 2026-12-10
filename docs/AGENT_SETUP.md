@@ -42,6 +42,7 @@ This runbook lets a local coding agent install and verify WorkFlow without recei
      -only-testing:OpenSuperWhisperTests/SettingsRequestTests \
      -only-testing:OpenSuperWhisperTests/SettingsLayoutTests \
      -only-testing:OpenSuperWhisperTests/ClipboardRestoreTests \
+     -only-testing:OpenSuperWhisperTests/StyledPasteTests \
      -only-testing:OpenSuperWhisperTests/OnboardingShortcutOptionTests \
      -only-testing:OpenSuperWhisperTests/ModifierChordTriggerStateTests \
      -only-testing:OpenSuperWhisperTests/ModifierKeyMonitorChordBoundaryTests \

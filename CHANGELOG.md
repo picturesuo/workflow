@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Paste a saved filter's dictations in its own style, such as Georgia 12 pt bold dark red for class answers: set the font, size, color, bold and italic on the filter's page, or press Use Copied Style to read them from an answer already formatted in Docs or Word. Google Docs and Slides in Chrome or Safari, Word, PowerPoint and Pages get the styled text; every other app still gets plain text, and the earlier clipboard comes back with every type it held.
 - Let AI cleanup survive one provider hiccup: every provider gets one second try on a rate limit, server error or dropped connection, inside the timeout it already had (a request that timed out has no time left and is not retried); when one part of a long dictation still fails, the other parts stay cleaned and only that part keeps the words as spoken; Ollama keeps the model loaded for 30 minutes after a cleanup instead of 5; and History marks a dictation Partly cleaned or Original kept with the reason, which `docs/perf/cleanup-fallback.md` shows how to count.
 - Learn from both dictations in a finished document or Finished folder file when you deleted the opening words of the second one, or the closing words of the first, instead of reading the pair as one repeated take and learning from neither.
 - Draw WorkFlow's icon at full size on macOS 26 wherever it is 16 to 32 px, such as Finder's list view, without the light gray frame macOS put around it there.

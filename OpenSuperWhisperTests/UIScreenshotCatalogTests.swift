@@ -1173,6 +1173,11 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 CustomCleanupFilterStore.save(three, to: defaults)
                 CustomCleanupFilterStore.select(.custom(three[0].id), in: defaults)
             }, make: { AnyView(filterPage(.custom(three[0].id))) }),
+            PageCase(screen: "filter-page", state: "custom-with-paste-style", view: "FilterPage", sizes: [pageSize, narrow], setUp: { defaults in
+                var filters = three
+                filters[0].pasteStyle = PasteStyle(fontFamily: "Georgia", pointSize: 12, colorHex: "#8B0000", bold: true)
+                CustomCleanupFilterStore.save(filters, to: defaults)
+            }, make: { AnyView(filterPage(.custom(three[0].id))) }, note: "Paste style Georgia 12 pt bold dark red"),
             PageCase(screen: "filter-page", state: "custom-one-auto-word-short", view: "FilterPage", sizes: [pageSize], setUp: { defaults in
                 var filters = three
                 filters[1].triggers = ["standup"]

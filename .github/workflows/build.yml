@@ -69,6 +69,7 @@ jobs:
             -only-testing:OpenSuperWhisperTests/OnboardingShortcutOptionTests \
             -only-testing:OpenSuperWhisperTests/LatestDictationGateTests \
             -only-testing:OpenSuperWhisperTests/ClipboardRestoreTests \
+            -only-testing:OpenSuperWhisperTests/StyledPasteTests \
             -only-testing:OpenSuperWhisperTests/EmptyDictationDiscardTests \
             -only-testing:OpenSuperWhisperTests/EscapeCancelConfirmationTests \
             -only-testing:OpenSuperWhisperTests/AudioSessionOwnershipTests \

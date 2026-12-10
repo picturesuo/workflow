@@ -652,6 +652,9 @@ struct FilterPage: View {
                 if let filter {
                     autoWordsCard(filter)
                         .disabled(isEditing)
+                    // Edit saves the filter as it was when opened.
+                    PasteStyleCard(filter: filter, defaults: defaults)
+                        .disabled(isEditing)
                 }
                 learnedCard(listing)
                 recentCard(listing)

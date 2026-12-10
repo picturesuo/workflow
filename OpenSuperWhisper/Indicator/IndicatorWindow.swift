@@ -407,7 +407,8 @@ class IndicatorViewModel: ObservableObject {
                 let disposition: DictationDisposition
                 if isCurrent {
                     let deliverInterval = PerfSignpost.begin(.deliver)
-                    disposition = (delivery ?? deliver)(text)
+                    let style = cleanup.selectedFilter?.pasteStyle
+                    disposition = (delivery ?? { self.deliver($0, style: style) })(text)
                     PerfSignpost.end(.deliver, outcome: Self.perfOutcome(disposition), id: deliverInterval)
                 } else {
                     disposition = isDeliveryCancelled ? .cancelled : .staleSkipped
@@ -511,9 +512,10 @@ class IndicatorViewModel: ObservableObject {
 
     /// Delivers the text as the app rule and preferences ask and reports
     /// what was done. A posted Cmd+V is not proof the target inserted it.
-    func deliver(_ text: String) -> DictationDisposition {
+    func deliver(_ text: String, style: PasteStyle? = nil) -> DictationDisposition {
         guard !text.isEmpty else { return .pasteFailed }
         let finalText = Self.applyPostProcessing(text)
+        let payload = ClipboardPayload.make(finalText, style: style, targetBundleID: pasteTarget?.bundleID)
         let prefs = AppPreferences.shared
         let appRule = TargetAppRuleStore.rule(for: pasteTarget?.bundleID)
 
@@ -521,7 +523,7 @@ class IndicatorViewModel: ObservableObject {
         case .never:
             return .savedOnly
         case .copyOnly:
-            ClipboardUtil.copyToClipboard(finalText)
+            ClipboardUtil.copyToClipboard(payload)
             return .copiedOnly
         case .appDefault:
             break
@@ -530,15 +532,15 @@ class IndicatorViewModel: ObservableObject {
         if prefs.autoPasteTranscription {
             let posted = if prefs.autoCopyToClipboard {
                 // Paste and keep in clipboard
-                ClipboardUtil.insertTextAndKeepInClipboard(finalText, targetPID: pasteTarget?.pid)
+                ClipboardUtil.insertTextAndKeepInClipboard(payload, targetPID: pasteTarget?.pid)
             } else {
                 // Paste but restore original clipboard (legacy behavior)
-                ClipboardUtil.insertText(finalText, targetPID: pasteTarget?.pid)
+                ClipboardUtil.insertText(payload, targetPID: pasteTarget?.pid)
             }
             return posted ? .pasteSent : .pasteFailed
         } else if prefs.autoCopyToClipboard {
             // Only copy to clipboard, don't paste
-            ClipboardUtil.copyToClipboard(finalText)
+            ClipboardUtil.copyToClipboard(payload)
             return .copiedOnly
         }
         // If both are false, do nothing

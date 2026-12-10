@@ -18,6 +18,9 @@ struct CustomCleanupFilter: Identifiable, Codable, Equatable {
     /// The SF Symbol the person picked for it. Nil shows the base filter's
     /// symbol, as every filter saved before icons existed does.
     var symbol: String? = nil
+    /// The font, size, color, bold and italic its dictations paste in, in
+    /// the apps `StyledPasteTargets` names. Nil pastes plain text everywhere.
+    var pasteStyle: PasteStyle? = nil
 }
 
 extension CustomCleanupFilter {
@@ -40,6 +43,9 @@ extension CustomCleanupFilter {
         triggers = try container.decodeIfPresent([String].self, forKey: .triggers) ?? []
         // Filters saved before icons existed decode with none.
         symbol = FilterSymbol.validated(try container.decodeIfPresent(String.self, forKey: .symbol))
+        // Filters saved before paste styles existed, or with an unreadable
+        // one, paste plain text.
+        pasteStyle = (try? container.decodeIfPresent(PasteStyle.self, forKey: .pasteStyle))?.validated
     }
 }
 
@@ -59,6 +65,8 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
     /// A saved filter carries only what it learned itself, never a built-in
     /// mode's, and its saved instructions are never changed.
     let learned: [LearnedPreference]
+    /// The saved filter's paste style, captured with the rest of the filter.
+    let pasteStyle: PasteStyle?
     /// Set only when Auto heard math and the person asked for every quantity
     /// as digits: zero to nine become digits too ("three x" → "3 x").
     private(set) var everyQuantityAsDigits = false
@@ -69,7 +77,8 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
         customInstructions: String? = nil,
         customID: UUID? = nil,
         customWritesDigits: Bool = false,
-        learned: [LearnedPreference] = []
+        learned: [LearnedPreference] = [],
+        pasteStyle: PasteStyle? = nil
     ) {
         self.mode = mode
         let name = customName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -79,12 +88,14 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
             self.customInstructions = nil
             self.customID = nil
             self.customWritesDigits = false
+            self.pasteStyle = nil
             self.learned = learned.filter { $0.mode == mode && $0.filterID == nil && $0.isEnabled && $0.isApplicable }
         } else {
             self.customName = name
             self.customInstructions = instructions
             self.customID = customID
             self.customWritesDigits = customWritesDigits
+            self.pasteStyle = pasteStyle?.validated
             self.learned = customID.map { id in
                 learned.filter { $0.filterID == id && $0.isEnabled && $0.isApplicable }
             } ?? []
@@ -98,7 +109,8 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
             customInstructions: filter.instructions,
             customID: filter.id,
             customWritesDigits: filter.writesDigits,
-            learned: learned
+            learned: learned,
+            pasteStyle: filter.pasteStyle
         )
     }
 
@@ -329,7 +341,8 @@ enum CustomCleanupFilterStore {
         )
         return CustomCleanupFilter(
             id: filter.id, name: name, baseMode: filter.baseMode, instructions: instructions,
-            writesDigits: filter.writesDigits, triggers: triggers, symbol: FilterSymbol.validated(filter.symbol)
+            writesDigits: filter.writesDigits, triggers: triggers, symbol: FilterSymbol.validated(filter.symbol),
+            pasteStyle: filter.pasteStyle?.validated
         )
     }
 
@@ -435,6 +448,7 @@ enum CustomCleanupFilterStore {
             // Stored phrases that are invalid, or already pick an earlier
             // filter, are dropped rather than costing the filter itself.
             filter.triggers = FilterTriggers.sanitized(filter.triggers, excluding: &seenTriggers)
+            filter.pasteStyle = filter.pasteStyle?.validated
             result.append(filter)
             if result.count == maximumFilters { break }
         }

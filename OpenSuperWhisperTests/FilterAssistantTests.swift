@@ -399,7 +399,9 @@ final class FilterAssistantSessionTests: XCTestCase {
     }
 
     func testUpdatingAnExistingFilterKeepsItsIdentity() async throws {
-        let original = CustomCleanupFilter(name: "Math", baseMode: .everyday, instructions: "Use digits.")
+        // Styled paste: an AI rewrite changes how the filter writes, never how it pastes.
+        let pasteStyle = PasteStyle(fontFamily: "Georgia", pointSize: 12, colorHex: "#8B0000", bold: true)
+        let original = CustomCleanupFilter(name: "Math", baseMode: .everyday, instructions: "Use digits.", pasteStyle: pasteStyle)
         CustomCleanupFilterStore.save([original], to: defaults)
         let provider = ScriptedChatProvider()
         let session = makeSession(.existing(original), provider: provider)
@@ -410,6 +412,7 @@ final class FilterAssistantSessionTests: XCTestCase {
         XCTAssertEqual(session.saveTitle, "Update filter")
         let saved = try XCTUnwrap(session.save())
         XCTAssertEqual(saved.id, original.id)
+        XCTAssertEqual(saved.pasteStyle, pasteStyle)
         XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).count, 1)
         XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).first?.instructions, mathInstructions)
     }

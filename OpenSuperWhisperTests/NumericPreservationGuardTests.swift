@@ -57,6 +57,8 @@ final class NumericPreservationGuardTests: XCTestCase {
         rejects("-4 degrees", source: "four degrees")
         rejects("2x + 5 = 9", source: "two x plus five is nine")
         rejects("5 + 3", source: "five and three")
+        rejects("x = 3 ± 4", source: "x equals three plus four")
+        rejects("x = 3 – 4", source: "x equals three plus four")
         // Invented signs are rejected even where digits are not formatted.
         rejects("10% off", source: "10 off", mode: .everyday, formatting: false)
         rejects("x = 5", source: "x is 5", mode: .technical, formatting: false)

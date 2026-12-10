@@ -2,8 +2,9 @@ import AppKit
 import Foundation
 
 /// How a saved filter's dictations look when pasted into an app that keeps
-/// formatting, such as Georgia 12 pt bold dark red for class answers. Every
-/// part is optional: a part left unset keeps the document's own.
+/// formatting, such as Georgia 12 pt bold dark red for class answers. Font,
+/// size and color are optional: one left unset is left to the app pasted
+/// into. Bold and italic off paste regular, upright text.
 struct PasteStyle: Codable, Equatable, Hashable, Sendable {
     var fontFamily: String?
     var pointSize: Double?
@@ -128,6 +129,9 @@ enum PasteStyleRenderer {
         if let color = style.colorHex { css.append("color:\(color)") }
         css.append("font-weight:\(style.bold ? "bold" : "normal")")
         css.append("font-style:\(style.italic ? "italic" : "normal")")
+        // Without it Docs and Slides drop the trailing space "Add space after
+        // sentence" leaves, running the next dictation into this one.
+        css.append("white-space:pre-wrap")
         return "<meta charset=\"utf-8\"><span style=\"\(css.joined(separator: ";"))\">\(escapeHTML(text))</span>"
     }
 
@@ -214,13 +218,15 @@ enum CopiedStyleReader {
         let attributes = text.attributes(at: first.location, effectiveRange: nil)
         var style = PasteStyle()
         if let font = attributes[.font] as? NSFont {
-            style.fontFamily = font.familyName
+            // AppKit substitutes Helvetica for a font it cannot load, such as
+            // Office's own Aptos or Calibri, so the name comes from the RTF.
+            style.fontFamily = type == .rtf ? RTFFontScanner.firstVisibleFont(in: data) : font.familyName
             style.pointSize = Double(font.pointSize)
             let traits = NSFontManager.shared.traits(of: font)
             style.bold = traits.contains(.boldFontMask)
             style.italic = traits.contains(.italicFontMask)
         }
-        if let color = (attributes[.foregroundColor] as? NSColor)?.usingColorSpace(.sRGB) {
+        if let color = (attributes[.foregroundColor] as? NSColor).flatMap(rgbComponents) {
             style.colorHex = String(
                 format: "#%02X%02X%02X",
                 Int((color.redComponent * 255).rounded()),
@@ -229,6 +235,15 @@ enum CopiedStyleReader {
             )
         }
         return style.validated
+    }
+
+    /// The color's own red, green and blue. AppKit reads RTF color tables
+    /// into generic RGB, and converting that to sRGB turns Word's 139, 0, 0
+    /// into 158, 19, 0, while Word, Docs and this app's RTF all mean the
+    /// numbers as written.
+    private static func rgbComponents(_ color: NSColor) -> NSColor? {
+        if color.type == .componentBased, color.colorSpace.colorSpaceModel == .rgb { return color }
+        return color.usingColorSpace(.sRGB)
     }
 
     /// Follows tags and inline `style` attributes down to the first visible
@@ -359,5 +374,135 @@ enum CopiedStyleReader {
         guard channels.count == 3 else { return nil }
         let bytes = channels.map { Int(min(max($0, 0), 255).rounded()) }
         return String(format: "#%02X%02X%02X", bytes[0], bytes[1], bytes[2])
+    }
+}
+
+/// Finds the font an RTF document's first visible character is set in, by
+/// the name its font table gives, whether or not this Mac has that font.
+enum RTFFontScanner {
+    static func firstVisibleFont(in data: Data) -> String? {
+        // RTF is 7-bit; Latin-1 decodes any byte without failing.
+        guard let rtf = String(data: data, encoding: .isoLatin1) else { return nil }
+        let chars = Array(rtf.unicodeScalars)
+        let fonts = fontTable(chars)
+        var current = Int(controlValue("deff", in: rtf) ?? 0)
+        var stack: [Int] = []
+        var index = 0
+        let skippedDestinations: Set<String> = [
+            "fonttbl", "colortbl", "stylesheet", "info", "listtable", "listoverridetable", "rsidtbl",
+            "generator", "latentstyles", "themedata", "colorschememapping", "datastore", "xmlnstbl",
+            "pict", "header", "footer", "headerl", "headerr", "footerl", "footerr", "fldinst", "filetbl", "revtbl"
+        ]
+        while index < chars.count {
+            let c = chars[index]
+            switch c {
+            case "{":
+                stack.append(current)
+                let (word, _, _) = readControl(chars, from: index + 1)
+                if word == "*" || skippedDestinations.contains(word ?? "") {
+                    index = groupEnd(chars, from: index)
+                    current = stack.popLast() ?? current
+                }
+                index += 1
+            case "}":
+                current = stack.popLast() ?? current
+                index += 1
+            case "\\":
+                let (word, value, next) = readControl(chars, from: index)
+                index = next
+                guard let word else { continue }
+                switch word {
+                case "f": current = value ?? current
+                case "u", "'": return fonts[current]
+                case "{", "}", "\\": return fonts[current]
+                default: continue
+                }
+            case "\r", "\n", " ", "\t":
+                index += 1
+            default:
+                return fonts[current]
+            }
+        }
+        return nil
+    }
+
+    /// Reads the control word starting at the backslash at `start`: its name,
+    /// numeric value and the index after it. A control symbol such as `\{`
+    /// or `\*` comes back as its one character.
+    private static func readControl(_ chars: [Unicode.Scalar], from start: Int) -> (String?, Int?, Int) {
+        guard start < chars.count, chars[start] == "\\", start + 1 < chars.count else { return (nil, nil, start + 1) }
+        var index = start + 1
+        let first = chars[index]
+        guard first.properties.isAlphabetic, first.isASCII else {
+            // \'hh is a hex-escaped character: skip its two digits.
+            return (String(first), nil, first == "'" ? index + 3 : index + 1)
+        }
+        var word = ""
+        while index < chars.count, chars[index].isASCII, chars[index].properties.isAlphabetic {
+            word.unicodeScalars.append(chars[index]); index += 1
+        }
+        var digits = ""
+        if index < chars.count, chars[index] == "-" { digits = "-"; index += 1 }
+        while index < chars.count, ("0"..."9").contains(chars[index]) {
+            digits.unicodeScalars.append(chars[index]); index += 1
+        }
+        if index < chars.count, chars[index] == " " { index += 1 }
+        return (word, Int(digits), index)
+    }
+
+    /// The index of the brace closing the group that opens at `start`.
+    private static func groupEnd(_ chars: [Unicode.Scalar], from start: Int) -> Int {
+        var depth = 0
+        var index = start
+        while index < chars.count {
+            switch chars[index] {
+            case "\\": index += 1
+            case "{": depth += 1
+            case "}":
+                depth -= 1
+                if depth == 0 { return index }
+            default: break
+            }
+            index += 1
+        }
+        return chars.count - 1
+    }
+
+    /// Font numbers to names. Word writes one group per font with nested
+    /// alternative-name and panose groups; AppKit writes `\f0 Name;` entries
+    /// side by side. Removing the nested starred groups and every brace
+    /// leaves `;`-separated entries in both.
+    static func fontTable(_ chars: [Unicode.Scalar]) -> [Int: String] {
+        let text = String(String.UnicodeScalarView(chars))
+        guard let open = text.range(of: "{\\fonttbl") else { return [:] }
+        let startOffset = text.unicodeScalars.distance(from: text.unicodeScalars.startIndex, to: open.lowerBound)
+        let end = groupEnd(chars, from: startOffset)
+        var body: [Unicode.Scalar] = []
+        var index = startOffset + 1
+        while index < end {
+            if chars[index] == "{", index + 2 < end, chars[index + 1] == "\\", chars[index + 2] == "*" {
+                index = groupEnd(chars, from: index) + 1
+                continue
+            }
+            if chars[index] != "{" && chars[index] != "}" { body.append(chars[index]) }
+            index += 1
+        }
+        var table: [Int: String] = [:]
+        for entry in String(String.UnicodeScalarView(body)).split(separator: ";") {
+            guard let number = controlValue("f", in: String(entry)) else { continue }
+            let name = String(entry)
+                .replacingOccurrences(of: "\\\\'[0-9a-fA-F]{2}", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "\\\\[A-Za-z]+-?[0-9]* ?", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty, table[number] == nil { table[number] = name }
+        }
+        return table
+    }
+
+    private static func controlValue(_ word: String, in text: String) -> Int? {
+        guard let regex = try? NSRegularExpression(pattern: "\\\\\(word)(-?[0-9]+)"),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range(at: 1), in: text) else { return nil }
+        return Int(text[range])
     }
 }

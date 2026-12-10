@@ -30,7 +30,7 @@ class ClipboardUtil {
         if payload.rtf != nil { types.append(.rtf) }
         if payload.html != nil { types.append(.html) }
         types.append(.string)
-        pasteboard.declareTypes(types, owner: nil)
+        pasteboard.addTypes(types, owner: nil)
         guard pasteboard.setString(payload.plain, forType: .string) else { return false }
         if let rtf = payload.rtf { pasteboard.setData(rtf, forType: .rtf) }
         if let html = payload.html { pasteboard.setString(html, forType: .html) }

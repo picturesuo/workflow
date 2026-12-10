@@ -173,7 +173,8 @@ struct MeetingStartHeader: View {
                 .fill(ThemePalette.signal(colorScheme))
                 .frame(width: 11, height: 11)
                 .accessibilityHidden(true)
-            clock()
+            // The status stays on one line; the name beside it truncates instead.
+            clock().fixedSize()
             Text(title)
                 .font(WFType.meta)
                 .foregroundStyle(.secondary)
@@ -202,7 +203,7 @@ struct MeetingStartHeader: View {
     private func saving(title: String) -> some View {
         HStack(spacing: WFSpace.md) {
             ProgressView().controlSize(.small)
-            Text("Saving meeting…").font(WFType.status)
+            Text("Saving meeting…").font(WFType.status).fixedSize()
             Text(title)
                 .font(WFType.meta)
                 .foregroundStyle(.secondary)

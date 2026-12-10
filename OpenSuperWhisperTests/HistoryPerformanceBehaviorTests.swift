@@ -236,6 +236,7 @@ final class HistoryPerformanceBehaviorTests: XCTestCase {
             changed { $0.tokenEstimatorID = LocalTokenEstimator.identifier },
             changed { $0.isRegeneration = true },
             changed { $0.speaking = .excluded(.meeting) },
+            changed { $0.cleanupDisposition = CleanupDisposition(chunks: 3, failedChunks: 1, retries: 1, reason: .rateLimited) },
         ]
 
         let originalValues = storedValues(of: original)

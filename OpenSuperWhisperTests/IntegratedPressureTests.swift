@@ -735,7 +735,8 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
         for provider in [CleanupProviderID.openAI, .anthropic, .bedrock] {
             PressureProviderProtocol.reset()
             failures = []
-            select(provider, timeout: 0.5)
+            // Long enough for a 429's or 5xx's second try to fit in the deadline.
+            select(provider, timeout: 1.5)
             PressureProviderProtocol.handler = { sent in
                 .http(status: 200, body: PressureReplies.body(provider, PressureReplies.cleaned(sent.transcript ?? "")))
             }

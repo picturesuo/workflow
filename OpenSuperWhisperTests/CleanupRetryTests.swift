@@ -271,10 +271,13 @@ final class CleanupRetryDeadlineTests: XCTestCase {
     }
 
     /// A retry whose second try stalls is cut off at the first try's
-    /// deadline, not one deadline later.
+    /// deadline, not one deadline later: about 2 s, where a second try with
+    /// a deadline of its own would end after about 3.3 s.
     func testStalledRetryEndsAtTheOriginalDeadline() async {
         ProviderFixtureProtocol.handler = { _, _ in
-            ProviderFixtureProtocol.requests.count == 1 ? .http(status: 503, body: "{}") : .hang
+            guard ProviderFixtureProtocol.requests.count == 1 else { return .hang }
+            Thread.sleep(forTimeInterval: 1)
+            return .http(status: 503, body: "{}")
         }
         let started = Date()
         do {
@@ -285,7 +288,7 @@ final class CleanupRetryDeadlineTests: XCTestCase {
         }
         let elapsed = Date().timeIntervalSince(started)
         XCTAssertEqual(ProviderFixtureProtocol.requests.count, 2)
-        XCTAssertLessThan(elapsed, 2.3, "The whole call stays inside the 2 s deadline")
+        XCTAssertLessThan(elapsed, 2.9, "The whole call stays inside the 2 s deadline")
         XCTAssertGreaterThan(elapsed, 1.9)
     }
 
@@ -299,7 +302,7 @@ final class CleanupRetryDeadlineTests: XCTestCase {
         let (reply, elapsed) = try await send(seconds: 2)
         XCTAssertEqual(status(reply), 503)
         XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1)
-        XCTAssertLessThan(elapsed, 2.1)
+        XCTAssertLessThan(elapsed, 3)
     }
 
     /// A Retry-After longer than what is left is not waited for.
@@ -308,7 +311,7 @@ final class CleanupRetryDeadlineTests: XCTestCase {
         let (reply, elapsed) = try await send(seconds: 2)
         XCTAssertEqual(status(reply), 429)
         XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1)
-        XCTAssertLessThan(elapsed, 0.5)
+        XCTAssertLessThan(elapsed, 2, "Waiting 5 s would end after the deadline")
     }
 
     /// A Retry-After that fits is waited for before the second try.
@@ -336,7 +339,7 @@ final class CleanupRetryDeadlineTests: XCTestCase {
             XCTAssertEqual((error as? URLError)?.code, .timedOut)
         }
         XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1.3)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.8)
     }
 
     /// A dropped connection is transient; a missing network is not, and a

@@ -1,13 +1,13 @@
 import Foundation
 
 /// Try a sentence on Auto's page: the filter Auto would pick for these words
-/// with the filters and settings saved right now. It runs the selector a
-/// dictation runs, on a capture built the same way, and only reads
-/// preferences, so nothing is saved, History is untouched, and nothing
-/// leaves this Mac.
-struct AutoTrial: Equatable {
+/// with the filters and settings saved right now. Like a dictation, the
+/// words first go through the Vocabulary rewrite, then the same selector on
+/// a capture built the same way. It only reads preferences, so nothing is
+/// saved, History is untouched, and nothing leaves this Mac.
+struct AutoTrial {
     /// Auto's checks, in the order the selector makes them.
-    enum Check: Int, CaseIterable {
+    enum Check: Int {
         case handPick = 1
         case math
         case autoWords
@@ -41,8 +41,13 @@ struct AutoTrial: Equatable {
     }
 
     /// Nil for blank text: Auto has no words to read.
-    static func run(_ text: String, in defaults: UserDefaults = .standard) -> AutoTrial? {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+    static func run(
+        _ typed: String,
+        in defaults: UserDefaults = .standard,
+        vocabulary: [VocabularyEntry] = VocabularyStore.load()
+    ) -> AutoTrial? {
+        guard !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let text = VocabularyRewriter.apply(typed, entries: vocabulary)
         let config = FilterAutoSettings.config(in: defaults)
         let score = config.subject.map { $0.signals.score(text) }
         return AutoTrial(

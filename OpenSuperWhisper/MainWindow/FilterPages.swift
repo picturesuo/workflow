@@ -1100,6 +1100,7 @@ struct AutoFilterPage: View {
     let defaults: UserDefaults
 
     @State private var sentence: String
+    @State private var trial: AutoTrial?
     @Environment(\.colorScheme) private var colorScheme
 
     init(
@@ -1112,22 +1113,27 @@ struct AutoFilterPage: View {
         self.defaults = defaults
         self.onOpen = onOpen
         _sentence = State(initialValue: sentence)
+        _trial = State(initialValue: AutoTrial.run(sentence, in: defaults))
     }
 
-    /// Recomputed on every keystroke: the checks are a few regular
-    /// expressions over one sentence, all on this Mac.
-    private var trial: AutoTrial? { AutoTrial.run(sentence, in: defaults) }
+    /// Run on every keystroke and every preference change: the word lists
+    /// and Vocabulary it reads are keys the page's own preferences do not
+    /// observe. The checks are a few regular expressions over one sentence.
+    private func retry() {
+        trial = AutoTrial.run(sentence, in: defaults)
+    }
 
     /// One column at every width: the settings rows need about 460 points
     /// each to keep their labels on one line, and the page is at most
     /// WritingPage.maximumWidth wide, so two columns would squeeze them.
     var body: some View {
-        let trial = trial
         WritingPage(intro: "Auto picks a filter for each dictation from the words you say.") {
             checksCard(lit: trial?.decidingCheck)
             tryCard(trial)
             AutoFilterSettingsGroup(writingFilter: writingFilter)
         }
+        .onChange(of: sentence) { _, _ in retry() }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in retry() }
     }
 
     // MARK: Auto's checks

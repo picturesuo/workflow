@@ -626,15 +626,20 @@ final class UIScreenshotCatalogTests: XCTestCase {
             ("unavailable-dictation-recording",
              .unavailable(reason: MeetingStartHeader.Status.unavailableReason(.recording)), "A dictation holds the microphone"),
             ("connecting", .connecting(title: name), "The microphone has not delivered audio yet"),
-            // 754.4 s ago reads 12:34 for the rest of that second, longer than the render takes.
-            ("recording-12-34", .recording(title: name, startedAt: Date().addingTimeInterval(-754.4)), "Started 12:34 ago"),
+            ("recording-12-34", .recording(title: name, startedAt: .distantPast), "Started 12:34 ago"),
             ("saving", .saving(title: name), ""),
         ]
         for item in cases {
             for width in [CGFloat(760), 440] {
                 for scheme in schemes {
+                    var status = item.status
+                    if case .recording(let title, _) = status {
+                        // Set for each render, since earlier renders take seconds:
+                        // 754.05 s ago reads 12:34 for the next 0.95 s.
+                        status = .recording(title: title, startedAt: Date().addingTimeInterval(-754.05))
+                    }
                     let header = MeetingStartHeader(
-                        status: item.status, title: .constant(name), focusRequested: .constant(false),
+                        status: status, title: .constant(name), focusRequested: .constant(false),
                         onStart: {}, onStop: {}
                     )
                     try shot(
@@ -2948,6 +2953,7 @@ private enum CatalogSource {
         "OpenSuperWhisper/MainWindow/HistoryToolbar.swift",
         "OpenSuperWhisper/MainWindow/HistoryInspector.swift",
         "OpenSuperWhisper/MainWindow/MainWindowSidebar.swift",
+        "OpenSuperWhisper/MainWindow/MeetingStartHeader.swift",
         "OpenSuperWhisper/MainWindow/FilterPages.swift",
         "OpenSuperWhisper/MainWindow/TeachPages.swift",
         "OpenSuperWhisper/Design/FilterIconPicker.swift",

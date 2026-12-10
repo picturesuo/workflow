@@ -49,8 +49,6 @@ struct FilterRequestCard: View {
 
     var body: some View {
         PageCard(title: "What it asks for", detail: "Every rule cleanup sends with this filter: \(Self.summary(instructions)).") {
-            EmptyView()
-        } content: {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, instruction in
                     FilterInstructionRow(instruction: instruction)

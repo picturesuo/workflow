@@ -133,15 +133,7 @@ final class MeetingStartHeaderTests: XCTestCase {
     func testMoreMenuOpensMeetingsWithTheNameFocused() throws {
         let window = try host()
         XCTAssertEqual(window.viewModel.scope, .all)
-        // SwiftUI fills a Menu's items only as it opens, from its menu delegate's
-        // popUpButtonCell:willShowMenu:; menu update() and menuWillOpen: leave it
-        // empty. Calling that method fills the items without showing the menu.
-        let willShowMenu = NSSelectorFromString("popUpButtonCell:willShowMenu:")
-        for popUp in window.popUps {
-            guard let menu = popUp.menu, let delegate = menu.delegate as? NSObject,
-                  delegate.responds(to: willShowMenu) else { continue }
-            _ = delegate.perform(willShowMenu, with: popUp.cell, with: menu)
-        }
+        window.popUps.forEach { $0.fillSwiftUIItems() }
         let more = try XCTUnwrap(window.popUps.first { $0.itemTitles.contains("Start Meeting Recording…") },
                                  "More lists Start Meeting Recording…; menus hold \(window.popUps.map(\.itemTitles))")
         let index = more.indexOfItem(withTitle: "Start Meeting Recording…")

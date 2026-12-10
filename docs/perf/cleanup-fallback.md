@@ -36,20 +36,20 @@ WHERE cleanupDisposition IS NOT NULL
 GROUP BY result ORDER BY result;
 ```
 
-The fallback rate, the share of dictations where any part kept the words as spoken, by provider, over the last 30 days:
+The fallback rate, the share of dictations where any part kept the words as spoken, over the last 30 days:
 
 ```sql
-SELECT cleanupSource AS provider_or_fallback,
-       COUNT(*) AS dictations,
+SELECT COUNT(*) AS dictations,
        ROUND(100.0 * SUM(json_extract(cleanupDisposition, '$.result') != 'cleaned') / COUNT(*), 1) AS fallback_percent,
        SUM(json_extract(cleanupDisposition, '$.retries')) AS retries
 FROM recordings
 WHERE cleanupDisposition IS NOT NULL
-  AND timestamp >= datetime('now', '-30 days')
-GROUP BY cleanupSource;
+  AND timestamp >= datetime('now', '-30 days');
 ```
 
-A dictation with nothing cleaned is saved with `cleanupSource = 'rawFallback'`, so its provider is not on the row; read the provider you had selected at the time. Why parts failed:
+It is one rate for every provider together: a dictation with nothing cleaned is saved with `cleanupSource = 'rawFallback'`, so its provider is not on the row, and grouping by `cleanupSource` would count only the partly cleaned ones under each provider. To compare providers, run it over periods when each one was selected.
+
+Why parts failed:
 
 ```sql
 SELECT json_extract(cleanupDisposition, '$.reason') AS reason, COUNT(*) AS dictations

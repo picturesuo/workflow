@@ -33,7 +33,7 @@ The math, one real month, and plan terms are in the [quickstart](docs/QUICKSTART
 - **Learn from finished writing.** Drop in a document you finished from your dictations, or choose a Finished folder that WorkFlow watches, and it keeps small style preferences it can check against your edits, each one reversible. Words a filter's finished work keeps using are offered as Auto words for you to approve.
 - **Your plan or your own key.** Sign in with ChatGPT to use your ChatGPT plan, or use a Claude plan's monthly API credits. Pay-per-use Amazon Bedrock, OpenAI, and Anthropic are built in, plus Azure OpenAI, local Ollama, or any OpenAI-compatible API.
 
-Cleanup rewrites what you said and never answers it, a rate limit, server error or dropped connection gets one second try, and a failed or unsafe rewrite gives you your original transcript, only for the failed part of a long dictation. How each feature works is in the [quickstart](docs/QUICKSTART.md).
+Cleanup rewrites what you said and never answers it, a rate limit, server error or dropped connection gets one second try, and a failed or unsafe rewrite gives you your original transcript; in a long dictation sent in parts, only the failed part keeps its original words. How each feature works is in the [quickstart](docs/QUICKSTART.md).
 
 ## Make it yours
 

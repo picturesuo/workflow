@@ -1495,6 +1495,26 @@ final class UIScreenshotCatalogTests: XCTestCase {
 
             resetSuite()
             seed()
+            let waiting = Catalog.trainingSession(defaults, remote: true)
+            let everyday = FilterTrainingTarget(learning: .mode(.everyday), name: "Everyday", written: nil)
+            try withHost(FilterTrainingCard(target: everyday, session: waiting).padding(16), width: 420, scheme: scheme,
+                         background: background) { host in
+                waiting.importFiles([homework], into: target)
+                host.settle(0.3)
+                try capture("another-filter-waiting", host,
+                            how: method + "; Everyday's card while \(calculus.name)'s import waits for an answer")
+            }
+
+            resetSuite()
+            seed()
+            let remembered = Catalog.trainingSession(defaults, remote: true)
+            FilterTrainingStore.approveSending(to: remembered.destination, in: defaults)
+            try withHost(card(remembered), width: 420, scheme: scheme, background: background) { host in
+                try capture("yes-remembered", host, how: method + "; a yes to send finished work to OpenAI remembered")
+            }
+
+            resetSuite()
+            seed()
             let gate = CatalogGate()
             let running = Catalog.trainingSession(defaults, chat: CatalogChat(gate: gate, respond: Catalog.trainingReply))
             try withHost(card(running), width: 420, scheme: scheme, background: background) { host in

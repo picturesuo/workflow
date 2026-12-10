@@ -278,12 +278,13 @@ final class MainWindowLayoutTests: XCTestCase {
         window.close()
     }
 
-    /// A pointer drag on the pane's edge in a shown window, with every event
-    /// routed by NSWindow.sendEvent as AppKit routes a real one, resizes,
-    /// hides and brings back the pane and never moves or resizes the window,
-    /// which moves by its background. It shows a window and takes focus, so
-    /// it runs only when WF_SHOWN_WINDOW_DRAG is set (passed as
-    /// TEST_RUNNER_WF_SHOWN_WINDOW_DRAG).
+    /// A drag on the pane's edge in a shown window, its events dispatched by
+    /// NSApp.sendEvent from the application's queue as the app dispatches a
+    /// pointer's, resizes, hides and brings back the pane and never moves or
+    /// resizes the window, which moves by its background. Events made in the
+    /// test never pass through the window server, which also moves windows.
+    /// It shows a window and takes focus, so it runs only when
+    /// WF_SHOWN_WINDOW_DRAG is set (passed as TEST_RUNNER_WF_SHOWN_WINDOW_DRAG).
     func testAPointerDragOnTheEdgeMovesThePaneNotTheWindow() throws {
         guard ProcessInfo.processInfo.environment["WF_SHOWN_WINDOW_DRAG"] == "1" else {
             throw XCTSkip("Set TEST_RUNNER_WF_SHOWN_WINDOW_DRAG=1 to drag the edge in a shown window")
@@ -1529,8 +1530,13 @@ extension NSWindow {
 }
 
 extension NSWindow {
-    /// A left-button drag sent through `sendEvent`, as AppKit delivers a
-    /// pointer's, `x` points from the content's left edge and halfway down.
+    /// A left-button drag `x` points from the content's left edge and
+    /// halfway down, posted to the application's event queue and dispatched
+    /// with NSApp.sendEvent, the way the app's own loop dispatches a
+    /// pointer's events. They are queued first because a view that tracks
+    /// the mouse after mouse down reads the rest from the queue itself; sent
+    /// one by one, that loop would wait forever for a mouse up. Events made
+    /// here never pass through the window server.
     func sendDrag(fromX x: CGFloat, by dx: CGFloat) {
         let y = (contentView?.bounds.height ?? frame.height) / 2
         let steps: [(NSEvent.EventType, CGFloat)] = [
@@ -1542,7 +1548,11 @@ extension NSWindow {
                 windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1,
                 pressure: type == .leftMouseUp ? 0 : 1
             ) else { continue }
-            sendEvent(event)
+            NSApp.postEvent(event, atStart: false)
+        }
+        let mouse: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        while let event = NSApp.nextEvent(matching: mouse, until: Date().addingTimeInterval(0.5), inMode: .default, dequeue: true) {
+            NSApp.sendEvent(event)
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
             contentView?.layoutSubtreeIfNeeded()
         }

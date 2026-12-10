@@ -68,14 +68,30 @@ struct DictationFacts {
 
     // MARK: Cleanup
 
-    /// The row's warning chip: cleanup kept the original words, or this
-    /// month's cost stop paused it.
+    /// The row's warning chip: cleanup kept the original words for all or
+    /// part of the dictation, or this month's cost stop paused it.
     var warningChip: String? {
         guard recording.status == .completed else { return nil }
         switch recording.cleanupSource {
         case .rawFallback: return "Original kept"
         case .budgetLimited: return "Cost stop"
-        default: return nil
+        default: return recording.cleanupDisposition?.result == .partlyCleaned ? "Partly cleaned" : nil
+        }
+    }
+
+    /// What happened to cleanup when not every part came back, for the
+    /// cleanup badge's help; empty for older rows and full cleanups.
+    private var dispositionNote: String {
+        guard let disposition = recording.cleanupDisposition else { return "" }
+        let reason = disposition.reason.map { " because \($0.label)" } ?? ""
+        switch disposition.result {
+        case .cleaned:
+            return disposition.retries > 0 ? " It came back on a second try." : ""
+        case .partlyCleaned:
+            let kept = disposition.failedChunks == 1 ? "1 part" : "\(disposition.failedChunks) parts"
+            return " \(kept) of \(disposition.chunks) kept the words as spoken\(reason)."
+        case .rawFallback:
+            return reason.isEmpty ? "" : " Cleanup failed\(reason)."
         }
     }
 
@@ -119,6 +135,10 @@ struct DictationFacts {
     }
 
     var cleanupBadgeHelp: String {
+        baseCleanupHelp + dispositionNote
+    }
+
+    private var baseCleanupHelp: String {
         switch recording.cleanupSource {
         case .bedrock:
             let input = recording.cleanupInputTokens.map(String.init) ?? "unknown"

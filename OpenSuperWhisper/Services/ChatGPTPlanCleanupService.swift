@@ -157,10 +157,29 @@ final class ChatGPTPlanCleanupService: TranscriptCleanupProviding, CleanupChatCo
         let session = session
         let preparedRequest = request
         CleanupConnectionWarmer.cancelWarmUp(before: preparedRequest.url)
-        let reply = try await CleanupDeadline.run(seconds: timeout) {
-            try await Self.stream(preparedRequest, session: session)
-        }
+        let reply = try await CleanupRetry.run(
+            seconds: timeout,
+            operation: { try await Self.stream(preparedRequest, session: session) },
+            decide: { outcome in
+                guard case .failure(let error) = outcome else { return .stop }
+                return Self.isRetryable(error) ? .retry(serverWait: nil) : .stop
+            }
+        )
         return CleanupProviderResult(text: reply.text, inputTokens: reply.inputTokens, outputTokens: reply.outputTokens, modelID: model)
+    }
+
+    /// The stream reports a failed status as a mapped error, so the retry
+    /// reads it there. A plan's own codes, such as a used-up allowance sent
+    /// with 429, map to their own cases and are not retried.
+    static func isRetryable(_ error: Error) -> Bool {
+        switch error {
+        case ChatGPTPlanError.temporarilyUnavailable:
+            return true
+        case ChatGPTPlanError.requestFailed(let statusCode, _):
+            return CleanupRetry.isRetryable(statusCode: statusCode)
+        default:
+            return CleanupRetry.isTransient(error)
+        }
     }
 
     struct StreamedReply: Sendable, Equatable {

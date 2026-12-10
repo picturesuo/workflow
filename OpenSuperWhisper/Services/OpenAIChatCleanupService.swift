@@ -68,6 +68,11 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
     private let session: URLSession
 
     static let reasoningTokenHeadroom = 1_024
+    /// How long Ollama keeps the model loaded after a cleanup. Its default
+    /// is 5 minutes, so a dictation after a longer pause waited for the
+    /// model to load again. A request's keep_alive also overrides the
+    /// server's OLLAMA_KEEP_ALIVE.
+    static let ollamaKeepAlive = "30m"
     static let openAIBaseURL = "https://api.openai.com/v1"
     /// OpenAI's models page lists GPT-6 Luna for cost-sensitive, high-volume
     /// work, with Chat Completions support and a `none` reasoning effort.
@@ -187,6 +192,7 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
                     model: model,
                     messages: messages,
                     stream: false,
+                    keepAlive: Self.ollamaKeepAlive,
                     options: .init(temperature: 0, numPredict: maxTokens)
                 )
             )
@@ -230,10 +236,7 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
         let session = session
         let preparedRequest = request
         CleanupConnectionWarmer.cancelWarmUp(before: preparedRequest.url)
-        let result = try await CleanupDeadline.run(seconds: timeout) {
-            let (data, response) = try await session.data(for: preparedRequest)
-            return CleanupHTTPResponse(data: data, response: response)
-        }
+        let result = try await CleanupRetry.data(for: preparedRequest, session: session, seconds: timeout)
         guard let httpResponse = result.response as? HTTPURLResponse else {
             throw OpenAIChatCleanupError.invalidResponse
         }
@@ -420,7 +423,13 @@ private struct OllamaRequest: Encodable {
     let model: String
     let messages: [ChatMessage]
     let stream: Bool
+    let keepAlive: String
     let options: Options
+
+    enum CodingKeys: String, CodingKey {
+        case model, messages, stream, options
+        case keepAlive = "keep_alive"
+    }
 }
 
 private struct OpenAIResponse: Decodable {

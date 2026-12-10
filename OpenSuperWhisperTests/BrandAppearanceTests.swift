@@ -85,8 +85,6 @@ final class BrandPaletteTests: XCTestCase {
         XCTAssertNotEqual(resolved(ThemePalette.controlTint, .light), resolved(ThemePalette.controlTint, .dark))
     }
 
-    /// The icon is the ribbon W of the original artwork again, chosen back
-    /// over the wave W that replaced it for a while.
     func testMarkIsTheBundledIvoryRibbonWOnCharcoalAppIcon() throws {
         let icon = try XCTUnwrap(WorkFlowMark.image, "AppIcon.icns must ship in the app bundle")
         XCTAssertNotNil(Bundle.main.url(forResource: "AppIcon", withExtension: "icns"))

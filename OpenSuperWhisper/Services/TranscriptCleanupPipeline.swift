@@ -127,6 +127,9 @@ final class TranscriptCleanupPipeline {
     private let appRuleProvider: (String?) -> TargetAppRule?
     private let bedrockBudgetProvider: () async -> BedrockBudgetStatus?
     private let filterProvider: () -> CleanupFilterSnapshot
+    /// Rules approved from finished files for the filter a dictation uses,
+    /// read when it is cleaned up, as Vocabulary is.
+    private let trainedRulesProvider: (CleanupFilterSnapshot) -> [CleanupTrainedRule]
     /// Auto's choices, or nil when a filter was picked by hand.
     private let autoConfigProvider: () -> FilterAutoConfig?
     /// Records the last cleanup failure, or clears it with nil.
@@ -153,6 +156,9 @@ final class TranscriptCleanupPipeline {
         filterProvider: @escaping () -> CleanupFilterSnapshot = {
             CustomCleanupFilterStore.currentSnapshot()
         },
+        trainedRulesProvider: @escaping (CleanupFilterSnapshot) -> [CleanupTrainedRule] = {
+            FilterTrainingStore.activeRules(for: $0)
+        },
         autoConfigProvider: @escaping () -> FilterAutoConfig? = {
             FilterAutoSettings.currentConfig()
         },
@@ -168,6 +174,7 @@ final class TranscriptCleanupPipeline {
         self.appRuleProvider = appRuleProvider
         self.bedrockBudgetProvider = bedrockBudgetProvider
         self.filterProvider = filterProvider
+        self.trainedRulesProvider = trainedRulesProvider
         self.autoConfigProvider = autoConfigProvider
         self.failureRecorder = failureRecorder
         self.connectionWarmer = connectionWarmer
@@ -200,7 +207,8 @@ final class TranscriptCleanupPipeline {
             },
             vocabularyProvider: { [] },
             appRuleProvider: { _ in nil },
-            bedrockBudgetProvider: { nil }
+            bedrockBudgetProvider: { nil },
+            trainedRulesProvider: { _ in [] }
         )
     }
 
@@ -311,7 +319,8 @@ final class TranscriptCleanupPipeline {
             let systemPrompt = CleanupPromptBuilder.systemPrompt(
                 filter: filter,
                 instruction: appRule?.cleanupInstruction,
-                vocabulary: VocabularyTerms.preferred(vocabulary)
+                vocabulary: VocabularyTerms.preferred(vocabulary),
+                trained: trainedRulesProvider(filter)
             )
             let chunks = TranscriptChunker.chunks(localTranscript)
             let retryLog = CleanupRetry.Log()

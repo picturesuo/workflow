@@ -216,23 +216,46 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(text, .example(DroppedWriting(name: "Dropped text", text: "Past tense, SI units.")))
     }
 
-    /// Dropping writing on a filter page's teach area hands every file to
-    /// Learn and opens it. Two files, because each Learn load replaces the last.
-    func testWritingDroppedToTeachAFilterLandsInLearn() async throws {
+    /// The Train card replaces the page's teach area (the plan's filter
+    /// training part): files dropped on it at once each train this filter,
+    /// listed by name in the order dropped.
+    func testFilesDroppedOnTheTrainCardEachTrainTheFilter() async throws {
+        CustomCleanupFilterStore.save([Self.lab], to: defaults)
         let folder = try scratchFolder()
         let first = "The titration took four minutes."
         let second = "Then the burette read 12.5 mL."
         let urls = [folder.appendingPathComponent("monday.txt"), folder.appendingPathComponent("tuesday.txt")]
         try first.write(to: urls[0], atomically: true, encoding: .utf8)
         try second.write(to: urls[1], atomically: true, encoding: .utf8)
-        let session = learningSession()
-        var opened: [MainWindowPage] = []
+        let session = trainingSession(chat: Drafter(reply: #"{"rules": []}"#))
+        let target = FilterTrainingTarget(learning: .filter(Self.lab), name: Self.lab.name, written: Self.lab.instructions)
 
-        await FilterPage.teach(from: urls.map { NSItemProvider(object: $0 as NSURL) }, into: session) { opened.append($0) }
-        for _ in 0..<300 where session.isLoadingFile || session.document.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        await FilterTrainingCard.receive(urls.map { NSItemProvider(object: $0 as NSURL) }, into: target, session: session)
+        for _ in 0..<300 where session.isBusy { try await Task.sleep(nanoseconds: 10_000_000) }
 
-        XCTAssertEqual(opened, [.learn])
-        XCTAssertEqual(session.document, first + "\n\n" + second, "Both files, in the order dropped")
+        let files = FilterTrainingStore.files(for: .filter(Self.lab), in: defaults)
+        XCTAssertEqual(files.map(\.name), ["monday.txt", "tuesday.txt"], "Both files, in the order dropped")
+        XCTAssertEqual(files.map(\.characters), [first.count, second.count])
+    }
+
+    /// One place on a filter's page takes finished work: the Train card's
+    /// Import is there once on a built-in and a saved filter's page, neither
+    /// page's change box nor its Learned card takes a file any more, and New
+    /// filter's box still takes an example.
+    func testEachFilterPageTakesFinishedWorkOnlyInItsTrainCard() async throws {
+        CustomCleanupFilterStore.save([Self.lab], to: defaults)
+        let finished = try await suggestingSession()
+        let builtIn = AccessibilityTree.withSwiftUITree { controlNames(in: .builtInPage, finished: finished) }
+        let custom = AccessibilityTree.withSwiftUITree { controlNames(in: .customPage, finished: finished) }
+        let newFilter = AccessibilityTree.withSwiftUITree { controlNames(in: .newFilterPage, finished: finished) }
+
+        XCTAssertEqual(builtIn.filter { $0 == "Import finished work to train Technical" }.count, 1, builtIn.description)
+        XCTAssertEqual(custom.filter { $0 == "Import finished work to train Lab report" }.count, 1, custom.description)
+        for names in [builtIn, custom] {
+            XCTAssertFalse(names.contains("Choose a file of finished writing"), "The change box takes no file")
+            XCTAssertFalse(names.contains { $0.hasPrefix("Teach ") }, "The Learned card no longer sends writing to Learn")
+        }
+        XCTAssertTrue(newFilter.contains("Choose a file of finished writing"), "New filter's box still takes an example")
     }
 
     /// A custom filter's page: a suggested Auto word is added, a word is
@@ -405,6 +428,13 @@ final class FilterHomeTests: XCTestCase {
         return folder
     }
 
+    private func trainingSession(chat: Drafter) -> FilterTrainingSession {
+        FilterTrainingSession(
+            destinationProvider: { CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true) },
+            chatResolver: { chat }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults
+        )
+    }
+
     private func learningSession() -> CorrectionLearningSession {
         CorrectionLearningSession(
             mode: .everyday,
@@ -420,6 +450,7 @@ final class FilterHomeTests: XCTestCase {
         )
         let page = FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
                               learningSession: learningSession(), finishedFolder: finished,
+                              training: trainingSession(chat: drafter),
                               onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults, chatResolver: { drafter })
         let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: 900, height: 2_400))
         settle(host)
@@ -628,6 +659,7 @@ final class FilterHomeTests: XCTestCase {
             guard let store else { return [] }
             return names(FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
                                     learningSession: learning, finishedFolder: finished,
+                                    training: trainingSession(chat: Drafter(reply: "")),
                                     onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults))
         }
         let sheet = CGSize(width: 720, height: 1_600)

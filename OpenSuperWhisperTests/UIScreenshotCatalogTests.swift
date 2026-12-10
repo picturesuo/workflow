@@ -1154,6 +1154,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         func filterPage(_ selection: CleanupFilterSelection) -> FilterPage {
             FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
                        learningSession: Catalog.learningSession(defaults), finishedFolder: finished(),
+                       training: Catalog.trainingSession(defaults),
                        onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults)
         }
         struct PageCase {
@@ -1367,6 +1368,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 try shot(
                     FilterPage(selection: page.selection, writingFilter: WritingFilterPreferences(), store: store,
                                learningSession: Catalog.learningSession(defaults), finishedFolder: finished,
+                               training: Catalog.trainingSession(defaults),
                                onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults),
                     screen: "filter-page", state: page.state, scheme: scheme, size: size,
                     background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main,
@@ -1386,6 +1388,131 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 view: "FiltersOverviewPage", method: "FilterFacts.load over the same private History",
                 note: "Calculus has 20 dictations; Everyday has 3", settle: 0.4
             )
+        }
+        resetSuite()
+    }
+
+    // MARK: - Filter training
+
+    /// A filter's Train from finished work card: on the page with one file
+    /// whose rules are approved and one whose rules wait for review; and on
+    /// its own asking before finished work first goes off this Mac, while
+    /// an import runs, after it, and with learning off.
+    func testFilterTraining() throws {
+        let defaults = suite!
+        let calculus = Catalog.threeFilters[0]
+        let (_, store) = try CatalogWindow.makeStore()
+        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { CatalogChat(respond: Catalog.learningReply) },
+                                             budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
+        let target = FilterTrainingTarget(learning: .filter(calculus), name: calculus.name, written: calculus.instructions)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CatalogTraining-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let homework = folder.appendingPathComponent("Problem set 5.docx")
+        let text = (1...6).map { number in
+            "\(number). The cart's speed after \(number * 2) s is \(number * 3) m/s, so the distance is \(number * 6) m."
+        }.joined(separator: "\n\n")
+        try NSAttributedString(string: text).data(
+            from: NSRange(location: 0, length: text.utf16.count),
+            documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML]
+        ).write(to: homework)
+
+        func seed() {
+            CustomCleanupFilterStore.save(Catalog.threeFilters, to: defaults)
+            let preference = LearnedPreference(
+                mode: calculus.baseMode, kind: .semicolonJoin, from: nil, to: nil, origin: .finalEdit, evidence: ["e1", "e2"],
+                fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date(), filterID: calculus.id, sourceFileNames: ["Problem set 4.docx"]
+            )
+            LearnedPreferenceStore.merge([preference], into: .filter(calculus), in: defaults)
+            FilterTrainingStore.save([
+                TrainedFile(
+                    targetKey: target.key, name: "Problem set 4.docx", importedAt: Date(timeIntervalSince1970: 1_796_000_000),
+                    characters: 9_120, partsSent: 3, matchedDictations: 2,
+                    contributions: [TrainedContribution(preferenceKey: preference.key, evidence: ["e1", "e2"], recordingIDs: [], addedFileName: true)],
+                    reviewed: ["e1", "e2"],
+                    rules: [
+                        TrainedRule(text: "Write each step’s result on its own line after an equals sign, such as “= 12”.", status: .approved),
+                        TrainedRule(text: "Put a space between a number and its unit, such as “9.8 m/s²”.", status: .approved),
+                    ]
+                ),
+                TrainedFile(
+                    targetKey: target.key, name: "Midterm review.pdf", importedAt: Date(timeIntervalSince1970: 1_796_500_000),
+                    characters: 4_800, partsSent: 2, matchedDictations: 0, contributions: [], reviewed: [],
+                    rules: [
+                        TrainedRule(text: "Number each answer with its question number and a period, such as “3.”", status: .proposed),
+                        TrainedRule(text: "Write “≈” for an approximate result instead of the word “about”.", status: .proposed),
+                    ]
+                ),
+            ], to: defaults)
+        }
+
+        for scheme in schemes {
+            resetSuite()
+            seed()
+            try shot(
+                FilterPage(selection: .custom(calculus.id), writingFilter: WritingFilterPreferences(), store: store,
+                           learningSession: Catalog.learningSession(defaults), finishedFolder: finished,
+                           training: Catalog.trainingSession(defaults),
+                           onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults),
+                screen: "filter-page", state: "trained-from-files", scheme: scheme, size: CGSize(width: 780, height: 1_700),
+                background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main,
+                view: "FilterPage, FilterTrainingCard, FilterRequestCard",
+                method: "FilterPage with two trained files saved in defaults",
+                note: "Problem set 4.docx: two approved rules and one learned preference; Midterm review.pdf: two rules waiting", settle: 0.8
+            )
+        }
+        resetSuite()
+        try shot(
+            FilterPage(selection: .builtIn(.everyday), writingFilter: WritingFilterPreferences(), store: store,
+                       learningSession: Catalog.learningSession(defaults), finishedFolder: finished,
+                       training: Catalog.trainingSession(defaults),
+                       onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults),
+            screen: "filter-page", state: "built-in-untrained", scheme: .light, size: CGSize(width: 780, height: 1_500),
+            background: ThemePalette.contentBackground(.light), family: CatalogFamily.main,
+            view: "FilterPage, FilterTrainingCard", method: "FilterPage with no trained files",
+            note: "A built-in filter trains too; nothing imported yet", settle: 0.8
+        )
+
+        for scheme in schemes {
+            let background = ThemePalette.contentBackground(scheme)
+            let method = "FilterTrainingCard observing FilterTrainingSession with a scripted provider"
+            func card(_ session: FilterTrainingSession) -> some View {
+                FilterTrainingCard(target: target, session: session).padding(16)
+            }
+            func capture(_ state: String, _ host: CatalogHost, how: String? = nil, note: String = "") throws {
+                try recordNatural(host, screen: "filter-training", state: state, scheme: scheme, family: CatalogFamily.other,
+                                  view: "FilterTrainingCard", method: how ?? method, note: note)
+            }
+
+            resetSuite()
+            seed()
+            let asking = Catalog.trainingSession(defaults, remote: true)
+            try withHost(card(asking), width: 420, scheme: scheme, background: background) { host in
+                asking.importFiles([homework], into: target)
+                host.settle(0.3)
+                try capture("asking", host, how: method + "; importFiles(_:into:) with OpenAI selected and no earlier yes")
+            }
+
+            resetSuite()
+            seed()
+            let gate = CatalogGate()
+            let running = Catalog.trainingSession(defaults, chat: CatalogChat(gate: gate, respond: Catalog.trainingReply))
+            try withHost(card(running), width: 420, scheme: scheme, background: background) { host in
+                running.importFiles([homework], into: target)
+                host.settle(0.4, timeout: 8) { running.activity?.step.hasPrefix("Finding rules") == true }
+                try capture("importing", host, how: method + "; the provider held on the file's first part")
+                gate.open()
+                host.settle(0.4, timeout: 8) { !running.isBusy }
+                try capture("imported", host, how: method + "; the import finished",
+                            note: running.notices[target.key]?.joined(separator: " ") ?? "none")
+            }
+
+            resetSuite()
+            seed()
+            LearnedPreferenceStore.setLearningEnabled(false, in: defaults)
+            try withHost(card(Catalog.trainingSession(defaults)), width: 420, scheme: scheme, background: background) { host in
+                try capture("learning-off", host, how: method + "; learning switched off")
+            }
         }
         resetSuite()
     }
@@ -1643,6 +1770,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             let filterPage = FilterPage(
                 selection: .custom(labFilter.id), writingFilter: WritingFilterPreferences(), store: pageStore,
                 learningSession: Catalog.learningSession(defaults), finishedFolder: suggesting,
+                training: Catalog.trainingSession(defaults),
                 onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults
             )
             .frame(height: 900)
@@ -2876,9 +3004,19 @@ private struct CatalogNotCapturable {
             why: "Private @State set only by the Edit button, which SwiftUI draws itself. FilterEditor is captured on its own with each kind of draft."
         ),
         CatalogNotCapturable(
-            state: "Drop target highlight on a filter's type-or-drop box and teach area", view: "FilterComposer, FilterPage",
+            state: "Drop target highlight on the type-or-drop box of New filter and Filters", view: "FilterComposer",
             file: "OpenSuperWhisper/MainWindow/FilterPages.swift", needle: "@State private var isTargeted = false",
             why: "Private @State set only by a real drag session."
+        ),
+        CatalogNotCapturable(
+            state: "Drop target highlight on a filter's Train from finished work card", view: "FilterTrainingCard",
+            file: "OpenSuperWhisper/MainWindow/FilterTrainingCard.swift", needle: "@State private var isDropTargeted = false",
+            why: "Private @State set only by a real drag session."
+        ),
+        CatalogNotCapturable(
+            state: "File chooser for the Train card's Import…", view: "FilterTrainingCard",
+            file: "OpenSuperWhisper/MainWindow/FilterTrainingCard.swift", needle: "@State private var isImporting = false",
+            why: "Opens a visible open panel. Imported files are captured through importFiles(_:into:) with synthetic files."
         ),
         CatalogNotCapturable(
             state: "Learn details expanded", view: "CorrectionLearningCard",
@@ -3022,6 +3160,25 @@ private enum Catalog {
             chatResolver: { CatalogChat(respond: Catalog.learningReply) }, budgetProvider: { nil },
             candidateProvider: { [] }, defaults: defaults
         )
+    }
+
+    /// A training session for a filter's page. On this Mac's scripted
+    /// provider unless `remote`, which asks before sending finished work.
+    @MainActor
+    static func trainingSession(_ defaults: UserDefaults, remote: Bool = false,
+                                chat: CatalogChat = CatalogChat(respond: Catalog.trainingReply)) -> FilterTrainingSession {
+        let destination = remote
+            ? CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
+            : CleanupProviderDestination(providerID: .ollama, model: "llama3.2:3b", isOnThisMac: true)
+        return FilterTrainingSession(
+            destinationProvider: { destination }, chatResolver: { chat }, budgetProvider: { nil },
+            candidateProvider: { [] }, defaults: defaults
+        )
+    }
+
+    /// Two rules, as the filter assistant proposes them from one part of a file.
+    static func trainingReply(_ request: ProviderChatRequest) -> String {
+        #"{"rules": ["Put a space between a number and its unit, such as “9.8 m/s²”.", "Number each answer with its question number and a period, such as “3.”"]}"#
     }
 
     static let largeCollection: [CustomCleanupFilter] = threeFilters + [

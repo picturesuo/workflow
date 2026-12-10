@@ -9,7 +9,12 @@ import Foundation
 /// is never stored. Learned preferences apply at once.
 @MainActor
 final class CorrectionLearningSession: ObservableObject {
-    @Published var document = ""
+    @Published var document = "" {
+        didSet { if document.isEmpty { loadedFileNames = [] } }
+    }
+    /// Names of the files the document was last loaded from, kept with what
+    /// they teach. Emptying the document forgets them.
+    private(set) var loadedFileNames: [String] = []
     /// The mode older History without a recorded mode teaches. Dictations
     /// with a recorded mode or filter always teach that one.
     @Published var mode: CleanupMode
@@ -107,7 +112,8 @@ final class CorrectionLearningSession: ObservableObject {
             filters: filterProvider(),
             knownEvidence: knownEvidence(),
             storedSources: Array(Set(LearnedPreferenceStore.load(from: defaults).flatMap(\.sourceRecordingIDs))),
-            retentionDays: retentionProvider()
+            retentionDays: retentionProvider(),
+            fileNames: loadedFileNames
         )
         let id = UUID()
         generationID = id
@@ -137,7 +143,12 @@ final class CorrectionLearningSession: ObservableObject {
                     LearnedPreferenceStore.markReviewed(reviewed, for: target, in: self.defaults)
                 }
                 if let target = report.target, !accepted.isEmpty {
-                    report.merge = LearnedPreferenceStore.merge(accepted, into: target, in: self.defaults)
+                    let named = accepted.map { preference in
+                        var named = preference
+                        named.sourceFileNames = LearnedPreference.sourceFileNames(preference.sourceFileNames, adding: context.fileNames)
+                        return named
+                    }
+                    report.merge = LearnedPreferenceStore.merge(named, into: target, in: self.defaults)
                     report.proposals = Self.resolve(report.proposals, with: report.merge)
                     let changed = !report.merge.added.isEmpty || !report.merge.reinforced.isEmpty
                     report.status = changed ? .learned : .nothingNew
@@ -184,6 +195,7 @@ final class CorrectionLearningSession: ObservableObject {
         let knownEvidence: [String: Set<String>]
         let storedSources: [UUID]
         let retentionDays: Int?
+        let fileNames: [String]
     }
 
     private func knownEvidence() -> [String: Set<String>] {
@@ -236,6 +248,7 @@ final class CorrectionLearningSession: ObservableObject {
             case .success(let texts):
                 let text = texts.joined(separator: "\n\n")
                 self.document = text
+                self.loadedFileNames = urls.map(\.lastPathComponent)
                 let names = urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) files"
                 var summary = "Loaded \(names): \(text.count.formatted()) characters. Check the text, then select Learn."
                 if text.count > CorrectionAligner.maximumDocumentLength {

@@ -582,7 +582,15 @@ final class FinishedFolderSession: ObservableObject {
                 LearnedPreferenceStore.markReviewed(plan.batch.map(\.fingerprint), for: target, in: defaults)
                 sentThisRun[target.storageKey, default: []].formUnion(plan.batch.map(\.fingerprint))
                 if !validated.accepted.isEmpty {
-                    let merge = LearnedPreferenceStore.merge(validated.accepted, into: target, in: defaults)
+                    // Each preference names the files its own dictations were found in.
+                    let named = validated.accepted.map { preference in
+                        var named = preference
+                        named.sourceFileNames = LearnedPreference.sourceFileNames(
+                            preference.sourceFileNames, adding: preference.sourceRecordingIDs.compactMap { match.owners[$0] }
+                        )
+                        return named
+                    }
+                    let merge = LearnedPreferenceStore.merge(named, into: target, in: defaults)
                     added += merge.added.count
                     reinforced += merge.reinforced.count
                     if !merge.added.isEmpty || !merge.reinforced.isEmpty {

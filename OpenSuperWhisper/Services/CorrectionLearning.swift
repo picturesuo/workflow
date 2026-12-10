@@ -194,10 +194,37 @@ struct LearnedPreference: Codable, Equatable, Identifiable, Sendable {
     var filterID: UUID? = nil
     /// History rows the supporting edits came from; never their text.
     var sourceRecordingIDs: [UUID] = []
+    /// Names of the finished documents the supporting edits were found in,
+    /// never their paths or text. Empty for pasted writing and for
+    /// preferences learned before WorkFlow kept the names.
+    var sourceFileNames: [String] = []
 
     enum CodingKeys: String, CodingKey {
         case id, mode, kind, from, to, isEnabled, origin, evidence, fromLegacyOnly, learnedAt, updatedAt
-        case filterID, sourceRecordingIDs
+        case filterID, sourceRecordingIDs, sourceFileNames
+    }
+
+    static let maximumSourceFileNames = 5
+    static let maximumSourceFileNameLength = 80
+
+    /// A document's name as kept with a preference: its last path
+    /// component, on one line and cut to the length limit, or nil.
+    static func sourceFileName(_ value: String) -> String? {
+        let name = (value as NSString).lastPathComponent
+            .split(whereSeparator: \.isNewline).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return nil }
+        return String(name.prefix(maximumSourceFileNameLength))
+    }
+
+    /// `current` followed by the new names it lacks, as kept: the newest
+    /// `maximumSourceFileNames`.
+    static func sourceFileNames(_ current: [String], adding names: [String]) -> [String] {
+        var result: [String] = []
+        for name in (current + names).compactMap(sourceFileName) where !result.contains(name) {
+            result.append(name)
+        }
+        return Array(result.suffix(maximumSourceFileNames))
     }
 
     var target: LearningTarget { LearningTarget(mode: mode, filterID: filterID, filterName: nil, filterWritesDigits: false) }
@@ -338,6 +365,7 @@ extension LearnedPreference {
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         filterID = try container.decodeIfPresent(UUID.self, forKey: .filterID)
         sourceRecordingIDs = try container.decodeIfPresent([UUID].self, forKey: .sourceRecordingIDs) ?? []
+        sourceFileNames = try container.decodeIfPresent([String].self, forKey: .sourceFileNames) ?? []
     }
 }
 
@@ -504,6 +532,9 @@ enum LearnedPreferenceStore {
                 let sources = values[index].sourceRecordingIDs
                 values[index].sourceRecordingIDs = Array((sources + preference.sourceRecordingIDs.filter { !sources.contains($0) })
                     .suffix(maximumEvidencePerRule))
+                values[index].sourceFileNames = LearnedPreference.sourceFileNames(
+                    values[index].sourceFileNames, adding: preference.sourceFileNames
+                )
                 values[index].fromLegacyOnly = values[index].fromLegacyOnly && preference.fromLegacyOnly
                 values[index].updatedAt = now
                 result.reinforced.append(values[index])
@@ -544,6 +575,7 @@ enum LearnedPreferenceStore {
                   perTarget[scope, default: 0] < maximumRulesPerMode else { continue }
             value.evidence = Array(value.evidence.suffix(maximumEvidencePerRule))
             value.sourceRecordingIDs = Array(value.sourceRecordingIDs.suffix(maximumEvidencePerRule))
+            value.sourceFileNames = LearnedPreference.sourceFileNames([], adding: value.sourceFileNames)
             perTarget[scope, default: 0] += 1
             result.append(value)
         }

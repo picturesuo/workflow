@@ -401,15 +401,24 @@ enum CustomCleanupFilterStore {
     /// longer exists safely resolves to the base built-in mode.
     static func currentSnapshot(in defaults: UserDefaults = .standard) -> CleanupFilterSnapshot {
         let filters = load(from: defaults)
-        switch currentSelection(in: defaults, filters: filters) {
+        return snapshot(for: currentSelection(in: defaults, filters: filters), filters: filters, in: defaults)
+            ?? builtInSnapshot(baseMode(in: defaults), in: defaults)
+    }
+
+    /// The filter as a dictation picking it now would capture it, with what
+    /// it learned; nil for a saved filter that no longer exists.
+    static func snapshot(
+        for selection: CleanupFilterSelection,
+        filters: [CustomCleanupFilter]? = nil,
+        in defaults: UserDefaults = .standard
+    ) -> CleanupFilterSnapshot? {
+        switch selection {
         case .custom(let id):
-            if let filter = filters.first(where: { $0.id == id }) {
-                return CleanupFilterSnapshot(
-                    filter: filter,
-                    learned: LearnedPreferenceStore.activePreferences(for: .filter(filter), in: defaults)
-                )
-            }
-            return builtInSnapshot(baseMode(in: defaults), in: defaults)
+            guard let filter = (filters ?? load(from: defaults)).first(where: { $0.id == id }) else { return nil }
+            return CleanupFilterSnapshot(
+                filter: filter,
+                learned: LearnedPreferenceStore.activePreferences(for: .filter(filter), in: defaults)
+            )
         case .builtIn(let mode):
             return builtInSnapshot(mode, in: defaults)
         }

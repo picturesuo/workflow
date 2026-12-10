@@ -609,6 +609,30 @@ class RecordingStore: ObservableObject {
         }
     }
 
+    /// Heard and Written for a filter's newest dictations that cleanup
+    /// rewrote and that kept what the recognizer heard, newest first.
+    nonisolated func changeSamples(by filter: FilterUse, limit: Int = FilterChangeShare.window) async throws -> [FilterChangeShare.Sample] {
+        let rewrote = TranscriptCleanupOutcome.Source.allCases.filter(\.rewroteText).map(\.rawValue)
+        return try await dbQueue.read { db in
+            let sources = DictationSource.databaseTableName
+            let rows = try Self.written(by: filter, Recording
+                .filter(Recording.Columns.mode == RecordingMode.dictation.rawValue)
+                .filter(Recording.Columns.status == RecordingStatus.completed.rawValue)
+                .filter(rewrote.contains(Recording.Columns.cleanupSource))
+                .filter(sql: "id IN (SELECT recordingID FROM \(sources) WHERE recognizerText IS NOT NULL AND recognizerText != '')"))
+                .order(Recording.Columns.timestamp.desc)
+                .limit(limit)
+                .fetchAll(db)
+            let heard = Dictionary(
+                try DictationSource.filter(keys: rows.map(\.id)).fetchAll(db).map { ($0.recordingID, $0.recognizerText ?? "") },
+                uniquingKeysWith: { first, _ in first }
+            )
+            return rows.compactMap { row in
+                heard[row.id].map { FilterChangeShare.Sample(heard: $0, written: row.transcription) }
+            }
+        }
+    }
+
     /// How many dictations each filter wrote since `date`.
     nonisolated func filterUseCounts(since date: Date) async throws -> FilterUseCounts {
         try await dbQueue.read { db in

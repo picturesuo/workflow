@@ -75,6 +75,7 @@ jobs:
             -only-testing:OpenSuperWhisperTests/BackgroundAudioReductionTests \
             -only-testing:OpenSuperWhisperTests/CustomCleanupFilterStoreTests \
             -only-testing:OpenSuperWhisperTests/CustomCleanupPromptTests \
+            -only-testing:OpenSuperWhisperTests/FilterInsightTests \
             -only-testing:OpenSuperWhisperTests/CustomFilterNumberGuardTests \
             -only-testing:OpenSuperWhisperTests/CustomFilterPipelineTests \
             -only-testing:OpenSuperWhisperTests/CustomFilterProviderTransportTests \

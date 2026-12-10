@@ -937,6 +937,35 @@ final class CorrectionLearningSessionTests: XCTestCase {
         return previous[b.count]
     }
 
+    /// A filter's page tags each learned rule with its source: a file Learn
+    /// read is named, without its folder; pasted writing names none.
+    func testPreferencesLearnedFromALoadedFileNameItAndPastedWritingNamesNone() async throws {
+        try await dictateTrainingCorpus()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CorrectionLearningTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("Running notes.txt")
+        try Corpus.document.write(to: file, atomically: true, encoding: .utf8)
+
+        let fromFile = session(ScriptedLearningChat())
+        fromFile.load([file])
+        for _ in 0..<400 where fromFile.isLoadingFile { try await Task.sleep(nanoseconds: 5_000_000) }
+        fromFile.learn()
+        try await finish(fromFile)
+        let learned = LearnedPreferenceStore.preferences(for: .everyday, in: defaults)
+        XCTAssertEqual(Set(learned.map(\.kind)), [.semicolonJoin, .removeFiller, .spelling], fromFile.errorMessage ?? "")
+        XCTAssertEqual(Set(learned.map(\.sourceFileNames)), [["Running notes.txt"]])
+
+        LearnedPreferenceStore.reset(.everyday, in: defaults)
+        let pasted = session(ScriptedLearningChat())
+        pasted.document = Corpus.document
+        pasted.learn()
+        try await finish(pasted)
+        let relearned = LearnedPreferenceStore.preferences(for: .everyday, in: defaults)
+        XCTAssertEqual(relearned.count, 3, pasted.errorMessage ?? "")
+        XCTAssertEqual(Set(relearned.map(\.sourceFileNames)), [[]])
+    }
+
     func testLearningAppliesAutomaticallyAndHeldOutReplayNeedsFewerEdits() async throws {
         try await dictateTrainingCorpus()
         // Held-out baseline before anything is learned.

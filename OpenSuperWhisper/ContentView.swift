@@ -948,8 +948,7 @@ struct ContentView: View {
     @State private var filterFacts = FilterFacts()
 
     private func loadFilterFacts() async {
-        let uses = (try? await viewModel.recordingStore.filterUseCounts(since: FilterFacts.weekStart())) ?? RecordingStore.FilterUseCounts()
-        filterFacts = FilterFacts(learned: FilterFacts.learnedCounts(), usesThisWeek: uses)
+        filterFacts = await FilterFacts.load(store: viewModel.recordingStore, filters: writingFilter.filters)
     }
 
     private func toolbar(_ visibility: MainWindowPanes.Visibility, inspectorFits: Bool) -> some View {

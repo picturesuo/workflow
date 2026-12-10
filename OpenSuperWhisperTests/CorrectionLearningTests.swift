@@ -379,9 +379,9 @@ final class CorrectionAlignerTests: XCTestCase {
         XCTAssertEqual(kept.excludedEdits, 0)
     }
 
-    /// Bug fix: with the second dictation's opening "Basically" deleted, its
-    /// leftover "the" matched in the first dictation, so the two passages
-    /// overlapped, read as repeated takes, and neither taught anything.
+    /// Regression: with the second dictation's opening "Basically" deleted,
+    /// its leftover "the" must not be matched in the first dictation; both
+    /// dictations stay matched and each keeps its own edit.
     func testDeletingTheOpeningWordsOfTheSecondOfTwoDictationsKeepsBothMatched() {
         let notebook = "I tried a new note book for my classes, and it made planning the week much easier than before."
         let budget = "Basically the field trip budget covers the bus and lunch, and parents only pay for the museum tickets."
@@ -400,8 +400,8 @@ final class CorrectionAlignerTests: XCTestCase {
         }
     }
 
-    /// Deleting an opening "Um," leaves only its comma to match in the
-    /// dictation before, and that comma pulled the passage across too.
+    /// Regression: with an opening "Um," deleted, its comma alone must not
+    /// pull the passage into the dictation before; both stay matched.
     func testDeletingAnOpeningThatLeavesOnlyACommaKeepsBothMatched() {
         let notebook = "I tried a new note book for my classes, and it made planning the week much easier than before."
         let running = "Um, so I started running in the spring and I noticed two things, the mornings were cooler and the trails were nearly empty every single day."
@@ -418,8 +418,9 @@ final class CorrectionAlignerTests: XCTestCase {
                        [["note book", "notebook", "recognition"], ["Um, so", "So", "final_edit"]])
     }
 
-    /// The same bug after the first dictation: with its closing ", and so on"
-    /// deleted, its leftover "and" matched in the dictation after it.
+    /// Regression: with the first dictation's closing ", and so on" deleted,
+    /// its leftover "and" must not be matched in the dictation after it; both
+    /// stay matched and the deletion is learned.
     func testDeletingTheClosingWordsOfTheFirstOfTwoDictationsKeepsBothMatched() {
         let notebook = "I tried a new note book for my classes, and it made planning the week much easier than before, and so on."
         let budget = "The field trip budget covers the bus and lunch, and parents only pay for the museum tickets."
@@ -435,9 +436,9 @@ final class CorrectionAlignerTests: XCTestCase {
                        [["note book", "notebook", "recognition"], [", and so on", "", "final_edit"]])
     }
 
-    /// Guards that fix: a short sentence the person split off a dictation's
-    /// opening, right after another dictation, is still the dictation's own
-    /// text, not words borrowed from the sentence before.
+    /// Regression: a short sentence the person split off a dictation's
+    /// opening, right after another dictation, stays in the dictation's
+    /// passage instead of being dropped as the other dictation's text.
     func testASentenceSplitOffTheOpeningAfterAnotherDictationStaysMatched() throws {
         let notebook = CorrectionCandidate(emitted: "I tried a new note book for my classes, and it made planning the week much easier than before.")
         let before = "I tried a new notebook for my classes, and it made planning the week much easier than before.\n\n"
@@ -460,6 +461,24 @@ final class CorrectionAlignerTests: XCTestCase {
             XCTAssertEqual(CorrectionText.tokens(document)[passage.documentTokens.lowerBound].text, value.firstWord, value.finished)
             XCTAssertEqual(alignment.edits.filter { $0.candidateID == candidate.id }.map { [$0.emitted, $0.final] },
                            value.edits, value.finished)
+        }
+    }
+
+    /// Regression: a dictation's own first or last word that the person kept
+    /// and wrote a sentence around stays matched and is never learned as
+    /// deleted.
+    func testAKeptFirstOrLastWordWithASentenceAroundItIsNotLearnedAsDeleted() throws {
+        let budget = "field trip budget covers the bus and lunch, and parents only pay for the museum tickets"
+        let cases: [(emitted: String, finished: String, kept: String, edits: [[String]])] = [
+            ("So the \(budget).", "So, quick update. The \(budget).", "So", [["the", ", quick update. The"]]),
+            ("The \(budget) on Friday.", "The \(budget). Friday is when we collect the money from everyone.", "Friday", [["on", "."]])
+        ]
+        for value in cases {
+            let candidate = CorrectionCandidate(emitted: value.emitted, cleanupInput: value.emitted, recognizer: value.emitted, provenance: .mode(.everyday))
+            let alignment = CorrectionAligner.align(document: value.finished, candidates: [candidate])
+            let passage = try XCTUnwrap(alignment.passages.first, value.finished)
+            XCTAssertTrue(CorrectionText.tokens(value.finished)[passage.documentTokens].contains { $0.text == value.kept }, value.finished)
+            XCTAssertEqual(alignment.edits.map { [$0.emitted, $0.final] }, value.edits, value.finished)
         }
     }
 
@@ -1376,9 +1395,8 @@ final class CorrectionLearningSessionTests: XCTestCase {
         XCTAssertTrue(LearnedPreferenceStore.load(from: defaults).isEmpty)
     }
 
-    /// Bug fix: a pasted document holding two dictations, the second without
-    /// its opening "Basically", teaches both in one Learn instead of reading
-    /// the pair as repeated takes and teaching neither.
+    /// Regression: a pasted document holding two dictations, the second
+    /// without its opening "Basically", teaches both edits in one Learn.
     func testAPastedDocumentOfTwoDictationsTeachesBothWhenTheSecondLostItsOpeningWord() async throws {
         let dictations = [
             "I tried a new note book for my classes, and it made planning the week much easier than before.",

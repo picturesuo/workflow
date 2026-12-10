@@ -1183,7 +1183,10 @@ enum CorrectionAligner {
     /// dictation does not share and the dictation matched something in it,
     /// but fewer than half of its words. A short sentence the person split
     /// off the dictation ("Okay. First, …") keeps most of its words matched
-    /// and stays.
+    /// and stays. So does a sentence holding the dictation's own first or
+    /// last word, or lying between them: the person kept that word and wrote
+    /// more around it ("So, quick update. The …"), and dropping the sentence
+    /// would learn the word as deleted.
     private static func withoutBorrowedSentences(
         _ operations: [Operation],
         left: [CorrectionToken],
@@ -1194,7 +1197,13 @@ enum CorrectionAligner {
         lineEnds: Set<Int>
     ) -> Range<Int>? {
         var matchedTo: [Int: Int] = [:]
-        for case .equal(let a, let b) in operations { matchedTo[window.lowerBound + b] = a }
+        var matchedAt: [Int: Int] = [:]
+        for case .equal(let a, let b) in operations {
+            matchedTo[window.lowerBound + b] = a
+            matchedAt[a] = window.lowerBound + b
+        }
+        let firstWordAt = left.firstIndex(where: \.isWord).flatMap { matchedAt[$0] } ?? .max
+        let lastWordAt = left.lastIndex(where: \.isWord).flatMap { matchedAt[$0] } ?? .min
         let candidateEnds = Set(left.indices.filter { ".!?".contains(left[$0].text) })
             .union(lineEndTokens(left, in: candidateText))
         let isEnd = { (index: Int) in ".!?".contains(documentTokens[index].text) || lineEnds.contains(index) }
@@ -1212,7 +1221,7 @@ enum CorrectionAligner {
         if let cut = (window.lowerBound..<anchored.lowerBound).last(where: isUnsharedEnd) {
             var start = window.lowerBound
             for end in start...cut where isEnd(end) {
-                if borrows(start...end) { lower = end + 1 }
+                if end < firstWordAt, borrows(start...end) { lower = end + 1 }
                 start = end + 1
             }
         }
@@ -1220,7 +1229,7 @@ enum CorrectionAligner {
         if let cut = (anchored.upperBound..<window.upperBound).first(where: isUnsharedEnd) {
             var start = cut + 1
             for end in start..<window.upperBound where isEnd(end) || end == window.upperBound - 1 {
-                if borrows(start...end) { upper = start; break }
+                if start > lastWordAt, borrows(start...end) { upper = start; break }
                 start = end + 1
             }
         }

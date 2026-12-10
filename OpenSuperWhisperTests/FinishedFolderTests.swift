@@ -162,8 +162,9 @@ final class FinishedFolderMatchTests: XCTestCase {
                        [LearningTarget.mode(.everyday).storageKey, LearningTarget.filter(Finished.labFilter).storageKey])
     }
 
-    /// Bug fix: a file holding two dictations, the second without its opening
-    /// "Basically", matches both, and each teaches its own mode or filter.
+    /// Regression: a file holding two dictations, the second without its
+    /// opening "Basically", matches both, and each teaches its own mode or
+    /// filter.
     func testAFileHoldingTwoDictationsMatchesBothWhenTheSecondLostItsOpeningWord() {
         let essay = FinishedFile(url: URL(fileURLWithPath: "/f/essay.txt"), relativePath: "essay.txt",
                                  modified: Date(timeIntervalSince1970: 10_000), size: 1)

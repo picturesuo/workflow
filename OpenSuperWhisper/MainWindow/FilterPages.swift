@@ -279,12 +279,16 @@ extension NSItemProvider {
 }
 
 /// Where Create with AI sends what was typed and dropped, said beside it.
+/// A filter's own page passes `takesDrops: false`: its box takes typing only.
 struct CreateWithAIDisclosure: View {
+    var takesDrops = true
+
     var body: some View {
         let destination = CleanupProviderFactory.selectedDestination()
+        let sent = takesDrops ? "what you type and drop" : "what you type"
         Text(destination.isOnThisMac
              ? "Create with AI runs on this Mac with \(destination.summary). You review every draft before it is saved."
-             : "Create with AI sends what you type and drop to \(destination.summary) when you press it. You review every draft before it is saved.")
+             : "Create with AI sends \(sent) to \(destination.summary) when you press it. You review every draft before it is saved.")
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -688,7 +692,7 @@ struct FilterPage: View {
                             .accessibilityLabel("Add the change: \(suggestion)")
                     }
                 }
-                CreateWithAIDisclosure()
+                CreateWithAIDisclosure(takesDrops: false)
                     .padding(.horizontal, WFSpace.sm)
             }
             PageColumns(isWide: width >= PageColumns<EmptyView, EmptyView>.minimumWidth) {

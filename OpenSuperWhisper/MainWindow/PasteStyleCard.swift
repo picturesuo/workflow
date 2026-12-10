@@ -119,6 +119,9 @@ struct PasteStyleCard: View {
         .onChange(of: focusedField) { previous, _ in
             if previous != nil { commitTyped() }
         }
+        // Sidebar buttons and closing the window take no focus, so leaving
+        // the page saves what is typed too.
+        .onDisappear(perform: commitTyped)
     }
 
     private func previewFont(_ style: PasteStyle) -> Font {

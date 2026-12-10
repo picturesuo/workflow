@@ -60,7 +60,7 @@ final class StyledPasteTests: XCTestCase {
         XCTAssertFalse(html.contains("font-size"))
         XCTAssertTrue(html.contains("color:#8B0000;font-weight:bold"))
         let rtf = String(decoding: PasteStyleRenderer.rtf("x", style: starter), as: UTF8.self)
-        XCTAssertEqual(rtf, "{\\rtf1\\ansi\\ansicpg1252\\uc0{\\colortbl;\\red139\\green0\\blue0;}\\pard\\plain\\b\\cf1 x}")
+        XCTAssertEqual(rtf, "{\\rtf1\\ansi\\ansicpg1252\\uc0{\\colortbl;\\red139\\green0\\blue0;}{\\*\\expandedcolortbl;\\cssrgb\\c54510\\c0\\c0;}\\pard\\plain\\b\\cf1 x}")
     }
 
     func testRTFKeepsAFontNameThisMacDoesNotHave() throws {

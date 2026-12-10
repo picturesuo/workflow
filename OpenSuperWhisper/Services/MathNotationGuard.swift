@@ -35,9 +35,12 @@ enum MathNotationGuard {
         // A minus sign: "−"; a hyphen or en dash before a number with no word
         // before it, "-4" or "–4"; or one spaced between operands on one
         // line, "5 - 3" or "5 – 3". A "- " list marker and the en dash of a
-        // range, "5–10", are not one.
+        // range, "5–10", "5%–10%" or "20°–30°", are not one.
         SpokenSymbol(
-            written: pattern(#"−|(?<![\p{L}\p{N}\-–])[-–](?=\d)|(?<=[\p{N})]|\b[a-z])[ \t]+[-–][ \t]+(?=[\p{N}(√]|[a-z]\b)"#),
+            written: pattern(
+                #"−|(?<![\p{L}\p{N}\-])-(?=\d)|(?<![\p{L}\p{N}\-–%％°′″])–(?=\d)"#
+                    + #"|(?<=[\p{N})]|\b[a-z])[ \t]+[-–][ \t]+(?=[\p{N}(√]|[a-z]\b)"#
+            ),
             spoken: pattern(#"\bminus\b|\bnegative\b|\bdash\b"#),
             saysAnotherSign: plusAndMinusPairs
         ),

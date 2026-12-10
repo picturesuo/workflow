@@ -271,8 +271,10 @@ final class CleanupRetryDeadlineTests: XCTestCase {
     }
 
     /// A retry whose second try stalls is cut off at the first try's
-    /// deadline, not one deadline later: about 2 s, where a second try with
-    /// a deadline of its own would end after about 3.3 s.
+    /// deadline, not one deadline later: about 3 s, where a second try with
+    /// a deadline of its own would end after about 4.1 s. The 1 s stall
+    /// leaves 1.2 s of slack for a slow runner before the retry no longer
+    /// fits its wait and 0.5 s minimum attempt.
     func testStalledRetryEndsAtTheOriginalDeadline() async {
         ProviderFixtureProtocol.handler = { _, _ in
             guard ProviderFixtureProtocol.requests.count == 1 else { return .hang }
@@ -281,15 +283,15 @@ final class CleanupRetryDeadlineTests: XCTestCase {
         }
         let started = Date()
         do {
-            _ = try await CleanupRetry.data(for: URLRequest(url: url), session: session, seconds: 2)
+            _ = try await CleanupRetry.data(for: URLRequest(url: url), session: session, seconds: 3)
             XCTFail("A stalled retry must time out")
         } catch {
             XCTAssertEqual((error as? URLError)?.code, .timedOut)
         }
         let elapsed = Date().timeIntervalSince(started)
         XCTAssertEqual(ProviderFixtureProtocol.requests.count, 2)
-        XCTAssertLessThan(elapsed, 2.9, "The whole call stays inside the 2 s deadline")
-        XCTAssertGreaterThan(elapsed, 1.9)
+        XCTAssertLessThan(elapsed, 3.6, "The whole call stays inside the 3 s deadline")
+        XCTAssertGreaterThan(elapsed, 2.9)
     }
 
     /// A failure that arrives late leaves too little of the deadline for a

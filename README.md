@@ -33,7 +33,7 @@ The math, one real month, and plan terms are in the [quickstart](docs/QUICKSTART
 - **Learn from finished writing.** Drop in a document you finished from your dictations, or choose a Finished folder that WorkFlow watches, and it keeps small style preferences it can check against your edits, each one reversible. Words a filter's finished work keeps using are offered as Auto words for you to approve.
 - **Your plan or your own key.** Sign in with ChatGPT to use your ChatGPT plan, or use a Claude plan's monthly API credits. Pay-per-use Amazon Bedrock, OpenAI, and Anthropic are built in, plus Azure OpenAI, local Ollama, or any OpenAI-compatible API.
 
-Cleanup rewrites what you said and never answers it, and a failed or unsafe rewrite gives you your original transcript. How each feature works is in the [quickstart](docs/QUICKSTART.md).
+Cleanup rewrites what you said and never answers it, a rate limit, server error or dropped connection gets one second try, and a failed or unsafe rewrite gives you your original transcript; in a long dictation sent in parts, only the failed part keeps its original words. How each feature works is in the [quickstart](docs/QUICKSTART.md).
 
 ## Make it yours
 
@@ -99,7 +99,7 @@ xcodebuild test \
 
 The skipped suites launch TextEdit, switch the keyboard layout, or show a panel, and the skipped `ClipboardRestoreTests` case overwrites the system clipboard; run them interactively, by hand. The separate bundle identifier keeps the test host out of WorkFlow's own preferences, and the shell PID suffix gives each run its own preferences domain so concurrent runs do not overwrite each other. Pass the same `WORKFLOW_TEST_BUNDLE_ID` to `build-for-testing` and `test-without-building` when you split the steps. Releases follow [docs/RELEASING.md](docs/RELEASING.md).
 
-The pure state-machine cores in `DictationCore/` have their own fast suite: `swift test --package-path DictationCore` (add `--sanitize=thread` for Thread Sanitizer). The flow benchmark is in `Scripts/perf/`, and its numbers are in [docs/perf/baseline.md](docs/perf/baseline.md).
+The pure state-machine cores in `DictationCore/` have their own fast suite: `swift test --package-path DictationCore` (add `--sanitize=thread` for Thread Sanitizer). The flow benchmark is in `Scripts/perf/`, and its numbers are in [docs/perf/baseline.md](docs/perf/baseline.md). How often cleanup kept the words as spoken is read from History with the queries in [docs/perf/cleanup-fallback.md](docs/perf/cleanup-fallback.md).
 
 </details>
 

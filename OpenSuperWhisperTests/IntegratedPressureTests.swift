@@ -551,7 +551,8 @@ final class UpgradeChainPressureTests: XCTestCase {
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN speechActivity")
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN activeSpeechSeconds")
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN speechDetector")
-                try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier IN ('v11_add_dictation_timing', 'v12_add_filter_choice', 'v13_add_speech_activity', 'v14_add_filter_every_quantity_digits')")
+                try db.execute(sql: "ALTER TABLE recordings DROP COLUMN cleanupDisposition")
+                try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier IN ('v11_add_dictation_timing', 'v12_add_filter_choice', 'v13_add_speech_activity', 'v14_add_filter_every_quantity_digits', 'v15_add_cleanup_disposition')")
             }
             let applied = try await database.read { try String.fetchAll($0, sql: "SELECT identifier FROM grdb_migrations ORDER BY rowid") }
             XCTAssertEqual(applied.last, "v10_add_filter_writes_digits", "The database is at v10")
@@ -735,7 +736,8 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
         for provider in [CleanupProviderID.openAI, .anthropic, .bedrock] {
             PressureProviderProtocol.reset()
             failures = []
-            select(provider, timeout: 0.5)
+            // Long enough for a 429's or 5xx's second try to fit in the deadline.
+            select(provider, timeout: 1.5)
             PressureProviderProtocol.handler = { sent in
                 .http(status: 200, body: PressureReplies.body(provider, PressureReplies.cleaned(sent.transcript ?? "")))
             }
@@ -766,7 +768,9 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
                 let before = PressureProviderProtocol.sent.count
                 await queue.requeueRecording(row)
                 row = try await onlyRow(queue, store)
-                XCTAssertEqual(PressureProviderProtocol.sent.count, before + 1, "\(provider) \(name) reached the provider once")
+                // A 429 or 5xx gets one second try inside the timeout.
+                let tries = name == "rate limit" || name == "server error" ? 2 : 1
+                XCTAssertEqual(PressureProviderProtocol.sent.count, before + tries, "\(provider) \(name) reached the provider \(tries) times")
                 XCTAssertEqual(row.status, .completed, "\(provider) \(name)")
                 XCTAssertEqual(row.transcription, spoken, "\(provider) \(name): the spoken words stay in History")
                 XCTAssertEqual(row.cleanupSource, .rawFallback, "\(provider) \(name)")

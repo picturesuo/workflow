@@ -260,7 +260,7 @@ For prices, a nonstop-month estimate, and the monthly stop, see [What it costs](
 3. Paste the key into the secure field and select **Save & Test**. The key is saved to Keychain only after the test succeeds, and each provider keeps its own key.
 4. Keep the recommended model (`gpt-6-luna` for OpenAI, `claude-haiku-5-5` for Anthropic) or enter another model ID. For OpenAI, keep **Reasoning effort** at **None** unless the model needs another value; older models such as GPT-4.1 need **Don't send**. For Anthropic models other than the recommended `claude-haiku-5-5`, WorkFlow leaves extended thinking at the provider's default, which counts toward the reply token limit, so a reply cut short keeps the original transcript.
 
-If the key is rejected, the account is out of quota or rate limited, or the reply is late or would change your meaning, the dictation keeps its original transcript. Usage bills to your OpenAI or Anthropic account; WorkFlow reports tokens but doesn't estimate their prices, and the monthly stop applies only to Amazon Bedrock.
+A rate limit, server error or dropped connection gets one second try within the timeout. If the key is rejected, the account is out of quota, the second try fails too, or the reply is late or would change your meaning, the dictation keeps its original transcript; in a long dictation sent in parts, only the part that failed keeps it and History marks the dictation Partly cleaned. Usage bills to your OpenAI or Anthropic account; WorkFlow reports tokens but doesn't estimate their prices, and the monthly stop applies only to Amazon Bedrock.
 
 ## Optional Azure OpenAI cleanup
 

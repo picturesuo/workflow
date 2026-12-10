@@ -34,6 +34,9 @@ struct TranscriptCleanupOutcome: Equatable {
     let selectedFilter: CleanupFilterSnapshot?
     /// Why this dictation used its filter: picked by hand, or what Auto saw.
     let filterReason: FilterChoiceReason?
+    /// How the provider's cleanup ended; nil when cleanup was off or the
+    /// cost stop was reached.
+    let disposition: CleanupDisposition?
 
     /// Whether the saved filter that shaped this cleanup writes quantities as digits.
     var customFilterWritesDigits: Bool {
@@ -59,7 +62,8 @@ struct TranscriptCleanupOutcome: Equatable {
         tokenEstimatorID: String? = nil,
         cleanupInput: String? = nil,
         selectedFilter: CleanupFilterSnapshot? = nil,
-        filterReason: FilterChoiceReason? = nil
+        filterReason: FilterChoiceReason? = nil,
+        disposition: CleanupDisposition? = nil
     ) {
         self.text = text
         self.source = source
@@ -75,6 +79,7 @@ struct TranscriptCleanupOutcome: Equatable {
         self.cleanupInput = cleanupInput
         self.selectedFilter = selectedFilter
         self.filterReason = filterReason
+        self.disposition = disposition
     }
 
     init(
@@ -88,7 +93,8 @@ struct TranscriptCleanupOutcome: Equatable {
         finalTokenEstimate: Int?,
         tokenEstimatorID: String?,
         cleanupInput: String? = nil,
-        filterReason: FilterChoiceReason? = nil
+        filterReason: FilterChoiceReason? = nil,
+        disposition: CleanupDisposition? = nil
     ) {
         self.init(
             text: text,
@@ -104,7 +110,8 @@ struct TranscriptCleanupOutcome: Equatable {
             tokenEstimatorID: tokenEstimatorID,
             cleanupInput: cleanupInput,
             selectedFilter: filter,
-            filterReason: filterReason
+            filterReason: filterReason,
+            disposition: disposition
         )
     }
 }
@@ -112,6 +119,7 @@ struct TranscriptCleanupOutcome: Equatable {
 final class TranscriptCleanupPipeline {
     static let shared = TranscriptCleanupPipeline(connectionWarmer: CleanupConnectionWarmer.warmIfSelected)
     static let safeFailureMessage = "Cleanup failed; local text was used."
+    static let partialFailureMessage = "Cleanup failed for part of a dictation; local text was used for that part."
 
     private let isEnabled: () -> Bool
     private let providerResolver: () throws -> any TranscriptCleanupProviding
@@ -306,54 +314,97 @@ final class TranscriptCleanupPipeline {
                 vocabulary: VocabularyTerms.preferred(vocabulary)
             )
             let chunks = TranscriptChunker.chunks(localTranscript)
+            let retryLog = CleanupRetry.Log()
             var cleanedTranscript = ""
+            var failedChunks = 0
+            var firstFailure: CleanupFailureReason?
             for chunk in chunks {
-                let result = try await provider.clean(
-                    transcript: chunk.text,
-                    systemPrompt: systemPrompt,
-                    filter: filter
-                )
-                cleanedTranscript += Self.digits(result.text, source: chunk.text, filter: filter) + chunk.separatorAfter
-                if let value = result.inputTokens {
-                    inputTokens += value
-                    hasInputTokens = true
+                // After a failure that would fail every part, and after a
+                // cancel, the rest keep the words as spoken.
+                if firstFailure.map({ !$0.triesNextChunk }) == true || Task.isCancelled {
+                    cleanedTranscript += chunk.text + chunk.separatorAfter
+                    failedChunks += 1
+                    continue
                 }
-                if let value = result.outputTokens {
-                    outputTokens += value
-                    hasOutputTokens = true
+                do {
+                    let result = try await CleanupRetry.$log.withValue(retryLog) {
+                        try await provider.clean(
+                            transcript: chunk.text,
+                            systemPrompt: systemPrompt,
+                            filter: filter
+                        )
+                    }
+                    cleanedTranscript += Self.digits(result.text, source: chunk.text, filter: filter) + chunk.separatorAfter
+                    if let value = result.inputTokens {
+                        inputTokens += value
+                        hasInputTokens = true
+                    }
+                    if let value = result.outputTokens {
+                        outputTokens += value
+                        hasOutputTokens = true
+                    }
+                    modelID = result.modelID
+                } catch {
+                    cleanedTranscript += chunk.text + chunk.separatorAfter
+                    failedChunks += 1
+                    let reason = Task.isCancelled ? CleanupFailureReason.other : CleanupFailureReason(error)
+                    firstFailure = firstFailure ?? reason
                 }
-                modelID = result.modelID
             }
-            clearFailure()
+            let disposition = CleanupDisposition(
+                chunks: chunks.count,
+                failedChunks: failedChunks,
+                retries: retryLog.retries,
+                reason: firstFailure
+            )
             let finalText = cleanedTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+            switch disposition.result {
+            case .cleaned:
+                clearFailure()
+            case .partlyCleaned:
+                print(Self.partialFailureMessage)
+                recordFailure(Self.partialFailureMessage)
+            case .rawFallback:
+                print(Self.safeFailureMessage)
+                recordFailure(Self.safeFailureMessage)
+            }
             return TranscriptCleanupOutcome(
-                text: finalText,
-                source: provider.providerID.outcomeSource,
+                text: disposition.result == .rawFallback ? localTranscript : finalText,
+                source: disposition.result == .rawFallback ? .rawFallback : provider.providerID.outcomeSource,
                 inputTokens: hasInputTokens ? inputTokens : nil,
                 outputTokens: hasOutputTokens ? outputTokens : nil,
                 modelID: modelID,
                 filter: filter,
                 rawTokenEstimate: rawTokenEstimate,
-                finalTokenEstimate: LocalTokenEstimator.estimate(finalText),
+                finalTokenEstimate: LocalTokenEstimator.estimate(disposition.result == .rawFallback ? localTranscript : finalText),
                 tokenEstimatorID: LocalTokenEstimator.identifier,
                 cleanupInput: localTranscript,
-                filterReason: choice.reason
+                filterReason: choice.reason,
+                disposition: disposition
             )
         } catch {
+            // Only finding the provider throws here: nothing was sent.
             print(Self.safeFailureMessage)
             recordFailure(Self.safeFailureMessage)
+            let chunkCount = TranscriptChunker.chunks(localTranscript).count
             return TranscriptCleanupOutcome(
                 text: localTranscript,
                 source: .rawFallback,
-                inputTokens: hasInputTokens ? inputTokens : nil,
-                outputTokens: hasOutputTokens ? outputTokens : nil,
-                modelID: modelID,
+                inputTokens: nil,
+                outputTokens: nil,
+                modelID: nil,
                 filter: filter,
                 rawTokenEstimate: rawTokenEstimate,
                 finalTokenEstimate: LocalTokenEstimator.estimate(localTranscript),
                 tokenEstimatorID: LocalTokenEstimator.identifier,
                 cleanupInput: localTranscript,
-                filterReason: choice.reason
+                filterReason: choice.reason,
+                disposition: CleanupDisposition(
+                    chunks: max(1, chunkCount),
+                    failedChunks: max(1, chunkCount),
+                    retries: 0,
+                    reason: CleanupFailureReason(error)
+                )
             )
         }
     }

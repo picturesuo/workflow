@@ -51,6 +51,10 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     var rawTokenEstimate: Int? = nil
     var finalTokenEstimate: Int? = nil
     var tokenEstimatorID: String? = nil
+    /// How cleanup ended: cleaned, partly cleaned or kept as spoken, and
+    /// why. Nil when cleanup was off or the cost stop was reached, and for
+    /// rows saved before it.
+    var cleanupDisposition: CleanupDisposition? = nil
     
     var isRegeneration: Bool = false
     /// Not stored: History attaches it from the dictation's evidence when it loads.
@@ -60,7 +64,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         case id, timestamp, fileName, transcription, duration, status, progress, sourceFileURL
         case cleanupSource, cleanupInputTokens, cleanupOutputTokens, cleanupModelID
         case title, mode, cleanupRequested, targetBundleID
-        case cleanupMode, rawTokenEstimate, finalTokenEstimate, tokenEstimatorID
+        case cleanupMode, rawTokenEstimate, finalTokenEstimate, tokenEstimatorID, cleanupDisposition
         case cleanupFilterName, cleanupFilterInstructions, cleanupFilterWritesDigits, cleanupFilterEveryQuantityAsDigits
         case cleanupFilterReason, cleanupFilterAuto
     }
@@ -95,6 +99,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
                lhs.rawTokenEstimate == rhs.rawTokenEstimate &&
                lhs.finalTokenEstimate == rhs.finalTokenEstimate &&
                lhs.tokenEstimatorID == rhs.tokenEstimatorID &&
+               lhs.cleanupDisposition == rhs.cleanupDisposition &&
                lhs.isRegeneration == rhs.isRegeneration &&
                lhs.speaking == rhs.speaking
     }
@@ -164,6 +169,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         static let rawTokenEstimate = Column(CodingKeys.rawTokenEstimate)
         static let finalTokenEstimate = Column(CodingKeys.finalTokenEstimate)
         static let tokenEstimatorID = Column(CodingKeys.tokenEstimatorID)
+        static let cleanupDisposition = Column(CodingKeys.cleanupDisposition)
     }
 }
 
@@ -489,6 +495,16 @@ class RecordingStore: ObservableObject {
             if !(try db.columns(in: Recording.databaseTableName).map(\.name).contains("cleanupFilterEveryQuantityAsDigits")) {
                 try db.alter(table: Recording.databaseTableName) { t in
                     t.add(column: "cleanupFilterEveryQuantityAsDigits", .boolean).notNull().defaults(to: false)
+                }
+            }
+        }
+
+        // How each dictation's cleanup ended, as JSON counts and a reason;
+        // older rows have none.
+        migrator.registerMigration("v15_add_cleanup_disposition") { db in
+            if !(try db.columns(in: Recording.databaseTableName).map(\.name).contains("cleanupDisposition")) {
+                try db.alter(table: Recording.databaseTableName) { t in
+                    t.add(column: "cleanupDisposition", .text)
                 }
             }
         }
@@ -1104,6 +1120,7 @@ class RecordingStore: ObservableObject {
                 updated.rawTokenEstimate = cleanup.rawTokenEstimate
                 updated.finalTokenEstimate = cleanup.finalTokenEstimate
                 updated.tokenEstimatorID = cleanup.tokenEstimatorID
+                updated.cleanupDisposition = cleanup.disposition
             }
             recordings[index] = updated
         }
@@ -1169,7 +1186,8 @@ class RecordingStore: ObservableObject {
                         Recording.Columns.cleanupFilterAuto.set(to: nil),
                         Recording.Columns.rawTokenEstimate.set(to: cleanup.rawTokenEstimate),
                         Recording.Columns.finalTokenEstimate.set(to: cleanup.finalTokenEstimate),
-                        Recording.Columns.tokenEstimatorID.set(to: cleanup.tokenEstimatorID)
+                        Recording.Columns.tokenEstimatorID.set(to: cleanup.tokenEstimatorID),
+                        Recording.Columns.cleanupDisposition.set(to: cleanup.disposition.flatMap(Self.encodedDisposition))
                     ])
             }
             applyLocalProgressUpdate(
@@ -1188,6 +1206,10 @@ class RecordingStore: ObservableObject {
 
     nonisolated static func encodedReason(_ reason: FilterChoiceReason) -> String? {
         (try? JSONEncoder().encode(reason)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    nonisolated static func encodedDisposition(_ disposition: CleanupDisposition) -> String? {
+        (try? JSONEncoder().encode(disposition)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
     /// Sets the filter a regeneration uses, picked by hand from History. The

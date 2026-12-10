@@ -603,7 +603,8 @@ class ContentViewModel: ObservableObject {
                     cleanupFilterReason: cleanup.filterReason,
                     rawTokenEstimate: cleanup.rawTokenEstimate,
                     finalTokenEstimate: cleanup.finalTokenEstimate,
-                    tokenEstimatorID: cleanup.tokenEstimatorID
+                    tokenEstimatorID: cleanup.tokenEstimatorID,
+                    cleanupDisposition: cleanup.disposition
                 )
 
                 // A failed move must not lose the transcript: it is still

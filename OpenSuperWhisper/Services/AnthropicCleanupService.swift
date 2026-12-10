@@ -126,10 +126,7 @@ final class AnthropicCleanupService: TranscriptCleanupProviding, CleanupChatComp
         let session = session
         let preparedRequest = request
         CleanupConnectionWarmer.cancelWarmUp(before: preparedRequest.url)
-        let result = try await CleanupDeadline.run(seconds: timeout) {
-            let (data, response) = try await session.data(for: preparedRequest)
-            return CleanupHTTPResponse(data: data, response: response)
-        }
+        let result = try await CleanupRetry.data(for: preparedRequest, session: session, seconds: timeout)
         guard let httpResponse = result.response as? HTTPURLResponse else {
             throw OpenAIChatCleanupError.invalidResponse
         }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Let AI cleanup survive one provider hiccup: every provider gets one second try on a rate limit, server error or dropped connection, inside the timeout it already had (a request that timed out has no time left and is not retried); when one part of a long dictation still fails, the other parts stay cleaned and only that part keeps the words as spoken; Ollama keeps the model loaded for 30 minutes after a cleanup instead of 5; and History marks a dictation Partly cleaned or Original kept with the reason, which `docs/perf/cleanup-fallback.md` shows how to count.
 - Learn from both dictations in a finished document or Finished folder file when you deleted the opening words of the second one, or the closing words of the first, instead of reading the pair as one repeated take and learning from neither.
 - Draw WorkFlow's icon at full size on macOS 26 wherever it is 16 to 32 px, such as Finder's list view, without the light gray frame macOS put around it there.
 - Color the recording capsule from Settings → Dictation: Default, your Mac's accent, eight accent colors or any custom color, on the waveform or the whole capsule, drawn in tones that stay readable; Increase Contrast keeps the standard look.

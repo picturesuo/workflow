@@ -132,3 +132,56 @@ jobs:
             -only-testing:OpenSuperWhisperTests/RecordingAudioCompressorTests \
             -only-testing:OpenSuperWhisperTests/RecordingCompressionStoreTests \
             -only-testing:OpenSuperWhisperTests/SpeechModelStorageTests
+      # Temporary diagnostic steps for this branch only.
+      - name: Show the Meetings header tests' own results
+        if: always()
+        run: |
+          set +e
+          xcodebuild test \
+            -scheme OpenSuperWhisper \
+            -configuration Debug \
+            -derivedDataPath build \
+            -destination 'platform=macOS,arch=arm64' \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -clonedSourcePackagesDirPath SourcePackages \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY='' \
+            CODE_SIGNING_REQUIRED=NO \
+            -test-iterations 10 \
+            -only-testing:OpenSuperWhisperTests/MeetingStartHeaderTests \
+            > "$RUNNER_TEMP/header.log" 2>&1
+          status=$?
+          grep -E "error: |Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)" "$RUNNER_TEMP/header.log" || true
+          exit $status
+      - name: Render the Meetings screenshot shots and main window tests
+        if: always()
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/shots"
+          export TEST_RUNNER_WF_UI_SHOTS_OUT="$RUNNER_TEMP/shots"
+          export TEST_RUNNER_WF_RENDER_DIR="$RUNNER_TEMP/shots/renders"
+          xcodebuild test \
+            -scheme OpenSuperWhisper \
+            -configuration Debug \
+            -derivedDataPath build \
+            -destination 'platform=macOS,arch=arm64' \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -clonedSourcePackagesDirPath SourcePackages \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY='' \
+            CODE_SIGNING_REQUIRED=NO \
+            -only-testing:OpenSuperWhisperTests/UIScreenshotCatalogTests/testMeetingStartHeader \
+            -only-testing:OpenSuperWhisperTests/UIScreenshotCatalogTests/testMainWindow \
+            > "$RUNNER_TEMP/shots.log" 2>&1
+          status=$?
+          grep -E "error: |Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)" "$RUNNER_TEMP/shots.log" || true
+          exit $status
+      - name: Upload shots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meeting-shots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: error

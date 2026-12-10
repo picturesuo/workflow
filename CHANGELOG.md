@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Start a meeting from a large red Start meeting button at the top of Meetings, in one click under the name beside it, with no name dialog. While it records, the top of Meetings shows its clock and Stop and save. Start Meeting Recording in More and in the menu bar now opens Meetings with the name ready instead of a dialog.
+
 ## 0.6.0 — 2026-12-11
 
 - Ship releases before a paid Apple Developer Program membership: `Scripts/package-release.sh` gains a self-signed mode (`WORKFLOW_RELEASE_MODE=self-signed`) that signs only with WorkFlow's own pinned certificate and skips notarization, and every release now writes a Homebrew cask for `brew install --cask picturesuo/tap/workflow`. The notarized route is unchanged for later. WorkFlow.app now carries `LICENSE` and `NOTICE`, and packaging refuses an app without them.

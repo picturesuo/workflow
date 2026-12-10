@@ -52,7 +52,8 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     var finalTokenEstimate: Int? = nil
     var tokenEstimatorID: String? = nil
     /// How cleanup ended: cleaned, partly cleaned or kept as spoken, and
-    /// why. Nil when no provider was asked and for rows saved before it.
+    /// why. Nil when cleanup was off or the cost stop was reached, and for
+    /// rows saved before it.
     var cleanupDisposition: CleanupDisposition? = nil
     
     var isRegeneration: Bool = false

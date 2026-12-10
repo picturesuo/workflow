@@ -1,23 +1,20 @@
 import Foundation
 
 /// One more try for a cleanup request that failed in a way that often
-/// passes a moment later: HTTP 429, a 5xx, a timed-out request or a dropped
-/// connection. The second try runs only inside the same deadline the first
-/// one had, so a retry never makes a dictation wait longer than the
-/// provider's timeout setting already allowed.
+/// passes a moment later: HTTP 429, a 5xx or a dropped connection. The
+/// second try runs only inside the same deadline the first one had, so a
+/// retry never makes a dictation wait longer than the provider's timeout
+/// setting already allowed. A timed-out request has spent that whole
+/// deadline, so it is never tried again.
 enum CleanupRetry {
-    struct Policy: Sendable {
-        /// The wait before the second try when the server names none. Random
-        /// within the range, so dictations that failed together do not
-        /// return together.
-        var wait: ClosedRange<TimeInterval> = 0.1...0.3
-        /// The second try is skipped unless at least this long is left of
-        /// the deadline after the wait; the services already give a request
-        /// no less than 0.5 s.
-        var minimumAttempt: TimeInterval = 0.5
-
-        static let standard = Policy()
-    }
+    /// The wait before the second try when the server names none. Random
+    /// within the range, so dictations that failed together do not return
+    /// together.
+    private static let wait: ClosedRange<TimeInterval> = 0.1...0.3
+    /// The second try is skipped unless at least this long is left of the
+    /// deadline after the wait; the services already give a request no less
+    /// than 0.5 s.
+    private static let minimumAttempt: TimeInterval = 0.5
 
     enum Decision: Equatable {
         /// Try again, after the server's Retry-After when it sent one.
@@ -44,7 +41,6 @@ enum CleanupRetry {
     /// `decide` asks for it and enough of that same deadline is left.
     static func run<Value: Sendable>(
         seconds: TimeInterval,
-        policy: Policy = .standard,
         operation: @escaping @Sendable () async throws -> Value,
         decide: (Result<Value, Error>) -> Decision
     ) async throws -> Value {
@@ -63,9 +59,9 @@ enum CleanupRetry {
             guard !retried, case .retry(let serverWait) = decide(outcome) else {
                 return try outcome.get()
             }
-            let wait = serverWait ?? Double.random(in: policy.wait)
+            let wait = serverWait ?? Double.random(in: Self.wait)
             let left = clock.now.duration(to: deadline).seconds
-            guard wait + policy.minimumAttempt <= left else {
+            guard wait + minimumAttempt <= left else {
                 return try outcome.get()
             }
             try await Task.sleep(for: .seconds(wait))
@@ -80,12 +76,10 @@ enum CleanupRetry {
     static func data(
         for request: URLRequest,
         session: URLSession,
-        seconds: TimeInterval,
-        policy: Policy = .standard
+        seconds: TimeInterval
     ) async throws -> CleanupHTTPResponse {
         try await run(
             seconds: seconds,
-            policy: policy,
             operation: {
                 let (data, response) = try await session.data(for: request)
                 return CleanupHTTPResponse(data: data, response: response)
@@ -107,12 +101,11 @@ enum CleanupRetry {
         statusCode == 429 || (500...599).contains(statusCode)
     }
 
-    /// A timed-out request, or a connection that dropped, often a kept
-    /// connection the server had already closed. A missing network or an
-    /// unknown host will not be back in a few hundred milliseconds.
+    /// A connection that dropped, often a kept connection the server had
+    /// already closed. A missing network or an unknown host will not be back
+    /// in a few hundred milliseconds, and a timeout has no time left.
     static func isTransient(_ error: Error) -> Bool {
-        guard let urlError = error as? URLError else { return false }
-        return urlError.code == .timedOut || urlError.code == .networkConnectionLost
+        (error as? URLError)?.code == .networkConnectionLost
     }
 
     /// Retry-After in whole seconds; the HTTP-date form is not used by the

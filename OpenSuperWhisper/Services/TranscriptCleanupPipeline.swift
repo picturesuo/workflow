@@ -34,8 +34,8 @@ struct TranscriptCleanupOutcome: Equatable {
     let selectedFilter: CleanupFilterSnapshot?
     /// Why this dictation used its filter: picked by hand, or what Auto saw.
     let filterReason: FilterChoiceReason?
-    /// How the provider's cleanup ended; nil when no provider was asked
-    /// because cleanup was off or the cost stop was reached.
+    /// How the provider's cleanup ended; nil when cleanup was off or the
+    /// cost stop was reached.
     let disposition: CleanupDisposition?
 
     /// Whether the saved filter that shaped this cleanup writes quantities as digits.

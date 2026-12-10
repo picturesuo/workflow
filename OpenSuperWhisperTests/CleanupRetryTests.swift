@@ -580,7 +580,7 @@ final class CleanupDispositionHistoryTests: XCTestCase {
                 GROUP BY result ORDER BY result
                 """).map { "\($0["result"] as String): \($0["dictations"] as Int)" }
         }
-        XCTAssertEqual(counts, ["cleaned: 1", "partly_cleaned: 1", "raw_fallback: 1"])
+        XCTAssertEqual(counts, ["cleaned: 1", "original_kept: 1", "partly_cleaned: 1"])
     }
 
     /// History says a dictation was only partly cleaned, and why.

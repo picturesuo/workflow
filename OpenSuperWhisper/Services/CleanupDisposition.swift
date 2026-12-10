@@ -9,7 +9,7 @@ struct CleanupDisposition: Codable, Equatable, Sendable {
         /// Some parts came back; the rest kept the words as spoken.
         case partlyCleaned = "partly_cleaned"
         /// No part came back, so the whole dictation kept the words as spoken.
-        case rawFallback = "raw_fallback"
+        case rawFallback = "original_kept"
     }
 
     let result: Result

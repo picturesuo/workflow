@@ -8,13 +8,13 @@ Every dictation that asks a cleanup provider saves how that ended in the `cleanu
 
 | Field | Meaning |
 |---|---|
-| `result` | `cleaned` (every part came back), `partly_cleaned` (some parts came back, the rest kept the words as spoken) or `raw_fallback` (nothing came back, so the whole dictation kept the words as spoken) |
+| `result` | `cleaned` (every part came back), `partly_cleaned` (some parts came back, the rest kept the words as spoken) or `original_kept` (nothing came back, so the whole dictation kept the words as spoken) |
 | `chunks` | Parts the transcript was sent in. Dictations longer than about 4,800 characters are sent in several parts. |
 | `failedChunks` | Parts kept as spoken: the part that failed, plus any part not sent because the failure would have failed it too (a rejected key, a used-up allowance, a timeout) |
 | `retries` | Second tries spent. A request that timed out used its whole timeout and is never retried. Each request gets at most one, on HTTP 429, a 5xx or a dropped connection, and only when at least 0.5 s of the provider's timeout is left after a short random wait (0.1 to 0.3 s, or the server's Retry-After). |
 | `reason` | Why the first failed part failed: `rate_limited`, `server_error`, `timed_out`, `network`, `rejected`, `usage_limit`, `not_set_up`, `unusable_reply` (cut short, refused, empty, malformed, or a rewrite the guard refused) or `other`. Absent when nothing failed. |
 
-The column is empty when cleanup was off for the dictation or its app, when the monthly cost stop was reached (`cleanupSource` says `budget_limited`), and for every dictation saved before this column existed. A missing key or sign-in sends nothing but is still recorded, as `raw_fallback` with the reason `not_set_up`. Regenerate replaces a row's outcome with the new run's.
+The column is empty when cleanup was off for the dictation or its app, when the monthly cost stop was reached (`cleanupSource` says `budget_limited`), and for every dictation saved before this column existed. A missing key or sign-in sends nothing but is still recorded, as `original_kept` with the reason `not_set_up`. Regenerate replaces a row's outcome with the new run's.
 
 History shows the same thing: a **Partly cleaned** or **Original kept** chip on the row, and the reason in the cleanup badge's help.
 

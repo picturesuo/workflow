@@ -302,13 +302,22 @@ enum FilterTrainingStore {
         return LearningTarget.mode(filter.mode).storageKey
     }
 
-    static func add(_ file: TrainedFile, in defaults: UserDefaults = .standard) throws {
-        var files = load(from: defaults)
-        guard !files.contains(where: { $0.targetKey == file.targetKey && $0.name == file.name }) else {
+    /// Adds a file. A target already holding `maximumFilesPerTarget` files
+    /// first loses its oldest through `remove`, so what that file taught goes
+    /// with it; returns that file's name.
+    @discardableResult
+    static func add(_ file: TrainedFile, in defaults: UserDefaults = .standard) throws -> String? {
+        let mine = load(from: defaults).filter { $0.targetKey == file.targetKey }
+        guard !mine.contains(where: { $0.name == file.name }) else {
             throw FilterTrainingError.alreadyImported(file.name)
         }
-        files.append(file)
-        save(files, to: defaults)
+        var evicted: String?
+        if mine.count >= maximumFilesPerTarget, let oldest = mine.first {
+            remove(oldest.id, in: defaults)
+            evicted = oldest.name
+        }
+        save(load(from: defaults) + [file], to: defaults)
+        return evicted
     }
 
     static func approve(_ ruleID: UUID, in defaults: UserDefaults = .standard) throws {
@@ -365,15 +374,32 @@ enum FilterTrainingStore {
         save(files.filter { $0.targetKey != key }, to: defaults)
     }
 
-    static func isSendApproved(for providerID: CleanupProviderID, in defaults: UserDefaults = .standard) -> Bool {
-        (defaults.stringArray(forKey: sendApprovedKey) ?? []).contains(providerID.rawValue)
+    /// What a yes to send finished work is remembered under: the provider,
+    /// and for one whose address the person types, that address, so a yes
+    /// never covers a server entered later.
+    static func sendApprovalKey(for destination: CleanupProviderDestination) -> String {
+        let server = destination.server?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        return server.isEmpty ? destination.providerID.rawValue : destination.providerID.rawValue + " " + server
     }
 
-    static func approveSending(to providerID: CleanupProviderID, in defaults: UserDefaults = .standard) {
+    static func isSendApproved(for destination: CleanupProviderDestination, in defaults: UserDefaults = .standard) -> Bool {
+        (defaults.stringArray(forKey: sendApprovedKey) ?? []).contains(sendApprovalKey(for: destination))
+    }
+
+    static func approveSending(to destination: CleanupProviderDestination, in defaults: UserDefaults = .standard) {
         var approved = defaults.stringArray(forKey: sendApprovedKey) ?? []
-        guard !approved.contains(providerID.rawValue) else { return }
-        approved.append(providerID.rawValue)
+        let key = sendApprovalKey(for: destination)
+        guard !approved.contains(key) else { return }
+        approved.append(key)
         defaults.set(approved, forKey: sendApprovedKey)
+    }
+
+    /// Takes the yes back, so the next import asks again.
+    static func revokeSending(to destination: CleanupProviderDestination, in defaults: UserDefaults = .standard) {
+        let key = sendApprovalKey(for: destination)
+        let approved = defaults.stringArray(forKey: sendApprovedKey) ?? []
+        guard approved.contains(key) else { return }
+        defaults.set(approved.filter { $0 != key }, forKey: sendApprovedKey)
     }
 
     private static func locate(_ ruleID: UUID, in files: [TrainedFile]) -> (Int, Int)? {

@@ -59,6 +59,8 @@ private final class TrainingChat: CleanupChatCompleting {
     let providerID: CleanupProviderID
     /// The rules each training request answers with, in order; later ones get none.
     var ruleReplies: [[String]]
+    /// Runs as each training request arrives, before it is answered.
+    var onTrainingRequest: (() -> Void)?
     private(set) var requests: [ProviderChatRequest] = []
 
     init(providerID: CleanupProviderID = .ollama, ruleReplies: [[String]] = []) {
@@ -74,6 +76,7 @@ private final class TrainingChat: CleanupChatCompleting {
         requests.append(request)
         let text: String
         if request.systemPrompt == FilterTrainingPrompt.systemPrompt {
+            onTrainingRequest?()
             let index = trainingRequests.count - 1
             let rules = index < ruleReplies.count ? ruleReplies[index] : []
             text = String(decoding: try JSONSerialization.data(withJSONObject: ["rules": rules]), as: UTF8.self)
@@ -239,7 +242,7 @@ final class FilterTrainingSessionTests: XCTestCase {
         XCTAssertEqual(chat.trainingRequests.count, 0, "Only match my dictations sends no part of the file")
         XCTAssertEqual(chat.learningRequests.count, 1, "Matching sends the dictation's edits, as Learn does")
         XCTAssertEqual(FilterTrainingStore.files(for: labTarget.learning, in: defaults).map(\.partsSent), [0])
-        XCTAssertFalse(FilterTrainingStore.isSendApproved(for: .openAI, in: defaults))
+        XCTAssertFalse(FilterTrainingStore.isSendApproved(for: destination, in: defaults))
 
         session.importFiles([second], into: labTarget)
         settle(host)
@@ -248,7 +251,7 @@ final class FilterTrainingSessionTests: XCTestCase {
         XCTAssertTrue(press("Send finished work to \(destination.summary) and propose rules", in: host))
         try await finish(session)
         XCTAssertEqual(chat.trainingRequests.count, 1)
-        XCTAssertTrue(FilterTrainingStore.isSendApproved(for: .openAI, in: defaults))
+        XCTAssertTrue(FilterTrainingStore.isSendApproved(for: destination, in: defaults))
 
         session.importFiles([third], into: labTarget)
         XCTAssertNil(session.ask, "The yes is remembered for this provider")
@@ -256,6 +259,147 @@ final class FilterTrainingSessionTests: XCTestCase {
         XCTAssertEqual(chat.trainingRequests.count, 2)
         XCTAssertEqual(FilterTrainingStore.files(for: labTarget.learning, in: defaults).map(\.name), ["week-1.txt", "week-2.txt", "week-3.txt"])
         withExtendedLifetime(host) {}
+    }
+
+    /// The yes covers the provider it was given for: one switched to while
+    /// the ask waits, or in the middle of an import, gets no file text, and
+    /// the file still matches dictations and says why it went nowhere
+    /// (careful review finding consent-provider-switch).
+    func testAProviderChosenAfterTheAskOrMidImportGetsNoFinishedWork() async throws {
+        let local = CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true)
+        let openAI = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
+        let anthropic = CleanupProviderDestination(providerID: .anthropic, model: "claude-haiku", isOnThisMac: false)
+        let chats: [CleanupProviderID: TrainingChat] = [
+            .ollama: TrainingChat(providerID: .ollama), .openAI: TrainingChat(providerID: .openAI),
+            .anthropic: TrainingChat(providerID: .anthropic),
+        ]
+        var selected = local
+        let session = FilterTrainingSession(
+            destinationProvider: { selected }, chatResolver: { chats[selected.providerID]! }, budgetProvider: { nil },
+            candidateProvider: { [] }, defaults: defaults
+        )
+        let host = cardHost(session)
+
+        chats[.ollama]!.onTrainingRequest = { selected = openAI }
+        session.importFiles([try write("We weighed each sample twice.", "week-1.txt"),
+                             try write("The pipette was rinsed between samples.", "week-2.txt")], into: labTarget)
+        try await finish(session)
+        XCTAssertEqual(chats[.ollama]!.trainingRequests.count, 1, "The first file went to the provider on this Mac")
+        XCTAssertTrue(chats[.openAI]!.trainingRequests.isEmpty, "OpenAI, chosen mid-import, got nothing from week-2.txt")
+        XCTAssertEqual(session.notices[labTarget.key], [
+            "week-2.txt was not sent to \(openAI.summary), which you haven’t said yes to, so it only matched your dictations. Remove it and import it again to send it.",
+        ])
+        XCTAssertEqual(FilterTrainingStore.files(for: labTarget.learning, in: defaults).map(\.partsSent), [1, 0])
+
+        session.importFiles([try write("The balance was zeroed before every weighing.", "week-3.txt")], into: labTarget)
+        settle(host)
+        XCTAssertEqual(session.ask?.destination, openAI)
+        selected = anthropic
+        XCTAssertTrue(press("Send finished work to \(openAI.summary) and propose rules", in: host))
+        try await finish(session)
+        XCTAssertTrue(chats[.anthropic]!.trainingRequests.isEmpty, "The yes named OpenAI, so Anthropic gets nothing")
+        XCTAssertTrue(chats[.openAI]!.trainingRequests.isEmpty)
+        XCTAssertTrue(FilterTrainingStore.isSendApproved(for: openAI, in: defaults))
+        XCTAssertFalse(FilterTrainingStore.isSendApproved(for: anthropic, in: defaults))
+        XCTAssertEqual(session.notices[labTarget.key], [
+            "week-3.txt was not sent to \(anthropic.summary), which you haven’t said yes to, so it only matched your dictations. Remove it and import it again to send it.",
+        ])
+        withExtendedLifetime(host) {}
+    }
+
+    /// A yes covers one server of a provider whose address the person types,
+    /// and Ask Before Sending on the card takes it back (careful review
+    /// finding remembered-yes-irrevocable).
+    func testAYesCoversOneServerAndAskBeforeSendingTakesItBack() async throws {
+        let school = CleanupProviderDestination(providerID: .openAICompatible, model: "class-model", isOnThisMac: false,
+                                                server: "https://llm.example.edu/v1")
+        let other = CleanupProviderDestination(providerID: .openAICompatible, model: "class-model", isOnThisMac: false,
+                                               server: "https://llm.example.net/v1")
+        var selected = school
+        let chat = TrainingChat(providerID: .openAICompatible)
+        let session = FilterTrainingSession(
+            destinationProvider: { selected }, chatResolver: { chat }, budgetProvider: { nil },
+            candidateProvider: { [] }, defaults: defaults
+        )
+        let host = cardHost(session)
+        let askBefore = "Ask before sending finished work to \(school.summary)"
+
+        session.importFiles([try write("We weighed each sample twice.", "week-1.txt")], into: labTarget)
+        settle(host)
+        XCTAssertFalse(hasControl(askBefore, in: host), "Nothing to take back before a yes")
+        XCTAssertTrue(press("Send finished work to \(school.summary) and propose rules", in: host))
+        try await finish(session)
+        XCTAssertEqual(chat.trainingRequests.count, 1)
+
+        selected = other
+        session.importFiles([try write("The pipette was rinsed between samples.", "week-2.txt")], into: labTarget)
+        XCTAssertNotNil(session.ask, "The yes for one server does not cover another")
+        selected = school
+        XCTAssertTrue(press("Don’t import these files", in: host))
+
+        XCTAssertTrue(press(askBefore, in: host))
+        XCTAssertFalse(FilterTrainingStore.isSendApproved(for: school, in: defaults))
+        session.importFiles([try write("The balance was zeroed before every weighing.", "week-3.txt")], into: labTarget)
+        XCTAssertNotNil(session.ask, "After Ask Before Sending, the next import asks again")
+        XCTAssertEqual(chat.trainingRequests.count, 1)
+        withExtendedLifetime(host) {}
+    }
+
+    /// Imports run one at a time: another filter's card says which filter is
+    /// waiting for an answer and can cancel it, so an unanswered ask never
+    /// leaves every Import greyed out with no reason (careful review finding
+    /// other-cards-disabled-silently).
+    func testAnotherFiltersCardSaysWhichFilterHoldsImportAndCancelsIt() async throws {
+        let session = session(TrainingChat(providerID: .openAI),
+                              destination: CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false))
+        let everyday = FilterTrainingTarget(learning: .mode(.everyday), name: "Everyday", written: nil)
+        let host = cardHost(session, target: everyday)
+
+        session.importFiles([try write("We weighed each sample twice.", "week-1.txt")], into: labTarget)
+        settle(host)
+        XCTAssertNotNil(session.ask)
+        XCTAssertTrue(press("Don’t import the files waiting for Lab report", in: host))
+        XCTAssertNil(session.ask, "Everyday's page cancels the waiting import")
+        XCTAssertTrue(FilterTrainingStore.files(for: labTarget.learning, in: defaults).isEmpty)
+        withExtendedLifetime(host) {}
+    }
+
+    /// A filter keeps its newest 40 files: the 41st takes the oldest out the
+    /// way Remove does, with what it taught, and says so (careful review
+    /// finding silent-eviction-at-40-files).
+    func testTheFortyFirstFileRemovesTheOldestAndWhatItTaughtAndSaysSo() async throws {
+        let rule = "Write each step result after an equals sign."
+        LearnedPreferenceStore.merge([LearnedPreference(
+            mode: .writing, kind: .semicolonJoin, from: nil, to: nil, origin: .finalEdit, evidence: ["edit-1"],
+            fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date(), filterID: Work.labID, sourceFileNames: ["week-1.txt"]
+        )], into: .filter(Work.lab), in: defaults)
+        LearnedPreferenceStore.markReviewed(["edit-1"], for: .filter(Work.lab), in: defaults)
+        let semicolon = try XCTUnwrap(LearnedPreferenceStore.preferences(for: .filter(Work.lab), in: defaults).first)
+        FilterTrainingStore.save((1...40).map { week in
+            TrainedFile(
+                targetKey: labTarget.key, name: "week-\(week).txt", importedAt: Date(timeIntervalSince1970: Double(week)),
+                characters: 40, partsSent: 1, matchedDictations: week == 1 ? 1 : 0,
+                contributions: week == 1 ? [TrainedContribution(preferenceKey: semicolon.key, evidence: ["edit-1"], recordingIDs: [],
+                                                                addedFileName: true)] : [],
+                reviewed: week == 1 ? ["edit-1"] : [],
+                rules: week == 1 ? [TrainedRule(text: rule, status: .approved)] : []
+            )
+        }, to: defaults)
+        XCTAssertTrue(requestInstructions().contains(CleanupInstruction(text: rule, source: .fromFile("week-1.txt"))))
+        let session = session(TrainingChat())
+
+        session.importFiles([try write("The balance was zeroed before every weighing.", "week-41.txt")], into: labTarget)
+        try await finish(session)
+
+        let kept = FilterTrainingStore.files(for: labTarget.learning, in: defaults)
+        XCTAssertEqual(kept.count, 40)
+        XCTAssertEqual([kept.first?.name, kept.last?.name], ["week-2.txt", "week-41.txt"])
+        XCTAssertEqual(session.notices[labTarget.key], ["A filter keeps 40 files, so week-1.txt and what it taught were removed."])
+        XCTAssertTrue(LearnedPreferenceStore.preferences(for: .filter(Work.lab), in: defaults).isEmpty,
+                      "The preference only week-1.txt taught went with it")
+        XCTAssertFalse(LearnedPreferenceStore.knownEvidence(for: .filter(Work.lab), in: defaults).contains("edit-1"),
+                       "Its dictation's edit can teach again")
+        XCTAssertFalse(requestInstructions().contains { $0.text == rule })
     }
 
     // MARK: matching
@@ -479,8 +623,8 @@ final class FilterTrainingSessionTests: XCTestCase {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    private func cardHost(_ session: FilterTrainingSession) -> OffscreenHost<AnyView> {
-        let card = FilterTrainingCard(target: labTarget, session: session).padding(20)
+    private func cardHost(_ session: FilterTrainingSession, target: FilterTrainingTarget? = nil) -> OffscreenHost<AnyView> {
+        let card = FilterTrainingCard(target: target ?? labTarget, session: session).padding(20)
         let host = OffscreenHost(AnyView(card), size: CGSize(width: 560, height: 1_600))
         settle(host)
         return host
@@ -557,6 +701,25 @@ final class FilterTrainingPromptTests: XCTestCase {
             "Spell out degrees instead of using the symbol.",
             "Keep measurements as digits with their decimal places.",
         ], "Too short, too long, multi-line, marker, copied, non-text and repeated rules are dropped; five at most are kept")
+    }
+
+    /// An approved rule on a built-in filter may ask for digits or words, so
+    /// a mode that keeps numbers as spoken loosens its number rule to the
+    /// rules below, while a mode that formats numbers keeps its own (careful
+    /// review finding builtin-approved-rules-untested).
+    func testApprovedRulesOnABuiltInFilterSetItsNumberRule() {
+        let rule = CleanupTrainedRule(text: "Write each step result as digits after an equals sign.", file: "Problem set 4.docx")
+        let trainedRule = "- Do not introduce numbered-list markers. Write a number as digits or as words only when the preferences or rules below ask for that style, and never change, drop, or add a value; otherwise keep each number in the form the transcript uses."
+
+        let everyday = CleanupPromptBuilder.systemPrompt(filter: .builtIn(.everyday), trained: [rule])
+        XCTAssertTrue(everyday.contains(trainedRule), everyday)
+        XCTAssertFalse(everyday.contains("- Do not introduce numbered-list markers or convert spoken numbers into digits unless those digits already appear in the transcript."))
+        XCTAssertTrue(everyday.contains("Rules for Everyday mode the user approved from their own finished work:\n<<<\n- \(rule.text)\n>>>"), everyday)
+
+        let homework = CleanupPromptBuilder.systemPrompt(filter: .builtIn(.homework), trained: [rule])
+        XCTAssertTrue(homework.contains("- Do not introduce numbered-list markers at the start of lines. Write numbers only in the style the mode below describes, and never change, drop, or add a value."), homework)
+        XCTAssertFalse(homework.contains(trainedRule))
+        XCTAssertTrue(homework.contains("Rules for Homework mode the user approved from their own finished work:\n<<<\n- \(rule.text)\n>>>"), homework)
     }
 
     /// The ask says the first 20,000 characters of a file are sent in parts

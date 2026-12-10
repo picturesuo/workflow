@@ -37,6 +37,7 @@ final class FilterTrainingSession: ObservableObject {
 
     struct Activity: Equatable {
         let targetKey: String
+        let targetName: String
         var fileName: String
         var step: String
         var index: Int
@@ -87,6 +88,18 @@ final class FilterTrainingSession: ObservableObject {
 
     var isBusy: Bool { activity != nil }
 
+    /// True when finished work goes to this provider without asking: it
+    /// runs on this Mac, or the person said yes to it.
+    func sendsWithoutAsking(to destination: CleanupProviderDestination) -> Bool {
+        destination.isOnThisMac || FilterTrainingStore.isSendApproved(for: destination, in: defaults)
+    }
+
+    /// Takes back the yes for the selected provider; the next import asks.
+    func askBeforeSending() {
+        FilterTrainingStore.revokeSending(to: destinationProvider(), in: defaults)
+        revision += 1
+    }
+
     /// A target's files, newest first.
     func files(for target: FilterTrainingTarget) -> [TrainedFile] {
         FilterTrainingStore.files(for: target.learning, in: defaults).reversed()
@@ -105,7 +118,7 @@ final class FilterTrainingSession: ObservableObject {
             return
         }
         let destination = destinationProvider()
-        if destination.isOnThisMac || FilterTrainingStore.isSendApproved(for: destination.providerID, in: defaults) {
+        if sendsWithoutAsking(to: destination) {
             start(urls, into: target, sendsParts: true)
         } else {
             notices[target.key] = nil
@@ -118,7 +131,7 @@ final class FilterTrainingSession: ObservableObject {
         self.ask = nil
         switch answer {
         case .send:
-            FilterTrainingStore.approveSending(to: ask.destination.providerID, in: defaults)
+            FilterTrainingStore.approveSending(to: ask.destination, in: defaults)
             start(ask.urls, into: ask.target, sendsParts: true)
         case .matchOnly:
             start(ask.urls, into: ask.target, sendsParts: false)
@@ -142,7 +155,7 @@ final class FilterTrainingSession: ObservableObject {
         let id = UUID()
         generationID = id
         notices[target.key] = nil
-        activity = Activity(targetKey: target.key, fileName: urls[0].lastPathComponent, step: "Reading", index: 1, count: urls.count)
+        activity = Activity(targetKey: target.key, targetName: target.name, fileName: urls[0].lastPathComponent, step: "Reading", index: 1, count: urls.count)
         task = Task { [weak self] in
             guard let self else { return }
             var candidates: [CorrectionCandidate] = []
@@ -235,12 +248,22 @@ final class FilterTrainingSession: ObservableObject {
             var proposals: [String] = []
             var parts: [String] = []
             var unusableParts = 0
-            if sendsParts {
+            var withheldFrom: String?
+            let provider: (any CleanupChatCompleting)? = try sendsParts ? chatResolver() : nil
+            if provider != nil {
+                // The ask, or the yes, covered the provider selected at Import;
+                // one switched to since, mid-import or while the ask waited,
+                // gets no file text without its own yes.
+                let destination = destinationProvider()
+                if destination.providerID != provider?.providerID || !sendsWithoutAsking(to: destination) {
+                    withheldFrom = destination.summary
+                }
+            }
+            if let provider, withheldFrom == nil {
                 parts = FilterTrainingPrompt.parts(of: text)
                 let existing = FilterTrainingStore.files(for: learning, in: defaults).flatMap(\.rules).map(\.text)
                 let current = (target.written.map { [$0] } ?? []) + FilterTrainingStore.files(for: learning, in: defaults)
                     .flatMap(\.approvedRules).map(\.text)
-                let provider = try chatResolver()
                 for (index, part) in parts.enumerated() {
                     step("Finding rules, part \(index + 1) of \(parts.count)", generation)
                     if provider.providerID == .bedrock, let budget = await budgetProvider(), budget.isExhausted {
@@ -288,14 +311,21 @@ final class FilterTrainingSession: ObservableObject {
                 reviewed: reviewed,
                 rules: proposals.map { TrainedRule(text: $0, status: .proposed) }
             )
-            try FilterTrainingStore.add(file, in: defaults)
+            let evicted = try FilterTrainingStore.add(file, in: defaults)
             changed()
-            if unusableParts > 0 {
-                return unusableParts == parts.count
-                    ? "\(name): the provider's replies were not usable, so it proposed no rules. Remove the file and import it again to retry."
-                    : "\(name): \(unusableParts) of \(parts.count) parts got no usable reply."
+            var notes: [String] = []
+            if let withheldFrom {
+                notes.append("\(name) was not sent to \(withheldFrom), which you haven’t said yes to, so it only matched your dictations. Remove it and import it again to send it.")
             }
-            return nil
+            if unusableParts > 0 {
+                notes.append(unusableParts == parts.count
+                    ? "\(name): the provider's replies were not usable, so it proposed no rules. Remove the file and import it again to retry."
+                    : "\(name): \(unusableParts) of \(parts.count) parts got no usable reply.")
+            }
+            if let evicted {
+                notes.append("A filter keeps \(FilterTrainingStore.maximumFilesPerTarget) files, so \(evicted) and what it taught were removed.")
+            }
+            return notes.isEmpty ? nil : notes.joined(separator: " ")
         } catch is CancellationError {
             return nil
         } catch let error as URLError where error.code == .cancelled {

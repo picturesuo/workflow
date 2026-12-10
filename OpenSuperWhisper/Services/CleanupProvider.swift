@@ -201,13 +201,15 @@ enum CleanupProviderFactory {
             return CleanupProviderDestination(
                 providerID: providerID,
                 model: prefs.ollamaModelID,
-                isOnThisMac: OpenAIChatCleanupService.isLocalBaseURL(prefs.ollamaBaseURL)
+                isOnThisMac: OpenAIChatCleanupService.isLocalBaseURL(prefs.ollamaBaseURL),
+                server: prefs.ollamaBaseURL
             )
         case .openAICompatible:
             return CleanupProviderDestination(
                 providerID: providerID,
                 model: prefs.openAICompatibleModelID,
-                isOnThisMac: OpenAIChatCleanupService.isLocalBaseURL(prefs.openAICompatibleBaseURL)
+                isOnThisMac: OpenAIChatCleanupService.isLocalBaseURL(prefs.openAICompatibleBaseURL),
+                server: prefs.openAICompatibleBaseURL
             )
         case .azureOpenAI:
             return CleanupProviderDestination(providerID: providerID, model: prefs.azureOpenAIDeployment, isOnThisMac: false)
@@ -327,6 +329,9 @@ struct CleanupProviderDestination: Equatable {
     let providerID: CleanupProviderID
     let model: String
     let isOnThisMac: Bool
+    /// The address the person typed for a provider that has one (Ollama and
+    /// OpenAI-compatible); nil for the others.
+    var server: String? = nil
 
     var summary: String {
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)

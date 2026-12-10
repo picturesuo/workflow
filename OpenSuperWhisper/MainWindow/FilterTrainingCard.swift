@@ -32,6 +32,7 @@ struct FilterTrainingCard: View {
             if let activity = session.activity, activity.targetKey == target.key {
                 activityRow(activity)
             }
+            elsewhereRow
             ForEach(Array((session.notices[target.key] ?? []).enumerated()), id: \.offset) { _, notice in
                 Text(notice)
                     .font(.caption)
@@ -42,10 +43,7 @@ struct FilterTrainingCard: View {
             ForEach(files) { file in
                 fileRow(file)
             }
-            Text(disclosure)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            disclosureRow
         }
         .fileImporter(
             isPresented: $isImporting,
@@ -126,6 +124,37 @@ struct FilterTrainingCard: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(ThemePalette.chipFill(colorScheme), in: RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous))
+    }
+
+    /// Imports run one at a time across filters, so this card's Import waits
+    /// while another filter trains or its question waits; this says which.
+    @ViewBuilder
+    private var elsewhereRow: some View {
+        if let ask = session.ask, ask.target.key != target.key {
+            elsewhere("\(ask.target.name) is waiting for your answer about sending finished work. Import here after you answer it.") {
+                Button("Cancel") { session.answer(.cancel) }
+                    .controlSize(.small)
+                    .accessibilityLabel("Don’t import the files waiting for \(ask.target.name)")
+            }
+        } else if let activity = session.activity, activity.targetKey != target.key {
+            elsewhere("Training \(activity.targetName) from \(activity.fileName). Import here when it finishes.") {
+                Button("Cancel") { session.cancel() }
+                    .controlSize(.small)
+                    .accessibilityLabel("Stop training \(activity.targetName)")
+            }
+        }
+    }
+
+    private func elsewhere<Cancel: View>(_ text: String, @ViewBuilder cancel: () -> Cancel) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            cancel()
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private func activityRow(_ activity: FilterTrainingSession.Activity) -> some View {
@@ -253,11 +282,29 @@ struct FilterTrainingCard: View {
         ].joined(separator: " · ")
     }
 
-    private var disclosure: String {
+    private var disclosureRow: some View {
         let destination = session.destination
-        if destination.isOnThisMac {
-            return "Files are read on this Mac, and \(destination.summary) runs here too. Only rules you approve change cleanup."
+        let remembered = !destination.isOnThisMac && session.sendsWithoutAsking(to: destination)
+        let text = if destination.isOnThisMac {
+            "Files are read on this Mac, and \(destination.summary) runs here too. Only rules you approve change cleanup."
+        } else if remembered {
+            "Files are read on this Mac. You said yes to sending finished work to \(destination.summary), so each file’s first parts go there to propose rules, and matching sends short edits from your dictations, as Learn does. Only rules you approve change cleanup."
+        } else {
+            "Files are read on this Mac. Matching sends only short edits from your dictations to \(destination.summary), as Learn does; after you say yes, each file’s first parts go there to propose rules. Only rules you approve change cleanup."
         }
-        return "Files are read on this Mac. Matching sends only short edits from your dictations to \(destination.summary), as Learn does; after you say yes, each file’s first parts go there to propose rules. Only rules you approve change cleanup."
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if remembered {
+                Button("Ask Before Sending") { session.askBeforeSending() }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                    .help("Ask again before finished work goes to \(destination.summary)")
+                    .accessibilityLabel("Ask before sending finished work to \(destination.summary)")
+            }
+        }
     }
 }

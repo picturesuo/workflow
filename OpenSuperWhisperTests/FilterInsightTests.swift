@@ -6,8 +6,7 @@ import XCTest
 /// What it asks for card lists every instruction cleanup sends for it, each
 /// with its source, and How much it changes measures the share of words
 /// that differ between Heard and Written over its newest 20 dictations,
-/// which the Filters overview's cards repeat. These tests own the plan for
-/// that change.
+/// which the Filters overview's cards repeat.
 @MainActor
 final class FilterInsightTests: XCTestCase {
     private var suiteName = ""
@@ -143,13 +142,14 @@ final class FilterInsightTests: XCTestCase {
 
     private func dictate(_ sample: FilterChangeShare.Sample, by filter: CleanupFilterSnapshot, at seconds: Double,
                          source: TranscriptCleanupOutcome.Source = .ollama, keepsHeard: Bool = true,
-                         into store: RecordingStore) async throws {
+                         disposition: CleanupDisposition? = nil, into store: RecordingStore) async throws {
         let id = UUID()
-        let row = Recording(
+        var row = Recording(
             id: id, timestamp: Date(timeIntervalSince1970: 1_800_000_000 + seconds), fileName: "\(id).m4a",
             transcription: sample.written, duration: 4, status: .completed, progress: 1, sourceFileURL: nil,
             cleanupSource: source, cleanupMode: filter.mode, cleanupFilterName: filter.customName
         )
+        row.cleanupDisposition = disposition
         try await store.addRecordingSync(row, source: DictationSource(
             recordingID: id, recognizerText: keepsHeard ? sample.heard : nil, emittedText: sample.written,
             disposition: .pasteSent, filter: filter, cleanupSource: source
@@ -165,7 +165,11 @@ final class FilterInsightTests: XCTestCase {
                               at: Double(index), into: store)
         }
         for index in 0..<20 {
-            try await dictate(index.isMultiple(of: 2) ? Self.limit : Self.integral, by: calculus, at: 100 + Double(index), into: store)
+            // Dictations saved before cleanup recorded how it ended have no
+            // disposition; the newest records a whole clean.
+            let disposition = index == 19 ? CleanupDisposition(chunks: 1, failedChunks: 0, retries: 0, reason: nil) : nil
+            try await dictate(index.isMultiple(of: 2) ? Self.limit : Self.integral, by: calculus, at: 100 + Double(index),
+                              disposition: disposition, into: store)
         }
         // Newer, but none of these shows what the filter did.
         let unchanged = FilterChangeShare.Sample(heard: "uh the limit is zero", written: "uh the limit is zero")
@@ -173,9 +177,13 @@ final class FilterInsightTests: XCTestCase {
         try await dictate(unchanged, by: calculus, at: 201, source: .disabled, into: store)
         try await dictate(unchanged, by: calculus, at: 202, keepsHeard: false, into: store)
         try await dictate(unchanged, by: .builtIn(.homework), at: 203, into: store)
+        // One of two parts failed and kept the words as spoken, though a
+        // provider cleaned the other.
+        try await dictate(unchanged, by: calculus, at: 204,
+                          disposition: CleanupDisposition(chunks: 2, failedChunks: 1, retries: 1, reason: .timedOut), into: store)
 
         let use = FilterListing(filter: Self.calculus).use
-        let share = FilterChangeShare(samples: try await store.changeSamples(by: use))
+        let share = try await store.changeShare(by: use)
         // 10 × 1 + 10 × 2 changed of 10 × 5 + 10 × 9 words: 30 / 140.
         XCTAssertEqual(share, FilterChangeShare(dictations: 20, changedWords: 30, words: 140))
         XCTAssertEqual(share.percentText, "21%")
@@ -192,14 +200,14 @@ final class FilterInsightTests: XCTestCase {
         for index in 0..<4 {
             try await dictate(Self.limit, by: .builtIn(.everyday), at: Double(index), into: store)
         }
-        let four = FilterChangeShare(samples: try await store.changeSamples(by: .builtIn(.everyday)))
+        let four = try await store.changeShare(by: .builtIn(.everyday))
         XCTAssertEqual(four.dictations, 4)
         XCTAssertNil(four.share)
         XCTAssertNil(FilterChangeCard.detail(name: "Everyday", change: four))
         XCTAssertEqual(FilterChangeCard.chip(four), "Changes: not enough yet")
 
         try await dictate(Self.integral, by: .builtIn(.everyday), at: 10, into: store)
-        let five = FilterChangeShare(samples: try await store.changeSamples(by: .builtIn(.everyday)))
+        let five = try await store.changeShare(by: .builtIn(.everyday))
         // 4 × 1 + 2 changed of 4 × 5 + 9 words: 6 / 29.
         XCTAssertEqual(five.percentText, "21%")
     }

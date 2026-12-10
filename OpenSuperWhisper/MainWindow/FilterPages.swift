@@ -25,8 +25,7 @@ struct FilterFacts: Equatable {
         let uses = (try? await store.filterUseCounts(since: weekStart(now: now))) ?? RecordingStore.FilterUseCounts()
         var changes: [RecordingStore.FilterUse: FilterChangeShare] = [:]
         for listing in FilterListing.all(filters) {
-            let samples = (try? await store.changeSamples(by: listing.use)) ?? []
-            changes[listing.use] = FilterChangeShare(samples: samples)
+            changes[listing.use] = (try? await store.changeShare(by: listing.use)) ?? .empty
         }
         return FilterFacts(learned: learnedCounts(in: defaults), usesThisWeek: uses, changes: changes)
     }
@@ -1048,7 +1047,7 @@ struct FilterPage: View {
 
     private func loadRecent() async {
         guard let listing else { return }
-        change = FilterChangeShare(samples: (try? await store.changeSamples(by: listing.use)) ?? [])
+        change = (try? await store.changeShare(by: listing.use)) ?? .empty
         let rows = (try? await store.recentDictations(by: listing.use, limit: 5)) ?? []
         recent = rows
         latestHeard = nil

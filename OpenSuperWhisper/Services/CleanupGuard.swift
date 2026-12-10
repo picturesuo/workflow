@@ -1090,12 +1090,13 @@ enum CleanupPromptBuilder {
     /// prompt's order, each with where it came from. It is read from the
     /// same sections the prompt is joined from, so a filter's page lists
     /// exactly what cleanup sends.
+    /// The app rule is left out: it follows the app dictated into, not the
+    /// filter.
     static func instructions(
         filter: CleanupFilterSnapshot,
-        instruction: String? = nil,
         vocabulary: [VocabularyTerms.Term] = []
     ) -> [CleanupInstruction] {
-        sections(filter: filter, instruction: instruction, vocabulary: vocabulary).flatMap(\.instructions)
+        sections(filter: filter, instruction: nil, vocabulary: vocabulary).flatMap(\.instructions)
     }
 
     private static func sections(

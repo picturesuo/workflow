@@ -29,8 +29,7 @@ extension CleanupInstruction.Source {
 
 extension FilterPage {
     /// Every instruction cleanup sends for this filter now, from the same
-    /// builder the cleanup request uses. App rules are left out: they follow
-    /// the app dictated into, not the filter. Nil for a deleted filter.
+    /// builder the cleanup request uses. Nil for a deleted filter.
     static func requestInstructions(for selection: CleanupFilterSelection, in defaults: UserDefaults) -> [CleanupInstruction]? {
         guard let snapshot = CustomCleanupFilterStore.snapshot(for: selection, in: defaults) else { return nil }
         return CleanupPromptBuilder.instructions(filter: snapshot, vocabulary: VocabularyTerms.preferred(VocabularyStore.load()))
@@ -50,7 +49,7 @@ struct FilterRequestCard: View {
     private var vocabulary: [CleanupInstruction] { instructions.filter { $0.source == .vocabulary } }
 
     var body: some View {
-        PageCard(title: "What it asks for", detail: "Every rule cleanup sends with this filter, in the order it sends them.") {
+        PageCard(title: "What it asks for", detail: "Every rule cleanup sends with this filter.") {
             Text(Self.summary(instructions))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)

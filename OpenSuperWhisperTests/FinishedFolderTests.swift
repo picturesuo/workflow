@@ -318,6 +318,26 @@ final class FinishedFolderSessionTests: XCTestCase {
         XCTAssertEqual(session.summary, "Found 2 dictations in 3 files and sent 2 requests (Everyday, Lab report); learned 2 new preferences.")
     }
 
+    /// A filter's page tags a learned rule with the files it was learned
+    /// from, so each preference names only the file its own dictation was
+    /// found in, without the folder path.
+    func testEachLearnedPreferenceNamesOnlyTheFileItsDictationWasFoundIn() async throws {
+        try write(Finished.notebookNewer, to: folder, "Essay final.txt")
+        try write(Finished.titrationFinished, to: folder, "Lab/titration.txt")
+        let session = session()
+        session.choose(folder)
+        try await wait("the folder's files to be matched") { session.pending.count == 2 && settled(session) }
+
+        session.learn()
+        try await wait("Learn") { settled(session) && !session.isLearning }
+
+        XCTAssertNil(session.errorMessage)
+        XCTAssertEqual(LearnedPreferenceStore.preferences(for: .mode(.everyday), in: defaults).map(\.sourceFileNames),
+                       [["Essay final.txt"]])
+        XCTAssertEqual(LearnedPreferenceStore.preferences(for: .filter(Finished.labFilter), in: defaults).map(\.sourceFileNames),
+                       [["titration.txt"]])
+    }
+
     func testAFailedLearnKeepsEveryFilePendingAndLearnsNothing() async throws {
         try write(Finished.notebookNewer, to: folder, "final.txt")
         let session = session()

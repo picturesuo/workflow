@@ -368,9 +368,14 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 try windowShot(
                     "meetings-list", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
                     view: "MainWindowSidebar / MeetingStartHeader",
-                    method: "MainWindowRequest.open(.history(.meetings)), the page the sidebar's Meetings item opens",
+                    method: "More's Start Meeting Recording… item, which opens Meetings at every width",
                     prepare: { window in
-                        MainWindowRequest.open(.history(.meetings))
+                        // Chosen in this window's own More menu: a page request goes to
+                        // one listening window, and an earlier catalog window can take it.
+                        let popUps = window.host.allViews.compactMap { $0 as? NSPopUpButton }
+                        popUps.forEach { $0.fillSwiftUIItems() }
+                        guard let more = popUps.first(where: { $0.itemTitles.contains("Start Meeting Recording…") }) else { return false }
+                        more.menu?.performActionForItem(at: more.indexOfItem(withTitle: "Start Meeting Recording…"))
                         window.host.settle(0.3, timeout: 3) { window.model.recordings.allSatisfy { $0.mode == .meeting } }
                         return !window.model.recordings.isEmpty && window.model.recordings.allSatisfy { $0.mode == .meeting }
                     }

@@ -240,6 +240,8 @@ final class FilterTrainingSessionTests: XCTestCase {
         XCTAssertTrue(press("Only match my dictations, sending no file text", in: host))
         try await finish(session)
         XCTAssertEqual(chat.trainingRequests.count, 0, "Only match my dictations sends no part of the file")
+        XCTAssertEqual(session.notices[labTarget.key] ?? [], [],
+                       "Matching only was the person's choice, so the card does not say the file was held back for want of a yes")
         XCTAssertEqual(chat.learningRequests.count, 1, "Matching sends the dictation's edits, as Learn does")
         XCTAssertEqual(FilterTrainingStore.files(for: labTarget.learning, in: defaults).map(\.partsSent), [0])
         XCTAssertFalse(FilterTrainingStore.isSendApproved(for: destination, in: defaults))

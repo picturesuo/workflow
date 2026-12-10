@@ -1,0 +1,73 @@
+# Cleanup fallback rate
+
+How often AI cleanup hands back the words as spoken instead of a cleaned transcript. Nobody has measured this yet; this page says how to read it from your own History.
+
+## What is recorded
+
+Every dictation that asks a cleanup provider saves how that ended in the `cleanupDisposition` column of History's `recordings` table, as JSON. It holds counts and a reason, never words:
+
+| Field | Meaning |
+|---|---|
+| `result` | `cleaned` (every part came back), `partly_cleaned` (some parts came back, the rest kept the words as spoken) or `raw_fallback` (nothing came back, so the whole dictation kept the words as spoken) |
+| `chunks` | Parts the transcript was sent in. Dictations longer than about 4,800 characters are sent in several parts. |
+| `failedChunks` | Parts kept as spoken: the part that failed, plus any part not sent because the failure would have failed it too (a rejected key, a used-up allowance, a timeout) |
+| `retries` | Second tries spent. A request that timed out used its whole timeout and is never retried. Each request gets at most one, on HTTP 429, a 5xx or a dropped connection, and only when at least 0.5 s of the provider's timeout is left after a short random wait (0.1 to 0.3 s, or the server's Retry-After). |
+| `reason` | Why the first failed part failed: `rate_limited`, `server_error`, `timed_out`, `network`, `rejected`, `usage_limit`, `not_set_up`, `unusable_reply` (cut short, refused, empty, malformed, or a rewrite the guard refused) or `other`. Absent when nothing failed. |
+
+The column is empty when cleanup was off for the dictation or its app, when the monthly cost stop was reached (`cleanupSource` says `budget_limited`), and for every dictation saved before this column existed. A missing key or sign-in sends nothing but is still recorded, as `raw_fallback` with the reason `not_set_up`. Regenerate replaces a row's outcome with the new run's.
+
+History shows the same thing: a **Partly cleaned** or **Original kept** chip on the row, and the reason in the cleanup badge's help.
+
+## Reading the rate
+
+History is `~/Library/Application Support/com.picturesuo.WorkFlow/recordings.sqlite`. Read a copy, not the live file, so WorkFlow never waits on your query, and delete the copy when you are done; it holds your transcripts.
+
+```bash
+cp ~/Library/Application\ Support/com.picturesuo.WorkFlow/recordings.sqlite /tmp/history-copy.sqlite
+sqlite3 /tmp/history-copy.sqlite
+```
+
+Dictations by outcome:
+
+```sql
+SELECT json_extract(cleanupDisposition, '$.result') AS result, COUNT(*) AS dictations
+FROM recordings
+WHERE cleanupDisposition IS NOT NULL
+GROUP BY result ORDER BY result;
+```
+
+The fallback rate, the share of dictations where any part kept the words as spoken, by provider, over the last 30 days:
+
+```sql
+SELECT cleanupSource AS provider_or_fallback,
+       COUNT(*) AS dictations,
+       ROUND(100.0 * SUM(json_extract(cleanupDisposition, '$.result') != 'cleaned') / COUNT(*), 1) AS fallback_percent,
+       SUM(json_extract(cleanupDisposition, '$.retries')) AS retries
+FROM recordings
+WHERE cleanupDisposition IS NOT NULL
+  AND timestamp >= datetime('now', '-30 days')
+GROUP BY cleanupSource;
+```
+
+A dictation with nothing cleaned is saved with `cleanupSource = 'rawFallback'`, so its provider is not on the row; read the provider you had selected at the time. Why parts failed:
+
+```sql
+SELECT json_extract(cleanupDisposition, '$.reason') AS reason, COUNT(*) AS dictations
+FROM recordings
+WHERE json_extract(cleanupDisposition, '$.result') != 'cleaned'
+GROUP BY reason ORDER BY dictations DESC;
+```
+
+How many dictations a retry saved: rows with `result = 'cleaned'` and `retries > 0` came back only on a second try.
+
+```sql
+SELECT COUNT(*) FROM recordings
+WHERE json_extract(cleanupDisposition, '$.result') = 'cleaned'
+  AND json_extract(cleanupDisposition, '$.retries') > 0;
+```
+
+## What this does not tell you
+
+- Whether the cleaned text was good: the outcome records that a reply came back and passed the guard, not its quality.
+- A rate across people: each Mac's History is its own, and nothing is sent anywhere.
+- Rows from before this column existed, which have no outcome and are left out of every query above.

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Start a meeting from a large red Start meeting button at the top of Meetings, in one click under the name beside it, with no name dialog. While it records, the top of Meetings shows its clock and Stop and save. Start Meeting Recording in More and in the menu bar now opens Meetings with the name ready instead of a dialog.
+- Start a meeting from a large red Start meeting button at the top of Meetings, in one click under the name beside it, with no name dialog. While it records, the top of Meetings shows its clock and Stop and save. Start Meeting Recording in More now opens Meetings with the name ready instead of a name dialog, and the menu bar's Start Meeting Recording opens Meetings there instead of starting a recording at once; it still stops a meeting that is recording.
 
 ## 0.6.0 — 2026-12-11
 

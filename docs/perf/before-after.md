@@ -94,7 +94,7 @@ Two changes:
 - **A real cloud provider round trip.** The benchmark uses an in-process stub that answers at once.
 - **Scroll hitch ratio in the final runs.** The display reported no frames.
 - **Idle CPU after a real dictation on the installed app.** This needs a spoken dictation. To check: dictate once, wait 30 s, then run `ps -o %cpu= -p $(pgrep -x WorkFlow)`. It should read near 0.
-- **A recording with the window closed, on the installed app.** This needs a real recording. To check: start a meeting from the menu bar, close the main window, talk for a minute, then run `ps -M -p $(pgrep -x WorkFlow)`. The first thread listed is the main thread; it should read near 0.
+- **A recording with the window closed, on the installed app.** This needs a real recording. To check: start a meeting with Start meeting at the top of Meetings, close the main window, talk for a minute, then run `ps -M -p $(pgrep -x WorkFlow)`. The first thread listed is the main thread; it should read near 0.
 - **What the level halo costs while the window is on screen.** The benchmark never shows a window, so the compositor's share and the real display's frame rate are not in its numbers.
 
 ## Only suspected

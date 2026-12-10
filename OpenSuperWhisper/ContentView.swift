@@ -886,7 +886,10 @@ struct ContentView: View {
                         ),
                         title: $meetingTitle,
                         focusRequested: $meetingNameFocusRequested,
-                        onStart: { _ = meetingController.start(title: meetingTitle) },
+                        onStart: {
+                            // The default name carries the start time, so it is made now.
+                            _ = meetingController.start(title: refreshMeetingTitle(force: false))
+                        },
                         onStop: { Task { await meetingController.stop() } }
                     )
                     .background(ThemePalette.contentBackground(colorScheme))
@@ -1111,12 +1114,15 @@ struct ContentView: View {
     }
 
     /// Fills the meeting name with the current default unless the person
-    /// typed their own, or `force`s it after a meeting was saved.
-    private func refreshMeetingTitle(force: Bool) {
-        guard force || meetingTitle == meetingDefaultTitle else { return }
+    /// typed their own, or `force`s it after a meeting was saved, and
+    /// returns the name the field now holds.
+    @discardableResult
+    private func refreshMeetingTitle(force: Bool) -> String {
+        guard force || meetingTitle == meetingDefaultTitle else { return meetingTitle }
         let title = MeetingSessionController.defaultTitle()
         meetingTitle = title
         meetingDefaultTitle = title
+        return title
     }
 }
 

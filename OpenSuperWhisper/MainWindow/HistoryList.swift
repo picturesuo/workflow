@@ -340,7 +340,7 @@ struct HistoryRow: View {
     }
 
     var facts: DictationFacts {
-        DictationFacts(recording: recording, hasAudio: hasAudio, typingWPM: typingWPM)
+        DictationFacts(recording: recording, hasAudio: hasAudio, typingWPM: typingWPM, savedFilters: regenerationFilters)
     }
 
     private var isPending: Bool { actions.isPending }

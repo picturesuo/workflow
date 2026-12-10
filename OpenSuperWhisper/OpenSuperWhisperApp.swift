@@ -335,7 +335,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             menu.addItem(meetingItem)
         }
 
-        let cleanupModeItem = NSMenuItem(title: "Dictation Mode", action: nil, keyEquivalent: "")
+        let cleanupModeItem = NSMenuItem(title: "Filter", action: nil, keyEquivalent: "")
         let cleanupModeMenu = NSMenu()
         DictationModeMenu.populate(
             cleanupModeMenu,
@@ -355,7 +355,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             keyEquivalent: ""
         )
         learnItem.target = self
-        learnItem.toolTip = "Teach a dictation mode your style from a document you finished"
+        learnItem.toolTip = "Teach a filter your style from writing you finished"
         cleanupModeMenu.addItem(learnItem)
         cleanupModeItem.submenu = cleanupModeMenu
         menu.addItem(cleanupModeItem)
@@ -453,12 +453,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     @objc private func openFilters() {
         showMainWindow()
-        SettingsRequest.open(pane: .cleanup)
+        MainWindowRequest.open(.filters)
     }
 
     @objc private func openLearning() {
         showMainWindow()
-        SettingsRequest.open(pane: .personalize)
+        MainWindowRequest.open(.learn)
     }
 
     /// Idle reads as an action, the way the main window's More menu does.
@@ -620,7 +620,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
 extension AppDelegate: NSWindowDelegate {}
 
-/// The menu-bar Dictation Mode menu: Auto, the built-in modes, and saved
+/// The menu bar's Filter menu: Auto, the built-in filters, and saved
 /// filters, which stay flat while few and move into submenus by base mode
 /// once the collection is large.
 enum DictationModeMenu {
@@ -692,7 +692,7 @@ enum DictationModeMenu {
         menu.addItem(.separator())
         let manageItem = NSMenuItem(title: "Manage Filters…", action: manage, keyEquivalent: "")
         manageItem.target = target
-        manageItem.toolTip = "Create, edit, and search custom filters, and set up Auto"
+        manageItem.toolTip = "See every filter, make a new one, and set up Auto"
         menu.addItem(manageItem)
     }
 }

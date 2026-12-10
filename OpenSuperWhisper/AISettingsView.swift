@@ -2,15 +2,14 @@ import SwiftUI
 
 // MARK: - AI
 
-/// Where cleanup, Create with AI and Learn run, and what WorkFlow estimates
-/// they cost. Plans the person already pays for come first: a ChatGPT plan
+/// Settings › AI: whether dictations are cleaned up, where cleanup, Create
+/// with AI and Learn run, and what WorkFlow estimates they cost. Plans the person already pays for come first: a ChatGPT plan
 /// through Sign in with ChatGPT, and a Claude plan's monthly API credits
 /// through a key. Pay-per-use providers follow, with the monthly
 /// estimated-cost stop and this month's usage.
 struct AISettingsView: View {
     @ObservedObject var viewModel: SettingsViewModel
     @ObservedObject var chatGPTPlan: ChatGPTPlanSettingsModel
-    let onShowCleanup: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
     /// The provider in use, saved as it changes.
@@ -49,12 +48,10 @@ struct AISettingsView: View {
 
     init(
         viewModel: SettingsViewModel,
-        chatGPTPlan: ChatGPTPlanSettingsModel,
-        onShowCleanup: @escaping () -> Void = {}
+        chatGPTPlan: ChatGPTPlanSettingsModel
     ) {
         self.viewModel = viewModel
         self.chatGPTPlan = chatGPTPlan
-        self.onShowCleanup = onShowCleanup
         let prefs = AppPreferences.shared
         let selected = CleanupProviderID(rawValue: prefs.cleanupProviderID) ?? .bedrock
         _providerID = State(initialValue: selected)
@@ -148,16 +145,7 @@ struct AISettingsView: View {
                 title: "AI",
                 subtitle: "Cleanup, Create with AI and Learn use the AI you pick here. A plan you already pay for comes first."
             )
-            if !viewModel.bedrockCleanupEnabled {
-                SettingsGroup {
-                    SettingsNotice(
-                        title: "AI cleanup is off",
-                        detail: "You can connect AI now and turn cleanup on in Cleanup."
-                    ) {
-                        SettingsLinkButton(title: "Cleanup", action: onShowCleanup)
-                    }
-                }
-            }
+            cleanupSwitch
             plansGroup
             payPerUseGroup
             if let lastError = viewModel.bedrockLastErrorMessage {
@@ -213,6 +201,47 @@ struct AISettingsView: View {
     private var removeKeyDialogTitle: String {
         let provider = keyPendingRemoval?.displayName ?? ""
         return "Remove the \(provider) key from Keychain?"
+    }
+
+    // MARK: Cleanup
+
+    private var destination: CleanupProviderDestination {
+        CleanupProviderFactory.selectedDestination()
+    }
+
+    private var hasKeyForSelectedProvider: Bool {
+        viewModel.hasStoredKey(for: destination.providerID)
+            || (destination.providerID == .openAICompatible && destination.isOnThisMac)
+    }
+
+    /// The master switch. The plans and providers sit right below it, so a
+    /// missing key or sign-in is said here and fixed there.
+    private var cleanupSwitch: some View {
+        SettingsGroup {
+            SettingsRow(
+                title: "AI cleanup",
+                detail: viewModel.bedrockCleanupEnabled
+                    ? "Runs on \(Self.summary(of: destination))."
+                    : "Off: dictations are pasted as recognized, with your vocabulary applied. Filters need cleanup on."
+            ) {
+                Toggle("AI cleanup", isOn: $viewModel.bedrockCleanupEnabled)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .accessibilityLabel("AI cleanup")
+                    .accessibilityHint("Rewrites new dictations with the filter in use")
+            }
+            if viewModel.bedrockCleanupEnabled, !hasKeyForSelectedProvider {
+                SettingsDivider()
+                SettingsNotice(
+                    title: destination.providerID == .chatGPTPlan
+                        ? "Sign in below to use your ChatGPT plan"
+                        : "Add your \(destination.providerID.displayName) key below",
+                    detail: "Until then, dictations keep their original transcript."
+                ) {
+                    EmptyView()
+                }
+            }
+        }
     }
 
     // MARK: Plans
@@ -687,7 +716,7 @@ struct AISettingsView: View {
                 title: "Reasoning effort",
                 detail: "None answers fastest. Older models such as GPT-4.1 reject it; choose Don’t send."
             ) {
-                Picker("Reasoning effort", selection: $openAIReasoningEffort) {
+                Picker("OpenAI reasoning effort", selection: $openAIReasoningEffort) {
                     ForEach(OpenAIReasoningEffort.allCases) { effort in
                         Text(effort.displayName).tag(effort)
                     }
@@ -695,7 +724,6 @@ struct AISettingsView: View {
                 .pickerStyle(.menu)
                 .labelsHidden()
                 .fixedSize()
-                .accessibilityLabel("OpenAI reasoning effort")
             }
             SettingsDivider()
             timeoutRow(value: $openAITimeout, range: 1...60)

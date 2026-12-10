@@ -15,6 +15,9 @@ struct CustomCleanupFilter: Identifiable, Codable, Equatable {
     /// Phrases that let Auto pick this filter when at least two different
     /// ones come up in one dictation. Unused unless Auto is chosen.
     var triggers: [String] = []
+    /// The SF Symbol the person picked for it. Nil shows the base filter's
+    /// symbol, as every filter saved before icons existed does.
+    var symbol: String? = nil
 }
 
 extension CustomCleanupFilter {
@@ -35,6 +38,8 @@ extension CustomCleanupFilter {
         writesDigits = try container.decodeIfPresent(Bool.self, forKey: .writesDigits) ?? false
         // Filters saved before trigger phrases existed decode with none.
         triggers = try container.decodeIfPresent([String].self, forKey: .triggers) ?? []
+        // Filters saved before icons existed decode with none.
+        symbol = FilterSymbol.validated(try container.decodeIfPresent(String.self, forKey: .symbol))
     }
 }
 
@@ -324,7 +329,7 @@ enum CustomCleanupFilterStore {
         )
         return CustomCleanupFilter(
             id: filter.id, name: name, baseMode: filter.baseMode, instructions: instructions,
-            writesDigits: filter.writesDigits, triggers: triggers
+            writesDigits: filter.writesDigits, triggers: triggers, symbol: FilterSymbol.validated(filter.symbol)
         )
     }
 

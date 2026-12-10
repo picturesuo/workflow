@@ -20,10 +20,60 @@ enum FilterSymbol {
         }
     }
 
-    /// A saved filter has no symbol of its own yet, so it shows the one of
+    /// A saved filter shows the symbol the person picked, or the one of
     /// the built-in filter it is based on.
     static func symbol(for filter: CustomCleanupFilter) -> String {
-        symbol(for: filter.baseMode)
+        filter.symbol ?? symbol(for: filter.baseMode)
+    }
+
+    /// The symbols a saved filter can pick, in the icon picker's order.
+    /// The built-ins' own symbols come first so a filter can match its base.
+    static let choices: [String] = [
+        "text.bubble", "chevron.left.forwardslash.chevron.right", "graduationcap", "pencil",
+        "function", "flask", "envelope", "list.bullet", "quote.opening", "leaf",
+        "doc.text", "book", "briefcase", "megaphone", "heart", "globe",
+        "terminal", "number", "bubble.left.and.bubble.right", "music.note",
+        "stethoscope", "building.columns", "cart", "lightbulb",
+    ]
+
+    /// A stored symbol, kept only when it is one the picker offers, so a
+    /// hand-edited or future name can never draw an empty image.
+    static func validated(_ name: String?) -> String? {
+        guard let name, choices.contains(name) else { return nil }
+        return name
+    }
+
+    /// Words that suggest a symbol, checked in order against a draft's name
+    /// and instructions. Matching is on this Mac and sends nothing.
+    private static let suggestions: [(words: [String], symbol: String)] = [
+        (["calculus", "math", "equation", "derivative", "integral", "algebra", "formula"], "function"),
+        (["lab", "chemistry", "biology", "experiment", "titration", "physics", "science"], "flask"),
+        (["email", "mail", "reply", "inbox"], "envelope"),
+        (["code", "commit", "programming", "developer", "pull request"], "chevron.left.forwardslash.chevron.right"),
+        (["terminal", "shell", "command"], "terminal"),
+        (["list", "bullet", "steps", "checklist", "notes"], "list.bullet"),
+        (["quote", "interview", "transcript"], "quote.opening"),
+        (["essay", "story", "novel", "blog", "article", "draft"], "pencil"),
+        (["homework", "class", "assignment", "school", "lecture"], "graduationcap"),
+        (["meeting", "chat", "slack", "message", "conversation"], "bubble.left.and.bubble.right"),
+        (["medical", "clinical", "patient", "doctor"], "stethoscope"),
+        (["legal", "law", "contract", "policy"], "building.columns"),
+        (["business", "work", "client", "report"], "briefcase"),
+        (["number", "digits", "quantities"], "number"),
+        (["announcement", "marketing", "post", "social"], "megaphone"),
+        (["journal", "diary", "personal"], "book"),
+        (["translation", "language", "spanish", "french", "british"], "globe"),
+        (["idea", "brainstorm"], "lightbulb"),
+    ]
+
+    /// The symbol a new filter starts with: one its words suggest, else
+    /// its base filter's.
+    static func suggested(name: String, instructions: String, baseMode: CleanupMode) -> String {
+        let text = (name + " " + instructions).lowercased()
+        for suggestion in suggestions where suggestion.words.contains(where: { text.contains($0) }) {
+            return suggestion.symbol
+        }
+        return symbol(for: baseMode)
     }
 
     static func symbol(for selection: CleanupFilterSelection, filters: [CustomCleanupFilter]) -> String {

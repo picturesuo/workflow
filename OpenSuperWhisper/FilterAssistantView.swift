@@ -115,7 +115,7 @@ struct FilterAssistantSheet: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                boundedEditor(
+                BoundedTextEditor(
                     text: $session.request,
                     placeholder: session.proposal == nil
                         ? "e.g. Write numbers as digits, “square root” as √, and “times” as x with a space on each side."
@@ -130,7 +130,7 @@ struct FilterAssistantSheet: View {
                 .accessibilityLabel("Class or assignment, optional")
             DisclosureGroup(isExpanded: $showsExample) {
                 VStack(alignment: .leading, spacing: 4) {
-                    boundedEditor(
+                    BoundedTextEditor(
                         text: $session.example,
                         placeholder: "Paste text you finished, written the way you want future dictations to look.",
                         height: 84,
@@ -139,7 +139,7 @@ struct FilterAssistantSheet: View {
                     HStack {
                         Text("Used only as a style example. It is not saved.")
                         Spacer()
-                        counter(session.example, limit: FilterAssistantPrompt.maximumExampleLength)
+                        CharacterCounter(value: session.example, limit: FilterAssistantPrompt.maximumExampleLength)
                     }
                     .font(.caption)
                     .foregroundColor(.secondary)
@@ -236,47 +236,7 @@ struct FilterAssistantSheet: View {
     }
 
     private var proposalEditor: some View {
-        let binding = Binding<FilterAssistantProposal>(
-            get: { session.proposal ?? FilterAssistantProposal(name: "", baseMode: .everyday, instructions: "") },
-            set: { session.proposal = $0 }
-        )
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Proposed filter")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Text("Edit anything before saving")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            TextField("Filter name", text: binding.name)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Proposed filter name")
-            Picker("Based on", selection: binding.baseMode) {
-                ForEach(CleanupMode.allCases) { mode in
-                    Text(mode.displayName).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-            Toggle("Write quantities as digits", isOn: binding.writesDigits)
-                .toggleStyle(.checkbox)
-                .help(CustomCleanupFilter.writesDigitsHelp)
-            boundedEditor(
-                text: binding.instructions,
-                placeholder: "Style instructions",
-                height: 96,
-                accessibilityLabel: "Proposed filter instructions"
-            )
-            FilterTriggerField(phrases: binding.triggers, accessibilityLabel: "Proposed trigger phrases")
-            HStack {
-                Toggle("Use for new dictations", isOn: $session.selectAfterSaving)
-                    .toggleStyle(.checkbox)
-                Spacer()
-                counter(binding.wrappedValue.instructions, limit: CustomCleanupFilterStore.maximumInstructionLength)
-                    .font(.caption)
-            }
-        }
-        .disabled(session.isGenerating)
+        FilterProposalEditor(session: session)
     }
 
     private var footer: some View {
@@ -295,15 +255,79 @@ struct FilterAssistantSheet: View {
             .disabled(session.proposal == nil || session.isGenerating)
         }
     }
+}
 
-    private func boundedEditor(
-        text: Binding<String>,
-        placeholder: String,
-        height: CGFloat,
-        accessibilityLabel: String
-    ) -> some View {
+/// The draft Create with AI proposed, to edit before it is saved: icon,
+/// name, base, digits, instructions and Auto words.
+struct FilterProposalEditor: View {
+    @ObservedObject var session: FilterAssistantSession
+
+    var body: some View {
+        let binding = Binding<FilterAssistantProposal>(
+            get: { session.proposal ?? FilterAssistantProposal(name: "", baseMode: .everyday, instructions: "") },
+            set: { session.proposal = $0 }
+        )
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Proposed filter")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("Edit anything before saving")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            HStack(spacing: 8) {
+                FilterIconMenu(
+                    symbol: session.symbol ?? FilterSymbol.symbol(for: binding.wrappedValue.baseMode),
+                    onPick: session.pickSymbol
+                )
+                TextField("Filter name", text: binding.name)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Proposed filter name")
+            }
+            HStack(spacing: 8) {
+                Text("Based on")
+                    .accessibilityHidden(true)
+                Picker("Based on", selection: binding.baseMode) {
+                    ForEach(CleanupMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            Toggle("Write quantities as digits", isOn: binding.writesDigits)
+                .toggleStyle(.checkbox)
+                .help(CustomCleanupFilter.writesDigitsHelp)
+            BoundedTextEditor(
+                text: binding.instructions,
+                placeholder: "Style instructions",
+                height: 96,
+                accessibilityLabel: "Proposed filter instructions"
+            )
+            FilterTriggerField(phrases: binding.triggers, accessibilityLabel: "Proposed trigger phrases")
+            HStack {
+                Toggle("Use for new dictations", isOn: $session.selectAfterSaving)
+                    .toggleStyle(.checkbox)
+                Spacer()
+                CharacterCounter(value: binding.wrappedValue.instructions, limit: CustomCleanupFilterStore.maximumInstructionLength)
+                    .font(.caption)
+            }
+        }
+        .disabled(session.isGenerating)
+    }
+}
+
+/// A text editor with a placeholder and a fixed height.
+struct BoundedTextEditor: View {
+    @Binding var text: String
+    let placeholder: String
+    let height: CGFloat
+    let accessibilityLabel: String
+
+    var body: some View {
         ZStack(alignment: .topLeading) {
-            TextEditor(text: text)
+            TextEditor(text: $text)
                 .font(.callout)
                 .frame(height: height)
                 .scrollContentBackground(.hidden)
@@ -312,7 +336,7 @@ struct FilterAssistantSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
                 .accessibilityLabel(accessibilityLabel)
-            if text.wrappedValue.isEmpty {
+            if text.isEmpty {
                 Text(placeholder)
                     .font(.callout)
                     .foregroundColor(.secondary)
@@ -323,10 +347,17 @@ struct FilterAssistantSheet: View {
             }
         }
     }
+}
 
-    private func counter(_ value: String, limit: Int) -> some View {
+/// "120/500", amber past the limit.
+struct CharacterCounter: View {
+    let value: String
+    let limit: Int
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
         let count = value.trimmingCharacters(in: .whitespacesAndNewlines).count
-        return Text("\(count)/\(limit)")
+        Text("\(count)/\(limit)")
             .monospacedDigit()
             .foregroundColor(count > limit ? ThemePalette.caution(colorScheme) : .secondary)
     }

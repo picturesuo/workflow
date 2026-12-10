@@ -217,9 +217,9 @@ final class CustomFilterImmediacyTests: XCTestCase {
     }
 
     func testFilterMadeFromAnExampleWritesDigitsOnTheNextDictationWithoutRelaunch() async throws {
-        // Settings → Custom filters → New filter → “Everyday with digits”.
+        // New filter → Start from “Everyday with digits”.
         let card = OffscreenHost(
-            CustomCleanupFiltersCard(writingFilter: WritingFilterPreferences(), newDraft: CustomCleanupFilterStore.examples[0])
+            FilterEditor(draft: CustomCleanupFilterStore.examples[0]) { _ in }
                 .padding().defaultAppStorage(.standard),
             size: CGSize(width: 560, height: 420)
         )
@@ -266,7 +266,7 @@ final class CustomFilterImmediacyTests: XCTestCase {
 
     private func editor(_ draft: CustomCleanupFilter) -> OffscreenHost<some View> {
         OffscreenHost(
-            CustomCleanupFiltersCard(writingFilter: WritingFilterPreferences(), newDraft: draft)
+            FilterEditor(draft: draft) { _ in }
                 .padding().defaultAppStorage(.standard),
             size: CGSize(width: 560, height: 480)
         )

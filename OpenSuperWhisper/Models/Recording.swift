@@ -557,6 +557,81 @@ class RecordingStore: ObservableObject {
         return request.filter(Recording.Columns.mode == mode.rawValue)
     }
 
+    /// The filter that wrote a dictation: a saved filter by its id, with
+    /// the name it has now for rows saved before History kept the id, or a
+    /// built-in by its mode.
+    enum FilterUse: Hashable {
+        case builtIn(CleanupMode)
+        case custom(id: UUID, name: String)
+    }
+
+    /// How many dictations each filter wrote. Rows whose evidence keeps the
+    /// saved filter's id count by id, so a rename keeps its count and a new
+    /// filter reusing a deleted one's name starts at zero; older rows
+    /// without that evidence count by name.
+    struct FilterUseCounts: Equatable {
+        var builtIn: [CleanupMode: Int] = [:]
+        var byFilterID: [UUID: Int] = [:]
+        var byName: [String: Int] = [:]
+
+        func count(_ use: FilterUse) -> Int {
+            switch use {
+            case .builtIn(let mode): builtIn[mode] ?? 0
+            case .custom(let id, let name): (byFilterID[id] ?? 0) + (byName[name] ?? 0)
+            }
+        }
+    }
+
+    /// The newest dictations a filter wrote, newest first, matched as
+    /// FilterUseCounts counts them.
+    nonisolated func recentDictations(by filter: FilterUse, limit: Int) async throws -> [Recording] {
+        try await dbQueue.read { db in
+            try Self.written(by: filter, Recording.filter(Recording.Columns.mode == RecordingMode.dictation.rawValue))
+                .order(Recording.Columns.timestamp.desc)
+                .limit(limit)
+                .fetchAll(db)
+        }
+    }
+
+    /// How many dictations each filter wrote since `date`.
+    nonisolated func filterUseCounts(since date: Date) async throws -> FilterUseCounts {
+        try await dbQueue.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT r.cleanupMode, r.cleanupFilterName, s.filterID, COUNT(*) AS uses
+                FROM \(Recording.databaseTableName) r
+                LEFT JOIN \(DictationSource.databaseTableName) s ON s.recordingID = r.id
+                WHERE r.mode = ? AND r.timestamp >= ? AND r.cleanupMode IS NOT NULL
+                GROUP BY r.cleanupMode, r.cleanupFilterName, s.filterID
+                """, arguments: [RecordingMode.dictation.rawValue, date])
+            var counts = FilterUseCounts()
+            for row in rows {
+                let uses: Int = row["uses"]
+                if let id: UUID = row["filterID"] {
+                    counts.byFilterID[id, default: 0] += uses
+                } else if let name: String = row["cleanupFilterName"], !name.isEmpty {
+                    counts.byName[name, default: 0] += uses
+                } else if let raw: String = row["cleanupMode"], let mode = CleanupMode(rawValue: raw) {
+                    counts.builtIn[mode, default: 0] += uses
+                }
+            }
+            return counts
+        }
+    }
+
+    private nonisolated static func written(by filter: FilterUse, _ request: QueryInterfaceRequest<Recording>) -> QueryInterfaceRequest<Recording> {
+        switch filter {
+        case .builtIn(let mode):
+            return request.filter(Recording.Columns.cleanupMode == mode.rawValue)
+                .filter(Recording.Columns.cleanupFilterName == nil || Recording.Columns.cleanupFilterName == "")
+        case .custom(let id, let name):
+            let sources = DictationSource.databaseTableName
+            return request.filter(sql: """
+                id IN (SELECT recordingID FROM \(sources) WHERE filterID = ?)
+                OR (cleanupFilterName = ? AND id NOT IN (SELECT recordingID FROM \(sources) WHERE filterID IS NOT NULL))
+                """, arguments: [id, name])
+        }
+    }
+
     nonisolated func bedrockUsage(since startDate: Date) async throws -> BedrockUsageSummary {
         let recentRecordings = try await dbQueue.read { db in
             try Recording

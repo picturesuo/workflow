@@ -1,0 +1,651 @@
+import AppKit
+import GRDB
+import SwiftUI
+import XCTest
+@testable import OpenSuperWhisper
+
+/// Filters get one home in the main window: the sidebar lists them, the
+/// overview shows them as cards, and each filter has a page. These tests
+/// follow the plan for that move: every control the old Cleanup and
+/// Personalize Settings panes had lands in exactly one new place, every
+/// route opens the new place, and filters saved before icons existed still
+/// load.
+@MainActor
+final class FilterHomeTests: XCTestCase {
+    private var suiteName = ""
+    private var defaults: UserDefaults!
+    private var savedVocabulary: [VocabularyEntry] = []
+    private var savedRules: [TargetAppRule] = []
+
+    override func setUp() {
+        super.setUp()
+        suiteName = "FilterHomeTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        savedVocabulary = VocabularyStore.load()
+        savedRules = TargetAppRuleStore.load()
+        _ = MainWindowRequest.take()
+        _ = SettingsRequest.take()
+    }
+
+    override func tearDown() {
+        VocabularyStore.save(savedVocabulary)
+        TargetAppRuleStore.save(savedRules)
+        defaults.removePersistentDomain(forName: suiteName)
+        _ = MainWindowRequest.take()
+        _ = SettingsRequest.take()
+        super.tearDown()
+    }
+
+    // MARK: Icons
+
+    /// The one saved field the plan adds: a filter saved before icons
+    /// existed decodes with none and shows its base filter's icon.
+    func testFilterSavedBeforeIconsLoadsWithItsBaseIcon() throws {
+        let id = UUID()
+        // A filter as an earlier version stored it, with no symbol key.
+        let stored = """
+        [{"id":"\(id.uuidString)","name":"Lab report","baseMode":"homework",\
+        "instructions":"Past tense, like a lab notebook.","writesDigits":true,"triggers":["titration","burette"]}]
+        """
+        defaults.set(Data(stored.utf8), forKey: CustomCleanupFilterStore.dataKey)
+
+        let loaded = try XCTUnwrap(CustomCleanupFilterStore.load(from: defaults).first)
+        XCTAssertEqual(loaded.id, id)
+        XCTAssertEqual(loaded.triggers, ["titration", "burette"])
+        XCTAssertNil(loaded.symbol)
+        XCTAssertEqual(FilterSymbol.symbol(for: loaded), "graduationcap", "Homework's icon, its base")
+
+        var picked = loaded
+        picked.symbol = "flask"
+        try CustomCleanupFilterStore.upsert(picked, in: defaults)
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).first?.symbol, "flask", "A picked icon is saved")
+        XCTAssertEqual(FilterSymbol.symbol(for: try XCTUnwrap(CustomCleanupFilterStore.load(from: defaults).first)), "flask")
+
+        // A name outside the picker's set, such as one typed into the
+        // preferences by hand, is dropped rather than drawn.
+        let unknown = stored.replacingOccurrences(of: "\"triggers\"", with: "\"symbol\":\"not.a.symbol\",\"triggers\"")
+        defaults.set(Data(unknown.utf8), forKey: CustomCleanupFilterStore.dataKey)
+        XCTAssertNil(try XCTUnwrap(CustomCleanupFilterStore.load(from: defaults).first).symbol)
+    }
+
+    /// The plan: every filter has its own icon in History rows, the
+    /// inspector and the toolbar chip, not only in the sidebar. Review
+    /// found rows and the inspector still drew the base filter's icon.
+    func testAPickedIconShowsInHistoryAndTheToolbarChip() {
+        var picked = Self.lab
+        picked.symbol = "flask"
+        let row = Recording(
+            id: UUID(), timestamp: Date(), fileName: "row.m4a", transcription: "The beaker held 50 mL.", duration: 2,
+            status: .completed, progress: 1, sourceFileURL: nil, cleanupSource: .ollama,
+            cleanupMode: picked.baseMode, cleanupFilterName: picked.name
+        )
+        XCTAssertEqual(DictationFacts(recording: row, savedFilters: [picked]).filterSymbol, "flask",
+                       "History rows and the inspector both read this")
+        XCTAssertEqual(DictationFacts(recording: row, savedFilters: [Self.lab]).filterSymbol, "graduationcap",
+                       "A filter with no picked icon shows its base's")
+        XCTAssertEqual(DictationFacts(recording: row, savedFilters: []).filterSymbol, "graduationcap",
+                       "A deleted filter's rows show their base's icon")
+        XCTAssertEqual(FilterSymbol.symbol(for: .custom(picked.id), filters: [picked]), "flask", "The toolbar chip's icon")
+    }
+
+    // MARK: Routing
+
+    /// The menu bar's Manage Filters and Learn ask before any window shows;
+    /// the window that appears opens the page, once.
+    func testAPageRequestedBeforeTheWindowOpensWhenItAppears() {
+        MainWindowRequest.open(.learn)
+        var opened: [MainWindowPage] = []
+        let host = OffscreenHost(
+            Color.clear.modifier(OpenMainWindowPageRequests { opened.append($0) }),
+            size: CGSize(width: 100, height: 100)
+        )
+        XCTAssertEqual(opened, [.learn])
+
+        MainWindowRequest.open(.filters)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(opened, [.learn, .filters], "A window already open follows the next request")
+        XCTAssertNil(MainWindowRequest.take(), "Each request is handed to one window")
+        withExtendedLifetime(host) {}
+    }
+
+    /// The menu bar's Filter menu names filters and wires Manage Filters
+    /// to the target it is given. The menu bar's own action opens the main
+    /// window first, so its request is covered by the test above.
+    func testMenuBarFilterMenuWiresManageFiltersToItsTarget() throws {
+        let menu = NSMenu()
+        let target = MenuTarget()
+        DictationModeMenu.populate(
+            menu, filters: [Self.lab], isAuto: false, selection: .builtIn(.everyday), fallback: .builtIn(.everyday),
+            target: target, select: #selector(MenuTarget.select(_:)), selectAuto: #selector(MenuTarget.selectAuto),
+            manage: #selector(MenuTarget.manage)
+        )
+        XCTAssertEqual(menu.items.map(\.title).filter { !$0.isEmpty },
+                       ["Auto"] + CleanupMode.allCases.map(\.displayName) + ["Lab report", "Manage Filters…"])
+        let manage = try XCTUnwrap(menu.items.firstIndex { $0.title == "Manage Filters…" })
+        menu.performActionForItem(at: manage)
+        XCTAssertEqual(target.managed, 1)
+    }
+
+    /// A large collection's filter menu sends Manage Filters to the main
+    /// window's Filters overview, not to Settings.
+    func testLargeFilterMenuManageFiltersRequestsTheFiltersPage() throws {
+        let host = OffscreenHost(
+            LargeFilterMenuButton(
+                title: "Everyday", filters: [Self.lab], isAuto: false, selection: .builtIn(.everyday),
+                fallbackName: "Everyday", onChoose: { _ in }
+            ),
+            size: CGSize(width: 200, height: 40)
+        )
+        let menu = try XCTUnwrap(host.popUps.first?.menu)
+        let manage = try XCTUnwrap(menu.items.firstIndex { $0.title == "Manage Filters…" })
+        menu.performActionForItem(at: manage)
+        XCTAssertEqual(MainWindowRequest.take(), .filters)
+        XCTAssertNil(SettingsRequest.take(), "Manage Filters no longer opens Settings")
+    }
+
+    // MARK: Uses
+
+    /// Defect found in review: a filter's uses this week and its recent
+    /// dictations followed its name, so renaming it emptied them and a new
+    /// filter reusing a deleted one's name took them over. They follow the
+    /// filter's id; a row saved before History kept the id counts by name.
+    func testFilterUsesFollowTheFilterThroughARename() async throws {
+        let store = try RecordingStore(
+            database: DatabaseQueue(),
+            recordingsDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("FilterHomeTests"),
+            cancelQueuedRecording: { _ in },
+            stopPlayback: { _ in }
+        )
+        let lab = Self.lab
+        var renamed = lab
+        renamed.name = "Lab notebook"
+        let sameName = CustomCleanupFilter(name: lab.name, baseMode: .writing, instructions: "Plain sentences.")
+
+        func dictation(_ text: String) -> Recording {
+            Recording(
+                id: UUID(), timestamp: Date(), fileName: "\(UUID()).m4a", transcription: text, duration: 3,
+                status: .completed, progress: 1, sourceFileURL: nil, cleanupSource: .ollama,
+                cleanupMode: lab.baseMode, cleanupFilterName: lab.name
+            )
+        }
+        let first = dictation("The titration took four minutes.")
+        let second = dictation("Then the burette read 12.5 mL.")
+        for row in [first, second] {
+            try await store.addRecordingSync(row, source: DictationSource(
+                recordingID: row.id, disposition: .pasteSent, filter: CleanupFilterSnapshot(filter: lab)
+            ))
+        }
+        let legacy = dictation("Written before History kept the filter's id.")
+        try await store.addRecordingSync(legacy)
+
+        let counts = try await store.filterUseCounts(since: Date().addingTimeInterval(-3_600))
+        XCTAssertEqual(counts.count(.custom(id: renamed.id, name: renamed.name)), 2, "The renamed filter keeps its uses")
+        XCTAssertEqual(counts.count(.custom(id: sameName.id, name: sameName.name)), 1, "Only the row without an id counts by name")
+
+        let recent = try await store.recentDictations(by: .custom(id: renamed.id, name: renamed.name), limit: 5)
+        XCTAssertEqual(Set(recent.map(\.id)), [first.id, second.id])
+        let other = try await store.recentDictations(by: .custom(id: sameName.id, name: sameName.name), limit: 5)
+        XCTAssertEqual(other.map(\.id), [legacy.id])
+    }
+
+    // MARK: Pages with a stand-in provider
+
+    /// The plan's describe-or-drop box: a dropped file is named and its
+    /// text, cut to the example limit rather than refused, becomes the
+    /// style example; dropped plain text is used directly, under the same limit.
+    func testDroppedWritingIsNamedAndCutToTheExampleLimit() async throws {
+        let folder = try scratchFolder()
+        let entry = "Day 4: the titration of 25.0 mL of HCl with 0.100 M NaOH reached the end point at 24.6 mL, read at eye level.\n"
+        let long = String(repeating: entry, count: 60)
+        XCTAssertGreaterThan(long.count, FilterAssistantPrompt.maximumExampleLength)
+        let longURL = folder.appendingPathComponent("lab-notebook.txt")
+        try long.write(to: longURL, atomically: true, encoding: .utf8)
+        let shortURL = folder.appendingPathComponent("one-entry.txt")
+        try entry.write(to: shortURL, atomically: true, encoding: .utf8)
+
+        let dropped = await FilterComposer.read([NSItemProvider(object: longURL as NSURL)])
+        guard case .example(let example) = dropped else { return XCTFail("The long file was refused: \(String(describing: dropped))") }
+        XCTAssertEqual(example.name, "lab-notebook.txt")
+        XCTAssertEqual(example.text.count, FilterAssistantPrompt.maximumExampleLength)
+        XCTAssertTrue(long.hasPrefix(example.text), "The example is the file's opening")
+
+        let short = await FilterComposer.read([NSItemProvider(object: shortURL as NSURL)])
+        XCTAssertEqual(short, .example(DroppedWriting(name: "one-entry.txt", text: entry.trimmingCharacters(in: .whitespacesAndNewlines))))
+
+        let text = await FilterComposer.read([NSItemProvider(object: "Past tense, SI units." as NSString)])
+        XCTAssertEqual(text, .example(DroppedWriting(name: "Dropped text", text: "Past tense, SI units.")))
+    }
+
+    /// Dropping writing on a filter page's teach area hands every file to
+    /// Learn and opens it. Two files, because each Learn load replaces the last.
+    func testWritingDroppedToTeachAFilterLandsInLearn() async throws {
+        let folder = try scratchFolder()
+        let first = "The titration took four minutes."
+        let second = "Then the burette read 12.5 mL."
+        let urls = [folder.appendingPathComponent("monday.txt"), folder.appendingPathComponent("tuesday.txt")]
+        try first.write(to: urls[0], atomically: true, encoding: .utf8)
+        try second.write(to: urls[1], atomically: true, encoding: .utf8)
+        let session = learningSession()
+        var opened: [MainWindowPage] = []
+
+        await FilterPage.teach(from: urls.map { NSItemProvider(object: $0 as NSURL) }, into: session) { opened.append($0) }
+        for _ in 0..<300 where session.isLoadingFile || session.document.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+
+        XCTAssertEqual(opened, [.learn])
+        XCTAssertEqual(session.document, first + "\n\n" + second, "Both files, in the order dropped")
+    }
+
+    /// A custom filter's page: a suggested Auto word is added, a word is
+    /// removed and typed words are saved, each onto the stored filter.
+    func testAutoWordsChangedOnAFilterPageAreSaved() async throws {
+        CustomCleanupFilterStore.save([Self.lab], to: defaults)
+        let finished = try await suggestingSession()
+        let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: Drafter(reply: ""))
+
+        XCTAssertTrue(press("Add titration to Lab report", in: host))
+        XCTAssertEqual(storedLab()?.triggers, ["procedure", "beaker", "titration"])
+        XCTAssertTrue(press("Remove Auto word beaker", in: host))
+        XCTAssertEqual(storedLab()?.triggers, ["procedure", "titration"])
+
+        let current = try XCTUnwrap(storedLab())
+        XCTAssertTrue(try FilterPage.addWords("burette, pipette", to: current, in: defaults))
+        XCTAssertEqual(storedLab()?.triggers, ["procedure", "titration", "burette", "pipette"])
+        XCTAssertFalse(try FilterPage.addWords("  ", to: try XCTUnwrap(storedLab()), in: defaults), "Nothing typed, nothing saved")
+        withExtendedLifetime(host) {}
+    }
+
+    /// Create with AI on a custom filter's page sends what was asked to the
+    /// provider and saves nothing until the draft is reviewed.
+    func testCreateWithAIOnAFilterPageSendsTheChangeAndSavesNothing() async throws {
+        CustomCleanupFilterStore.save([Self.lab], to: defaults)
+        let finished = try await suggestingSession()
+        let drafter = Drafter(reply: Self.reply(name: "Lab report"))
+        let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: drafter)
+        let change = try XCTUnwrap(FilterChangeSuggestions.suggestions(for: Self.lab.baseMode).first)
+
+        XCTAssertTrue(press("Add the change: \(change)", in: host))
+        XCTAssertTrue(press("Improve Lab report with AI", in: host))
+        for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+
+        XCTAssertEqual(drafter.requests.count, 1)
+        XCTAssertTrue(drafter.sent.contains(change), "The change reaches the provider")
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [Self.lab], "Nothing is saved before Save")
+        withExtendedLifetime(host) {}
+    }
+
+    /// A built-in filter's page cannot edit it; Create with AI drafts a new
+    /// filter built on it, and the built-in stays as it is.
+    func testABuiltInFilterPageDraftsANewFilterBuiltOnIt() async throws {
+        // No saved filter here, so no Auto word suggestions either.
+        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] },
+                                             chatResolver: { throw URLError(.cancelled) })
+        let drafter = Drafter(reply: Self.reply(name: "Plain Writing"))
+        let host = filterPageHost(.builtIn(.writing), finished: finished, drafter: drafter)
+        let labels = AccessibilityTree.withSwiftUITree { AccessibilityTree.labels(in: host.host, roles: [.button]) }
+        XCTAssertFalse(labels.contains { $0.hasPrefix("Edit") }, "A built-in has no Edit: \(labels)")
+        let change = try XCTUnwrap(FilterChangeSuggestions.suggestions(for: .writing).first)
+
+        XCTAssertTrue(press("Add the change: \(change)", in: host))
+        XCTAssertTrue(press("Make a new filter from Writing with AI", in: host))
+        for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+
+        XCTAssertTrue(drafter.sent.contains("builds on the built-in Writing filter"), drafter.sent)
+        XCTAssertTrue(drafter.sent.contains(change))
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [], "Writing stays built in; nothing is saved")
+        withExtendedLifetime(host) {}
+    }
+
+    /// New filter: a description and dropped writing go to the provider,
+    /// Try runs a sentence through the draft without saving it, and Save
+    /// keeps the picked icon.
+    func testNewFilterDraftsTriesAndSavesWithThePickedIcon() async throws {
+        let drafter = Drafter(reply: Self.reply(name: "Lab notebook"))
+        var tried: [(String, CleanupFilterSnapshot)] = []
+        let tryOut = FilterTryOut(defaults: defaults) { text, filter in
+            tried.append((text, filter))
+            return TranscriptCleanupOutcome(text: "The burette read 12.5 mL.", source: .ollama, inputTokens: 40, outputTokens: 9, modelID: "local")
+        }
+        let notes = DroppedWriting(name: "notes.txt", text: "Day 3: titrated 25.0 mL of HCl; end point at 24.6 mL.")
+        var opened: [MainWindowPage] = []
+        let host = OffscreenHost(AnyView(
+            NewFilterPage(writingFilter: WritingFilterPreferences(), request: "Lab notebook entries in past tense.",
+                          example: notes, startsDrafting: true, tryOut: tryOut, defaults: defaults,
+                          chatResolver: { drafter }) { opened.append($0) }
+                .defaultAppStorage(defaults)
+        ), size: CGSize(width: 900, height: 2_000))
+        for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        settle(host)
+
+        XCTAssertTrue(drafter.sent.contains("Lab notebook entries in past tense."))
+        XCTAssertTrue(drafter.sent.contains(notes.text), "The dropped writing goes as the style example")
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [], "A draft is not saved")
+
+        tryOut.sentence = "the burette read twelve point five milliliters"
+        settle(host)
+        XCTAssertTrue(press("Try the draft", in: host))
+        for _ in 0..<300 where tryOut.result == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(tryOut.result, "The burette read 12.5 mL.")
+        XCTAssertEqual(tried.map { $0.0 }, ["the burette read twelve point five milliliters"])
+        XCTAssertEqual(tried.first?.1.customName, "Lab notebook", "Try runs the draft")
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [], "Trying saves nothing")
+
+        XCTAssertTrue(press("Icon: leaf", in: host))
+        XCTAssertTrue(press("Save filter", in: host))
+        let saved = try XCTUnwrap(CustomCleanupFilterStore.load(from: defaults).first)
+        XCTAssertEqual(saved.name, "Lab notebook")
+        XCTAssertEqual(saved.symbol, "leaf", "The picked icon is kept")
+        XCTAssertEqual(opened.last, .filter(.custom(saved.id)))
+    }
+
+    /// New filter's Start from half: an icon picked before the editor
+    /// opens goes into the editor and is the one saved. The page's own
+    /// Icon and Builds on cards, which the open editor never reads, are
+    /// hidden while it is open, and Try, which runs only the AI's draft, is
+    /// off (an icon not kept is the plan's adverse case). The icon is
+    /// picked before the editor opens because the editor's own icon menu is
+    /// a SwiftUI Menu, which hosts no AppKit menu a test can choose from.
+    func testAFilterStartedFromAnExampleKeepsTheEditorsIcon() throws {
+        let example = try XCTUnwrap(CustomCleanupFilterStore.examples.first)
+        var opened: [MainWindowPage] = []
+        let host = OffscreenHost(AnyView(
+            NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults) { opened.append($0) }
+                .defaultAppStorage(defaults)
+        ), size: CGSize(width: 900, height: 2_000))
+        func control(_ label: String) -> HostedAction? {
+            AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == label }
+            }
+        }
+        XCTAssertNotNil(control("Icon: leaf"), "The page's icon grid shows before an editor opens")
+        XCTAssertEqual(control("Sentence to try")?.isEnabled, true, "Try's field reads as on before an editor opens")
+        XCTAssertTrue(press("Icon: leaf", in: host))
+
+        XCTAssertTrue(press("Start from \(example.name)", in: host))
+        XCTAssertNil(control("Icon: leaf"), "The page's icon grid is hidden while the editor is open")
+        XCTAssertEqual(host.segmentedControls.count, 1, "Only the editor's own Based on remains")
+        XCTAssertEqual(control("Sentence to try")?.isEnabled, false, "Try is off while the editor is open")
+
+        XCTAssertTrue(press("Save", in: host))
+        let saved = try XCTUnwrap(CustomCleanupFilterStore.load(from: defaults).first)
+        XCTAssertEqual(saved.name, example.name)
+        XCTAssertEqual(saved.symbol, "leaf", "The editor's icon is kept")
+        XCTAssertEqual(opened.last, .filter(.custom(saved.id)))
+    }
+
+    /// Stands in for the provider Create with AI drafts with.
+    private final class Drafter: CleanupChatCompleting {
+        let providerID = CleanupProviderID.ollama
+        let reply: String
+        private(set) var requests: [ProviderChatRequest] = []
+        init(reply: String) { self.reply = reply }
+        var sent: String { requests.flatMap(\.messages).map(\.content).joined(separator: "\n") }
+        func complete(_ request: ProviderChatRequest) async throws -> CleanupProviderResult {
+            requests.append(request)
+            return CleanupProviderResult(text: reply, inputTokens: 10, outputTokens: 10, modelID: "local")
+        }
+    }
+
+    private static func reply(name: String) -> String {
+        let object: [String: Any] = [
+            "message": "Here is a draft.",
+            "filter": ["name": name, "base_mode": "homework", "instructions": "Past tense, SI units, one line per step.", "digits": true],
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func storedLab() -> CustomCleanupFilter? {
+        CustomCleanupFilterStore.load(from: defaults).first { $0.id == Self.lab.id }
+    }
+
+    private func scratchFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FilterHomeTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    private func learningSession() -> CorrectionLearningSession {
+        CorrectionLearningSession(
+            mode: .everyday,
+            destination: CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true),
+            chatResolver: { throw URLError(.cancelled) }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults
+        )
+    }
+
+    private func filterPageHost(_ selection: CleanupFilterSelection, finished: FinishedFolderSession, drafter: Drafter) -> OffscreenHost<AnyView> {
+        let store = try! RecordingStore(
+            database: try! DatabaseQueue(), recordingsDirectory: Recording.recordingsDirectory,
+            cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
+        )
+        let page = FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
+                              learningSession: learningSession(), finishedFolder: finished,
+                              onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults, chatResolver: { drafter })
+        let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: 900, height: 2_400))
+        settle(host)
+        return host
+    }
+
+    private func settle(_ host: OffscreenHost<AnyView>) {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        host.host.layoutSubtreeIfNeeded()
+    }
+
+    /// Presses the control VoiceOver names `label`, as VoiceOver would.
+    private func press(_ label: String, in host: OffscreenHost<AnyView>) -> Bool {
+        let pressed = AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == label }?.press() ?? false
+        }
+        settle(host)
+        return pressed
+    }
+
+    @MainActor
+    private final class MenuTarget: NSObject {
+        var managed = 0
+        @objc func select(_ sender: NSMenuItem) {}
+        @objc func selectAuto() {}
+        @objc func manage() { managed += 1 }
+    }
+
+    // MARK: Inventory
+
+    /// Where a control can live after the move.
+    private enum Place: String, CaseIterable {
+        case settingsDictation, settingsAI, settingsStorage
+        case overview, builtInPage, customPage, autoPage, newFilterPage, editor
+        case words, apps, learn
+    }
+
+    /// One control of the old Cleanup or Personalize pane, by the name
+    /// VoiceOver read for it, and the name and place it has now.
+    private struct Moved {
+        let old: String
+        let new: String
+        let place: Place
+        /// The name ends with text the fixture decides, such as a suggested word.
+        var prefix = false
+    }
+
+    private static let lab = CustomCleanupFilter(
+        name: "Lab report", baseMode: .homework, instructions: "Past tense, like a lab notebook.",
+        triggers: ["procedure", "beaker"]
+    )
+    private static let vocabularyName = "replacement from note book to notebook"
+    private static let semicolons = LearnedPreference(
+        mode: lab.baseMode, kind: .semicolonJoin, from: nil, to: nil, origin: .cleanup, evidence: ["a", "b"],
+        fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date(), filterID: lab.id
+    )
+
+    /// Every control the old panes showed for this fixture, read from the
+    /// panes before the move, and where it is now. A renamed control names
+    /// what replaced it.
+    private static var inventory: [Moved] {
+        let preference = semicolons.instruction
+        return [
+            // Cleanup pane.
+            Moved(old: "AI cleanup", new: "AI cleanup", place: .settingsAI),
+            Moved(old: "Open AI settings", new: "Cleanup provider", place: .settingsAI),
+            Moved(old: "Choose a filter automatically", new: "Choose a filter automatically", place: .autoPage),
+            Moved(old: "Filter when Auto is unsure", new: "Filter when Auto is unsure", place: .autoPage),
+            Moved(old: "Recognize math and science", new: "Recognize math and science", place: .autoPage),
+            Moved(old: "How sure before switching", new: "How sure before switching", place: .autoPage),
+            Moved(old: "Filter when a dictation sounds like math", new: "Filter when a dictation sounds like math", place: .autoPage),
+            Moved(old: "Technical dictation mode", new: "Use Technical", place: .builtInPage),
+            Moved(old: "New custom filter", new: "Create a filter with AI", place: .newFilterPage),
+            Moved(old: "Blank filter", new: "Start a blank filter", place: .newFilterPage),
+            Moved(old: "Everyday with digits", new: "Start from Everyday with digits", place: .newFilterPage),
+            Moved(old: "Search custom filters", new: "Search custom filters", place: .overview),
+            Moved(old: "Based on Homework, 1 filters", new: "Lab report filter", place: .overview),
+            Moved(old: "Auto phrases: procedure, beaker", new: "Add an Auto word to Lab report", place: .customPage),
+            Moved(old: "Use Lab report", new: "Use Lab report", place: .customPage),
+            Moved(old: "Improve Lab report with AI", new: "Improve Lab report with AI", place: .customPage),
+            Moved(old: "Edit Lab report", new: "Edit Lab report", place: .customPage),
+            Moved(old: "Delete Lab report", new: "More for Lab report", place: .customPage),
+            Moved(old: "Filter name", new: "Filter name", place: .editor),
+            Moved(old: "Based on", new: "Based on", place: .editor),
+            Moved(old: "Write quantities as digits", new: "Write quantities as digits", place: .editor),
+            Moved(old: "What this filter should change", new: "What this filter should change", place: .editor),
+            Moved(old: "Trigger phrases", new: "Trigger phrases", place: .editor),
+            // Personalize pane.
+            Moved(old: "Add a vocabulary replacement", new: "Add a vocabulary replacement", place: .words),
+            Moved(old: "Use \(vocabularyName)", new: "Use \(vocabularyName)", place: .words),
+            Moved(old: "Heard as, \(vocabularyName)", new: "Heard as, \(vocabularyName)", place: .words),
+            Moved(old: "Write as, \(vocabularyName)", new: "Write as, \(vocabularyName)", place: .words),
+            Moved(old: "Delete \(vocabularyName)", new: "Delete \(vocabularyName)", place: .words),
+            Moved(old: "Help Parakeet hear vocabulary words", new: "Help Parakeet hear vocabulary words", place: .words),
+            Moved(old: "Export…", new: "Export…", place: .words),
+            Moved(old: "Import…", new: "Import…", place: .words),
+            Moved(old: "Running app", new: "Running app", place: .apps),
+            Moved(old: "Add a rule for the chosen app", new: "Add a rule for the chosen app", place: .apps),
+            Moved(old: "Refresh running apps", new: "Refresh running apps", place: .apps),
+            Moved(old: "Delete the rule for Notes", new: "Delete the rule for Notes", place: .apps),
+            Moved(old: "Cleanup style for Notes", new: "Cleanup style for Notes", place: .apps),
+            Moved(old: "Finished document", new: "Finished document", place: .learn),
+            Moved(old: "Learn from finished writing", new: "Learn from finished writing", place: .learn),
+            Moved(old: "Add File…", new: "Add File…", place: .learn),
+            Moved(old: "Mode older dictations teach", new: "Mode older dictations teach", place: .learn),
+            Moved(old: "Suggest Auto words from finished work", new: "Suggest Auto words from finished work", place: .learn),
+            Moved(old: "Learned preferences for", new: "Reset Lab report…", place: .customPage),
+            Moved(old: "Use learned preference: \(preference)", new: "Use learned preference: \(preference)", place: .customPage),
+            Moved(old: "Delete learned preference: \(preference)", new: "Delete learned preference: \(preference)", place: .customPage),
+            Moved(old: "Don’t suggest ", new: "Don’t suggest ", place: .customPage, prefix: true),
+            Moved(old: "Add titration to Lab report", new: "Add titration to Lab report", place: .customPage),
+        ]
+    }
+
+    func testEveryOldCleanupAndPersonalizeControlHasExactlyOneNewPlace() async throws {
+        CustomCleanupFilterStore.save(Self.largeCollection, to: defaults)
+        CustomCleanupFilterStore.select(.builtIn(.everyday), in: defaults)
+        defaults.set(true, forKey: FilterAutoSettings.recognizesMathKey)
+        LearnedPreferenceStore.save([Self.semicolons], to: defaults)
+        VocabularyStore.save([VocabularyEntry(spoken: "note book", replacement: "notebook")])
+        TargetAppRuleStore.save([TargetAppRule(bundleID: "com.apple.Notes", appName: "Notes")])
+
+        let finished = try await suggestingSession()
+        var labels: [Place: [String]] = [:]
+        for place in Place.allCases {
+            labels[place] = AccessibilityTree.withSwiftUITree { controlNames(in: place, finished: finished) }
+        }
+
+        for moved in Self.inventory {
+            let matches: (String) -> Bool = { moved.prefix ? $0.hasPrefix(moved.new) : $0 == moved.new }
+            let places = Place.allCases.filter { labels[$0, default: []].contains(where: matches) }
+            XCTAssertEqual(places, [moved.place],
+                           "“\(moved.old)” is now “\(moved.new)” on \(moved.place.rawValue) only; found on \(places.map(\.rawValue))")
+        }
+        for place in [Place.settingsDictation, .settingsAI, .settingsStorage] {
+            for gone in ["Learned preferences for", "Running app", "Search custom filters", "Add a vocabulary replacement"] {
+                XCTAssertFalse(labels[place, default: []].contains(gone), "Settings no longer holds “\(gone)”")
+            }
+        }
+    }
+
+    /// Lab report and eight other filters, so the overview offers search.
+    private static var largeCollection: [CustomCleanupFilter] {
+        [lab] + (1...8).map { index in
+            CustomCleanupFilter(name: "Notes \(index)", baseMode: .everyday, instructions: "Short sentences for set \(index).")
+        }
+    }
+
+    /// A Finished folder session holding the suggestions a filter's page
+    /// shows: Lab report dictations share words the rest of History doesn't.
+    private func suggestingSession() async throws -> FinishedFolderSession {
+        let lab = [
+            "We started the titration today and the burette was really hard to read at first.",
+            "The second titration went faster today because the burette trick saved twelve minutes.",
+            "Our titration today ended at twelve point four milliliters, really close to the expected value.",
+            "Cleaning the burette today took longer than the titration itself, really, a second time.",
+            "Today I wrote up the titration results and really checked all twelve numbers.",
+        ]
+        var history: [CorrectionCandidate] = []
+        var labIDs: [UUID] = []
+        for (index, text) in lab.enumerated() {
+            let id = UUID()
+            labIDs.append(id)
+            history.append(CorrectionCandidate(id: id, timestamp: Date(timeIntervalSince1970: Double(index)), emitted: text,
+                                               cleanupInput: text, recognizer: text, provenance: .filter(Self.lab.id)))
+        }
+        for index in 0..<40 {
+            let text = ["Today I really need to pick up the groceries and call the dentist about Thursday.",
+                        "The carpool is really late today, so tell the kids to wait inside."][index % 2]
+            history.append(CorrectionCandidate(id: UUID(), timestamp: Date(timeIntervalSince1970: 100 + Double(index)), emitted: text,
+                                               cleanupInput: text, recognizer: text, provenance: .mode(.everyday)))
+        }
+        FinishedFolderSettings.recordMatched([Self.lab.id: labIDs], in: defaults)
+        let candidates = history
+        let session = FinishedFolderSession(defaults: defaults, candidateProvider: { candidates },
+                                            chatResolver: { throw URLError(.cancelled) })
+        session.refreshSuggestions()
+        for _ in 0..<300 where session.suggestions.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(session.suggestions.isEmpty, "The fixture offers suggestions")
+        return session
+    }
+
+    private func controlNames(in place: Place, finished: FinishedFolderSession) -> [String] {
+        let page = CGSize(width: 780, height: 2_400)
+        let credentials = StoredCredentialStatus(bedrock: { true }, cleanup: { _ in false })
+        let learning = CorrectionLearningSession(
+            mode: .everyday,
+            destination: CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true),
+            chatResolver: { throw URLError(.cancelled) }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults
+        )
+        let store = try? RecordingStore(
+            database: try DatabaseQueue(), recordingsDirectory: Recording.recordingsDirectory,
+            cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
+        )
+        func names(_ view: some View, size: CGSize = page) -> [String] {
+            let host = OffscreenHost(view.defaultAppStorage(defaults), size: size)
+            host.host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            return withExtendedLifetime(host) {
+                AccessibilityTree.labels(in: host.host, roles: [
+                    .button, .checkBox, .popUpButton, .menuButton, .radioGroup, .textField, .textArea, .link, .comboBox,
+                ])
+            }
+        }
+        func filterPage(_ selection: CleanupFilterSelection) -> [String] {
+            guard let store else { return [] }
+            return names(FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
+                                    learningSession: learning, finishedFolder: finished,
+                                    onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults))
+        }
+        let sheet = CGSize(width: 720, height: 1_600)
+        switch place {
+        case .settingsDictation: return names(SettingsView(selection: .constant(.dictation), credentials: credentials, size: sheet), size: sheet)
+        case .settingsAI: return names(SettingsView(selection: .constant(.ai), credentials: credentials, size: sheet), size: sheet)
+        case .settingsStorage: return names(SettingsView(selection: .constant(.storage), credentials: credentials, size: sheet), size: sheet)
+        case .overview:
+            return names(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(),
+                                             onOpen: { _ in }, onCreate: { _, _ in }))
+        case .builtInPage: return filterPage(.builtIn(.technical))
+        case .customPage: return filterPage(.custom(Self.lab.id))
+        case .autoPage: return names(AutoFilterPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }))
+        case .newFilterPage: return names(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in }))
+        case .editor: return names(FilterEditor(draft: Self.lab, defaults: defaults) { _ in }.padding(), size: CGSize(width: 520, height: 600))
+        case .words: return names(WordsPage())
+        case .apps: return names(AppsPage())
+        case .learn: return names(LearnPage(learningSession: learning, finishedFolder: finished, defaults: defaults))
+        }
+    }
+}

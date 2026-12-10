@@ -13,28 +13,38 @@ enum AccessibilityTree {
     }
 
     /// The names VoiceOver reads for elements with these roles, in tree order.
-    static func labels(in element: Any, roles: Set<NSAccessibility.Role>, depth: Int = 0) -> [String] {
-        guard depth < 60, let node = element as? NSAccessibilityProtocol else { return [] }
-        var labels: [String] = []
-        if let role = node.accessibilityRole(), roles.contains(role) {
-            labels.append(node.accessibilityLabel() ?? "")
-        }
-        for child in node.accessibilityChildren() ?? [] {
-            labels += Self.labels(in: child, roles: roles, depth: depth + 1)
-        }
-        return labels
+    static func labels(in element: Any, roles: Set<NSAccessibility.Role>) -> [String] {
+        strings("accessibilityLabel", in: element, roles: roles)
     }
 
     /// The hints VoiceOver reads for elements with these roles, in tree order.
-    static func hints(in element: Any, roles: Set<NSAccessibility.Role>, depth: Int = 0) -> [String] {
-        guard depth < 60, let node = element as? NSAccessibilityProtocol else { return [] }
-        var hints: [String] = []
-        if let role = node.accessibilityRole(), roles.contains(role) {
-            hints.append(node.accessibilityHelp() ?? "")
+    static func hints(in element: Any, roles: Set<NSAccessibility.Role>) -> [String] {
+        strings("accessibilityHelp", in: element, roles: roles)
+    }
+
+    /// SwiftUI's own elements, such as a Button's or a Toggle's, are
+    /// NSObjects that answer the accessibility getters without conforming to
+    /// NSAccessibilityProtocol in Swift, so a cast to it skips them and
+    /// everything below them. Read every element through the getters instead.
+    private static func strings(_ getter: String, in element: Any, roles: Set<NSAccessibility.Role>, depth: Int = 0) -> [String] {
+        guard depth < 60, let node = element as? NSObject else { return [] }
+        var found: [String] = []
+        if let role = read("accessibilityRole", of: node) as? String, roles.contains(NSAccessibility.Role(rawValue: role)) {
+            switch read(getter, of: node) {
+            case let text as String: found.append(text)
+            case let text as NSAttributedString: found.append(text.string)
+            default: found.append("")
+            }
         }
-        for child in node.accessibilityChildren() ?? [] {
-            hints += Self.hints(in: child, roles: roles, depth: depth + 1)
+        for child in read("accessibilityChildren", of: node) as? [Any] ?? [] {
+            found += strings(getter, in: child, roles: roles, depth: depth + 1)
         }
-        return hints
+        return found
+    }
+
+    private static func read(_ getter: String, of node: NSObject) -> Any? {
+        let selector = NSSelectorFromString(getter)
+        guard node.responds(to: selector) else { return nil }
+        return node.perform(selector)?.takeUnretainedValue()
     }
 }

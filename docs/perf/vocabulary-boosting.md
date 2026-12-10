@@ -1,6 +1,6 @@
 # Vocabulary boosting
 
-**Help Parakeet hear these words** (Settings > Personalize) checks each recognized piece against your vocabulary with FluidAudio's CTC vocabulary rescoring and a second, 98 MB model. This page shows what it gained and cost on a fixed set, and why it stays off by default.
+**Help Parakeet hear these words** (Words, in the main window's sidebar) checks each recognized piece against your vocabulary with FluidAudio's CTC vocabulary rescoring and a second, 98 MB model. This page shows what it gained and cost on a fixed set, and why it stays off by default.
 
 ## Rule
 

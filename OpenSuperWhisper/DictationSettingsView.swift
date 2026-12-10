@@ -11,10 +11,6 @@ struct DictationSettingsView: View {
     @State private var showsModels = false
     @State private var showsMoreOptions = false
     @State private var downloadError: String?
-    @State private var showRemoveModelsConfirmation = false
-    /// The models the confirmation names; Remove acts on exactly these.
-    @State private var modelsToRemove: [SpeechModelStorage.InstalledModel] = []
-    @State private var removeError: String?
     @State private var meetingCleanupEnabled = AppPreferences.shared.meetingCleanupEnabled
 
     private enum ShortcutChoice: Hashable {
@@ -37,24 +33,6 @@ struct DictationSettingsView: View {
             RecordingCapsuleSettingsGroup()
             SpeakingSettingsGroup(viewModel: viewModel)
             moreOptions
-        }
-        .task(id: viewModel.currentSpeechModel) { await viewModel.refreshUnusedSpeechModels() }
-        .onChange(of: viewModel.isDownloading) { _, isDownloading in
-            if !isDownloading { Task { await viewModel.refreshUnusedSpeechModels() } }
-        }
-        .alert("Remove Unused Speech Models?", isPresented: $showRemoveModelsConfirmation) {
-            Button("Remove \(Self.totalSize(modelsToRemove))", role: .destructive) { removeUnusedModels() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(Self.removalMessage(modelsToRemove))
-        }
-        .alert("A model could not be removed", isPresented: Binding(
-            get: { removeError != nil },
-            set: { if !$0 { removeError = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(removeError ?? "")
         }
         .alert("Download failed", isPresented: Binding(
             get: { downloadError != nil },
@@ -299,18 +277,6 @@ struct DictationSettingsView: View {
                     isOn: $viewModel.useAsianAutocorrect
                 )
             }
-            if !viewModel.unusedSpeechModels.isEmpty {
-                SettingsDivider()
-                SettingsRow(title: "Unused speech models", detail: unusedModelsDetail) {
-                    Button("Remove…") {
-                        modelsToRemove = viewModel.unusedSpeechModels
-                        showRemoveModelsConfirmation = true
-                    }
-                        .controlSize(.small)
-                        .disabled(viewModel.isDownloading)
-                        .accessibilityLabel("Remove unused speech models, \(unusedModelsSize)")
-                }
-            }
             SettingsDivider()
             SettingsDisclosureRow(
                 title: "Download models",
@@ -364,10 +330,6 @@ struct DictationSettingsView: View {
         }
     }
 
-    private var unusedModelsSize: String {
-        Self.totalSize(viewModel.unusedSpeechModels)
-    }
-
     static func totalSize(_ models: [SpeechModelStorage.InstalledModel]) -> String {
         ByteCountFormatter.string(fromByteCount: models.reduce(0) { $0 + $1.bytes }, countStyle: .file)
     }
@@ -378,10 +340,6 @@ struct DictationSettingsView: View {
             .joined(separator: " · ")
     }
 
-    var unusedModelsDetail: String {
-        Self.modelList(viewModel.unusedSpeechModels)
-    }
-
     /// Says which removed models WorkFlow can download again and which it
     /// cannot, such as a Whisper file added by hand.
     static func removalMessage(_ models: [SpeechModelStorage.InstalledModel]) -> String {
@@ -390,24 +348,13 @@ struct DictationSettingsView: View {
         var parts = ["\(modelList(models)) will be deleted from this Mac. The model in use stays."]
         if !again.isEmpty {
             parts.append(lost.isEmpty
-                ? "You can download them again under Download models."
-                : "\(again.map(\.name).joined(separator: ", ")) can be downloaded again under Download models.")
+                ? "You can download them again under Dictation, Download models."
+                : "\(again.map(\.name).joined(separator: ", ")) can be downloaded again under Dictation, Download models.")
         }
         if !lost.isEmpty {
             parts.append("\(lost.map(\.name).joined(separator: ", ")) cannot be downloaded again from WorkFlow.")
         }
         return parts.joined(separator: " ")
-    }
-
-    private func removeUnusedModels() {
-        let models = modelsToRemove
-        Task {
-            do {
-                try await viewModel.removeUnusedSpeechModels(models)
-            } catch {
-                removeError = error.localizedDescription
-            }
-        }
     }
 
     private func modelRow(
@@ -533,8 +480,8 @@ struct DictationSettingsView: View {
             SettingsDisclosureRow(
                 title: "More options",
                 detail: viewModel.selectedEngine == "whisper"
-                    ? "Sounds, Escape, startup, meetings, History storage, and Whisper decoding."
-                    : "Sounds, Escape, startup, meetings, and History storage.",
+                    ? "Sounds, Escape, startup, meetings, and Whisper decoding."
+                    : "Sounds, Escape, startup, and meetings.",
                 isExpanded: $showsMoreOptions
             )
         }
@@ -596,9 +543,6 @@ struct DictationSettingsView: View {
                 )
             }
             .onChange(of: meetingCleanupEnabled) { _, value in AppPreferences.shared.meetingCleanupEnabled = value }
-            SettingsGroup(title: "History storage") {
-                RecordingStorageSettingsView()
-            }
             if viewModel.selectedEngine == "whisper" {
                 whisperOptions
             }
@@ -754,7 +698,7 @@ struct RecordingStorageSettingsView: View {
                 detail: "Removes the audio and its transcript from History."
             ) {
                 HStack(spacing: WFSpace.sm) {
-                    Picker("Older than", selection: Binding(
+                    Picker("Delete recordings older than", selection: Binding(
                         get: { retentionDays },
                         set: { newValue in
                             if autoDeleteEnabled {
@@ -772,7 +716,6 @@ struct RecordingStorageSettingsView: View {
                     .pickerStyle(.menu)
                     .labelsHidden()
                     .fixedSize()
-                    .accessibilityLabel("Delete recordings older than")
                     Toggle("Delete old recordings", isOn: Binding(
                         get: { autoDeleteEnabled },
                         set: { newValue in

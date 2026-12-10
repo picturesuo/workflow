@@ -39,9 +39,9 @@ Cleanup rewrites what you said and never answers it, and a failed or unsafe rewr
 
 WorkFlow is shaped around one person's writing, so the best way to get the features you want is to fork it and change it. Much of it is already adjustable in Settings:
 
-- **Custom filters:** Settings > Cleanup. Write your own, or use Create with AI. The card lives in `OpenSuperWhisper/CustomCleanupFilterViews.swift`.
+- **Custom filters:** Filters in the main window's sidebar. Describe one or drop writing in its style for Create with AI, or write your own. The pages live in `OpenSuperWhisper/MainWindow/FilterPages.swift`.
 - **AI:** Settings > AI. Providers are listed in `OpenSuperWhisper/Services/CleanupProvider.swift`.
-- **Vocabulary:** Settings > Personalize > Personal vocabulary, for names and terms the recognizer gets wrong. Exact phrases are replaced on this Mac, and AI cleanup is asked to prefer the 50 newest spellings. **Help Parakeet hear these words** (off by default) also checks the audio against them with a second, 98 MB model; see `docs/perf/vocabulary-boosting.md` for what it gains and costs.
+- **Vocabulary:** Words in the main window's sidebar, for names and terms the recognizer gets wrong. Exact phrases are replaced on this Mac, and AI cleanup is asked to prefer the 50 newest spellings. **Help Parakeet hear these words** (off by default) also checks the audio against them with a second, 98 MB model; see `docs/perf/vocabulary-boosting.md` for what it gains and costs.
 - **Shortcut:** Settings > Dictation > Shortcut.
 
 Bug reports and focused bug fixes are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).

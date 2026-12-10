@@ -26,6 +26,13 @@ final class FilterAssistantSession: ObservableObject {
     /// late reply can never overwrite the user's own edits.
     @Published var proposal: FilterAssistantProposal?
     @Published var selectAfterSaving = true
+    /// The icon the saved filter gets. A draft suggests one from its words
+    /// until the person picks one themselves.
+    @Published private(set) var symbol: String?
+    private(set) var symbolIsPicked = false
+    /// The built-in filter a new filter is asked to build on, from a
+    /// built-in filter's page or New filter's Builds on.
+    let basedOn: CleanupMode?
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var isGenerating = false
     @Published private(set) var errorMessage: String?
@@ -45,16 +52,27 @@ final class FilterAssistantSession: ObservableObject {
 
     init(
         target: Target,
+        basedOn: CleanupMode? = nil,
         destination: CleanupProviderDestination = CleanupProviderFactory.selectedDestination(),
         chatResolver: @escaping () throws -> any CleanupChatCompleting = { try CleanupProviderFactory.makeSelectedChat() },
         budgetProvider: @escaping () async -> BedrockBudgetStatus? = { await BedrockBudgetStatus.current() },
         defaults: UserDefaults = .standard
     ) {
         self.target = target
+        self.basedOn = basedOn
+        if case .existing(let filter) = target, let picked = filter.symbol {
+            symbol = picked
+            symbolIsPicked = true
+        }
         self.destination = destination
         self.chatResolver = chatResolver
         self.budgetProvider = budgetProvider
         self.defaults = defaults
+    }
+
+    func pickSymbol(_ name: String) {
+        symbol = FilterSymbol.validated(name)
+        symbolIsPicked = symbol != nil
     }
 
     var userTurnCount: Int { messages.filter { $0.role == .user }.count }
@@ -86,7 +104,7 @@ final class FilterAssistantSession: ObservableObject {
         // The example and class are sent once, then again only when changed.
         let existing: CustomCleanupFilter? = if case .existing(let filter) = target { filter } else { nil }
         let content = FilterAssistantPrompt.userMessage(
-            request: request,
+            request: Self.request(request, basedOn: proposal == nil && messages.isEmpty ? basedOn : nil),
             example: example == lastSentExample ? nil : example,
             context: context == lastSentContext ? nil : context,
             currentDraft: proposal,
@@ -132,6 +150,11 @@ final class FilterAssistantSession: ObservableObject {
                 self.entries.append(Entry(role: .assistant, text: reply.message))
                 if let proposal = reply.proposal {
                     self.proposal = proposal
+                    if !self.symbolIsPicked {
+                        self.symbol = FilterSymbol.suggested(
+                            name: proposal.name, instructions: proposal.instructions, baseMode: proposal.baseMode
+                        )
+                    }
                     self.hasSaveConflict = false
                 }
                 self.request = ""
@@ -139,6 +162,14 @@ final class FilterAssistantSession: ObservableObject {
                 self.errorMessage = message
             }
         }
+    }
+
+    /// The first request from a built-in's page names the built-in, so the
+    /// draft is a new filter that builds on it.
+    static func request(_ request: String, basedOn: CleanupMode?) -> String {
+        guard let basedOn else { return request }
+        let start = "Make a new filter that builds on the built-in \(basedOn.displayName) filter."
+        return request.isEmpty ? start : start + " " + request
     }
 
     private enum Outcome {
@@ -233,7 +264,8 @@ final class FilterAssistantSession: ObservableObject {
             baseMode: proposal.baseMode,
             instructions: proposal.instructions,
             writesDigits: proposal.writesDigits,
-            triggers: proposal.triggers
+            triggers: proposal.triggers,
+            symbol: symbol
         )
         do {
             try CustomCleanupFilterStore.upsert(filter, in: defaults)

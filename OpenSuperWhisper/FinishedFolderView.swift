@@ -1,9 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Personalize's Finished folder: choose one folder, see which new or changed
-/// files matched your dictations, learn from all of them with one click, and
-/// approve suggested Auto words.
+/// Learn's Finished folder: choose one folder, see which new or changed
+/// files matched your dictations, and learn from all of them with one click.
+/// The Auto words it suggests wait on each filter's page.
 struct FinishedFolderCard: View {
     @ObservedObject var session: FinishedFolderSession
     @AppStorage private var learnsAutomatically: Bool
@@ -73,7 +73,7 @@ struct FinishedFolderCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Toggle("Suggest Auto words from finished work", isOn: $suggestsAutoWords)
                     .toggleStyle(.checkbox)
-                Text("Shown for approval; never added on their own.")
+                Text("Shown on each filter’s page for approval; never added on their own.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .padding(.leading, 20)
@@ -84,11 +84,6 @@ struct FinishedFolderCard: View {
                 pendingList
                 actions
                 outcome
-            }
-
-            if suggestsAutoWords, !session.suggestions.isEmpty {
-                Divider()
-                suggestionList
             }
         }
         .fileImporter(isPresented: $isChoosingFolder, allowedContentTypes: [.folder]) { result in
@@ -259,41 +254,6 @@ struct FinishedFolderCard: View {
             Text("Learning is off, so the folder is not checked.")
                 .font(.caption)
                 .foregroundColor(.secondary)
-        }
-    }
-
-    private var suggestionList: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Suggested Auto words")
-                .font(.subheadline.weight(.medium))
-            Text("Words your finished work uses far more with one filter than anywhere else in History. Added words help Auto pick that filter.")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            ForEach(session.suggestions) { suggestion in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(suggestion.word)
-                        .font(.callout.weight(.medium))
-                    Text(Self.evidence(suggestion))
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
-                    Button("Add") { session.add(suggestion) }
-                        .controlSize(.small)
-                        .accessibilityLabel("Add \(suggestion.word) to \(suggestion.filterName)")
-                    Button("Dismiss") { session.dismiss(suggestion) }
-                        .controlSize(.small)
-                        .accessibilityLabel("Don’t suggest \(suggestion.word) again")
-                }
-            }
-            if let notice = session.suggestionNotice {
-                Text(notice)
-                    .font(.caption)
-                    .foregroundColor(ThemePalette.caution(colorScheme))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
     }
 

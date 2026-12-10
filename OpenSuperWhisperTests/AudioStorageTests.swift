@@ -1140,7 +1140,7 @@ final class SpeechModelStorageTests: XCTestCase {
 
         let message = DictationSettingsView.removalMessage([listed, added])
 
-        XCTAssertTrue(message.contains("Parakeet v2 can be downloaded again under Download models."), message)
+        XCTAssertTrue(message.contains("Parakeet v2 can be downloaded again under Dictation, Download models."), message)
         XCTAssertTrue(message.contains("My own cannot be downloaded again from WorkFlow."), message)
     }
 }

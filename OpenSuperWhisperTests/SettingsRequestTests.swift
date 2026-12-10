@@ -2,9 +2,9 @@ import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
 
-/// "Learn…" in the menu bar opens the main window and asks for Settings on
-/// Personalize; Cmd+, reopens the last pane viewed. On a menu-bar-only launch the window, and so its listener,
-/// does not exist yet when the request is made.
+/// A Settings request names a pane; Cmd+, reopens the last pane viewed. On
+/// a menu-bar-only launch the window, and so its listener, does not exist
+/// yet when the request is made.
 @MainActor
 final class SettingsRequestTests: XCTestCase {
     private final class Presentation: ObservableObject {
@@ -33,14 +33,14 @@ final class SettingsRequestTests: XCTestCase {
         for _ in 0..<20 { await Task.yield(); try? await Task.sleep(nanoseconds: 5_000_000) }
     }
 
-    func testRequestBeforeTheMainWindowExistsOpensPersonalizeWhenItAppears() async {
-        SettingsRequest.open(pane: .personalize)
+    func testRequestBeforeTheMainWindowExistsOpensItsPaneWhenItAppears() async {
+        SettingsRequest.open(pane: .ai)
         let presentation = Presentation()
         let (window, _) = host(presentation)
         await settle()
 
         XCTAssertTrue(presentation.isPresented, "Before the fix the request was lost on a menu-bar-only launch")
-        XCTAssertEqual(presentation.pane, .personalize)
+        XCTAssertEqual(presentation.pane, .ai)
         XCTAssertFalse(window.isVisible, "Verified offscreen")
     }
 
@@ -56,17 +56,17 @@ final class SettingsRequestTests: XCTestCase {
         XCTAssertEqual(presentation.pane, .dictation)
 
         presentation.isPresented = false
-        SettingsRequest.open(pane: .personalize)
+        SettingsRequest.open(pane: .ai)
         await settle()
         XCTAssertTrue(presentation.isPresented)
-        XCTAssertEqual(presentation.pane, .personalize)
+        XCTAssertEqual(presentation.pane, .ai)
 
         // Cmd+, names no pane, so Settings reopens where the person left it.
         presentation.isPresented = false
         SettingsRequest.open()
         await settle()
         XCTAssertTrue(presentation.isPresented)
-        XCTAssertEqual(presentation.pane, .personalize)
+        XCTAssertEqual(presentation.pane, .ai)
 
         // A handled request is not replayed by the next window.
         let next = Presentation()

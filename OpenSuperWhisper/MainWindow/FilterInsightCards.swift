@@ -13,7 +13,6 @@ extension CleanupInstruction.Source {
         case .learned(let files) where files.isEmpty: "Learned from your edits"
         case .learned(let files): "Learned from " + files.joined(separator: ", ")
         case .vocabulary: "Vocabulary"
-        case .app: "App rule"
         }
     }
 
@@ -60,7 +59,7 @@ struct FilterRequestCard: View {
                 }
             }
             if !safety.isEmpty {
-                DisclosureGroup("Safety rules on every filter (\(safety.count))") {
+                DisclosureGroup("Safety rules and framing (\(safety.count))") {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(safety.enumerated()), id: \.offset) { _, instruction in
                             FilterInstructionRow(instruction: instruction, showsTag: false)
@@ -97,7 +96,7 @@ struct FilterRequestCard: View {
         var yours = 0, learned = 0, builtIn = 0, safety = 0
         for instruction in instructions {
             switch instruction.source {
-            case .written, .digitsSetting, .app: yours += 1
+            case .written, .digitsSetting: yours += 1
             case .learned: learned += 1
             case .builtIn: builtIn += 1
             case .safety: safety += 1

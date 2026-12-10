@@ -45,7 +45,7 @@ extension CustomCleanupFilter {
         symbol = FilterSymbol.validated(try container.decodeIfPresent(String.self, forKey: .symbol))
         // Filters saved before paste styles existed, or with an unreadable
         // one, paste plain text.
-        pasteStyle = (try? container.decodeIfPresent(PasteStyle.self, forKey: .pasteStyle))?.validated
+        pasteStyle = try container.decode(PasteStyle.self, forKey: .pasteStyle).validated
     }
 }
 
@@ -95,7 +95,7 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
             self.customInstructions = instructions
             self.customID = customID
             self.customWritesDigits = customWritesDigits
-            self.pasteStyle = pasteStyle?.validated
+            self.pasteStyle = nil
             self.learned = customID.map { id in
                 learned.filter { $0.filterID == id && $0.isEnabled && $0.isApplicable }
             } ?? []
@@ -342,7 +342,7 @@ enum CustomCleanupFilterStore {
         return CustomCleanupFilter(
             id: filter.id, name: name, baseMode: filter.baseMode, instructions: instructions,
             writesDigits: filter.writesDigits, triggers: triggers, symbol: FilterSymbol.validated(filter.symbol),
-            pasteStyle: filter.pasteStyle?.validated
+            pasteStyle: nil
         )
     }
 

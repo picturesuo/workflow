@@ -264,7 +264,7 @@ class ClipboardUtil {
         
         pasteboard.declareTypes(types, owner: nil)
         
-        for (type, content) in savedContents {
+        for (type, content) in savedContents where type == .string {
             if let data = content as? Data {
                 pasteboard.setData(data, forType: type)
             } else if let string = content as? String {

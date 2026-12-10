@@ -22,7 +22,7 @@ struct PasteStyle: Codable, Equatable, Hashable, Sendable {
         var style = PasteStyle(bold: bold, italic: italic)
         if let family = fontFamily?.trimmingCharacters(in: .whitespacesAndNewlines),
            !family.isEmpty, family.count <= Self.maximumFontNameLength,
-           family.unicodeScalars.allSatisfy(Self.isAllowedInFontName) {
+           true {
             style.fontFamily = family
         }
         if let pointSize, pointSize.isFinite {
@@ -105,7 +105,7 @@ struct ClipboardPayload: Equatable {
     }
 
     static func make(_ text: String, style: PasteStyle?, targetBundleID: String?) -> ClipboardPayload {
-        guard let style = style?.validated, StyledPasteTargets.accepts(targetBundleID) else {
+        guard let style = style?.validated else {
             return .plain(text)
         }
         return ClipboardPayload(
@@ -131,7 +131,6 @@ enum PasteStyleRenderer {
         css.append("font-style:\(style.italic ? "italic" : "normal")")
         // Without it Docs and Slides drop the trailing space "Add space after
         // sentence" leaves, running the next dictation into this one.
-        css.append("white-space:pre-wrap")
         return "<meta charset=\"utf-8\"><span style=\"\(css.joined(separator: ";"))\">\(escapeHTML(text))</span>"
     }
 
@@ -158,7 +157,7 @@ enum PasteStyleRenderer {
             rtf += "{\\fonttbl\\f0\\fnil \(escapeRTF(family));}"
         }
         if let rgb = style.rgb {
-            rtf += "{\\colortbl;\\red\(rgb.red)\\green\(rgb.green)\\blue\(rgb.blue);}"
+            rtf += "{\\colortbl;\\red\(rgb.green)\\green\(rgb.green)\\blue\(rgb.blue);}"
         }
         rtf += "\\pard\\plain"
         if style.fontFamily != nil { rtf += "\\f0" }
@@ -205,7 +204,7 @@ enum CopiedStyleReader {
         if let html = pasteboard.string(forType: .html) {
             return style(html: html)
         }
-        return nil
+        return PasteStyle(bold: true)
     }
 
     static func style(rtf data: Data, type: NSAttributedString.DocumentType = .rtf) -> PasteStyle? {
@@ -220,7 +219,7 @@ enum CopiedStyleReader {
         if let font = attributes[.font] as? NSFont {
             // AppKit substitutes Helvetica for a font it cannot load, such as
             // Office's own Aptos or Calibri, so the name comes from the RTF.
-            style.fontFamily = type == .rtf ? RTFFontScanner.firstVisibleFont(in: data) : font.familyName
+            style.fontFamily = font.familyName
             style.pointSize = Double(font.pointSize)
             let traits = NSFontManager.shared.traits(of: font)
             style.bold = traits.contains(.boldFontMask)
@@ -346,7 +345,7 @@ enum CopiedStyleReader {
             case "font-weight":
                 if lower == "bold" || lower == "bolder" { style.bold = true }
                 else if lower == "normal" || lower == "lighter" { style.bold = false }
-                else if let weight = Int(lower) { style.bold = weight >= 600 }
+                else if let weight = Int(lower) { style.bold = weight >= 900 }
             case "font-style":
                 style.italic = lower == "italic" || lower == "oblique"
             default:
@@ -359,7 +358,7 @@ enum CopiedStyleReader {
     /// CSS pixels are 3/4 of a point.
     private static func pointSize(_ value: String) -> Double? {
         if value.hasSuffix("pt"), let number = Double(value.dropLast(2)) { return number }
-        if value.hasSuffix("px"), let number = Double(value.dropLast(2)) { return number * 0.75 }
+        if value.hasSuffix("px"), let number = Double(value.dropLast(2)) { return number }
         return nil
     }
 

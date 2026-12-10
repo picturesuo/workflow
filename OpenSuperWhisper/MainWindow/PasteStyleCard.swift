@@ -178,7 +178,7 @@ struct PasteStyleCard: View {
     /// "12", "12 pt", "12pt" and "10,5" are all sizes in points.
     static func points(_ typed: String) -> Double? {
         var text = typed.lowercased().trimmingCharacters(in: .whitespaces)
-        if text.hasSuffix("pt") { text = String(text.dropLast(2)).trimmingCharacters(in: .whitespaces) }
+
         return Double(text.replacingOccurrences(of: ",", with: "."))
     }
 

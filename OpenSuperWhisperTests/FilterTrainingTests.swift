@@ -375,16 +375,21 @@ final class FilterTrainingSessionTests: XCTestCase {
         )], into: .filter(Work.lab), in: defaults)
         LearnedPreferenceStore.markReviewed(["edit-1"], for: .filter(Work.lab), in: defaults)
         let semicolon = try XCTUnwrap(LearnedPreferenceStore.preferences(for: .filter(Work.lab), in: defaults).first)
-        FilterTrainingStore.save((1...40).map { week in
-            TrainedFile(
+        var files = [TrainedFile(
+            targetKey: labTarget.key, name: "week-1.txt", importedAt: Date(timeIntervalSince1970: 1),
+            characters: 40, partsSent: 1, matchedDictations: 1,
+            contributions: [TrainedContribution(preferenceKey: semicolon.key, evidence: ["edit-1"], recordingIDs: [],
+                                                addedFileName: true)],
+            reviewed: ["edit-1"],
+            rules: [TrainedRule(text: rule, status: .approved)]
+        )]
+        for week in 2...40 {
+            files.append(TrainedFile(
                 targetKey: labTarget.key, name: "week-\(week).txt", importedAt: Date(timeIntervalSince1970: Double(week)),
-                characters: 40, partsSent: 1, matchedDictations: week == 1 ? 1 : 0,
-                contributions: week == 1 ? [TrainedContribution(preferenceKey: semicolon.key, evidence: ["edit-1"], recordingIDs: [],
-                                                                addedFileName: true)] : [],
-                reviewed: week == 1 ? ["edit-1"] : [],
-                rules: week == 1 ? [TrainedRule(text: rule, status: .approved)] : []
-            )
-        }, to: defaults)
+                characters: 40, partsSent: 1, matchedDictations: 0, contributions: [], reviewed: [], rules: []
+            ))
+        }
+        FilterTrainingStore.save(files, to: defaults)
         XCTAssertTrue(requestInstructions().contains(CleanupInstruction(text: rule, source: .fromFile("week-1.txt"))))
         let session = session(TrainingChat())
 

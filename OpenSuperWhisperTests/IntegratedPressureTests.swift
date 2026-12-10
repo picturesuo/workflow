@@ -766,7 +766,9 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
                 let before = PressureProviderProtocol.sent.count
                 await queue.requeueRecording(row)
                 row = try await onlyRow(queue, store)
-                XCTAssertEqual(PressureProviderProtocol.sent.count, before + 1, "\(provider) \(name) reached the provider once")
+                // A 429 or 5xx gets one second try inside the timeout.
+                let tries = name == "rate limit" || name == "server error" ? 2 : 1
+                XCTAssertEqual(PressureProviderProtocol.sent.count, before + tries, "\(provider) \(name) reached the provider \(tries) times")
                 XCTAssertEqual(row.status, .completed, "\(provider) \(name)")
                 XCTAssertEqual(row.transcription, spoken, "\(provider) \(name): the spoken words stay in History")
                 XCTAssertEqual(row.cleanupSource, .rawFallback, "\(provider) \(name)")

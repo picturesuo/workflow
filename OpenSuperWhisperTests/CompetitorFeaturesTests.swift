@@ -433,21 +433,25 @@ final class ProviderPipelineTests: XCTestCase {
         XCTAssertEqual(result.text, "Acme Corp")
     }
 
-    func testFailedLaterChunkPreservesEarlierUsage() async {
+    /// A later part that fails keeps the earlier part cleaned and its usage
+    /// counted; only the failed part keeps the words as spoken.
+    func testFailedLaterChunkKeepsEarlierChunkAndUsage() async {
         let provider = PartiallyFailingCleanupProvider()
         let source = (0..<1_000).map { "word\($0)" }.joined(separator: " ")
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { true },
             providerResolver: { provider },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil }
+            appRuleProvider: { _ in nil },
+            bedrockBudgetProvider: { nil }
         )
 
         let result = await pipeline.finalize(source)
 
-        XCTAssertGreaterThan(provider.callCount, 1)
+        XCTAssertEqual(provider.callCount, 2)
         XCTAssertEqual(result.text, source)
-        XCTAssertEqual(result.source, .rawFallback)
+        XCTAssertEqual(result.source, .bedrock)
+        XCTAssertEqual(result.disposition, CleanupDisposition(chunks: 2, failedChunks: 1, retries: 0, reason: .timedOut))
         XCTAssertEqual(result.inputTokens, 12)
         XCTAssertEqual(result.outputTokens, 7)
         XCTAssertEqual(result.modelID, "amazon.nova-micro-v1:0")

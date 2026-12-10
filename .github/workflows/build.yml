@@ -112,6 +112,12 @@ jobs:
             -only-testing:OpenSuperWhisperTests/StopTailRuleTests \
             -only-testing:OpenSuperWhisperTests/StopTailGateTests \
             -only-testing:OpenSuperWhisperTests/CleanupConnectionWarmerTests \
+            -only-testing:OpenSuperWhisperTests/CleanupRetryTransportTests \
+            -only-testing:OpenSuperWhisperTests/ChatGPTPlanRetryTests \
+            -only-testing:OpenSuperWhisperTests/CleanupRetryDeadlineTests \
+            -only-testing:OpenSuperWhisperTests/CleanupChunkFallbackTests \
+            -only-testing:OpenSuperWhisperTests/OllamaKeepAliveTests \
+            -only-testing:OpenSuperWhisperTests/CleanupDispositionHistoryTests \
             -only-testing:OpenSuperWhisperTests/ChatGPTPlanSignInTests \
             -only-testing:OpenSuperWhisperTests/ChatGPTPlanTokenTests \
             -only-testing:OpenSuperWhisperTests/ChatGPTPlanTransportTests \

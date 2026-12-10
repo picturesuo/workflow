@@ -2543,9 +2543,9 @@ private final class CatalogWindow {
     func dragInspectorEdge(by dx: CGFloat) -> Bool {
         let width = host.hosting.bounds.width
         guard MainWindowPanes.visibility(width: width).inspector else { return false }
-        host.window.dragMouse(fromX: width - MainWindowPanes.inspectorWidth, by: dx)
+        let target = host.window.dragMouse(fromX: width - MainWindowPanes.inspectorWidth, by: dx)
         host.settle(0.5)
-        return true
+        return target is PaneResizeHandle.HandleView
     }
 
     /// Clicks the toolbar's inspector toggle, its rightmost button.

@@ -1218,11 +1218,12 @@ final class MainWindowHost: HostedControls {
         buttons.filter { frameInHost($0).maxY <= WFChrome.titleBarHeight }
     }
 
-    /// Drags with the left mouse button from `x` points across the
-    /// window's content, halfway down, `dx` points to the right, as AppKit
-    /// delivers a real drag: down, two moves, up.
-    func drag(fromX x: CGFloat, by dx: CGFloat) {
-        window.dragMouse(fromX: x, by: dx)
+    /// Drags the left mouse button from `x` points across the window's
+    /// content, halfway down, `dx` points to the right.
+    func drag(fromX x: CGFloat, by dx: CGFloat, file: StaticString = #filePath, line: UInt = #line) {
+        let target = window.dragMouse(fromX: x, by: dx)
+        XCTAssertTrue(target is PaneResizeHandle.HandleView,
+                      "At \(x) points the pointer is over \(String(describing: target)), not the inspector's edge", file: file, line: line)
         settle()
     }
 
@@ -1457,10 +1458,18 @@ extension ColorScheme {
 }
 
 extension NSWindow {
-    /// Sends a left-button drag through the window, `x` points from the
-    /// content's left edge and halfway down it, moving `dx` points right.
-    func dragMouse(fromX x: CGFloat, by dx: CGFloat) {
-        let y = (contentView?.bounds.height ?? frame.height) / 2
+    /// Drags with the left button from `x` points across the content and
+    /// halfway down it, `dx` points to the right: down, two moves, up. The
+    /// window is never shown, so the window server delivers nothing to it;
+    /// AppKit's hit test picks the view under the point, as for a real
+    /// click, and that view receives the events. Returns the view hit.
+    @discardableResult
+    func dragMouse(fromX x: CGFloat, by dx: CGFloat) -> NSView? {
+        guard let content = contentView else { return nil }
+        content.layoutSubtreeIfNeeded()
+        let y = content.bounds.height / 2
+        let start = CGPoint(x: x, y: y)
+        guard let target = content.hitTest(content.superview?.convert(start, from: nil) ?? start) else { return nil }
         let steps: [(NSEvent.EventType, CGFloat)] = [
             (.leftMouseDown, 0), (.leftMouseDragged, dx / 2), (.leftMouseDragged, dx), (.leftMouseUp, dx),
         ]
@@ -1470,9 +1479,14 @@ extension NSWindow {
                 windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1,
                 pressure: type == .leftMouseUp ? 0 : 1
             ) else { continue }
-            sendEvent(event)
+            switch type {
+            case .leftMouseDown: target.mouseDown(with: event)
+            case .leftMouseDragged: target.mouseDragged(with: event)
+            default: target.mouseUp(with: event)
+            }
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-            contentView?.layoutSubtreeIfNeeded()
+            content.layoutSubtreeIfNeeded()
         }
+        return target
     }
 }

@@ -60,6 +60,7 @@ final class NumericPreservationGuardTests: XCTestCase {
         // Invented signs are rejected even where digits are not formatted.
         rejects("10% off", source: "10 off", mode: .everyday, formatting: false)
         rejects("x = 5", source: "x is 5", mode: .technical, formatting: false)
+        rejects("x = 3 ± 4", source: "x equals 3 plus 4", mode: .technical, formatting: false)
     }
 
     func testGroundedHomeworkFormattingIsAccepted() {

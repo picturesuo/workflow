@@ -35,7 +35,7 @@ final class StyledPasteTests: XCTestCase {
         let html = PasteStyleRenderer.html("a < b & \"c\"\nnext line", style: classAnswers)
         XCTAssertEqual(
             html,
-            "<meta charset=\"utf-8\"><span style=\"font-family:'Georgia';font-size:12pt;color:#8B0000;font-weight:bold;font-style:normal\">a &lt; b &amp; &quot;c&quot;<br>next line</span>"
+            "<meta charset=\"utf-8\"><span style=\"font-family:'Georgia';font-size:12pt;color:#8B0000;font-weight:bold;font-style:normal;white-space:pre-wrap\">a &lt; b &amp; &quot;c&quot;<br>next line</span>"
         )
     }
 
@@ -51,6 +51,16 @@ final class StyledPasteTests: XCTestCase {
         XCTAssertEqual(Int((color.redComponent * 255).rounded()), 139)
         XCTAssertEqual(Int((color.greenComponent * 255).rounded()), 0)
         XCTAssertEqual(Int((color.blueComponent * 255).rounded()), 0)
+    }
+
+    func testDarkRedBoldWithoutFontOrSizeLeavesThemToTheApp() {
+        let starter = PasteStyleCard.starter
+        let html = PasteStyleRenderer.html("x", style: starter)
+        XCTAssertFalse(html.contains("font-family"))
+        XCTAssertFalse(html.contains("font-size"))
+        XCTAssertTrue(html.contains("color:#8B0000;font-weight:bold"))
+        let rtf = String(decoding: PasteStyleRenderer.rtf("x", style: starter), as: UTF8.self)
+        XCTAssertEqual(rtf, "{\\rtf1\\ansi\\ansicpg1252\\uc0{\\colortbl;\\red139\\green0\\blue0;}\\pard\\plain\\b\\cf1 x}")
     }
 
     func testRTFKeepsAFontNameThisMacDoesNotHave() throws {
@@ -130,6 +140,29 @@ final class StyledPasteTests: XCTestCase {
         pasteboard.setString(copied.string, forType: .string)
 
         XCTAssertEqual(CopiedStyleReader.style(from: pasteboard), classAnswers)
+    }
+
+    func testCopiedStyleFromWordKeepsAnOfficeOnlyFontName() throws {
+        // Copied in Microsoft Word for Mac: "Answer: the slope is 6." in
+        // Aptos 12 pt bold, color 139, 0, 0. Aptos ships inside Office, so
+        // AppKit alone would read it as Helvetica.
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/StyledPaste/word-aptos-12-bold-dark-red.rtf")
+        pasteboard.declareTypes([.rtf, .string], owner: nil)
+        pasteboard.setData(try Data(contentsOf: url), forType: .rtf)
+        pasteboard.setString("Answer: the slope is 6.", forType: .string)
+
+        XCTAssertEqual(
+            CopiedStyleReader.style(from: pasteboard),
+            PasteStyle(fontFamily: "Aptos", pointSize: 12, colorHex: "#8B0000", bold: true, italic: false)
+        )
+    }
+
+    func testTypedSizesInPoints() {
+        XCTAssertEqual(PasteStyleCard.points("12"), 12)
+        XCTAssertEqual(PasteStyleCard.points("12pt"), 12)
+        XCTAssertEqual(PasteStyleCard.points("10,5 pt"), 10.5)
+        XCTAssertNil(PasteStyleCard.points("large"))
     }
 
     func testCopiedStyleFromGoogleDocsHTML() {

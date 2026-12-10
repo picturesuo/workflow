@@ -14,11 +14,14 @@ struct PasteStyleCard: View {
     @State private var message: String?
     /// The style switched off last, brought back when it is switched on again.
     @State private var lastStyle: PasteStyle?
+    @FocusState private var focusedField: Field?
 
-    static let detail = "Google Docs and Slides in Chrome or Safari, Word, PowerPoint and Pages paste its dictations in this style. Other apps get plain text."
+    private enum Field { case font, size }
+
+    static let detail = "Google Docs and Slides in Chrome or Safari, Word, PowerPoint and Pages paste its dictations in this style. Other apps get plain text. A font or size left empty is the app’s choice."
     static let noStyleMessage = "The clipboard holds no formatted text. Copy a formatted answer in Docs or Word, then try again."
-    /// Turning the style on starts bold dark red, the class-answer style, in
-    /// the document's own font and size until those are set.
+    /// Turning the style on starts bold dark red, the class-answer style,
+    /// leaving font and size to the app until those are set.
     static let starter = PasteStyle(colorHex: "#8B0000", bold: true)
 
     private var style: PasteStyle? { filter.pasteStyle }
@@ -31,7 +34,7 @@ struct PasteStyleCard: View {
                     if on {
                         save(lastStyle ?? Self.starter)
                     } else {
-                        lastStyle = style
+                        lastStyle = style.map(withTyped)
                         save(nil)
                     }
                 }
@@ -70,18 +73,20 @@ struct PasteStyleCard: View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
             GridRow {
                 Text("Font").font(.caption).foregroundStyle(.secondary)
-                TextField("Document’s font", text: $fontName)
+                TextField("App’s choice", text: $fontName)
                     .textFieldStyle(.roundedBorder)
-                    .onSubmit(commitFont)
+                    .focused($focusedField, equals: .font)
+                    .onSubmit(commitTyped)
                     .accessibilityLabel("Font name")
             }
             GridRow {
                 Text("Size").font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 4) {
-                    TextField("Document’s", text: $sizeText)
+                    TextField("App’s", text: $sizeText)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 80)
-                        .onSubmit(commitSize)
+                        .focused($focusedField, equals: .size)
+                        .onSubmit(commitTyped)
                         .accessibilityLabel("Size in points")
                     Text("pt").font(.caption).foregroundStyle(.secondary)
                 }
@@ -91,14 +96,14 @@ struct PasteStyleCard: View {
                 HStack(spacing: 6) {
                     ColorPicker("Color", selection: colorBinding(style), supportsOpacity: false)
                         .labelsHidden()
-                    Text(style.colorHex ?? "Document’s color")
+                    Text(style.colorHex ?? "App’s choice")
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                     if style.colorHex != nil {
                         Button("Clear") { update { $0.colorHex = nil } }
                             .controlSize(.small)
                             .buttonStyle(.borderless)
-                            .accessibilityLabel("Use the document’s color")
+                            .accessibilityLabel("Leave the color to the app")
                     }
                 }
             }
@@ -111,10 +116,8 @@ struct PasteStyleCard: View {
                 .toggleStyle(.checkbox)
             }
         }
-        // Typed font and size save when the field loses focus, too.
-        .onDisappear {
-            commitFont()
-            commitSize()
+        .onChange(of: focusedField) { previous, _ in
+            if previous != nil { commitTyped() }
         }
     }
 
@@ -148,19 +151,35 @@ struct PasteStyleCard: View {
         sizeText = style?.pointSize.map(PasteStyle.format) ?? ""
     }
 
-    private func commitFont() {
-        let typed = fontName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard style != nil, typed != (style?.fontFamily ?? "") else { return }
-        update { $0.fontFamily = typed.isEmpty ? nil : typed }
+    /// Saves the typed font and size, as Return or leaving a field does.
+    private func commitTyped() {
+        // The saved filter, not this view's copy: a field losing focus to the
+        // switch must not turn a style just switched off back on.
+        guard let style = CustomCleanupFilterStore.load(from: defaults).first(where: { $0.id == filter.id })?.pasteStyle,
+              withTyped(style) != style else { return }
+        update { _ in }
     }
 
-    private func commitSize() {
-        let typed = sizeText.trimmingCharacters(in: .whitespaces)
-        guard style != nil else { return }
-        let size = Double(typed.replacingOccurrences(of: ",", with: "."))
-        guard size != style?.pointSize else { return }
-        update { $0.pointSize = typed.isEmpty ? nil : size }
-        loadFields()
+    /// The style with the typed font and size in it. A size that does not
+    /// read as a number keeps the saved one.
+    private func withTyped(_ style: PasteStyle) -> PasteStyle {
+        var next = style
+        let font = fontName.trimmingCharacters(in: .whitespacesAndNewlines)
+        next.fontFamily = font.isEmpty ? nil : font
+        let size = sizeText.trimmingCharacters(in: .whitespaces)
+        if size.isEmpty {
+            next.pointSize = nil
+        } else if let points = Self.points(size) {
+            next.pointSize = points
+        }
+        return next
+    }
+
+    /// "12", "12 pt", "12pt" and "10,5" are all sizes in points.
+    static func points(_ typed: String) -> Double? {
+        var text = typed.lowercased().trimmingCharacters(in: .whitespaces)
+        if text.hasSuffix("pt") { text = String(text.dropLast(2)).trimmingCharacters(in: .whitespaces) }
+        return Double(text.replacingOccurrences(of: ",", with: "."))
     }
 
     private func useCopiedStyle() {
@@ -172,9 +191,11 @@ struct PasteStyleCard: View {
         message = "Copied: \(copied.summary)."
     }
 
-    /// Changes one part. Clearing every part switches the style off.
+    /// Changes one part, keeping whatever is typed in Font and Size, so a
+    /// click on Bold or the color well never throws that typing away.
+    /// Clearing every part switches the style off.
     private func update(_ change: (inout PasteStyle) -> Void) {
-        var next = style ?? Self.starter
+        var next = withTyped(style ?? Self.starter)
         change(&next)
         save(next)
     }

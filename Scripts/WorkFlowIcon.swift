@@ -96,8 +96,9 @@ enum AppIcon {
         context.strokePath()
         context.restoreGState()
 
-        // At 16 px the true stroke is half a pixel and draws as a faint gray
-        // line, so no image draws it thinner than one pixel.
+        // No image draws the stroke thinner than one pixel, below which it
+        // fades to a gray line; at 32 px, the smallest image, the true stroke
+        // is just under one pixel.
         WaveMark.draw(
             in: context, center: CGPoint(x: tile.midX, y: tile.midY), width: markWidth, color: white,
             minimumLineWidth: canvas / CGFloat(pixels)
@@ -145,8 +146,14 @@ guard arguments.count == 4 else {
 }
 let iconset = URL(fileURLWithPath: arguments[1], isDirectory: true)
 try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
-for points in [16, 32, 128, 256, 512] {
+// No 1x image at 16 or 32 pt: iconutil packs those two as ARGB images (ic04,
+// ic05), and macOS 26 draws every size it takes from them, 16 to 32 px,
+// shrunk inside a light gray frame. Without them it draws those sizes from
+// the 32 px and larger PNG images, at full size and with no frame.
+for points in [128, 256, 512] {
     writePNG(AppIcon.render(pixels: points), to: iconset.appendingPathComponent("icon_\(points)x\(points).png"))
+}
+for points in [16, 32, 128, 256, 512] {
     writePNG(AppIcon.render(pixels: points * 2), to: iconset.appendingPathComponent("icon_\(points)x\(points)@2x.png"))
 }
 writePNG(AppIcon.render(pixels: 1024), to: URL(fileURLWithPath: arguments[2]))

@@ -60,8 +60,7 @@ struct HistoryInspector: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(width: MainWindowPanes.inspectorWidth)
-        .frame(maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ThemePalette.contentBackground(colorScheme))
     }
 

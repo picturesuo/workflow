@@ -354,6 +354,18 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     prepare: { window in window.closeInspector() }
                 )
                 try windowShot(
+                    "inspector-widened", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                    view: "PaneResizeHandle", method: "Mouse down, drag and up sent through the window on the inspector's left edge, 120 pt left",
+                    note: "Shown only where the window has room for the inspector",
+                    prepare: { window in window.dragInspectorEdge(by: -120) }
+                )
+                try windowShot(
+                    "inspector-dragged-away", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                    view: "PaneResizeHandle", method: "Mouse down, drag and up sent through the window on the inspector's left edge, 200 pt right",
+                    note: "Shown only where the window has room for the inspector",
+                    prepare: { window in window.dragInspectorEdge(by: 200) }
+                )
+                try windowShot(
                     "meetings-list", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
                     view: "MainWindowSidebar", method: "ContentViewModel.show(.meetings), what the sidebar's Meetings item does",
                     prepare: { window in
@@ -2056,6 +2068,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
                             note: String = "", finishedFolder: FinishedFolderSession? = nil,
                             prepare: ((CatalogWindow) throws -> Bool)? = nil,
                             finish: ((CatalogWindow) -> Void)? = nil) throws {
+        // Each shot opens the inspector as a first launch does; a shot that
+        // closes or drags it would otherwise leave it so for the next.
+        suite.removeObject(forKey: MainWindowPanes.inspectorShownKey)
+        suite.removeObject(forKey: MainWindowPanes.inspectorWidthKey)
         let (database, store) = try CatalogWindow.makeStore()
         // Written straight to the private database, as the store's own insert
         // does, so no History-changed notification reaches another window.
@@ -2518,6 +2534,16 @@ private final class CatalogWindow {
         guard let tabs = host.allViews.compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.segmentCount == 2 }) else { return false }
         tabs.selectedSegment = 1
         _ = tabs.sendAction(tabs.action, to: tabs.target)
+        host.settle(0.5)
+        return true
+    }
+
+    /// Drags the inspector's left edge `dx` points to the right, where the
+    /// window has room for the inspector.
+    func dragInspectorEdge(by dx: CGFloat) -> Bool {
+        let width = host.hosting.bounds.width
+        guard MainWindowPanes.visibility(width: width).inspector else { return false }
+        host.window.dragMouse(fromX: width - MainWindowPanes.inspectorWidth, by: dx)
         host.settle(0.5)
         return true
     }

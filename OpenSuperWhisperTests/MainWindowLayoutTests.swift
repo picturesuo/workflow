@@ -216,6 +216,67 @@ final class MainWindowLayoutTests: XCTestCase {
         narrow.close()
     }
 
+    /// The plan's drag rules for the right pane: 240 to 420 points, hidden
+    /// by a drag that would leave it under 200, and never taking more of a
+    /// narrow window from History than the 300-point pane did.
+    func testDraggingTheInspectorEdgeFollowsThePlansWidths() {
+        let drag = MainWindowPanes.inspectorDrag
+        XCTAssertEqual(drag(300, -80, 980), .shown(width: 380), "80 points left widens 300 to 380")
+        XCTAssertEqual(drag(300, -200, 980), .shown(width: 420), "Wider stops at 420")
+        XCTAssertEqual(drag(300, 80, 980), .shown(width: 240), "220 holds at the narrowest, 240")
+        XCTAssertEqual(drag(300, 100, 980), .shown(width: 240), "200 still shows")
+        XCTAssertEqual(drag(300, 101, 980), .hidden, "Under 200 hides it")
+        XCTAssertEqual(drag(0, -150, 980), .hidden, "From the right edge, 150 is not yet enough")
+        XCTAssertEqual(drag(0, -330, 980), .shown(width: 330), "and 330 brings it back at 330")
+        // 760 = 201 sidebar + 258 History + 1 hairline + 300 inspector.
+        XCTAssertEqual(drag(300, -120, 760), .shown(width: 300), "The narrowest window keeps History's 258 points")
+        XCTAssertEqual(MainWindowPanes.inspectorWidth(420, windowWidth: 860), 400)
+        XCTAssertEqual(MainWindowPanes.inspectorWidth(100, windowWidth: 980), 240, "A kept width outside the range reads within it")
+    }
+
+    /// The captain asked to pull the right pane away by dragging; WorkFlow
+    /// keeps its width and whether it shows across launches. Real AppKit
+    /// mouse events drive the edge of the real window; a new window on the
+    /// same preferences stands in for the next launch.
+    func testDraggingTheInspectorResizesHidesAndIsRemembered() throws {
+        let width = Self.opening.width
+        var window = try host()
+        func historyEnd() throws -> CGFloat { window.frameInHost(try XCTUnwrap(window.historyScrollView)).maxX }
+
+        // The edge sits over the hairline left of the 300-point inspector.
+        window.drag(fromX: width - 300, by: -80)
+        XCTAssertEqual(try historyEnd(), width - 381, accuracy: 0.5, "80 points left makes the inspector 380 wide")
+        XCTAssertEqual(appStorage.double(forKey: MainWindowPanes.inspectorWidthKey), 380)
+        window.close()
+
+        window = try host()
+        XCTAssertEqual(try historyEnd(), width - 381, accuracy: 0.5, "The next window opens at 380")
+        window.drag(fromX: width - 380, by: 200)
+        XCTAssertEqual(try historyEnd(), width, accuracy: 0.5, "Dragging it under 200 points hides it")
+        XCTAssertFalse(appStorage.bool(forKey: MainWindowPanes.inspectorShownKey))
+        window.close()
+
+        window = try host()
+        XCTAssertEqual(try historyEnd(), width, accuracy: 0.5, "The next window opens without it")
+        window.drag(fromX: width - 2, by: -330)
+        XCTAssertEqual(try historyEnd(), width - 331, accuracy: 0.5, "A drag from the right edge brings it back 330 wide")
+        window.close()
+
+        window = try host()
+        XCTAssertEqual(try historyEnd(), width - 331, accuracy: 0.5, "and the next window keeps it")
+        window.drag(fromX: width - 330, by: 250)
+        try XCTUnwrap(window.inspectorToggle).performClick(nil)
+        window.settle()
+        XCTAssertEqual(try historyEnd(), width - 331, accuracy: 0.5, "The toolbar brings it back at its kept width")
+        window.close()
+
+        // A narrow window keeps the old rules: 740 shows no inspector.
+        appStorage.set(420, forKey: MainWindowPanes.inspectorWidthKey)
+        window = try host(size: CGSize(width: 740, height: 680))
+        XCTAssertEqual(try historyEnd(), 740, accuracy: 0.5, "No inspector below 760 points")
+        window.close()
+    }
+
     func testDictationStatesKeepHistoryInPlace() throws {
         var historyHeights: [String: CGFloat] = [:]
         for scheme in [ColorScheme.light, .dark] {
@@ -1157,6 +1218,14 @@ final class MainWindowHost: HostedControls {
         buttons.filter { frameInHost($0).maxY <= WFChrome.titleBarHeight }
     }
 
+    /// Drags with the left mouse button from `x` points across the
+    /// window's content, halfway down, `dx` points to the right, as AppKit
+    /// delivers a real drag: down, two moves, up.
+    func drag(fromX x: CGFloat, by dx: CGFloat) {
+        window.dragMouse(fromX: x, by: dx)
+        settle()
+    }
+
     /// The toolbar's inspector toggle: its rightmost button.
     var inspectorToggle: NSButton? {
         let toggle = toolbarButtons.max { frameInHost($0).minX < frameInHost($1).minX }
@@ -1385,4 +1454,25 @@ enum MainWindowFixtures {
 
 extension ColorScheme {
     var label: String { self == .dark ? "dark" : "light" }
+}
+
+extension NSWindow {
+    /// Sends a left-button drag through the window, `x` points from the
+    /// content's left edge and halfway down it, moving `dx` points right.
+    func dragMouse(fromX x: CGFloat, by dx: CGFloat) {
+        let y = (contentView?.bounds.height ?? frame.height) / 2
+        let steps: [(NSEvent.EventType, CGFloat)] = [
+            (.leftMouseDown, 0), (.leftMouseDragged, dx / 2), (.leftMouseDragged, dx), (.leftMouseUp, dx),
+        ]
+        for (type, offset) in steps {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: x + offset, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                pressure: type == .leftMouseUp ? 0 : 1
+            ) else { continue }
+            sendEvent(event)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            contentView?.layoutSubtreeIfNeeded()
+        }
+    }
 }

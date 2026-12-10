@@ -684,9 +684,16 @@ struct ContentView: View {
     @State private var meetingTitle = MeetingSessionController.defaultTitle()
     /// The History row the inspector shows.
     @State private var selectedID: UUID?
-    /// The person can close the inspector from the toolbar; it stays closed
-    /// until they open it again, for as long as the window is open.
-    @State private var inspectorRequested = true
+    /// The person can close the inspector from the toolbar, the View menu or
+    /// by dragging its edge away; it stays closed, across launches, until
+    /// they open it again.
+    @AppStorage(MainWindowPanes.inspectorShownKey) private var inspectorRequested = true
+    @AppStorage(MainWindowPanes.inspectorWidthKey) private var inspectorWidth = Double(MainWindowPanes.inspectorWidth)
+    /// Where a drag of the inspector's edge has it now; nil while no drag runs.
+    @State private var inspectorDrag: MainWindowPanes.InspectorDrag?
+    /// The inspector's drawn width when the drag began, 0 when hidden.
+    @State private var inspectorDragStart: CGFloat = 0
+    @WFReduceMotion private var reduceMotion
     @State private var inspectorTab = InspectorTab.written
     private var writingFilter = WritingFilterPreferences()
     @AppStorage(SpeakingEfficiency.typingWPMKey) private var typingWPM = SpeakingEfficiency.defaultTypingWPM
@@ -832,9 +839,16 @@ struct ContentView: View {
     /// The sidebar, History with its toolbar, and the inspector, each
     /// shown when the window has room for it.
     private func panes(width: CGFloat) -> some View {
-        let visibility = MainWindowPanes.visibility(width: width, inspectorRequested: inspectorRequested)
-        // The toggle shows only where the window has room for the inspector.
+        // A drag in progress decides whether the inspector shows until it ends.
+        let requested = inspectorDrag.map { $0 != .hidden } ?? inspectorRequested
+        let visibility = MainWindowPanes.visibility(width: width, inspectorRequested: requested)
+        // The toggle and the drag edge show only where the window has room for the inspector.
         let inspectorFits = MainWindowPanes.visibility(width: width).inspector
+        let shownWidth: CGFloat = if case .shown(let dragged)? = inspectorDrag {
+            dragged
+        } else {
+            MainWindowPanes.inspectorWidth(CGFloat(inspectorWidth), windowWidth: width)
+        }
         return HStack(spacing: 0) {
             if visibility.sidebar {
                 MainWindowSidebar(
@@ -888,12 +902,60 @@ struct ContentView: View {
                             onDelete: viewModel.deleteRecording,
                             tab: $inspectorTab
                         )
-                        .frame(width: MainWindowPanes.inspectorWidth)
+                        .frame(width: shownWidth)
+                        .transition(.move(edge: .trailing))
+                    }
+                }
+                .focusedSceneValue(\.inspectorCommand, inspectorFits ? InspectorCommand(
+                    isShown: inspectorRequested, toggle: { setInspectorShown(!inspectorRequested) }
+                ) : nil)
+                .overlay(alignment: .trailing) {
+                    if inspectorFits {
+                        inspectorEdge(shownWidth: visibility.inspector ? shownWidth : nil, windowWidth: width)
                     }
                 }
                 .background(ThemePalette.contentBackground(colorScheme))
                 }
             }
+        }
+    }
+
+    /// The strip that drags the inspector's left edge: over its hairline
+    /// while it shows, against the window's right edge while it is hidden.
+    /// It stays one view in both places, so a drag that hides or brings
+    /// back the inspector keeps going.
+    private func inspectorEdge(shownWidth: CGFloat?, windowWidth: CGFloat) -> some View {
+        let strip: CGFloat = shownWidth == nil ? 4 : 7
+        return PaneResizeHandle(
+            onChanged: { translation in
+                if inspectorDrag == nil { inspectorDragStart = shownWidth ?? 0 }
+                inspectorDrag = MainWindowPanes.inspectorDrag(
+                    startWidth: inspectorDragStart, translation: translation, windowWidth: windowWidth
+                )
+            },
+            onEnded: { translation in
+                // A click on the edge leaves the inspector as it was.
+                guard inspectorDrag != nil || translation != 0 else { return }
+                let start = inspectorDrag == nil ? (shownWidth ?? 0) : inspectorDragStart
+                switch MainWindowPanes.inspectorDrag(startWidth: start, translation: translation, windowWidth: windowWidth) {
+                case .shown(let width):
+                    inspectorWidth = Double(width)
+                    inspectorRequested = true
+                case .hidden:
+                    inspectorRequested = false
+                }
+                inspectorDrag = nil
+            },
+            accessibilityLabel: shownWidth == nil ? "Drag to show the inspector" : "Drag to resize the inspector"
+        )
+        .frame(width: strip)
+        // Mostly over the inspector, so History's scroller stays clickable.
+        .offset(x: shownWidth.map { -($0 + 1) + strip - 2 } ?? 0)
+    }
+
+    private func setInspectorShown(_ shown: Bool) {
+        withAnimation(WFMotion.unlessReduced(WFMotion.gentle, reduceMotion)) {
+            inspectorRequested = shown
         }
     }
 
@@ -986,7 +1048,7 @@ struct ContentView: View {
                 }
             },
             inspectorToggle: inspectorFits && scope != nil
-                ? (isShown: inspectorRequested, toggle: { inspectorRequested.toggle() })
+                ? (isShown: inspectorRequested, toggle: { setInspectorShown(!inspectorRequested) })
                 : nil,
             microphoneMenu: AnyView(MoreMicrophoneItems(microphoneService: viewModel.microphoneService)),
             moreBadge: visibility.sidebar ? 0 : finishedFolder.badgeCount,

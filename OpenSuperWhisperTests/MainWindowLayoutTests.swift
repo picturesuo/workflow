@@ -259,7 +259,7 @@ final class MainWindowLayoutTests: XCTestCase {
 
         window = try host()
         XCTAssertEqual(try historyEnd(), width, accuracy: 0.5, "The next window opens without it")
-        window.drag(fromX: width - 2, by: -330)
+        window.drag(fromX: width - 6, by: -330)
         XCTAssertEqual(try historyEnd(), width - 331, accuracy: 0.5, "A drag from the right edge brings it back 330 wide")
         window.close()
 
@@ -281,8 +281,9 @@ final class MainWindowLayoutTests: XCTestCase {
     /// A drag on the pane's edge in a shown window, its events dispatched by
     /// NSApp.sendEvent from the application's queue as the app dispatches a
     /// pointer's, resizes, hides and brings back the pane and never moves or
-    /// resizes the window, which moves by its background. Events made in the
-    /// test never pass through the window server, which also moves windows.
+    /// resizes the window. Events made in the test never pass through the
+    /// window server, which moves a window by its background, so this test
+    /// cannot show a drag on the strip moving the window; a real pointer can.
     /// It shows a window and takes focus, so it runs only when
     /// WF_SHOWN_WINDOW_DRAG is set (passed as TEST_RUNNER_WF_SHOWN_WINDOW_DRAG).
     func testAPointerDragOnTheEdgeMovesThePaneNotTheWindow() throws {
@@ -309,7 +310,7 @@ final class MainWindowLayoutTests: XCTestCase {
         XCTAssertEqual(try historyEnd(), width, accuracy: 0.5, "Dragging it under 200 points hides it")
         XCTAssertEqual(window.window.frame, frame, "and the window stays put")
 
-        window.window.sendDrag(fromX: width - 2, by: -330)
+        window.window.sendDrag(fromX: width - 6, by: -330)
         window.settle()
         XCTAssertEqual(try historyEnd(), width - 331, accuracy: 0.5, "A drag from the right edge brings it back 330 wide")
         XCTAssertEqual(window.window.frame, frame, "and the window neither moves nor resizes")

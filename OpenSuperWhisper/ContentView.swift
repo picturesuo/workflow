@@ -921,11 +921,11 @@ struct ContentView: View {
     }
 
     /// The strip that drags the inspector's left edge: over its hairline
-    /// while it shows, against the window's right edge while it is hidden.
+    /// while it shows, near the window's right edge while it is hidden.
     /// It stays one view in both places, so a drag that hides or brings
     /// back the inspector keeps going.
     private func inspectorEdge(shownWidth: CGFloat?, windowWidth: CGFloat) -> some View {
-        let strip: CGFloat = shownWidth == nil ? 4 : 7
+        let strip: CGFloat = shownWidth == nil ? 5 : 7
         return PaneResizeHandle(
             onChanged: { translation in
                 if inspectorDrag == nil { inspectorDragStart = shownWidth ?? 0 }
@@ -950,8 +950,10 @@ struct ContentView: View {
         )
         .frame(width: strip)
         // While the inspector shows, mostly over it, so History's scroller
-        // stays clickable; while hidden, 4 points over History's right edge.
-        .offset(x: shownWidth.map { -($0 + 1) + strip - 2 } ?? 0)
+        // stays clickable. While hidden, 4 points in from the window's right
+        // edge: AppKit takes a drag on the last few points to resize the
+        // window, which would win over a strip flush with the edge.
+        .offset(x: shownWidth.map { -($0 + 1) + strip - 2 } ?? -4)
     }
 
     private func setInspectorShown(_ shown: Bool) {

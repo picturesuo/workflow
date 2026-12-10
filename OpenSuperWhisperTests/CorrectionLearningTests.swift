@@ -400,6 +400,24 @@ final class CorrectionAlignerTests: XCTestCase {
         }
     }
 
+    /// Deleting an opening "Um," leaves only its comma to match in the
+    /// dictation before, and that comma pulled the passage across too.
+    func testDeletingAnOpeningThatLeavesOnlyACommaKeepsBothMatched() {
+        let notebook = "I tried a new note book for my classes, and it made planning the week much easier than before."
+        let running = "Um, so I started running in the spring and I noticed two things, the mornings were cooler and the trails were nearly empty every single day."
+        let document = "I tried a new notebook for my classes, and it made planning the week much easier than before.\n\n"
+            + "So I started running in the spring and I noticed two things, the mornings were cooler and the trails were nearly empty every single day."
+        let a = CorrectionCandidate(emitted: notebook, cleanupInput: notebook, recognizer: notebook, provenance: .mode(.everyday))
+        let b = CorrectionCandidate(emitted: running, cleanupInput: running, recognizer: running, provenance: .mode(.everyday))
+        let alignment = CorrectionAligner.align(document: document, candidates: [a, b])
+        XCTAssertEqual(Set(alignment.passages.map(\.candidateID)), [a.id, b.id])
+        XCTAssertEqual(alignment.passages.count, 2)
+        XCTAssertEqual(alignment.ambiguousRegions, 0)
+        XCTAssertEqual(alignment.exclusions.map(\.reason), [])
+        XCTAssertEqual(alignment.edits.map { [$0.emitted, $0.final, $0.origin.rawValue] },
+                       [["note book", "notebook", "recognition"], ["Um, so", "So", "final_edit"]])
+    }
+
     /// The same bug after the first dictation: with its closing ", and so on"
     /// deleted, its leftover "and" matched in the dictation after it.
     func testDeletingTheClosingWordsOfTheFirstOfTwoDictationsKeepsBothMatched() {

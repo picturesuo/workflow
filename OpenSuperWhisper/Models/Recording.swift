@@ -609,6 +609,37 @@ class RecordingStore: ObservableObject {
         }
     }
 
+    /// How much a filter changes what it hears, over its newest dictations
+    /// that cleanup rewrote whole and that kept what the recognizer heard.
+    /// A partly cleaned dictation is left out: its failed parts kept the
+    /// words as spoken, which would understate the share. The word
+    /// comparison runs here, off the main actor, since long dictations make
+    /// it slow.
+    nonisolated func changeShare(by filter: FilterUse) async throws -> FilterChangeShare {
+        let rewrote = TranscriptCleanupOutcome.Source.allCases.filter(\.rewroteText).map(\.rawValue)
+        let partly = CleanupDisposition.Result.partlyCleaned.rawValue
+        let samples = try await dbQueue.read { db -> [FilterChangeShare.Sample] in
+            let sources = DictationSource.databaseTableName
+            let rows = try Self.written(by: filter, Recording
+                .filter(Recording.Columns.mode == RecordingMode.dictation.rawValue)
+                .filter(Recording.Columns.status == RecordingStatus.completed.rawValue)
+                .filter(rewrote.contains(Recording.Columns.cleanupSource))
+                .filter(sql: "cleanupDisposition IS NULL OR json_extract(cleanupDisposition, '$.result') IS NOT ?", arguments: [partly])
+                .filter(sql: "id IN (SELECT recordingID FROM \(sources) WHERE recognizerText IS NOT NULL AND recognizerText != '')"))
+                .order(Recording.Columns.timestamp.desc)
+                .limit(FilterChangeShare.window)
+                .fetchAll(db)
+            let heard = Dictionary(
+                try DictationSource.filter(keys: rows.map(\.id)).fetchAll(db).map { ($0.recordingID, $0.recognizerText ?? "") },
+                uniquingKeysWith: { first, _ in first }
+            )
+            return rows.compactMap { row in
+                heard[row.id].map { FilterChangeShare.Sample(heard: $0, written: row.transcription) }
+            }
+        }
+        return FilterChangeShare(samples: samples)
+    }
+
     /// How many dictations each filter wrote since `date`.
     nonisolated func filterUseCounts(since date: Date) async throws -> FilterUseCounts {
         try await dbQueue.read { db in

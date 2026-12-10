@@ -1283,6 +1283,87 @@ final class UIScreenshotCatalogTests: XCTestCase {
         resetSuite()
     }
 
+    // MARK: - Filter insight
+
+    /// A filter's What it asks for and How much it changes cards, with
+    /// learned rules from edits and from a named file and 20 synthetic
+    /// dictations in History; and a built-in filter with too few.
+    func testFilterInsight() throws {
+        let defaults = suite!
+        let calculus = Catalog.threeFilters[0]
+        let (database, store) = try CatalogWindow.makeStore()
+        let pairs = [
+            ("um the limit as x goes to zero of sine x over x is one", "The limit as x → 0 of sin x / x is 1."),
+            ("so the derivative of x squared is two x", "The derivative of x² is 2x."),
+            ("the integral of one over x is ln x plus c", "The integral of 1/x is ln x + C."),
+            ("uh f prime of three is twelve", "f′(3) is 12."),
+        ]
+        // Written straight to the private database, as the store's own insert
+        // does: this test runs synchronously on the main thread so the
+        // pages' own loading tasks can run while a shot settles.
+        try database.write { db in
+            for index in 0..<20 {
+                let pair = pairs[index % pairs.count]
+                let id = UUID()
+                try Recording(id: id, timestamp: Date(timeIntervalSince1970: 1_800_000_000 + Double(index) * 60), fileName: "\(id).m4a",
+                              transcription: pair.1, duration: 6, status: .completed, progress: 1, sourceFileURL: nil,
+                              cleanupSource: .ollama, cleanupMode: calculus.baseMode, cleanupFilterName: calculus.name).insert(db)
+                try DictationSource(recordingID: id, recognizerText: pair.0, emittedText: pair.1, disposition: .pasteSent,
+                                    filter: CleanupFilterSnapshot(filter: calculus), cleanupSource: .ollama).insert(db)
+            }
+            for index in 0..<3 {
+                let id = UUID()
+                try Recording(id: id, timestamp: Date(timeIntervalSince1970: 1_800_010_000 + Double(index) * 60), fileName: "\(id).m4a",
+                              transcription: "Pick up the dry cleaning on the way home.", duration: 3, status: .completed, progress: 1,
+                              sourceFileURL: nil, cleanupSource: .ollama, cleanupMode: .everyday).insert(db)
+                try DictationSource(recordingID: id, recognizerText: "um pick up the dry cleaning on the way home",
+                                    emittedText: "Pick up the dry cleaning on the way home.", disposition: .pasteSent,
+                                    filter: .builtIn(.everyday), cleanupSource: .ollama).insert(db)
+            }
+        }
+        func learned(_ kind: LearnedPreference.Kind, files: [String]) -> LearnedPreference {
+            LearnedPreference(mode: calculus.baseMode, kind: kind, from: nil, to: nil, origin: .finalEdit, evidence: [UUID().uuidString],
+                              fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date(), filterID: calculus.id, sourceFileNames: files)
+        }
+        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { CatalogChat(respond: Catalog.learningReply) },
+                                             budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
+        let size = CGSize(width: 780, height: 1_500)
+        let pages: [(state: String, selection: CleanupFilterSelection, note: String)] = [
+            ("custom-insight", .custom(calculus.id), "Learned rules from edits and from a named file; 20 Calculus dictations in History"),
+            ("built-in-too-few", .builtIn(.everyday), "Three Everyday dictations, fewer than the five a share needs"),
+        ]
+        for page in pages {
+            for scheme in schemes {
+                resetSuite()
+                CustomCleanupFilterStore.save(Catalog.threeFilters, to: defaults)
+                LearnedPreferenceStore.merge([learned(.contractions, files: []), learned(.semicolonJoin, files: ["Problem set 4.docx"])],
+                                             into: .filter(calculus), in: defaults)
+                try shot(
+                    FilterPage(selection: page.selection, writingFilter: WritingFilterPreferences(), store: store,
+                               learningSession: Catalog.learningSession(defaults), finishedFolder: finished,
+                               onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults),
+                    screen: "filter-page", state: page.state, scheme: scheme, size: size,
+                    background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main,
+                    view: "FilterPage, FilterRequestCard, FilterChangeCard",
+                    method: "FilterPage over a private History with synthetic dictations", note: page.note, settle: 0.8
+                )
+            }
+        }
+        let facts = try runAsync { await FilterFacts.load(store: store, filters: Catalog.threeFilters, defaults: defaults) }
+        for scheme in schemes {
+            resetSuite()
+            CustomCleanupFilterStore.save(Catalog.threeFilters, to: defaults)
+            try shot(
+                FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: facts, onOpen: { _ in }, onCreate: { _, _ in }),
+                screen: "filters-overview", state: "change-shares", scheme: scheme, size: CGSize(width: 780, height: 900),
+                background: ThemePalette.contentBackground(scheme), family: CatalogFamily.other,
+                view: "FiltersOverviewPage", method: "FilterFacts.load over the same private History",
+                note: "Calculus has 20 dictations; Everyday has 3", settle: 0.4
+            )
+        }
+        resetSuite()
+    }
+
     // MARK: - Correction learning
 
     func testCorrectionLearning() throws {
@@ -2893,9 +2974,14 @@ private enum Catalog {
         facts.learned[.mode(.everyday)] = 3
         facts.usesThisWeek.builtIn[.everyday] = 18
         facts.usesThisWeek.builtIn[.technical] = 5
+        facts.changes[.builtIn(.everyday)] = FilterChangeShare(dictations: 18, changedWords: 41, words: 360)
+        facts.changes[.builtIn(.technical)] = FilterChangeShare(dictations: 5, changedWords: 70, words: 180)
         for (index, filter) in filters.enumerated() {
             facts.learned[.filter(filter)] = index % 3
             facts.usesThisWeek.byFilterID[filter.id] = (index * 7) % 11
+            if index % 2 == 0 {
+                facts.changes[.custom(id: filter.id, name: filter.name)] = FilterChangeShare(dictations: 20, changedWords: 30 + index, words: 140)
+            }
         }
         return facts
     }

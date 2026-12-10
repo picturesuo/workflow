@@ -10,6 +10,25 @@ import UniformTypeIdentifiers
 struct FilterFacts: Equatable {
     var learned: [LearningTarget: Int] = [:]
     var usesThisWeek = RecordingStore.FilterUseCounts()
+    /// How much each filter changes what it hears, over its newest dictations.
+    var changes: [RecordingStore.FilterUse: FilterChangeShare] = [:]
+
+    func change(_ use: RecordingStore.FilterUse) -> FilterChangeShare { changes[use] ?? .empty }
+
+    /// Every count the overview shows, read from History and preferences.
+    static func load(
+        store: RecordingStore,
+        filters: [CustomCleanupFilter],
+        now: Date = Date(),
+        defaults: UserDefaults = .standard
+    ) async -> FilterFacts {
+        let uses = (try? await store.filterUseCounts(since: weekStart(now: now))) ?? RecordingStore.FilterUseCounts()
+        var changes: [RecordingStore.FilterUse: FilterChangeShare] = [:]
+        for listing in FilterListing.all(filters) {
+            changes[listing.use] = (try? await store.changeShare(by: listing.use)) ?? .empty
+        }
+        return FilterFacts(learned: learnedCounts(in: defaults), usesThisWeek: uses, changes: changes)
+    }
 
     static func learnedCounts(in defaults: UserDefaults = .standard) -> [LearningTarget: Int] {
         LearnedPreferenceStore.load(from: defaults)
@@ -455,6 +474,7 @@ struct FiltersOverviewPage: View {
         if listing.isCustom {
             chips.append(listing.autoWords.count == 1 ? "1 Auto word" : "\(listing.autoWords.count) Auto words")
         }
+        chips.append(FilterChangeCard.chip(facts.change(listing.use)))
         chips.append("\(facts.learnedCount(listing.learningTarget)) learned")
         chips.append("\(facts.uses(listing.use)) this week")
         return FilterCard(
@@ -569,6 +589,9 @@ struct FilterPage: View {
     @State private var wordError: String?
     @State private var recent: [Recording] = []
     @State private var latestHeard: (id: UUID, heard: String)?
+    @State private var change = FilterChangeShare.empty
+    @State private var instructions: [CleanupInstruction] = []
+    @State private var appStyleRules = 0
     @State private var width: CGFloat = 800
     @State private var isTeachTargeted = false
     @Environment(\.colorScheme) private var colorScheme
@@ -613,6 +636,13 @@ struct FilterPage: View {
         .onReceive(NotificationCenter.default.publisher(for: RecordingStore.recordingsDidUpdateNotification)) { _ in
             Task { await loadRecent() }
         }
+        .onAppear(perform: loadInstructions)
+        // Saved filters, learned preferences, Vocabulary and Apps rules all
+        // live in preferences; any change there may change the request.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
+            loadInstructions()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .cleanupModeChanged)) { _ in loadInstructions() }
     }
 
     private struct TaskKey: Equatable {
@@ -647,8 +677,10 @@ struct FilterPage: View {
             }
             PageColumns(isWide: width >= PageColumns<EmptyView, EmptyView>.minimumWidth) {
                 howItWrites(listing)
+                FilterRequestCard(instructions: instructions, appStyleRules: appStyleRules)
                 exampleCard(listing)
             } trailing: {
+                FilterChangeCard(name: listing.name, change: change)
                 if let filter {
                     autoWordsCard(filter)
                         .disabled(isEditing)
@@ -1006,8 +1038,16 @@ struct FilterPage: View {
         onOpen(.learn)
     }
 
+    private func loadInstructions() {
+        let loaded = Self.requestInstructions(for: selection, in: defaults) ?? []
+        if loaded != instructions { instructions = loaded }
+        let rules = TargetAppRuleStore.load().filter { !$0.cleanupInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+        if rules != appStyleRules { appStyleRules = rules }
+    }
+
     private func loadRecent() async {
         guard let listing else { return }
+        change = (try? await store.changeShare(by: listing.use)) ?? .empty
         let rows = (try? await store.recentDictations(by: listing.use, limit: 5)) ?? []
         recent = rows
         latestHeard = nil

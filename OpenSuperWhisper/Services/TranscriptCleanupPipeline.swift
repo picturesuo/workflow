@@ -1,7 +1,7 @@
 import Foundation
 
 struct TranscriptCleanupOutcome: Equatable {
-    enum Source: String, Codable, Equatable {
+    enum Source: String, Codable, Equatable, CaseIterable {
         case bedrock
         case ollama
         case openAICompatible = "openai_compatible"

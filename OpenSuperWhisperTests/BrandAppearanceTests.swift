@@ -113,6 +113,35 @@ final class BrandPaletteTests: XCTestCase {
         XCTAssertEqual(purple, 0)
     }
 
+    /// Asks the icon service Finder draws from for this built app's icon. On
+    /// macOS 26 it drew the 16 to 32 px icon shrunk inside a light gray frame
+    /// while 64 px and up filled the icon shape.
+    func testSmallAppIconFillsItsShapeWithoutAGrayFrame() throws {
+        // Apple's icon grid puts the tile at 824 of 1024 px (0.80); the
+        // framed icon's tile was 0.50 to 0.58 of the canvas.
+        let smallestFilledShare = 0.7
+        let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        for side in [16, 18, 24, 32] {
+            let bitmap = try draw(icon, side: side)
+            var tile = WaveMeasure()
+            var opaqueLight: [(x: Int, y: Int)] = []
+            for x in 0..<side {
+                for y in 0..<side {
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    if color.alphaComponent > 0.8, color.brightnessComponent < 0.25 { tile.add(x, y) }
+                    if color.alphaComponent > 0.5, color.brightnessComponent > 0.5 { opaqueLight.append((x, y)) }
+                }
+            }
+            guard tile.count > 0 else {
+                XCTFail("\(side) px: no black tile, so not WorkFlow's icon")
+                continue
+            }
+            XCTAssertGreaterThanOrEqual(tile.width / Double(side), smallestFilledShare, "\(side) px: the black tile fills the icon shape")
+            let frame = opaqueLight.filter { !tile.contains($0.x, $0.y) }
+            XCTAssertEqual(frame.count, 0, "\(side) px: no light gray frame around the tile")
+        }
+    }
+
     func testMenuBarTemplateIsTheWaveMark() throws {
         let image = try XCTUnwrap(NSImage(named: "tray_icon"))
         let side = 256
@@ -384,6 +413,11 @@ private struct WaveMeasure {
     mutating func add(_ x: Int, _ y: Int) {
         count += 1
         minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+    }
+
+    /// Whether a pixel lies inside the bounding box.
+    func contains(_ x: Int, _ y: Int) -> Bool {
+        x >= minX && x <= maxX && y >= minY && y <= maxY
     }
 
     var width: Double { Double(maxX - minX + 1) }

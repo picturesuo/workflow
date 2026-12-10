@@ -109,7 +109,10 @@ final class StyledPasteTests: XCTestCase {
             seenAtPaste = self.pasteboard.types ?? []
             return true
         })
-        XCTAssertEqual(seenAtPaste, [.rtf, .html, .string])
+        // macOS lists legacy aliases (NSStringPboardType and the like)
+        // beside each declared type, so only the declared ones and their
+        // order are compared.
+        XCTAssertEqual(seenAtPaste.filter { [.rtf, .html, .string].contains($0) }, [.rtf, .html, .string])
         XCTAssertEqual(pasteboard.string(forType: .string), answer)
         XCTAssertEqual(pasteboard.string(forType: .html), payload.html)
         XCTAssertEqual(pasteboard.data(forType: .rtf), payload.rtf)
@@ -118,7 +121,7 @@ final class StyledPasteTests: XCTestCase {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { restored.fulfill() }
         wait(for: [restored], timeout: 2)
 
-        XCTAssertEqual(Set(pasteboard.types ?? []), [.rtf, .html, privateType, .string])
+        XCTAssertTrue(Set(pasteboard.types ?? []).isSuperset(of: [.rtf, .html, privateType, .string]))
         XCTAssertEqual(pasteboard.string(forType: .string), "earlier")
         XCTAssertEqual(pasteboard.data(forType: .rtf), earlierRTF)
         XCTAssertEqual(pasteboard.string(forType: .html), "<b>earlier</b>")

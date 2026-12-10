@@ -113,6 +113,9 @@ final class StyledPasteTests: XCTestCase {
         // beside each declared type, so only the declared ones and their
         // order are compared.
         XCTAssertEqual(seenAtPaste.filter { [.rtf, .html, .string].contains($0) }, [.rtf, .html, .string])
+        // Word reads its own private type first, so one left over from the
+        // earlier copy would paste the earlier text instead of the dictation.
+        XCTAssertFalse(seenAtPaste.contains(privateType))
         XCTAssertEqual(pasteboard.string(forType: .string), answer)
         XCTAssertEqual(pasteboard.string(forType: .html), payload.html)
         XCTAssertEqual(pasteboard.data(forType: .rtf), payload.rtf)

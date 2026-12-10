@@ -1033,6 +1033,7 @@ final class MainWindowHost: HostedControls {
         pasteboard: NSPasteboard.Name = NSPasteboard.Name("MainWindowHost-unused"),
         permissions: PermissionsManager? = nil,
         windowOnScreen: Bool? = true,
+        meetingController: MeetingSessionController? = nil,
         viewModel makeViewModel: ((TranscriptionService, TranscriptionQueue, RecordingStore) -> ContentViewModel)? = nil
     ) throws {
         store = try RecordingStore(
@@ -1068,7 +1069,8 @@ final class MainWindowHost: HostedControls {
 
         let content = ContentView(
             viewModel: model,
-            permissionsManager: permissions ?? PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true)
+            permissionsManager: permissions ?? PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
+            meetingController: meetingController
         )
         .tint(ThemePalette.controlTint)
         .environment(\.colorScheme, scheme)

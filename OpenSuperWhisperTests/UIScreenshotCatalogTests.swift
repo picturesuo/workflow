@@ -355,9 +355,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 )
                 try windowShot(
                     "meetings-list", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "MainWindowSidebar", method: "ContentViewModel.show(.meetings), what the sidebar's Meetings item does",
+                    view: "MainWindowSidebar / MeetingStartHeader",
+                    method: "MainWindowRequest.open(.history(.meetings)), the page the sidebar's Meetings item opens",
                     prepare: { window in
-                        window.model.show(.meetings)
+                        MainWindowRequest.open(.history(.meetings))
                         window.host.settle(0.3, timeout: 3) { window.model.recordings.allSatisfy { $0.mode == .meeting } }
                         return !window.model.recordings.isEmpty && window.model.recordings.allSatisfy { $0.mode == .meeting }
                     }
@@ -600,6 +601,39 @@ final class UIScreenshotCatalogTests: XCTestCase {
         }
         resetSuite()
         InputLevelMeter.shared.reset()
+    }
+
+    // MARK: - Meetings header
+
+    /// The top of Meetings: Start meeting beside the name, off with its
+    /// reason during a dictation, and a meeting starting, recording and saving.
+    func testMeetingStartHeader() throws {
+        let name = "Meeting Dec 10, 2026 at 3:15 PM"
+        let cases: [(state: String, status: MeetingStartHeader.Status, note: String)] = [
+            ("idle", .ready, ""),
+            ("unavailable-dictation-recording",
+             .unavailable(reason: MeetingStartHeader.Status.unavailableReason(.recording)), "A dictation holds the microphone"),
+            ("connecting", .connecting(title: name), "The microphone has not delivered audio yet"),
+            // 754.4 s ago reads 12:34 for the rest of that second, longer than the render takes.
+            ("recording-12-34", .recording(title: name, startedAt: Date().addingTimeInterval(-754.4)), "Started 12:34 ago"),
+            ("saving", .saving(title: name), ""),
+        ]
+        for item in cases {
+            for width in [CGFloat(760), 440] {
+                for scheme in schemes {
+                    let header = MeetingStartHeader(
+                        status: item.status, title: .constant(name), focusRequested: .constant(false),
+                        onStart: {}, onStop: {}
+                    )
+                    try shot(
+                        header, screen: "meetings-header", state: item.state, scheme: scheme, width: width,
+                        background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main,
+                        view: "MeetingStartHeader", method: "MeetingStartHeader(status:title:focusRequested:onStart:onStop:)",
+                        note: [item.note, "Standalone; the Meetings list sits below it"].filter { !$0.isEmpty }.joined(separator: "; ")
+                    )
+                }
+            }
+        }
     }
 
     /// The toolbar's filter chip and record control, as the toolbar lays them out.
@@ -2752,7 +2786,7 @@ private struct CatalogNotCapturable {
         CatalogNotCapturable(
             state: "Whole window while a meeting records or saves", view: "ContentView / ToolbarRecordControl",
             file: "OpenSuperWhisper/MeetingSessionController.swift", needle: "@Published private(set) var state",
-            why: "MeetingSessionController.shared.state is private(set), and only a real microphone session moves it. The record control is rendered standalone in the meeting and saving states instead."
+            why: "MeetingSessionController.shared.state is private(set), and only a real microphone session moves it. The record control and the Meetings header are rendered standalone in the meeting and saving states instead."
         ),
         CatalogNotCapturable(
             state: "Whole window listening with a running clock (0:07, 12:34)", view: "ToolbarRecordControl",
@@ -2802,7 +2836,7 @@ private struct CatalogNotCapturable {
         CatalogNotCapturable(
             state: "Alerts and confirmation dialogs", view: "ContentView, AISettingsView, FilterPage, LearnedPreferencesList, StorageSettingsView, RecordingStorageSettingsView",
             file: "OpenSuperWhisper/ContentView.swift", needle: ".confirmationDialog(",
-            why: "Delete All, the meeting name prompt, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, Remove Unused Speech Models, and Delete Old Recordings each present a visible window or sheet."
+            why: "Delete All, meeting failures, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, Remove Unused Speech Models, and Delete Old Recordings each present a visible window or sheet."
         ),
         CatalogNotCapturable(
             state: "Settings presented as a sheet on the main window", view: "ContentView",

@@ -41,28 +41,57 @@ enum MainWindowRoute: Equatable {
 }
 
 /// The one route into the main window's pages from outside it: the menu
-/// bar's Manage Filters and Learn, and filter menus' Manage Filters.
+/// bar's Manage Filters, Learn and Start Meeting Recording, and filter
+/// menus' Manage Filters.
 @MainActor
 enum MainWindowRequest {
+    struct Request: Equatable {
+        let page: MainWindowPage
+        /// Meetings opens with its name field focused, ready to start.
+        var focusesMeetingName = false
+    }
+
     /// Waits until a main window shows it, so a request made before that
     /// window exists (a menu-bar-only launch) is not lost.
-    private static var pending: MainWindowPage?
+    private static var pending: Request?
 
     static func open(_ page: MainWindowPage) {
-        pending = page
+        send(Request(page: page))
+    }
+
+    /// Meetings with its name field focused, where one click on Start
+    /// meeting records.
+    static func startMeeting() {
+        send(Request(page: .history(.meetings), focusesMeetingName: true))
+    }
+
+    private static func send(_ request: Request) {
+        pending = request
         NotificationCenter.default.post(name: .openMainWindowPage, object: nil)
     }
 
     /// Hands the waiting request to one window.
-    static func take() -> MainWindowPage? {
+    static func takeRequest() -> Request? {
         defer { pending = nil }
         return pending
+    }
+
+    static func take() -> MainWindowPage? {
+        takeRequest()?.page
     }
 }
 
 /// Shows the requested page in the window that receives it.
 struct OpenMainWindowPageRequests: ViewModifier {
-    let open: (MainWindowPage) -> Void
+    let open: (MainWindowRequest.Request) -> Void
+
+    init(open: @escaping (MainWindowPage) -> Void) {
+        self.open = { open($0.page) }
+    }
+
+    init(request: @escaping (MainWindowRequest.Request) -> Void) {
+        open = request
+    }
 
     func body(content: Content) -> some View {
         content
@@ -71,8 +100,8 @@ struct OpenMainWindowPageRequests: ViewModifier {
     }
 
     private func presentPendingRequest() {
-        guard let page = MainWindowRequest.take() else { return }
-        open(page)
+        guard let request = MainWindowRequest.takeRequest() else { return }
+        open(request)
     }
 }
 

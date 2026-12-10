@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Start a meeting from a large red Start meeting button at the top of Meetings, in one click under the name beside it, with no name dialog. While it records, the top of Meetings shows its clock and Stop and save. Start Meeting Recording in More and in the menu bar now opens Meetings with the name ready instead of a dialog.
 - Show on each filter's page what it asks for, every rule cleanup sends with it tagged with where it came from (written by you, a filter setting, learned from your edits or from a named file, built in), and how much it changes: the share of words that differ between Heard and Written over its newest 20 dictations, which the Filters overview's cards repeat.
 - Let AI cleanup survive one provider hiccup: every provider gets one second try on a rate limit, server error or dropped connection, inside the timeout it already had (a request that timed out has no time left and is not retried); when one part of a long dictation still fails, the other parts stay cleaned and only that part keeps the words as spoken; Ollama keeps the model loaded for 30 minutes after a cleanup instead of 5; and History marks a dictation Partly cleaned or Original kept with the reason, which `docs/perf/cleanup-fallback.md` shows how to count.
 - Learn from both dictations in a finished document or Finished folder file when you deleted the opening words of the second one, or the closing words of the first, instead of reading the pair as one repeated take and learning from neither.

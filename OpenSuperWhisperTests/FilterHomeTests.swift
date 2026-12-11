@@ -277,6 +277,25 @@ final class FilterHomeTests: XCTestCase {
         withExtendedLifetime(host) {}
     }
 
+    /// Use in rules on a filter's page. The ask: Auto picks a filter from
+    /// "the app and window title you dictate into", shown on each filter's page.
+    func testUseInRulesAddedAndRemovedOnAFilterPageAreSaved() async throws {
+        CustomCleanupFilterStore.save([Self.lab], to: defaults)
+        let chromeHomework = FilterUseRule(bundleID: "com.google.Chrome", appName: "Google Chrome", titleWords: "HW")
+        let anyWord = FilterUseRule(bundleID: "com.microsoft.Word", appName: "Microsoft Word")
+        XCTAssertTrue(try FilterPage.addUseIn(chromeHomework, to: try XCTUnwrap(storedLab()), in: defaults))
+        XCTAssertTrue(try FilterPage.addUseIn(anyWord, to: try XCTUnwrap(storedLab()), in: defaults))
+        let again = FilterUseRule(bundleID: "com.google.Chrome", appName: "Google Chrome", titleWords: " hw ")
+        XCTAssertFalse(try FilterPage.addUseIn(again, to: try XCTUnwrap(storedLab()), in: defaults), "The same app and words is the same rule")
+        XCTAssertEqual(storedLab()?.useIn, [chromeHomework, anyWord])
+
+        let finished = try await suggestingSession()
+        let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: Drafter(reply: ""))
+        XCTAssertTrue(press("Remove Google Chrome, window title has “HW”", in: host))
+        XCTAssertEqual(storedLab()?.useIn, [anyWord])
+        withExtendedLifetime(host) {}
+    }
+
     /// Create with AI on a custom filter's page sends what was asked to the
     /// provider and saves nothing until the draft is reviewed.
     func testCreateWithAIOnAFilterPageSendsTheChangeAndSavesNothing() async throws {

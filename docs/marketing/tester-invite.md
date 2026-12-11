@@ -7,9 +7,9 @@ Send this only to someone who replied to a post asking to try WorkFlow, and only
 > To set it up:
 >
 > 1. Install it: `brew install --cask picturesuo/tap/workflow`, or download it from https://workflow.picturesuo.com/#install
-> 2. Open it and allow Microphone, Accessibility and Input Monitoring.
+> 2. Open it and allow Microphone and Accessibility. Input Monitoring is needed only if you choose Fn as your shortcut.
 > 3. If you want cleanup, open Settings > AI and choose Continue with ChatGPT, a key from your Claude plan's API credits, Ollama, or another provider. Never send me a key; it goes only in that settings field.
-> 4. Hold Fn, say a sentence, and let go.
+> 4. Hold your shortcut (Option+` by default, or Fn if you chose it), say a sentence, and let go.
 >
 > I'm counting two things, and only what you tell me:
 >

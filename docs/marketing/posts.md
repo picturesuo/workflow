@@ -24,7 +24,7 @@ Guide link: https://workflow.picturesuo.com/dictation-without-a-subscription.htm
 
 > The free option is already on your Mac: System Settings > Keyboard > Dictation. It types what you say, with spoken punctuation ("comma", "new paragraph") and automatic punctuation in supported languages, and you can dictate for as long as you want.
 >
-> What it doesn't do is rewrite your words, like dropping the "um"s or tidying a sentence you restarted. That's what the paid apps charge for, and it costs far less than a subscription to run yourself: about $1.60 to $2.35 for a month of talking nonstop on Amazon's Nova Micro, and about half a cent for one person's real month of dictation. The math is in this guide: [guide link]
+> What it doesn't do is rewrite your words, like dropping the "um"s or tidying a sentence you restarted. That's what the paid apps charge for, and it costs far less than a subscription to run yourself: about $1.60 to $2.35 for a month of talking nonstop on Amazon's Nova Micro, and about 7 to 8 cents a month at 100 cleaned-up dictations a day. The math is in this guide: [guide link]
 >
 > I'm building a Mac dictation app, WorkFlow. There's no WorkFlow subscription: cleanup can use a ChatGPT or Claude plan you already pay for, Ollama on your Mac, or pay-per-use Bedrock.
 

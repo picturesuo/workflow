@@ -67,7 +67,9 @@ window.addEventListener('resize', function () {
   var b = bounds();
   pos.x = Math.min(pos.x, b.w); pos.y = Math.min(pos.y, b.h);
   place();
-  // The old target may now lie outside the smaller window.
+  // The old target and the speed toward it may lie beyond the smaller window,
+  // so drop both or the spring carries the capsule out of view.
+  vel.x = vel.y = 0;
   if (!still.matches) pickTarget();
 });
 

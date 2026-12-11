@@ -160,9 +160,12 @@ final class InspectorPointerDragUITests: XCTestCase {
     private func launch() -> XCUIElement {
         app.launch()
         app.activate()
-        let window = app.windows.matching(NSPredicate(format: "frame.size.width > 700")).firstMatch
+        // Element queries cannot match on frames, so the main window is the
+        // one holding the pane's edge.
+        let window = app.windows.containing(NSPredicate(
+            format: "elementType == %d AND label BEGINSWITH 'Drag to'", XCUIElement.ElementType.splitter.rawValue
+        )).firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 30), "WorkFlow opens its main window")
-        _ = edge(in: window).waitForExistence(timeout: 10)
         return window
     }
 

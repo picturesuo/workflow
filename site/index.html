@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorkFlow: dictation for your Mac</title>
+<meta name="description" content="Hold Fn, talk, and clean text lands where you type. WorkFlow is free, open-source Mac dictation with speech-to-text on your Mac: no account, no subscription.">
+<meta name="theme-color" content="#09090b">
+<meta name="color-scheme" content="dark">
+<meta property="og:title" content="WorkFlow: dictation for your Mac">
+<meta property="og:description" content="Hold Fn, talk, and clean text lands where you type. Free and open source.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="./"><img src="icon.png" width="22" height="22" alt="">WorkFlow</a>
+  <nav aria-label="Main">
+    <a href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/picturesuo/workflow">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero" aria-labelledby="headline">
+    <img class="icon" src="icon.png" width="104" height="104" alt="WorkFlow icon: a white wave W on a black rounded square">
+    <h1 id="headline">Speak. It writes it the way you would.</h1>
+    <p class="tag">Hold Fn, talk, and clean text lands where you type. Speech-to-text runs on your Mac: no account, no subscription.</p>
+    <div class="cta" id="install">
+      <!-- download:start -->
+      <span class="dl soon">Coming soon</span>
+      <p class="meta">The first release is on its way · Free · macOS 14 or later · Apple silicon</p>
+      <!-- download:end -->
+      <div class="brew">
+        <code id="brew-line">brew install --cask picturesuo/tap/workflow</code>
+        <button type="button" id="copy" data-copy="brew-line">Copy</button>
+      </div>
+    </div>
+    <figure class="shot">
+      <img src="main-window.jpg" width="1400" height="971" alt="WorkFlow's main window while listening: a sidebar with History, Meetings and filters, a list of cleaned-up dictations, and an inspector showing the words cleanup changed">
+    </figure>
+  </section>
+
+  <section class="features" id="features" aria-label="Features">
+    <article>
+      <h2>On-device speech</h2>
+      <p>Parakeet or Whisper, with no audio leaving your Mac.</p>
+    </article>
+    <article>
+      <h2>Cleanup you already pay for</h2>
+      <p>Use a ChatGPT or Claude plan, a provider you pay per use, or none at all.</p>
+    </article>
+    <article>
+      <h2>Meeting transcripts</h2>
+      <p>Record a call and get a clean transcript after.</p>
+    </article>
+  </section>
+
+  <aside class="steps" aria-label="Opening the download the first time">
+    <p><strong>Opening the download the first time:</strong> move WorkFlow to Applications and open it. When macOS says it could not verify WorkFlow, click Done, then go to System Settings › Privacy &amp; Security and click Open Anyway, once per version. Installing with Homebrew skips this.</p>
+  </aside>
+</main>
+
+<footer>
+  <span>Free and open source · <a href="https://github.com/picturesuo/workflow/blob/master/LICENSE">MIT</a></span>
+  <a href="https://github.com/Starmel/OpenSuperWhisper">Built on OpenSuperWhisper</a>
+  <a href="https://github.com/picturesuo/workflow">Source on GitHub</a>
+  <a href="https://github.com/picturesuo/workflow#privacy">Privacy</a>
+</footer>
+
+<script>
+document.getElementById('copy').addEventListener('click', function () {
+  var button = this;
+  var text = document.getElementById(button.dataset.copy).textContent;
+  navigator.clipboard.writeText(text).then(function () {
+    button.textContent = 'Copied';
+    setTimeout(function () { button.textContent = 'Copy'; }, 1600);
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,66 @@
+name: Launch Site
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "site/**"
+      - "Scripts/build-site.sh"
+      - ".github/workflows/pages.yml"
+  # The release event is not used: it runs on the tag, which the github-pages
+  # environment refuses to deploy. The Download button instead follows a
+  # release through the Notarized Release workflow's completion, a manual run
+  # after gh release create (docs/RELEASING.md), and a daily rebuild.
+  workflow_run:
+    workflows: ["Notarized Release"]
+    types: [completed]
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: master
+
+      - name: Check for a published release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --silent; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build site
+        run: Scripts/build-site.sh _site "${{ steps.release.outputs.exists }}"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

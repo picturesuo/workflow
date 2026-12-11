@@ -33,10 +33,6 @@
       <span class="dl soon">Coming soon</span>
       <p class="meta">The first release is on its way · Free · macOS 14 or later · Apple silicon</p>
       <!-- download:end -->
-      <div class="brew">
-        <code id="brew-line">brew install --cask picturesuo/tap/workflow</code>
-        <button type="button" id="copy" data-copy="brew-line">Copy</button>
-      </div>
     </div>
     <figure class="shot">
       <img src="main-window.jpg" width="1400" height="971" alt="WorkFlow's main window while listening: a sidebar with History, Meetings and filters, a list of cleaned-up dictations, and an inspector showing the words cleanup changed">
@@ -71,7 +67,8 @@
 </footer>
 
 <script>
-document.getElementById('copy').addEventListener('click', function () {
+var copyButton = document.getElementById('copy');
+if (copyButton) copyButton.addEventListener('click', function () {
   var button = this;
   var text = document.getElementById(button.dataset.copy).textContent;
   navigator.clipboard.writeText(text).then(function () {

@@ -3,7 +3,8 @@
 # Usage: Scripts/build-site.sh OUTPUT_DIR HAS_RELEASE
 # HAS_RELEASE is "true" once the repository has a published release; the
 # Download button then links to releases/latest instead of reading Coming soon,
-# so the page never sends visitors to an empty releases page.
+# and the Homebrew line appears, so the page never offers a download or a
+# cask that does not exist yet.
 set -euo pipefail
 
 output_dir=${1:?output folder}
@@ -16,7 +17,11 @@ cp -R "$repo_root/site/." "$output_dir/"
 
 if [[ "$has_release" == "true" ]]; then
   release_block='<a class="dl" href="https://github.com/picturesuo/workflow/releases/latest">Download for Mac</a>
-      <p class="meta">Free · macOS 14 or later · Apple silicon</p>'
+      <p class="meta">Free · macOS 14 or later · Apple silicon</p>
+      <div class="brew">
+        <code id="brew-line">brew install --cask picturesuo/tap/workflow</code>
+        <button type="button" id="copy" data-copy="brew-line">Copy</button>
+      </div>'
   RELEASE_BLOCK="$release_block" perl -0pi -e \
     's/(<!-- download:start -->).*?(<!-- download:end -->)/$1\n      $ENV{RELEASE_BLOCK}\n      $2/s' \
     "$output_dir/index.html"

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dictation on a Mac without a subscription</title>
+<meta name="description" content="What macOS's own Dictation does, what a cloud dictation app sends away, and what AI cleanup really costs. Useful whether or not you install anything.">
+<meta name="theme-color" content="#f4f2ec">
+<meta property="og:title" content="Dictation on a Mac without a subscription">
+<meta property="og:description" content="What macOS's own Dictation does, what cloud dictation sends away, and what AI cleanup costs.">
+<meta property="og:type" content="article">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><img src="icon.png" width="28" height="28" alt="">WorkFlow</a>
+  <nav aria-label="Main">
+    <a href="#macos">macOS Dictation</a>
+    <a href="#cloud">Cloud apps</a>
+    <a href="#cleanup">Cleanup cost</a>
+    <a href="#workflow">WorkFlow</a>
+    <a href="https://github.com/picturesuo/workflow">GitHub</a>
+  </nav>
+</header>
+
+<main class="guide">
+  <article>
+    <header class="guide-head">
+      <p class="kicker">Guide</p>
+      <h1>Dictation on a Mac without a subscription</h1>
+      <p class="lede">Your Mac already has dictation built in, and it costs nothing. This guide covers what it does, what a cloud dictation app sends away, and what it really costs to have AI turn what you said into finished writing. Every step before the last section works without installing anything.</p>
+      <p class="fine">I make WorkFlow, a free Mac dictation app. It is named once, in its own section at the end. Everything said here about macOS comes from Apple&rsquo;s own pages, linked under Sources.</p>
+    </header>
+
+    <section id="macos" aria-labelledby="macos-title">
+      <h2 id="macos-title">What macOS&rsquo;s own Dictation does</h2>
+      <p>Dictation is part of macOS. Apple puts it this way: &ldquo;you can speak to enter text anywhere you can type it.&rdquo;</p>
+      <h3>Turn it on</h3>
+      <ol>
+        <li>Choose Apple menu &rsaquo; System Settings, then click Keyboard in the sidebar.</li>
+        <li>Go to Dictation and turn it on, then click Enable.</li>
+        <li>If macOS asks whether to improve Siri and Dictation, Share Audio Recordings lets Apple store audio of your dictation, and Apple may review a sample. Click Not Now to keep it from being stored. You can change this later in System Settings &rsaquo; Privacy &amp; Security &rsaquo; Analytics &amp; Improvements &rsaquo; Improve Siri &amp; Dictation.</li>
+      </ol>
+      <h3>Use it</h3>
+      <ul>
+        <li>Put the cursor where you want the text, then press the Microphone key, the Dictation keyboard shortcut, or choose Edit &rsaquo; Start Dictation. You can pick another shortcut under Keyboard &rsaquo; Dictation &rsaquo; Shortcut.</li>
+        <li>Say punctuation and layout out loud: &ldquo;comma&rdquo;, &ldquo;question mark&rdquo;, &ldquo;new line&rdquo;, &ldquo;new paragraph&rdquo;. Apple lists every command on its <a href="https://support.apple.com/guide/mac-help/commands-for-dictating-text-on-mac-mh40695/mac">Commands for dictating text</a> page.</li>
+        <li>In supported languages, Auto-punctuation adds commas, periods and question marks for you. You can turn it off under Keyboard &rsaquo; Dictation.</li>
+        <li>You can dictate text of any length without a timeout. Dictation stops by itself after 30 seconds without speech.</li>
+        <li>On a Mac with Apple silicon you can keep typing while you speak; dictation picks up again when you stop.</li>
+        <li>Words it wasn&rsquo;t sure of are underlined in blue. Click one to choose another spelling.</li>
+        <li>In macOS 27 with Apple Intelligence, an on-device model improves spelling, punctuation and capitalization. Apple says this is in English, on Macs with M3 or later and at least 12 GB of memory.</li>
+      </ul>
+      <h3>Where your voice goes</h3>
+      <p>Under System Settings &rsaquo; Keyboard, the text below Dictation says whether what you dictate is processed on your Mac and not sent to Siri servers. Apple&rsquo;s privacy page adds that otherwise, what you say is sent to and processed by Apple, and your audio is not stored unless you opt in to Improve Siri &amp; Dictation. Dictating into a search box is not covered by that on-device note.</p>
+      <h3>What it doesn&rsquo;t do</h3>
+      <p>Apple describes Dictation as typing what you say, with spoken punctuation and formatting commands. Its pages don&rsquo;t describe rewriting what you said: dropping &ldquo;um&rdquo;, fixing a sentence you restarted, or writing it as an email in one app and a bullet list in another. That is the part people pay for, and it is called AI cleanup below.</p>
+      <p>Dictation isn&rsquo;t available in every language or region. Apple&rsquo;s <a href="https://www.apple.com/macos/feature-availability/#dictation">macOS Feature Availability</a> page lists which languages work.</p>
+    </section>
+
+    <section id="cloud" aria-labelledby="cloud-title">
+      <h2 id="cloud-title">What a cloud dictation app sends away</h2>
+      <p>An app that turns speech into text on its own servers has to upload your recording: every word you say while it listens, including the ones you&rsquo;d rather not have typed. Running those servers costs the app&rsquo;s maker money for every minute you talk, which is a common reason these apps charge each month.</p>
+      <p>That can be a fine trade. Before you make it, look for four answers in the app&rsquo;s privacy policy:</p>
+      <ol>
+        <li><strong>Is your audio kept,</strong> and for how long?</li>
+        <li><strong>Is it used to train models,</strong> and can you turn that off?</li>
+        <li><strong>What else goes with it,</strong> such as the name of the app you&rsquo;re in or text around your cursor?</li>
+        <li><strong>Can you delete it</strong> yourself, and does cancelling the subscription delete it?</li>
+      </ol>
+      <p>Speech recognition no longer needs a server. Open models such as Whisper and Parakeet run on an Apple silicon Mac, and macOS&rsquo;s own Dictation tells you in Keyboard settings when it runs on your Mac. If the words never leave your Mac, the first three questions don&rsquo;t come up.</p>
+    </section>
+
+    <section id="cleanup" aria-labelledby="cleanup-title">
+      <h2 id="cleanup-title">What AI cleanup costs</h2>
+      <p>Cleanup sends the <em>text</em> of what you said, not the audio, to a language model with instructions such as &ldquo;remove filler words and fix punctuation&rdquo;. The model is billed by the token, about three quarters of a word. Small models cost very little per token.</p>
+      <h3>Thirty days nonstop, as a worst case</h3>
+      <p>Suppose you talked without stopping for 30 days and nights, at 150 words a minute, and every word went through Amazon Nova Micro on Amazon Bedrock. At AWS&rsquo;s US East (N. Virginia) on-demand price of $0.035 per million input tokens and $0.14 per million output tokens:</p>
+      <table>
+        <caption class="visually-hidden">Cost of 30 days of nonstop cleanup on Amazon Nova Micro</caption>
+        <tbody>
+          <tr><th scope="row">Words</th><td>30 &times; 24 &times; 60 &times; 150 = 6.48 million words, about 8.6 million tokens</td></tr>
+          <tr><th scope="row">Output, the cleaned text</th><td>About 8.6 million tokens: <strong>$1.21</strong></td></tr>
+          <tr><th scope="row">Input, the transcript</th><td>The same 8.6 million tokens: <strong>$0.30</strong>, plus the cleanup instructions sent with every request</td></tr>
+          <tr><th scope="row">Whole month, long recordings</th><td>About 8,100 requests: <strong>$1.62&ndash;$1.67</strong></td></tr>
+          <tr><th scope="row">Whole month, one-minute dictations</th><td>43,200 requests: <strong>$2.13&ndash;$2.35</strong></td></tr>
+        </tbody>
+      </table>
+      <p>Nobody talks for a month straight. One real month of one person&rsquo;s dictation, 253 cleanups and about 2.8 hours of recording, came to an estimated <strong>$0.0048</strong> at the same prices. Both figures are estimates from token counts, not an AWS bill, and prices can change; <a href="https://aws.amazon.com/bedrock/pricing/">AWS&rsquo;s pricing page</a> is authoritative. The full working is in <a href="https://github.com/picturesuo/workflow/blob/master/docs/QUICKSTART.md#what-it-costs">WorkFlow&rsquo;s quickstart</a>.</p>
+      <h3>Or pay nothing extra</h3>
+      <ul>
+        <li><strong>A plan you already pay for.</strong> OpenAI lets some apps use your ChatGPT plan&rsquo;s allowance (<a href="https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites">OpenAI&rsquo;s page</a>). Claude Max, Ultra and Team plans include monthly API credits for a linked organization (<a href="https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans">Anthropic&rsquo;s page</a>).</li>
+        <li><strong>A model on your Mac.</strong> Ollama runs open models locally with no per-request fee, and then nothing leaves your Mac at all.</li>
+      </ul>
+      <p>Whichever you pick, set a spending limit with a pay-per-use provider. The provider&rsquo;s bill, not any app&rsquo;s estimate, is what you pay.</p>
+    </section>
+
+    <section id="workflow" aria-labelledby="workflow-title">
+      <h2 id="workflow-title">WorkFlow, from the person writing this</h2>
+      <p>WorkFlow is a free, open-source (MIT) dictation app for Macs with Apple silicon and macOS 14 or later. Hold a key, talk, and it writes the result where you were typing. There is no WorkFlow subscription and no account.</p>
+      <ul>
+        <li><strong>Your audio stays on your Mac.</strong> Speech-to-text runs on your Mac with Parakeet or Whisper. With cleanup on, only the transcript text and your 50 newest vocabulary spellings go to the one provider you pick; with Ollama, nothing leaves your Mac.</li>
+        <li><strong>No subscription.</strong> Cleanup is optional. It can run on your ChatGPT plan, your Claude plan&rsquo;s API credits, Ollama, or pay-per-use Amazon Bedrock, OpenAI, Anthropic, Azure OpenAI or any OpenAI-compatible API. On Bedrock, WorkFlow pauses cleanup once its own estimate for the month reaches $0.25 unless you change that.</li>
+        <li><strong>It writes the way each app wants.</strong> You describe filters in your own words, such as an essay for one class or a short reply for Mail. Auto picks one from the app in front and words in its window title, on your Mac, with no extra request.</li>
+      </ul>
+      <p>The main window shows how many minutes dictation saved you this month. WorkFlow has no tracking: that number stays on your Mac.</p>
+      <div class="cta">
+        <a class="button" href="./#install">Install WorkFlow</a>
+        <a class="button ghost" href="https://github.com/picturesuo/workflow">View the source</a>
+      </div>
+    </section>
+
+    <section class="sources" aria-labelledby="sources-title">
+      <h2 id="sources-title">Sources</h2>
+      <ul>
+        <li>Apple Support: <a href="https://support.apple.com/guide/mac-help/use-dictation-mh40584/mac">Dictate messages and documents on Mac</a></li>
+        <li>Apple Support: <a href="https://support.apple.com/guide/mac-help/commands-for-dictating-text-on-mac-mh40695/mac">Commands for dictating text on Mac</a></li>
+        <li>Apple: <a href="https://www.apple.com/legal/privacy/data/en/ask-siri-dictation/">Siri, Dictation &amp; Privacy</a>, the page Keyboard settings opens from About Ask Siri, Dictation &amp; Privacy</li>
+        <li>Apple: <a href="https://www.apple.com/macos/feature-availability/#dictation">macOS Feature Availability</a></li>
+        <li>AWS: <a href="https://aws.amazon.com/bedrock/pricing/">Amazon Bedrock pricing</a></li>
+        <li>WorkFlow: <a href="https://github.com/picturesuo/workflow/blob/master/docs/QUICKSTART.md#what-it-costs">What it costs</a> and <a href="https://github.com/picturesuo/workflow#privacy">Privacy</a></li>
+      </ul>
+    </section>
+  </article>
+</main>
+
+<footer>
+  <p><img src="icon.png" width="20" height="20" alt=""> WorkFlow · <a href="https://github.com/picturesuo/workflow/blob/master/LICENSE">MIT license</a> · Built on <a href="https://github.com/Starmel/OpenSuperWhisper">OpenSuperWhisper</a></p>
+  <p><a href="https://github.com/picturesuo/workflow">Source</a> · <a href="https://github.com/picturesuo/workflow#privacy">Privacy</a> · <a href="https://github.com/picturesuo/workflow/issues">Report a bug</a></p>
+</footer>
+</body>
+</html>

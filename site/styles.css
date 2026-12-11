@@ -186,6 +186,24 @@ footer {
 }
 footer p { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
+/* The guide is a single reading column that reuses the site's type and table styles. */
+.guide article { max-width: 720px; margin: 0 auto; padding: 0 28px; }
+.guide-head { padding-top: 48px; }
+.guide h1 { font-size: clamp(36px, 5vw, 56px); }
+.guide section { padding-top: 64px; }
+.guide h2 { font-size: clamp(26px, 3vw, 34px); }
+.guide h3 { margin: 28px 0 8px; font-size: 19px; }
+.guide p, .guide li { max-width: 40em; }
+.guide ol, .guide ul { padding-left: 1.3em; }
+.guide li { margin: 6px 0; }
+.guide table { width: 100%; border-collapse: collapse; font-size: 16px; margin: 20px 0; }
+.guide th, .guide td { text-align: left; padding: 12px 0; border-top: 1px solid var(--line); vertical-align: top; }
+.guide tbody th { font-weight: 600; width: 38%; padding-right: 20px; }
+.guide td { color: var(--mut); }
+.guide td strong { color: var(--ink); }
+.guide .cta { margin-top: 24px; }
+.guide .sources li { font-size: 15px; color: var(--mut); }
+
 @media (max-width: 900px) {
   .hero { grid-template-columns: 1fr; }
   .examples, .ways { grid-template-columns: 1fr; }

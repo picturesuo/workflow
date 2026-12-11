@@ -3,7 +3,6 @@ set -euo pipefail
 
 script_dir=${0:A:h}
 repo_root=${script_dir:h}
-artwork_png="$repo_root/Resources/WorkFlowRibbonW.png"
 destination_icns="$repo_root/OpenSuperWhisper/AppIcon.icns"
 preview_png="$repo_root/docs/chat-icon.png"
 tray_pdf="$repo_root/OpenSuperWhisper/tray_icon.pdf"
@@ -19,7 +18,7 @@ temporary_dir=$(mktemp -d)
 trap 'rm -rf "$temporary_dir"' EXIT
 
 iconset="$temporary_dir/AppIcon.iconset"
-swift "$script_dir/WorkFlowIcon.swift" "$artwork_png" "$iconset" "$preview_png" "$tray_pdf"
+swift "$script_dir/WorkFlowIcon.swift" "$iconset" "$preview_png" "$tray_pdf"
 iconutil -c icns "$iconset" -o "$destination_icns"
 
 echo "Generated $destination_icns"

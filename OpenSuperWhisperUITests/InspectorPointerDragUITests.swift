@@ -6,12 +6,14 @@ import XCTest
 /// in-process events cannot: that each drag moves the pane and never the
 /// window.
 ///
-/// It launches WorkFlow, takes the pointer, deletes every WorkFlow preference
-/// and adds made-up dictations to History, so it runs only on a GitHub
-/// Actions runner with GITHUB_ACTIONS and WF_UI_POINTER_DRAG set, which
-/// reach the test as TEST_RUNNER_GITHUB_ACTIONS and
-/// TEST_RUNNER_WF_UI_POINTER_DRAG, never on someone's own Mac.
-/// Pictures go to WF_UI_POINTER_SHOTS when that names a folder.
+/// It launches WorkFlow past onboarding, takes the pointer and leaves the
+/// pane's saved width and the window's saved frame changed, so it runs only
+/// on a GitHub Actions runner with GITHUB_ACTIONS and WF_UI_POINTER_DRAG set,
+/// which reach the test as TEST_RUNNER_GITHUB_ACTIONS and
+/// TEST_RUNNER_WF_UI_POINTER_DRAG, never on someone's own Mac. The test
+/// runner is sandboxed and cannot reach WorkFlow's preferences or History,
+/// so the caller fills History with more dictations than fit, for the
+/// scroll-bar check. Its pictures are attachments in the result bundle.
 final class InspectorPointerDragUITests: XCTestCase {
     private let bundleID = "com.picturesuo.WorkFlow"
     private var app: XCUIApplication!
@@ -20,12 +22,18 @@ final class InspectorPointerDragUITests: XCTestCase {
         continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
         guard environment["GITHUB_ACTIONS"] == "true" else {
-            throw XCTSkip("Runs only on a GitHub Actions runner: it deletes WorkFlow's preferences and adds to History")
+            throw XCTSkip("Runs only on a GitHub Actions runner: it changes WorkFlow's saved window and pane")
         }
         guard environment["WF_UI_POINTER_DRAG"] == "1" else {
             throw XCTSkip("Set TEST_RUNNER_WF_UI_POINTER_DRAG=1 to drag the inspector edge in the running app")
         }
         app = XCUIApplication(bundleIdentifier: bundleID)
+        // The argument domain overrides these for each launch without
+        // writing WorkFlow's preferences. A plain YES would arrive as a
+        // string, which AppPreferences does not read as a Bool.
+        app.launchArguments = [
+            "-hasCompletedOnboarding", "<true/>", "-startHiddenInMenuBar", "<false/>", "-launchAtLogin", "<false/>",
+        ]
     }
 
     override func tearDown() {
@@ -35,24 +43,16 @@ final class InspectorPointerDragUITests: XCTestCase {
 
     @MainActor
     func testARealPointerResizesHidesAndBringsBackThePaneWithoutMovingTheWindow() throws {
-        try defaults("delete", bundleID, allowFailure: true)
-        try defaults("write", bundleID, "hasCompletedOnboarding", "-bool", "YES")
-        try defaults("write", bundleID, "startHiddenInMenuBar", "-bool", "NO")
-        try defaults("write", bundleID, "launchAtLogin", "-bool", "NO")
-
-        // The first launch creates History's database; it is filled while
-        // WorkFlow is closed so History needs a scroll bar.
-        launch()
-        app.terminate()
-        try seedHistory(rows: 60)
-
+        // An earlier run may have left the pane hidden or at another width.
         var window = launch()
         var frame = window.frame
-        XCTAssertEqual(paneWidth(in: window), 300, accuracy: 2, "The pane opens at 300 points")
+        if isHidden(window) { app.typeKey("i", modifierFlags: [.command, .option]) }
+        let opening = paneWidth(in: window)
+        XCTAssertGreaterThanOrEqual(opening, 238, "The pane opens within its range")
         shot(window, "1-opened")
 
-        drag(in: window, fromX: try edgeX(in: window), by: -80)
-        XCTAssertEqual(paneWidth(in: window), 380, accuracy: 2, "80 points left makes the pane 380 wide")
+        drag(in: window, fromX: try edgeX(in: window), by: opening - 380)
+        XCTAssertEqual(paneWidth(in: window), 380, accuracy: 2, "Dragging the edge makes the pane 380 wide")
         XCTAssertEqual(window.frame, frame, "and the window stays put")
         shot(window, "2-widened")
 
@@ -181,39 +181,5 @@ final class InspectorPointerDragUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
-        if let folder = ProcessInfo.processInfo.environment["WF_UI_POINTER_SHOTS"], !folder.isEmpty {
-            let url = URL(fileURLWithPath: folder).appendingPathComponent("inspector-pointer-\(name).png")
-            try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-            try? screenshot.pngRepresentation.write(to: url)
-        }
-    }
-
-    private func defaults(_ arguments: String..., allowFailure: Bool = false) throws {
-        try run("/usr/bin/defaults", arguments, allowFailure: allowFailure)
-    }
-
-    /// Completed dictations, newest first, enough to overflow History.
-    private func seedHistory(rows: Int) throws {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let database = support.appendingPathComponent(bundleID).appendingPathComponent("recordings.sqlite")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: database.path), "WorkFlow made History's database")
-        let values = (0..<rows).map { index in
-            "('\(UUID().uuidString)', datetime('now', '-\(index * 7) minutes'), 'seed-\(index).wav', "
-                + "'Dictation number \(index + 1), long enough to fill a row in History.', 4.0)"
-        }
-        let sql = "INSERT INTO recordings (id, timestamp, fileName, transcription, duration) VALUES "
-            + values.joined(separator: ", ") + ";"
-        try run("/usr/bin/sqlite3", [database.path, sql])
-    }
-
-    private func run(_ path: String, _ arguments: [String], allowFailure: Bool = false) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = arguments
-        try process.run()
-        process.waitUntilExit()
-        if !allowFailure {
-            XCTAssertEqual(process.terminationStatus, 0, "\(path) \(arguments.prefix(3)) succeeded")
-        }
     }
 }

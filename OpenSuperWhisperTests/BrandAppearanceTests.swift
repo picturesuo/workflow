@@ -4,7 +4,7 @@ import XCTest
 @testable import OpenSuperWhisper
 
 /// Guards the WorkFlow brand: ivory and charcoal ink, neutral surfaces around
-/// them, the ivory ribbon W of the app icon and menu bar, no leftover violet
+/// them, the white wave W of the app icon and menu bar, no leftover violet
 /// palette, and readable contrast in light and dark.
 @MainActor
 final class BrandPaletteTests: XCTestCase {
@@ -85,34 +85,31 @@ final class BrandPaletteTests: XCTestCase {
         XCTAssertNotEqual(resolved(ThemePalette.controlTint, .light), resolved(ThemePalette.controlTint, .dark))
     }
 
-    func testMarkIsTheBundledIvoryRibbonWOnCharcoalAppIcon() throws {
+    func testMarkIsTheBundledWhiteWaveOnBlackAppIcon() throws {
         let icon = try XCTUnwrap(WorkFlowMark.image, "AppIcon.icns must ship in the app bundle")
         XCTAssertNotNil(Bundle.main.url(forResource: "AppIcon", withExtension: "icns"))
         let side = 256
         let bitmap = try draw(icon, side: side)
-        var dark = ColorAverage(), ivory = ColorAverage(), purple = 0
-        var mark = ShapeMeasure(), tile = ShapeMeasure()
+        var black = 0, white = 0, purple = 0
+        var mark = WaveMeasure(), tile = WaveMeasure()
         for x in 0..<side {
             for y in 0..<side {
                 guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
                 if color.alphaComponent > 0.5 { tile.add(x, y) }
                 guard color.alphaComponent > 0.9 else { continue }
-                if color.brightnessComponent < 0.15 { dark.add(color) }
+                if color.brightnessComponent < 0.15 { black += 1 }
                 if color.brightnessComponent > 0.5 { mark.add(x, y) }
-                if color.brightnessComponent > 0.9, color.saturationComponent < 0.15 { ivory.add(color) }
+                if color.brightnessComponent > 0.9, color.saturationComponent < 0.15 { white += 1 }
                 if isPurple(color) { purple += 1 }
             }
         }
-        XCTAssertGreaterThan(dark.count, side * side / 4, "dark tile")
-        XCTAssertGreaterThan(Double(ivory.count), 0.8 * Double(mark.count), "the W is one light color")
-        assertColor(dark.color, equals: resolved(BrandPalette.charcoal, .light), "the tile is the brand's charcoal, not the wave's black")
-        assertColor(ivory.color, equals: resolved(BrandPalette.ivory, .light), "the W is the brand's ivory, not the wave's white")
-        XCTAssertEqual(mark.aspect, RibbonReference.aspect, accuracy: 0.1, "the ribbon W's width to height, not the retired wave")
-        XCTAssertEqual(mark.coverage, RibbonReference.coverage, accuracy: 0.01, "the ribbon W's weight for its width")
-        XCTAssertEqual(mark.width / tile.width, RibbonReference.widthInTile, accuracy: 0.02, "the ribbon W's size on its tile")
+        XCTAssertGreaterThan(black, side * side / 4, "black tile")
+        XCTAssertGreaterThan(Double(white), 0.8 * Double(mark.count), "the wave is white")
+        XCTAssertEqual(mark.aspect, WaveReference.aspect, accuracy: 0.1, "the wave's width to height, not the retired ribbon W")
+        XCTAssertEqual(mark.coverage, WaveReference.coverage, accuracy: 0.01, "the wave's stroke weight for its width")
+        XCTAssertEqual(mark.width / tile.width, WaveReference.widthInTile, accuracy: 0.02, "the wave's size on its tile")
         XCTAssertEqual(mark.midX, tile.midX, accuracy: 1, "centered across the tile")
-        XCTAssertEqual(mark.midY, tile.midY + RibbonReference.dropInTile * tile.height, accuracy: 1,
-                       "a little below the tile's middle, as in the artwork")
+        XCTAssertEqual(mark.midY, tile.midY, accuracy: 1, "centered down the tile")
         XCTAssertEqual(purple, 0)
     }
 
@@ -126,7 +123,7 @@ final class BrandPaletteTests: XCTestCase {
         let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
         for side in [16, 18, 24, 32] {
             let bitmap = try draw(icon, side: side)
-            var tile = ShapeMeasure()
+            var tile = WaveMeasure()
             var opaqueLight: [(x: Int, y: Int)] = []
             for x in 0..<side {
                 for y in 0..<side {
@@ -136,27 +133,27 @@ final class BrandPaletteTests: XCTestCase {
                 }
             }
             guard tile.count > 0 else {
-                XCTFail("\(side) px: no dark tile, so not WorkFlow's icon")
+                XCTFail("\(side) px: no black tile, so not WorkFlow's icon")
                 continue
             }
-            XCTAssertGreaterThanOrEqual(tile.width / Double(side), smallestFilledShare, "\(side) px: the dark tile fills the icon shape")
+            XCTAssertGreaterThanOrEqual(tile.width / Double(side), smallestFilledShare, "\(side) px: the black tile fills the icon shape")
             let frame = opaqueLight.filter { !tile.contains($0.x, $0.y) }
             XCTAssertEqual(frame.count, 0, "\(side) px: no light gray frame around the tile")
         }
     }
 
-    func testMenuBarTemplateIsTheRibbonW() throws {
+    func testMenuBarTemplateIsTheWaveMark() throws {
         let image = try XCTUnwrap(NSImage(named: "tray_icon"))
         let side = 256
         let bitmap = try draw(image, side: side)
-        var mark = ShapeMeasure()
+        var mark = WaveMeasure()
         for x in 0..<side {
             for y in 0..<side where (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 {
                 mark.add(x, y)
             }
         }
-        XCTAssertEqual(mark.aspect, RibbonReference.aspect, accuracy: 0.1, "the app icon's ribbon W, not the retired wave")
-        XCTAssertEqual(mark.coverage, RibbonReference.coverage, accuracy: 0.01, "the app icon's ribbon W weight for its width")
+        XCTAssertEqual(mark.aspect, WaveReference.aspect, accuracy: 0.1, "the app icon's wave, not the retired ribbon W")
+        XCTAssertEqual(mark.coverage, WaveReference.coverage, accuracy: 0.01, "the app icon's stroke weight for its width")
         XCTAssertEqual(mark.midX, Double(side) / 2, accuracy: 4, "Centered for the status item")
         XCTAssertEqual(mark.midY, Double(side) / 2, accuracy: 4, "Centered for the status item")
     }
@@ -171,15 +168,6 @@ final class BrandPaletteTests: XCTestCase {
         image.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
         NSGraphicsContext.restoreGraphicsState()
         return bitmap
-    }
-
-    private func assertColor(_ color: NSColor, equals expected: NSColor, _ label: String,
-                             file: StaticString = #filePath, line: UInt = #line) {
-        for (channel, value, target) in [("red", color.redComponent, expected.redComponent),
-                                         ("green", color.greenComponent, expected.greenComponent),
-                                         ("blue", color.blueComponent, expected.blueComponent)] {
-            XCTAssertEqual(value, target, accuracy: 0.02, "\(label): \(channel)", file: file, line: line)
-        }
     }
 
     private func assertNotPurple(_ color: NSColor, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -407,35 +395,18 @@ private func purplePixels(in bitmap: NSBitmapImageRep) -> Int {
     return count
 }
 
-/// The ribbon W as measured in `Resources/WorkFlowRibbonW.png`, the original
-/// artwork: the W's bounding box is 861 by 563 px and 278,526 of its pixels
-/// are at least half ivory; the charcoal tile is 1083 by 1060 px, and the W's
-/// middle sits 19.5 px below the tile's.
-private enum RibbonReference {
-    static let aspect = 861.0 / 563.0
-    static let coverage = 278_526.0 / (861.0 * 861.0)
-    static let widthInTile = 861.0 / 1083.0
-    static let dropInTile = 19.5 / 1060.0
-}
-
-/// The mean of the colors added to it.
-private struct ColorAverage {
-    private(set) var count = 0
-    private var red = 0.0, green = 0.0, blue = 0.0
-
-    mutating func add(_ color: NSColor) {
-        count += 1
-        red += color.redComponent; green += color.greenComponent; blue += color.blueComponent
-    }
-
-    var color: NSColor {
-        let n = Double(max(count, 1))
-        return NSColor(srgbRed: red / n, green: green / n, blue: blue / n, alpha: 1)
-    }
+/// The wave W as measured in the reference artwork for the app icon: on the
+/// full-bleed picture the mark is 814 by 275 px, drawn with a 44 px stroke
+/// that fills 57,817 pixels; on the rounded-square picture it is 685 px wide
+/// on a 962 px tile.
+private enum WaveReference {
+    static let aspect = 814.0 / 275.0
+    static let coverage = 57_817.0 / (814.0 * 814.0)
+    static let widthInTile = 685.0 / 962.0
 }
 
 /// The bounding box and pixel count of one shape in a render.
-private struct ShapeMeasure {
+private struct WaveMeasure {
     private(set) var count = 0
     private var minX = Int.max, maxX = Int.min, minY = Int.max, maxY = Int.min
 

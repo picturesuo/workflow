@@ -83,33 +83,44 @@ h1 {
 .panel i.short { width: 60%; }
 .p1 { background: #ff5257; } .p2 { background: #f7821b; } .p3 { background: #ffc600; }
 .p4 { background: #62ba46; } .p5 { background: #007aff; } .p6 { background: #a550a7; }
+/* The capsule copies the app's recording capsule (IndicatorWindow.swift):
+   a 32 pt pill, 12 pt side padding and 8 pt gaps, a 6 pt signal-red dot,
+   nine 2 pt bars 2 to 12 pt tall fading from 0.4 to 0.7, and the clock at
+   11.5 pt in the system font. The glass is the light-mode Liquid Glass look,
+   whose words take the primary label color. */
 .capsule {
   --tint: transparent;
   position: fixed; left: 0; top: 0; z-index: 50;
-  display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 16px;
-  /* Dark ink on light glass, as the app's Liquid Glass capsule draws in light
-     mode, so it reads over the colored stage and the pale page alike. */
-  border-radius: 999px; color: rgba(20, 20, 20, .88);
-  background: linear-gradient(var(--tint), var(--tint)), rgba(255, 255, 255, .38);
-  border: 1px solid rgba(255, 255, 255, .45);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 8px 24px rgba(0, 0, 0, .25);
-  backdrop-filter: blur(14px) saturate(1.8);
-  -webkit-backdrop-filter: blur(14px) saturate(1.8);
+  display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px;
+  border-radius: 999px; color: rgba(0, 0, 0, .85);
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  background: linear-gradient(var(--tint), var(--tint)), rgba(255, 255, 255, .5);
+  box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .8), inset 0 1px 1px rgba(255, 255, 255, .7),
+    0 0 0 .5px rgba(0, 0, 0, .08), 0 6px 16px rgba(0, 0, 0, .14);
+  backdrop-filter: blur(10px) saturate(1.6);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
   transition: background .4s;
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
   will-change: transform;
 }
 .capsule.dragging { cursor: grabbing; }
-.capsule .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 2px rgba(255, 255, 255, .5); }
-.capsule .wave { display: flex; align-items: center; gap: 2px; height: 18px; }
-.capsule .wave b { width: 2.5px; height: 30%; border-radius: 2px; background: currentColor; animation: talk 1.1s ease-in-out infinite; }
-.capsule .wave b:nth-child(3n) { animation-delay: -.3s; }
-.capsule .wave b:nth-child(3n+1) { animation-delay: -.65s; }
-.capsule .wave b:nth-child(4n) { animation-duration: .8s; }
-.capsule .clock { font: 500 13px var(--sans); font-variant-numeric: tabular-nums; }
+.capsule .dot { width: 6px; height: 6px; border-radius: 50%; background: #c4372c; }
+/* A colored capsule rings the dot in the words' color, as the app does. */
+.capsule.washed .dot { box-shadow: 0 0 0 1px currentColor; }
+.capsule .wave { display: flex; align-items: center; gap: 2px; height: 12px; }
+.capsule .wave b { width: 2px; height: 2px; border-radius: 1px; background: currentColor; transition: height .12s ease-out; }
+.capsule .wave b:nth-child(1) { opacity: .433; }
+.capsule .wave b:nth-child(2) { opacity: .467; }
+.capsule .wave b:nth-child(3) { opacity: .5; }
+.capsule .wave b:nth-child(4) { opacity: .533; }
+.capsule .wave b:nth-child(5) { opacity: .567; }
+.capsule .wave b:nth-child(6) { opacity: .6; }
+.capsule .wave b:nth-child(7) { opacity: .633; }
+.capsule .wave b:nth-child(8) { opacity: .667; }
+.capsule .wave b:nth-child(9) { opacity: .7; }
+.capsule .clock { font-size: 11.5px; font-weight: 400; font-variant-numeric: tabular-nums; opacity: .72; }
 .showcase figure { margin: 0; }
 .showcase figcaption { margin: 14px 0 10px; font-size: 14px; color: var(--mut); }
-@keyframes talk { 0%, 100% { height: 25%; } 50% { height: 100%; } }
 .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .swatches button {
   display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px 6px 8px;
@@ -186,5 +197,5 @@ footer p { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: w
   .cost tbody th { width: 46%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .capsule .wave b { animation: none; height: 60%; }
+  .capsule .wave b { transition: none; }
 }

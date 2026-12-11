@@ -73,6 +73,31 @@ window.addEventListener('resize', function () {
   if (!still.matches) pickTarget();
 });
 
+// The waveform and clock run like the app's while it listens: nine recent
+// levels, newest on the right, pushed 20 times a second with the meter's
+// fast rise and slow fall (InputLevelMeter.swift), over a made-up voice of
+// syllables and pauses. With reduced motion the bars hold one still shape.
+var bars = capsule.querySelectorAll('.wave b');
+var clock = capsule.querySelector('.clock');
+var levels = [];
+var level = 0, syllable = 0, startedAt = performance.now();
+for (var i = 0; i < bars.length; i++) levels.push(0);
+function draw() {
+  for (var i = 0; i < bars.length; i++) bars[i].style.height = (2 + 10 * levels[i]).toFixed(1) + 'px';
+}
+function listen() {
+  if (still.matches || !visible) return;
+  if (--syllable <= 0) syllable = 2 + Math.floor(Math.random() * 5);
+  var sample = Math.random() < 0.12 ? 0 : syllable > 2 ? 0.45 + Math.random() * 0.55 : 0.1 + Math.random() * 0.25;
+  level += (sample - level) * (sample > level ? 0.65 : 0.3);
+  levels.shift(); levels.push(level);
+  draw();
+  var s = Math.floor((performance.now() - startedAt) / 1000);
+  clock.textContent = Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2);
+}
+if (still.matches) { levels = [0.2, 0.45, 0.7, 0.5, 0.85, 0.6, 0.35, 0.65, 0.4]; draw(); clock.textContent = '0:04'; }
+setInterval(listen, 50);
+
 capsule.addEventListener('pointerdown', function (e) {
   capsule.setPointerCapture(e.pointerId);
   capsule.classList.add('dragging');
@@ -97,8 +122,9 @@ function release() {
 capsule.addEventListener('pointerup', release);
 capsule.addEventListener('pointercancel', release);
 
-// The swatches tint the glass the way the app's Recording capsule color does:
-// a 30% wash of the picked color inside the glass.
+// The swatches tint the glass the way the app's Capsule color look does: a
+// 30% wash inside the glass of the picked color's tone at relative luminance
+// 0.16 (CapsuleTone in CapsuleColor.swift), which each data-tint holds.
 document.querySelectorAll('.swatches button').forEach(function (button) {
   button.addEventListener('click', function () {
     document.querySelectorAll('.swatches button').forEach(function (b) {
@@ -106,6 +132,7 @@ document.querySelectorAll('.swatches button').forEach(function (button) {
     });
     var tint = button.dataset.tint;
     capsule.style.setProperty('--tint', tint ? tint + '4d' : 'transparent');
+    capsule.classList.toggle('washed', !!tint);
   });
 });
 

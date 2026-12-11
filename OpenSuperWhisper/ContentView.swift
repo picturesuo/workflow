@@ -671,11 +671,14 @@ struct ContentView: View {
     @State private var page = MainWindowPage.history(.all)
     /// What the overview's box handed to New filter, drafted on arrival.
     @State private var newFilterSeed: NewFilterSeed?
-    /// Lives as long as the window, so a document dropped on a filter's
-    /// page is still there on Learn, and survives switching pages.
+    /// Lives as long as the window, so a document loaded on Learn survives
+    /// switching pages.
     @StateObject private var learningSession = CorrectionLearningSession(
         mode: CustomCleanupFilterStore.currentSnapshot().mode
     )
+    /// Lives as long as the window, so an import started on a filter's page
+    /// keeps going while another page is open.
+    @StateObject private var trainingSession = FilterTrainingSession()
     @State private var showDeleteConfirmation = false
     @State private var showMeetingNamePrompt = false
     @State private var meetingTitle = MeetingSessionController.defaultTitle()
@@ -920,6 +923,7 @@ struct ContentView: View {
                 store: viewModel.recordingStore,
                 learningSession: learningSession,
                 finishedFolder: finishedFolder,
+                training: trainingSession,
                 onOpen: show,
                 onOpenDictation: { id in
                     show(.history(.all))

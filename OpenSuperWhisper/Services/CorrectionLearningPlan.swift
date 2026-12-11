@@ -105,13 +105,16 @@ struct CorrectionLearningPlan: Equatable, Sendable {
     ///   - fallbackMode: what History without a recorded mode teaches.
     ///   - knownEvidence: fingerprints already learned or reviewed, by
     ///     `LearningTarget.storageKey`.
+    ///   - onlyTarget: when set, the batch holds only this target's edits;
+    ///     other targets' edits stay for a later Learn.
     static func make(
         document: String,
         candidates: [CorrectionCandidate],
         filters: [CustomCleanupFilter],
         fallbackMode: CleanupMode,
         knownEvidence: [String: Set<String>],
-        maximumEdits: Int = CorrectionLearningPrompt.maximumEdits
+        maximumEdits: Int = CorrectionLearningPrompt.maximumEdits,
+        onlyTarget: LearningTarget? = nil
     ) -> CorrectionLearningPlan {
         make(
             alignment: CorrectionAligner.align(document: document, candidates: candidates),
@@ -119,7 +122,8 @@ struct CorrectionLearningPlan: Equatable, Sendable {
             filters: filters,
             fallbackMode: fallbackMode,
             knownEvidence: knownEvidence,
-            maximumEdits: maximumEdits
+            maximumEdits: maximumEdits,
+            onlyTarget: onlyTarget
         )
     }
 
@@ -131,7 +135,8 @@ struct CorrectionLearningPlan: Equatable, Sendable {
         filters: [CustomCleanupFilter],
         fallbackMode: CleanupMode,
         knownEvidence: [String: Set<String>],
-        maximumEdits: Int = CorrectionLearningPrompt.maximumEdits
+        maximumEdits: Int = CorrectionLearningPrompt.maximumEdits,
+        onlyTarget: LearningTarget? = nil
     ) -> CorrectionLearningPlan {
         var plan = CorrectionLearningPlan()
         plan.matchedPassages = alignment.passages.count
@@ -203,9 +208,10 @@ struct CorrectionLearningPlan: Equatable, Sendable {
         }
 
         // One request teaches one mode or filter: the one with the most new
-        // edits, the first in the document on a tie.
+        // edits, the first in the document on a tie, or only `onlyTarget`
+        // when a filter's own page asked.
         var best: LearningTarget?
-        for target in targetOrder where (fresh[target]?.count ?? 0) > (best.flatMap { fresh[$0]?.count } ?? 0) {
+        for target in onlyTarget.map({ [$0] }) ?? targetOrder where (fresh[target]?.count ?? 0) > (best.flatMap { fresh[$0]?.count } ?? 0) {
             best = target
         }
         if let best {

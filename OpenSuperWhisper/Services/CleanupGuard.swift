@@ -987,6 +987,8 @@ struct CleanupInstruction: Equatable, Hashable {
         /// Learned from the person's edits; `files` names the documents
         /// the edits came from, empty for pasted text and older preferences.
         case learned(files: [String])
+        /// A rule the person approved from the named finished file.
+        case fromFile(String)
         /// A term from Vocabulary.
         case vocabulary
     }
@@ -1006,6 +1008,7 @@ enum CleanupPromptBuilder {
     private static let customFilterNumberRule = "- Do not introduce numbered-list markers. Write a number as digits or as words only when the custom filter below asks for that style, and never change its value; otherwise keep each number in the form the transcript uses."
     private static let formattedModeNumberRule = "- Do not introduce numbered-list markers at the start of lines. Write numbers only in the style the mode below describes, and never change, drop, or add a value."
     private static let learnedNumberRule = "- Do not introduce numbered-list markers. Write a number as digits only when the learned preferences below ask for that style, and never change, drop, or add a value; otherwise keep each number in the form the transcript uses."
+    private static let trainedNumberRule = "- Do not introduce numbered-list markers. Write a number as digits or as words only when the preferences or rules below ask for that style, and never change, drop, or add a value; otherwise keep each number in the form the transcript uses."
 
     static let baseSystemPrompt = baseSystemPrompt(numberRule: builtInNumberRule)
 
@@ -1083,9 +1086,10 @@ enum CleanupPromptBuilder {
     static func systemPrompt(
         filter: CleanupFilterSnapshot,
         instruction: String? = nil,
-        vocabulary: [VocabularyTerms.Term] = []
+        vocabulary: [VocabularyTerms.Term] = [],
+        trained: [CleanupTrainedRule] = []
     ) -> String {
-        sections(filter: filter, instruction: instruction, vocabulary: vocabulary)
+        sections(filter: filter, instruction: instruction, vocabulary: vocabulary, trained: trained)
             .map(\.text)
             .joined(separator: "\n\n")
     }
@@ -1098,21 +1102,27 @@ enum CleanupPromptBuilder {
     /// dictated into.
     static func instructions(
         filter: CleanupFilterSnapshot,
-        vocabulary: [VocabularyTerms.Term] = []
+        vocabulary: [VocabularyTerms.Term] = [],
+        trained: [CleanupTrainedRule] = []
     ) -> [CleanupInstruction] {
-        sections(filter: filter, instruction: nil, vocabulary: vocabulary).flatMap(\.instructions)
+        sections(filter: filter, instruction: nil, vocabulary: vocabulary, trained: trained).flatMap(\.instructions)
     }
 
     private static func sections(
         filter: CleanupFilterSnapshot,
         instruction: String?,
-        vocabulary: [VocabularyTerms.Term]
+        vocabulary: [VocabularyTerms.Term],
+        trained: [CleanupTrainedRule]
     ) -> [CleanupPromptSection] {
         var sections: [CleanupPromptSection]
+        let trainedLines = trainedLines(trained)
         let numberRule = if filter.isCustom {
             customFilterNumberRule
         } else if filter.mode.formatsNumbers {
             formattedModeNumberRule
+        } else if !trainedLines.isEmpty {
+            // An approved rule may ask for digits or for words.
+            trainedNumberRule
         } else if filter.learned.contains(where: \.formatsNumbers) {
             learnedNumberRule
         } else {
@@ -1171,6 +1181,25 @@ enum CleanupPromptBuilder {
             ))
         }
 
+        if !trainedLines.isEmpty {
+            let scope = filter.customName.map {
+                "the \"\(String(sanitizeDelimited($0).prefix(CustomCleanupFilterStore.maximumNameLength)))\" filter"
+            } ?? "\(filter.mode.displayName) mode"
+            let precedence = filter.isCustom ? " The filter's saved preferences above take precedence over these." : ""
+            let guardText = Self.customGuard + precedence
+            sections.append(CleanupPromptSection(
+                text: """
+                Rules for \(scope) the user approved from their own finished work:
+                <<<
+                \(trainedLines.map { "- " + $0.text }.joined(separator: "\n"))
+                >>>
+                \(guardText)
+                """,
+                instructions: trainedLines.map { CleanupInstruction(text: $0.text, source: .fromFile($0.file)) }
+                    + [CleanupInstruction(text: guardText, source: .safety)]
+            ))
+        }
+
         if let section = vocabularySection(vocabulary) {
             sections.append(section)
         }
@@ -1216,6 +1245,16 @@ enum CleanupPromptBuilder {
             instructions: lines.map { CleanupInstruction(text: $0, source: .vocabulary) }
                 + [CleanupInstruction(text: vocabularyGuard, source: .safety)]
         )
+    }
+
+    /// Approved rules as sent: one line each, free of the markers, within
+    /// the store's limits.
+    private static func trainedLines(_ rules: [CleanupTrainedRule]) -> [CleanupTrainedRule] {
+        rules.prefix(FilterTrainingStore.maximumApprovedRules).compactMap { rule in
+            let text = String(sanitizeDelimited(rule.text).prefix(FilterTrainingPrompt.maximumRuleLength))
+            guard !text.isEmpty else { return nil }
+            return CleanupTrainedRule(text: text, file: LearnedPreference.sourceFileName(rule.file) ?? "")
+        }
     }
 
     private static func sanitizeDelimited(_ value: String) -> String {

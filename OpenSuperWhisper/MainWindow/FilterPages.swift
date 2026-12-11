@@ -106,12 +106,15 @@ struct DroppedWriting: Equatable {
 
 /// The box at the top of a filter page: type what to change, or drop
 /// writing that shows the style, then Create with AI drafts it for review.
+/// A filter's own page takes finished work in its Train card instead, so
+/// its box takes only typing.
 struct FilterComposer: View {
     let placeholder: String
-    let dropNote: String
+    var dropNote = ""
     @Binding var text: String
     @Binding var example: DroppedWriting?
     var isLarge = false
+    var acceptsExample = true
     var actionTitle = "Create with AI"
     var actionAccessibilityLabel: String?
     let onCreate: () -> Void
@@ -126,7 +129,7 @@ struct FilterComposer: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let box = VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "sparkles")
                     .font(.system(size: 14, weight: FilterSymbol.weight))
@@ -149,36 +152,9 @@ struct FilterComposer: View {
             }
             .padding(12)
 
-            Rectangle()
-                .fill(ThemePalette.hairline(colorScheme))
-                .frame(height: 1)
-
-            HStack(spacing: 6) {
-                Image(systemName: example == nil ? "arrow.down.doc" : "doc.text")
-                    .font(.system(size: 12, weight: FilterSymbol.weight))
-                    .accessibilityHidden(true)
-                if let example {
-                    Text("\(example.name) · \(example.text.count.formatted()) characters, used as a style example")
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 4)
-                    Button("Remove") { self.example = nil }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Remove the dropped writing")
-                } else {
-                    Text(readError ?? dropNote)
-                        .foregroundStyle(readError == nil ? Color.secondary : ThemePalette.caution(colorScheme))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    Button("Choose File…") { isChoosingFile = true }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Choose a file of finished writing")
-                }
+            if acceptsExample {
+                exampleStrip
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
         }
         .background(ThemePalette.cardBackground(colorScheme), in: RoundedRectangle(cornerRadius: WFRadius.card, style: .continuous))
         .overlay(
@@ -188,10 +164,50 @@ struct FilterComposer: View {
                     style: StrokeStyle(lineWidth: isTargeted ? 2 : 1, dash: isTargeted ? [6, 4] : [])
                 )
         )
-        .onDrop(of: [.fileURL, .plainText], isTargeted: $isTargeted, perform: receive)
-        .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: DocumentTextExtractor.supportedTypes) { result in
-            if case .success(let url) = result { Task { show(await Self.read(url)) } }
+        if acceptsExample {
+            box
+                .onDrop(of: [.fileURL, .plainText], isTargeted: $isTargeted, perform: receive)
+                .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: DocumentTextExtractor.supportedTypes) { result in
+                    if case .success(let url) = result { Task { show(await Self.read(url)) } }
+                }
+        } else {
+            box
         }
+    }
+
+    /// The hairline and the strip under the box naming the dropped writing.
+    @ViewBuilder
+    private var exampleStrip: some View {
+        Rectangle()
+            .fill(ThemePalette.hairline(colorScheme))
+            .frame(height: 1)
+
+        HStack(spacing: 6) {
+            Image(systemName: example == nil ? "arrow.down.doc" : "doc.text")
+                .font(.system(size: 12, weight: FilterSymbol.weight))
+                .accessibilityHidden(true)
+            if let example {
+                Text("\(example.name) · \(example.text.count.formatted()) characters, used as a style example")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+                Button("Remove") { self.example = nil }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove the dropped writing")
+            } else {
+                Text(readError ?? dropNote)
+                    .foregroundStyle(readError == nil ? Color.secondary : ThemePalette.caution(colorScheme))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button("Choose File…") { isChoosingFile = true }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Choose a file of finished writing")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     private func receive(_ providers: [NSItemProvider]) -> Bool {
@@ -263,12 +279,16 @@ extension NSItemProvider {
 }
 
 /// Where Create with AI sends what was typed and dropped, said beside it.
+/// A filter's own page passes `takesDrops: false`: its box takes typing only.
 struct CreateWithAIDisclosure: View {
+    var takesDrops = true
+
     var body: some View {
         let destination = CleanupProviderFactory.selectedDestination()
+        let sent = takesDrops ? "what you type and drop" : "what you type"
         Text(destination.isOnThisMac
              ? "Create with AI runs on this Mac with \(destination.summary). You review every draft before it is saved."
-             : "Create with AI sends what you type and drop to \(destination.summary) when you press it. You review every draft before it is saved.")
+             : "Create with AI sends \(sent) to \(destination.summary) when you press it. You review every draft before it is saved.")
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -568,20 +588,21 @@ struct FilterCard: View {
 // MARK: - A filter's page
 
 /// One filter's home: the box to change it, how it writes, an example,
-/// the words that make Auto pick it, what it learned, and its dictations.
+/// the finished work it trains from, the words that make Auto pick it,
+/// what it learned, and its dictations.
 struct FilterPage: View {
     let selection: CleanupFilterSelection
     let writingFilter: WritingFilterPreferences
     let store: RecordingStore
     @ObservedObject var learningSession: CorrectionLearningSession
     @ObservedObject var finishedFolder: FinishedFolderSession
+    @ObservedObject var training: FilterTrainingSession
     let onOpen: (MainWindowPage) -> Void
     let onOpenDictation: (UUID) -> Void
     var defaults: UserDefaults = .standard
     var chatResolver: () throws -> any CleanupChatCompleting = { try CleanupProviderFactory.makeSelectedChat() }
 
     @State private var request = ""
-    @State private var example: DroppedWriting?
     @State private var assistant: FilterAssistantPresentation?
     @State private var isEditing = false
     @State private var pendingDeletion = false
@@ -593,7 +614,6 @@ struct FilterPage: View {
     @State private var instructions: [CleanupInstruction] = []
     @State private var appStyleRules = 0
     @State private var width: CGFloat = 800
-    @State private var isTeachTargeted = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var filter: CustomCleanupFilter? {
@@ -656,11 +676,11 @@ struct FilterPage: View {
             VStack(alignment: .leading, spacing: 8) {
                 FilterComposer(
                     placeholder: listing.isCustom
-                        ? "Tell \(listing.name) what to change, or drop an example…"
+                        ? "Tell \(listing.name) what to change…"
                         : "Make a filter from \(listing.name): say what to change…",
-                    dropNote: "Drop finished writing and Create with AI suggests changes to review.",
                     text: $request,
-                    example: $example,
+                    example: .constant(nil),
+                    acceptsExample: false,
                     actionAccessibilityLabel: listing.isCustom ? "Improve \(listing.name) with AI" : "Make a new filter from \(listing.name) with AI",
                     onCreate: openAssistant
                 )
@@ -672,7 +692,7 @@ struct FilterPage: View {
                             .accessibilityLabel("Add the change: \(suggestion)")
                     }
                 }
-                CreateWithAIDisclosure()
+                CreateWithAIDisclosure(takesDrops: false)
                     .padding(.horizontal, WFSpace.sm)
             }
             PageColumns(isWide: width >= PageColumns<EmptyView, EmptyView>.minimumWidth) {
@@ -681,11 +701,12 @@ struct FilterPage: View {
                 exampleCard(listing)
             } trailing: {
                 FilterChangeCard(name: listing.name, change: change)
+                FilterTrainingCard(target: trainingTarget(listing), session: training)
                 if let filter {
                     autoWordsCard(filter)
                         .disabled(isEditing)
                 }
-                learnedCard(listing)
+                learnedCard
                 recentCard(listing)
             }
         }
@@ -887,35 +908,9 @@ struct FilterPage: View {
         }
     }
 
-    private func learnedCard(_ listing: FilterListing) -> some View {
+    private var learnedCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             LearnedPreferencesList(target: learningTarget, session: learningSession, defaults: defaults)
-            Button {
-                onOpen(.learn)
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.down.doc")
-                        .font(.system(size: 14, weight: FilterSymbol.weight))
-                        .accessibilityHidden(true)
-                    Text("Drop finished writing to teach \(listing.name)")
-                        .font(.caption)
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(.secondary)
-                .padding(10)
-                .frame(maxWidth: .infinity)
-                .overlay(
-                    RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous)
-                        .strokeBorder(Color.secondary.opacity(isTeachTargeted ? 0.7 : 0.35), style: StrokeStyle(lineWidth: isTeachTargeted ? 2 : 1, dash: [5, 3]))
-                )
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Dictations in the writing teach the filter each one used. Opens Learn with the writing ready.")
-            .accessibilityLabel("Teach \(listing.name) from finished writing")
-            .onDrop(of: [.fileURL], isTargeted: $isTeachTargeted) { providers in
-                teach(from: providers)
-            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -955,6 +950,10 @@ struct FilterPage: View {
         return .mode(baseMode)
     }
 
+    private func trainingTarget(_ listing: FilterListing) -> FilterTrainingTarget {
+        FilterTrainingTarget(learning: learningTarget, name: listing.name, written: filter?.instructions)
+    }
+
     private func append(_ suggestion: String) {
         let current = request.trimmingCharacters(in: .whitespacesAndNewlines)
         request = current.isEmpty ? suggestion + "." : current + (current.hasSuffix(".") ? " " : ". ") + suggestion + "."
@@ -968,10 +967,8 @@ struct FilterPage: View {
             session = FilterAssistantSession(target: .new, basedOn: baseMode, chatResolver: chatResolver, defaults: defaults)
         }
         session.request = request.trimmingCharacters(in: .whitespacesAndNewlines)
-        session.example = example?.text ?? ""
         assistant = FilterAssistantPresentation(session: session, voice: FilterAssistantVoiceInput())
         request = ""
-        example = nil
         session.send()
     }
 
@@ -1016,26 +1013,6 @@ struct FilterPage: View {
         CustomCleanupFilterStore.delete(id: filter.id, in: defaults)
         NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
         onOpen(.filters)
-    }
-
-    private func teach(from providers: [NSItemProvider]) -> Bool {
-        guard !providers.isEmpty else { return false }
-        Task { await Self.teach(from: providers, into: learningSession, onOpen: onOpen) }
-        return true
-    }
-
-    /// Loads every dropped file into Learn at once, then opens Learn: each
-    /// load replaces the last, so the files are gathered first.
-    @MainActor
-    static func teach(from providers: [NSItemProvider], into session: CorrectionLearningSession,
-                      onOpen: (MainWindowPage) -> Void) async {
-        var urls: [URL] = []
-        for provider in providers {
-            if let url = await provider.loadedURL() { urls.append(url) }
-        }
-        guard !urls.isEmpty else { return }
-        session.load(urls)
-        onOpen(.learn)
     }
 
     private func loadInstructions() {

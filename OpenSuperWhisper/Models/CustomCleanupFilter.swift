@@ -356,6 +356,7 @@ enum CustomCleanupFilterStore {
         let filters = load(from: defaults).filter { $0.id != id }
         save(filters, to: defaults)
         LearnedPreferenceStore.removeFilter(id, in: defaults)
+        FilterTrainingStore.removeTarget(LearningTarget(mode: .everyday, filterID: id, filterName: nil, filterWritesDigits: false).storageKey, in: defaults)
         return filters
     }
 

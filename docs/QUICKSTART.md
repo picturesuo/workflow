@@ -103,7 +103,7 @@ A couple of ideas:
 
 Each filter builds on a built-in mode: **Everyday** (light cleanup in your voice), **Technical** (compact instructions for coding agents), **Homework** (complete explanations, numbers as digits), or **Writing** (your own voice for essays, long sentences and semicolons kept). Saved filters show up next to those modes in the main window's filter chip and sidebar and the menu bar's **Filter** menu.
 
-Each filter has a page in the main window: the box to change it (type, or drop an example, then **Create with AI** drafts the change for you to review), how it writes, an example of what it heard and wrote, the words that make Auto pick it, what it learned from your writing, and its recent dictations. A built-in filter's page doesn't change it: what you type there makes a new filter based on it. A saved filter's page edits it in place, picks its icon, and deletes it under **More** (⋯). Three starters ship with the app: Everyday with digits, Everyday with words, and More hyphens.
+Each filter has a page in the main window: the box to change it (type what to change, then **Create with AI** drafts the change for you to review), how it writes, an example of what it heard and wrote, the words that make Auto pick it, **Train from finished work** (below), what it learned from your writing, and its recent dictations. A built-in filter's page doesn't change it: what you type there makes a new filter based on it. A saved filter's page edits it in place, picks its icon, and deletes it under **More** (⋯). Three starters ship with the app: Everyday with digits, Everyday with words, and More hyphens.
 
 **Auto** can pick the filter for you. Give a filter a few Auto words on its page, then choose **Auto** with the filter chip, or turn on **Choose a filter automatically** on the **Auto** page in the sidebar, which also lists what Auto listens for. If **Recognize math and science** (below) sends a dictation to your math filter, Auto uses that filter. Otherwise, when at least two of a filter's phrases come up in one dictation and no other filter also has two, Auto uses that filter; one phrase, a tie, or none falls back to the filter you set under **When unsure, use**. Auto is deterministic and runs on your Mac between transcription and cleanup: no extra request, no model, and nothing read from your screen. Picking a mode or filter by hand turns Auto off again, and History shows which filter Auto chose.
 
@@ -113,11 +113,17 @@ Filters are instructions for the model, not guarantees. WorkFlow checks the numb
 
 Digits don't depend on the model. Built-in Homework, and any filter with **Write quantities as digits** turned on, has WorkFlow write plain spoken quantities as digits itself after a successful cleanup, so "fifteen percent", "twenty twenty six", and "one hundred five" become 15%, 2026, and 105. The same number check runs on the result. Zero to nine on their own keep their words, except in a dictation Auto sent to the math filter with **Write every quantity as digits in math** on. Ordinals, times, codes and phone numbers, numbers in quotes, names, and titles, and other back-to-back numbers always keep their words. If cleanup fails, you still get your original transcript. Writing "digits" in a filter's instructions only asks the model; the checkbox is what turns this on.
 
-With **Create with AI**, nothing leaves your Mac until you press it. You can drop or choose an essay or problem set you already finished as an example; only the name, icon, base mode, digits choice, Auto words, and instructions are saved, never the example. The icon is suggested on your Mac from the filter's name and instructions; pick any other.
+With **Create with AI**, nothing leaves your Mac until you press it. On the New filter page you can drop or choose an essay or problem set you already finished as an example; only the name, icon, base mode, digits choice, Auto words, and instructions are saved, never the example. The icon is suggested on your Mac from the filter's name and instructions; pick any other.
+
+### Train a filter from finished work
+
+Each filter's page has one **Train from finished work** card. Choose **Import…** or drop several files at once: PDF, Word, OpenDocument, RTF, Markdown, or plain text, typed or dictated. For each file WorkFlow runs Learn's matching for that filter only, so the dictations made with it teach it and the rest wait for **Learn**. It also sends the file's first 20,000 characters, in parts of up to 4,000, to your cleanup provider, which proposes up to five style rules per part.
+
+Before a file first goes to a provider that isn't on your Mac, the card asks. **Send and propose rules** remembers your yes for that provider, and for Ollama or an OpenAI-compatible server, for that server address only; **Ask Before Sending** at the bottom of the card takes it back. **Only match my dictations** sends no file text this time, and **Cancel** imports nothing. If you switch providers during an import, files after the switch go to the new provider only once you say yes to it; until then they only match your dictations. Imports run one at a time, so while one filter trains or waits for your answer, the other filters' cards say which filter and offer **Cancel**. Proposed rules change nothing until you **Approve** them. Approved rules, up to 20 per filter, join the filter's **What it asks for** list tagged with the file's name and go with each cleanup while learning is on. Each file is listed with what it taught, and **Remove** takes back its rules and what its dictations taught. A filter keeps its 40 newest files; importing another removes the oldest the same way and says which. WorkFlow keeps each file's name, counts, and rules, never its text.
 
 ## Learn from finished writing
 
-Finish a document from your dictations, even weeks later, then paste or drop it into **Learn** in the main window's sidebar, or drop it on the teach area of a filter's page, which opens Learn with it ready. PDF, Word, RTF, OpenDocument, Markdown, and plain text work, up to 100,000 characters. **Check matches** shows what WorkFlow found without sending anything; **Learn** learns from it.
+Finish a document from your dictations, even weeks later, then paste or drop it into **Learn** in the main window's sidebar. PDF, Word, RTF, OpenDocument, Markdown, and plain text work, up to 100,000 characters. **Check matches** shows what WorkFlow found without sending anything; **Learn** learns from it. To teach one filter from finished files, use **Train from finished work** on its page.
 
 WorkFlow finds the dictations inside the document among your 5,000 most recent in History, compares them with your edits, and keeps small style preferences it can check against those edits: spacing, hyphenation, and capitalization, fillers such as "um" or "basically", semicolon joins, digits, and contractions. Each dictation teaches the mode or saved filter it was made with; a saved filter keeps its own list, and its saved instructions never change. Older History with no recorded mode teaches the mode you pick for it.
 
@@ -185,7 +191,7 @@ It reduces background audio; it doesn't promise to remove it:
 
 ## What it costs
 
-There's no WorkFlow subscription, server, or recurring WorkFlow charge. Transcription runs on your Mac, so it has no API fees (electricity and hardware not included). AI cleanup is optional, and provider charges happen only when WorkFlow sends a request to the provider you chose, under your own account: cleaning up a dictation, **Send** in Create with AI, **Learn**, or **Save & Test**.
+There's no WorkFlow subscription, server, or recurring WorkFlow charge. Transcription runs on your Mac, so it has no API fees (electricity and hardware not included). AI cleanup is optional, and provider charges happen only when WorkFlow sends a request to the provider you chose, under your own account: cleaning up a dictation, **Send** in Create with AI, **Learn**, **Train from finished work**, or **Save & Test**.
 
 ### Thirty days nonstop
 
@@ -206,7 +212,7 @@ That's an estimate from the token counts WorkFlow recorded, not an AWS bill, and
 
 ### The monthly stop
 
-By default, once WorkFlow's estimate for the month reaches $0.25, Bedrock cleanup, Create with AI, and Learn pause until next month, and dictations keep their original transcript. You can set the amount from $0.05 to $10 or turn it off. It covers only Amazon Bedrock with Nova Micro, and it's WorkFlow's estimate, not an AWS billing cap: your AWS bill is authoritative.
+By default, once WorkFlow's estimate for the month reaches $0.25, Bedrock cleanup, Create with AI, Learn, and Train from finished work pause until next month, and dictations keep their original transcript. You can set the amount from $0.05 to $10 or turn it off. It covers only Amazon Bedrock with Nova Micro, and it's WorkFlow's estimate, not an AWS billing cap: your AWS bill is authoritative.
 
 ### Other providers
 
@@ -214,7 +220,7 @@ Local Ollama cleanup has no per-request fee. OpenAI, Anthropic, Azure OpenAI, an
 
 ### Claude and ChatGPT plans
 
-A plan you already pay for can run cleanup, Create with AI, and Learn:
+A plan you already pay for can run cleanup, Create with AI, Learn, and Train from finished work:
 
 - **ChatGPT Go, Plus, Pro, and Business**: choose **Continue with ChatGPT** in **Settings → AI**. Requests count against your plan's allowance for other apps; **Manage usage** in WorkFlow opens [ChatGPT's usage page](https://chatgpt.com/settings/usage). On Business, a workspace admin must allow WorkFlow. OpenAI calls this [using your ChatGPT plan in other apps](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites), and it's a preview that can change.
 - **Claude Max ($100 a month), Ultra ($200), and Team ($20 or $100 per seat, pooled up to $500)** include monthly API credits for one API organization you link to the plan. WorkFlow uses them through a key created in that organization. Free, Pro, and Enterprise aren't eligible, and the credits need at least seven days on the plan. See [Anthropic's terms](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans). Anthropic doesn't let other apps use a Claude.ai sign-in, so a key is the only way in.

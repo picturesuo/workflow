@@ -12,6 +12,7 @@ extension CleanupInstruction.Source {
         case .digitsSetting: "Filter setting: digits"
         case .learned(let files) where files.isEmpty: "Learned from your edits"
         case .learned(let files): "Learned from " + files.joined(separator: ", ")
+        case .fromFile(let file): "From " + file
         case .vocabulary: "Vocabulary"
         }
     }
@@ -31,7 +32,11 @@ extension FilterPage {
     /// builder the cleanup request uses. Nil for a deleted filter.
     static func requestInstructions(for selection: CleanupFilterSelection, in defaults: UserDefaults) -> [CleanupInstruction]? {
         guard let snapshot = CustomCleanupFilterStore.snapshot(for: selection, in: defaults) else { return nil }
-        return CleanupPromptBuilder.instructions(filter: snapshot, vocabulary: VocabularyTerms.preferred(VocabularyStore.load()))
+        return CleanupPromptBuilder.instructions(
+            filter: snapshot,
+            vocabulary: VocabularyTerms.preferred(VocabularyStore.load()),
+            trained: FilterTrainingStore.activeRules(for: snapshot, in: defaults)
+        )
     }
 }
 
@@ -89,10 +94,11 @@ struct FilterRequestCard: View {
 
     /// "3 yours · 4 built in · 9 safety": how many rules come from where.
     static func summary(_ instructions: [CleanupInstruction]) -> String {
-        var yours = 0, learned = 0, builtIn = 0, safety = 0
+        var yours = 0, fromFiles = 0, learned = 0, builtIn = 0, safety = 0
         for instruction in instructions {
             switch instruction.source {
             case .written, .digitsSetting: yours += 1
+            case .fromFile: fromFiles += 1
             case .learned: learned += 1
             case .builtIn: builtIn += 1
             case .safety: safety += 1
@@ -101,6 +107,7 @@ struct FilterRequestCard: View {
         }
         return [
             yours > 0 ? "\(yours) yours" : nil,
+            fromFiles > 0 ? "\(fromFiles) from your files" : nil,
             learned > 0 ? "\(learned) learned" : nil,
             "\(builtIn) built in",
             "\(safety) safety",

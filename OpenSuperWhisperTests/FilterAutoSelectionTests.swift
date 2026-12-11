@@ -664,6 +664,22 @@ private final class ScriptedReplies: @unchecked Sendable {
     }
 }
 
+/// A stand-in for the Accessibility title read: what it was asked, and one title.
+private final class TitleReads: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _pids: [pid_t] = []
+    private let title: String
+
+    init(title: String) { self.title = title }
+
+    var pids: [pid_t] { lock.withLock { _pids } }
+
+    func read(_ pid: pid_t) -> String? {
+        lock.withLock { _pids.append(pid) }
+        return title
+    }
+}
+
 /// The real queue, History store, live dictation path, and OpenAI-compatible
 /// transport over a scripted URL protocol, reading the host's own per-run
 /// preferences, which are saved and restored.
@@ -952,6 +968,105 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertEqual(HistoryRow(recording: row, searchQuery: "", isPlaying: false, onPlay: {}, onCopy: {}, onDelete: {}, onRegenerate: {})
             .filterChoiceLabel, "Everyday · Auto: no clear match")
         XCTAssertEqual(delivered.count, 3)
+    }
+
+    // Use in: the window title stays in memory; History records the rule
+    // that matched and nothing sends the title.
+    private static let bio = CustomCleanupFilter(
+        name: "Bio homework", baseMode: .homework, instructions: "Answer each question in full sentences.",
+        useIn: [FilterUseRule(bundleID: "com.google.Chrome", appName: "Google Chrome", titleWords: "HW")]
+    )
+    /// A real Chrome title form with private words the rule does not name.
+    private static let privateTitle = "Bio HW 4 grades for Sam - Google Docs - Google Chrome"
+
+    private func assertTitleKeptOut(of row: Recording, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let saved = String(decoding: try JSONEncoder().encode(row), as: UTF8.self)
+        XCTAssertFalse(saved.contains("Sam"), "The saved History row holds no title words", file: file, line: line)
+        let evidence = try await store.dictationSource(for: row.id)
+        let source = String(decoding: try JSONEncoder().encode(evidence), as: UTF8.self)
+        XCTAssertFalse(source.contains("Sam"), "The saved evidence holds no title words", file: file, line: line)
+        XCTAssertFalse(requests.contains { $0.system.contains("Sam") || $0.user.contains("Sam") }, "Nothing sends the title", file: file, line: line)
+        let preferences = UserDefaults.standard.dictionaryRepresentation().description
+        XCTAssertFalse(preferences.contains("grades for Sam"), "Preferences hold no title", file: file, line: line)
+    }
+
+    func testQueuedDictationIntoAUseInWindowKeepsTheRuleNeverTheTitle() async throws {
+        try CustomCleanupFilterStore.upsert(Self.bio)
+        FilterAutoSettings.setEnabled(true)
+        let engine = GatedSpeech()
+        engine.words = "find the derivative and then the integral of twenty five"
+        engine.isReleased = false
+        let queue = queue(engine)
+        let context = DictationContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: Self.privateTitle)
+        await queue.addFileToQueue(url: try queuedAudio(), cleanupRequested: true, targetBundleID: context.bundleID, context: context)
+
+        let newest = try await store.fetchRecordings(limit: 1, offset: 0).first
+        let pending = try XCTUnwrap(newest)
+        XCTAssertNil(pending.cleanupFilterAuto, "Use in is settled at enqueue, so no title-bearing choice waits")
+        XCTAssertEqual(pending.cleanupFilterReason, .useIn(app: "Google Chrome", titleWords: "HW"))
+        XCTAssertEqual(pending.cleanupFilterName, Self.bio.name)
+        engine.isReleased = true
+
+        let row = try await settled(queue)
+        XCTAssertEqual(row.cleanupFilterName, Self.bio.name, "Use in beats Calculus' two Auto words")
+        XCTAssertEqual(row.cleanupFilterReason, .useIn(app: "Google Chrome", titleWords: "HW"))
+        XCTAssertTrue(try XCTUnwrap(requests.last).system.contains(Self.bio.instructions))
+        try await assertTitleKeptOut(of: row)
+    }
+
+    func testLiveDictationReadsTheTitleOnceAndRecordsOnlyTheRule() async throws {
+        try CustomCleanupFilterStore.upsert(Self.bio)
+        FilterAutoSettings.setEnabled(true)
+        let gate = LatestDictationGate()
+        let engine = GatedSpeech()
+        engine.words = "find the derivative and then the integral of twenty five"
+        let reads = TitleReads(title: Self.privateTitle)
+        let indicator = IndicatorViewModel(
+            pasteTarget: PasteTarget(pid: 4242, bundleID: "com.google.Chrome", appName: "Google Chrome"),
+            latestDictationGate: gate, transcriptionService: TranscriptionService(engine: engine),
+            recordingStore: store, cleanupPipeline: pipeline,
+            delivery: { _ in .pasteSent },
+            windowTitleReader: { reads.read($0) }
+        )
+        defer { indicator.cleanup() }
+        await indicator.readWindowTitle(for: UUID())?.value
+        XCTAssertEqual(reads.pids, [4242], "The title is read once, from the app the dictation goes to")
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("FilterUseIn-\(UUID().uuidString).wav")
+        try Data("synthetic audio".utf8).write(to: url)
+        await indicator.finishDictation(audioAt: url, generation: gate.begin(), recordingStartedAt: Date())
+        var rows: [Recording] = []
+        for _ in 0..<300 {
+            rows = try await store.fetchRecordings(limit: 1, offset: 0)
+            if !rows.isEmpty { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let row = try XCTUnwrap(rows.first)
+        cleanup.append(row.url)
+        XCTAssertEqual(row.cleanupFilterName, Self.bio.name)
+        XCTAssertEqual(row.cleanupFilterReason, .useIn(app: "Google Chrome", titleWords: "HW"))
+        let evidence = try await store.dictationSource(for: row.id)
+        XCTAssertEqual(evidence?.filterReason, .useIn(app: "Google Chrome", titleWords: "HW"))
+        XCTAssertEqual(HistoryRow(recording: row, searchQuery: "", isPlaying: false, onPlay: {}, onCopy: {}, onDelete: {}, onRegenerate: {})
+            .filterChoiceLabel, "Bio homework · Auto: used in Google Chrome, title has HW")
+        try await assertTitleKeptOut(of: row)
+    }
+
+    func testWithoutATitleRuleNoTitleIsRead() async throws {
+        let reads = TitleReads(title: Self.privateTitle)
+        FilterAutoSettings.setEnabled(true)
+        try CustomCleanupFilterStore.upsert(CustomCleanupFilter(
+            name: "Browser notes", baseMode: .everyday, instructions: "Keep it short.",
+            useIn: [FilterUseRule(bundleID: "com.google.Chrome", appName: "Google Chrome")]
+        ))
+        let indicator = IndicatorViewModel(
+            pasteTarget: PasteTarget(pid: 4242, bundleID: "com.google.Chrome", appName: "Google Chrome"),
+            recordingStore: store, cleanupPipeline: pipeline,
+            windowTitleReader: { reads.read($0) }
+        )
+        defer { indicator.cleanup() }
+        XCTAssertNil(indicator.readWindowTitle(for: UUID()), "Only an app-only rule, so no title is read")
+        XCTAssertTrue(reads.pids.isEmpty)
     }
 
     func testHistoryReadsTheChoiceBackAndLegacyRowsShowNothingNew() async throws {

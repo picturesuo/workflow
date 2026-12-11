@@ -146,6 +146,7 @@ class TranscriptionQueue: ObservableObject {
         mode: RecordingMode = .dictation,
         cleanupRequested: Bool = false,
         targetBundleID: String? = nil,
+        context: DictationContext? = nil,
         captureOrigin: CaptureOrigin = .imported
     ) async {
         do {
@@ -171,9 +172,10 @@ class TranscriptionQueue: ObservableObject {
             }
             let durationInSeconds = await AudioUtil.audioDuration(url: url)
             // Captured at enqueue so later filter edits cannot change queued
-            // work. Under Auto that is its choices; it picks from the words
-            // once they are transcribed.
-            let plan = FilterAutoSettings.currentPlan()
+            // work. Under Auto a Use in rule is settled now, so only the
+            // rule that matched is kept, never the window title; otherwise
+            // Auto picks from the words once they are transcribed.
+            let plan = FilterAutoSettings.currentPlan().applying(context)
             let selected = plan.provisionalFilter
             let filter = cleanupRequested ? selected : nil
             let autoConfig = cleanupRequested ? plan.autoConfig : nil
@@ -195,7 +197,7 @@ class TranscriptionQueue: ObservableObject {
                 cleanupFilterName: filter?.customName,
                 cleanupFilterInstructions: filter?.customInstructions,
                 cleanupFilterWritesDigits: filter?.customWritesDigits ?? false,
-                cleanupFilterReason: filter == nil || autoConfig != nil ? nil : .manual,
+                cleanupFilterReason: filter == nil || autoConfig != nil ? nil : plan.fixedReason ?? .manual,
                 cleanupFilterAuto: autoConfig
             )
 

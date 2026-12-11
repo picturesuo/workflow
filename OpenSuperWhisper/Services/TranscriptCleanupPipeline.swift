@@ -256,7 +256,8 @@ final class TranscriptCleanupPipeline {
         let vocabulary = vocabularyProvider()
         let localTranscript = VocabularyRewriter.apply(rawTranscript, entries: vocabulary)
         let rawTokenEstimate = LocalTokenEstimator.estimate(rawTranscript)
-        // A filter given by the caller wins; Auto reads only these words, on this Mac.
+        // A filter given by the caller wins. Auto reads these words on this
+        // Mac; a Use in rule was already settled into a fixed plan by the caller.
         let plan = filterOverride.map(CleanupFilterPlan.manual) ?? filterPlan ?? selectedPlan()
         let choice = plan.resolve(text: localTranscript)
         let filter = choice.filter

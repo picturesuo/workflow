@@ -247,6 +247,8 @@ final class FilterAssistantSession: ObservableObject {
     func save() -> CustomCleanupFilter? {
         guard let proposal, !isGenerating else { return nil }
         var id = newFilterID
+        // Create with AI never proposes Use in rules, so an update keeps the filter's own.
+        var useIn: [FilterUseRule] = []
         if case .existing(let original) = target, !hasSaveConflict {
             let current = CustomCleanupFilterStore.load(from: defaults).first { $0.id == original.id }
             guard current == original else {
@@ -257,6 +259,7 @@ final class FilterAssistantSession: ObservableObject {
                 return nil
             }
             id = original.id
+            useIn = original.useIn
         }
         let filter = CustomCleanupFilter(
             id: id,
@@ -265,7 +268,8 @@ final class FilterAssistantSession: ObservableObject {
             instructions: proposal.instructions,
             writesDigits: proposal.writesDigits,
             triggers: proposal.triggers,
-            symbol: symbol
+            symbol: symbol,
+            useIn: useIn
         )
         do {
             try CustomCleanupFilterStore.upsert(filter, in: defaults)

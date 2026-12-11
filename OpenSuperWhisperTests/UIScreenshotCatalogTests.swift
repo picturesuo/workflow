@@ -1160,9 +1160,11 @@ final class UIScreenshotCatalogTests: XCTestCase {
                                   budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
         }
         let (_, store) = try CatalogWindow.makeStore()
-        func autoPage(_ sentence: String = "") -> AutoFilterPage {
-            AutoFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, sentence: sentence, onOpen: { _ in })
+        func autoPage(_ sentence: String = "", app: String = "", windowTitle: String = "") -> AutoFilterPage {
+            AutoFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, sentence: sentence,
+                           app: app, windowTitle: windowTitle, onOpen: { _ in })
         }
+        let withUseIn = three + [Catalog.bioHomework]
         func filterPage(_ selection: CleanupFilterSelection) -> FilterPage {
             FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
                        learningSession: Catalog.learningSession(defaults), finishedFolder: finished(),
@@ -1194,6 +1196,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 filters[1].triggers = ["standup"]
                 CustomCleanupFilterStore.save(filters, to: defaults)
             }, make: { AnyView(filterPage(.custom(three[1].id))) }, note: "One Auto word, so the card asks for one more"),
+            PageCase(screen: "filter-page", state: "custom-with-use-in", view: "FilterPage", sizes: [pageSize, narrow], setUp: { defaults in
+                CustomCleanupFilterStore.save(withUseIn, to: defaults)
+            }, make: { AnyView(filterPage(.custom(Catalog.bioHomework.id))) },
+                     note: "Use in: Google Chrome when the window title has HW, and Microsoft Word in any window"),
             PageCase(screen: "filter-page", state: "deleted-filter", view: "FilterPage", sizes: [pageSize], setUp: { _ in },
                      make: { AnyView(filterPage(.custom(UUID()))) }),
             PageCase(screen: "auto-page", state: "off", view: "AutoFilterPage", sizes: [pageSize, narrow], setUp: { defaults in
@@ -1203,6 +1209,22 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 CustomCleanupFilterStore.save(three, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
             }, make: { AnyView(autoPage()) }),
+            PageCase(screen: "auto-page", state: "use-in", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+                CustomCleanupFilterStore.save(withUseIn, to: defaults)
+                FilterAutoSettings.setEnabled(true, in: defaults)
+            }, make: { AnyView(autoPage()) }, note: "Bio homework has Use in rules, listed under check 2"),
+            PageCase(screen: "auto-page", state: "try-use-in", view: "AutoFilterPage", sizes: [pageSize, narrow], setUp: { defaults in
+                CustomCleanupFilterStore.save(withUseIn, to: defaults)
+                FilterAutoSettings.setEnabled(true, in: defaults)
+            }, make: { AnyView(autoPage("the derivative of x squared equals two x", app: "com.google.Chrome",
+                                         windowTitle: "Bio HW 4 - Google Docs - Google Chrome")) },
+                     note: "Try a math sentence dictated into Chrome with a Google Docs title holding HW: check 2 decides"),
+            PageCase(screen: "auto-page", state: "try-use-in-other-title", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+                CustomCleanupFilterStore.save(withUseIn, to: defaults)
+                FilterAutoSettings.setEnabled(true, in: defaults)
+            }, make: { AnyView(autoPage("the derivative of x squared equals two x", app: "com.google.Chrome",
+                                         windowTitle: "Bio Notes - Google Docs - Google Chrome")) },
+                     note: "The same sentence in a Chrome window whose title lacks HW: math decides"),
             PageCase(screen: "auto-page", state: "on-careful", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
@@ -3168,6 +3190,15 @@ private enum Catalog {
 
     The next open meeting is on the first Tuesday of the month at the library annex. Bring seeds to swap, ideas for the fall harvest table, and any notes about what grew well last year.
     """
+
+    /// A saved filter used in Google Docs homework in Chrome, and in Word.
+    static let bioHomework = CustomCleanupFilter(
+        name: "Bio homework", baseMode: .homework, instructions: "Answer each question in full sentences.",
+        useIn: [
+            FilterUseRule(bundleID: "com.google.Chrome", appName: "Google Chrome", titleWords: "HW"),
+            FilterUseRule(bundleID: "com.microsoft.Word", appName: "Microsoft Word"),
+        ]
+    )
 
     static let threeFilters: [CustomCleanupFilter] = [
         CustomCleanupFilter(name: "Calculus", baseMode: .homework, instructions: "Write math notation compactly, with exponents as superscripts.",

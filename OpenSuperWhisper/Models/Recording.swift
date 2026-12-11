@@ -821,6 +821,7 @@ class RecordingStore: ObservableObject {
         duration: TimeInterval,
         timestamp: Date = Date(),
         selectedFilter: CleanupFilterSnapshot,
+        selectedReason: FilterChoiceReason? = .manual,
         autoConfig: FilterAutoConfig? = nil,
         cleanupRequested: Bool,
         targetBundleID: String?,
@@ -847,7 +848,7 @@ class RecordingStore: ObservableObject {
             cleanupFilterWritesDigits: filter?.customWritesDigits ?? false,
             // Under Auto, Regenerate chooses from the words with the choices
             // captured now, not with later edits.
-            cleanupFilterReason: filter == nil || autoConfig != nil ? nil : .manual,
+            cleanupFilterReason: filter == nil || autoConfig != nil ? nil : selectedReason ?? .manual,
             cleanupFilterAuto: cleanupRequested ? autoConfig : nil
         )
         let audioURL = keepAudio(tempURL, recording.url)

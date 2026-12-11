@@ -1,19 +1,23 @@
 import Foundation
 
-// Auto: an opt-in way to let what a dictation is about pick one saved
-// filter. It is deterministic and runs on this Mac between transcription and
-// cleanup: no extra provider request, no model, and nothing read from the
-// screen or other windows. The order is fixed before anything is clever:
+// Auto: an opt-in way to let where a dictation goes and what it is about
+// pick one saved filter. It is deterministic and runs on this Mac: no extra
+// provider request and no model. Besides the words it reads only the app in
+// front and, when a Use in rule needs it, that app's focused window title,
+// which stays in memory. The order is fixed before anything is clever:
 //
 // 1. A filter picked by hand (a built-in mode or a saved filter) is used
 //    as-is; Auto is simply not in play.
-// 2. Under Auto, with Recognize math and science on, a dictation whose math
+// 2. Under Auto, a saved filter whose Use in rule fits the app and window
+//    title the dictation goes to (FilterUseIn) is used. It needs no words,
+//    so it is settled as the dictation starts.
+// 3. Otherwise, with Recognize math and science on, a dictation whose math
 //    and science cues clearly outscore its everyday cues (SubjectSignals)
 //    uses the math filter.
-// 3. Otherwise, a saved filter wins when at least two of its different
+// 4. Otherwise, a saved filter wins when at least two of its different
 //    trigger phrases occur as whole words in the dictation and no other
 //    filter also reaches two.
-// 4. Otherwise, Auto's fallback filter. One hit, a tie, or no hit never
+// 5. Otherwise, Auto's fallback filter. One hit, a tie, or no hit never
 //    guess.
 
 /// Trigger phrases: what a saved filter listens for under Auto.
@@ -156,6 +160,9 @@ enum FilterChoiceReason: Equatable, Sendable {
     case triggers([String])
     /// Auto: nothing was clear enough, so the fallback filter was used.
     case fallback
+    /// Auto: the dictation went to this app, and the rule's title words (not
+    /// the window title itself) were in its window title.
+    case useIn(app: String, titleWords: String)
     /// Auto: the dictation sounded like math or science; these cues counted most.
     case subject([String])
 
@@ -167,6 +174,8 @@ enum FilterChoiceReason: Equatable, Sendable {
         case .manual: nil
         case .triggers(let phrases): "Auto: mentions \(phrases.joined(separator: ", "))"
         case .fallback: "Auto: no clear match"
+        case .useIn(let app, let words):
+            words.isEmpty ? "Auto: used in \(app)" : "Auto: used in \(app), title has \(words)"
         case .subject(let cues):
             cues.isEmpty ? "Auto: sounds like math" : "Auto: sounds like math: \(cues.prefix(Self.shownCues).joined(separator: ", "))"
         }
@@ -180,7 +189,11 @@ enum FilterChoiceReason: Equatable, Sendable {
         case .triggers(let phrases):
             "Auto picked this filter because the dictation mentioned \(phrases.map { "“\($0)”" }.joined(separator: " and "))."
         case .fallback:
-            "Auto used its “When unsure” filter: the dictation did not go to a math filter, and no single saved filter matched it on two of its phrases."
+            "Auto used its “When unsure” filter: no Use in rule fit, the dictation did not go to a math filter, and no single saved filter matched it on two of its phrases."
+        case .useIn(let app, let words):
+            words.isEmpty
+                ? "Auto picked this filter because you dictated into \(app), one of its Use in apps."
+                : "Auto picked this filter because you dictated into \(app) in a window whose title has “\(words)”."
         case .subject(let cues):
             "Auto used your math filter because the dictation sounded like math or science"
                 + (cues.isEmpty ? "." : ": \(cues.prefix(Self.shownCues).map { "“\($0)”" }.joined(separator: ", ")).")
@@ -192,7 +205,7 @@ enum FilterChoiceReason: Equatable, Sendable {
 }
 
 extension FilterChoiceReason: Codable {
-    private enum CodingKeys: String, CodingKey { case kind, phrases }
+    private enum CodingKeys: String, CodingKey { case kind, phrases, app, titleWords }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -203,6 +216,11 @@ extension FilterChoiceReason: Codable {
             self = .subject(try container.decodeIfPresent([String].self, forKey: .phrases) ?? [])
         case "unsure":
             self = .fallback
+        case "useIn":
+            self = .useIn(
+                app: try container.decode(String.self, forKey: .app),
+                titleWords: try container.decodeIfPresent(String.self, forKey: .titleWords) ?? ""
+            )
         default:
             self = .manual
         }
@@ -218,6 +236,10 @@ extension FilterChoiceReason: Codable {
             try container.encode(phrases, forKey: .phrases)
         case .fallback:
             try container.encode("unsure", forKey: .kind)
+        case .useIn(let app, let words):
+            try container.encode("useIn", forKey: .kind)
+            try container.encode(app, forKey: .app)
+            try container.encode(words, forKey: .titleWords)
         case .subject(let cues):
             try container.encode("subject", forKey: .kind)
             try container.encode(cues, forKey: .phrases)
@@ -242,7 +264,7 @@ enum CapturedFilter: Codable, Equatable, Sendable {
 /// Everything Auto may choose from, captured once per dictation: when it
 /// stops, or when it is queued.
 struct FilterAutoConfig: Codable, Equatable, Sendable {
-    /// Saved filters with enough phrases to ever win.
+    /// Saved filters with enough phrases to ever win, or a Use in rule.
     var candidates: [CustomCleanupFilter]
     var fallback: CapturedFilter
     /// What the saved filters above learned, captured with them. Each one
@@ -331,6 +353,22 @@ enum CleanupFilterPlan: Equatable, Sendable {
         return nil
     }
 
+    /// Why a fixed plan uses its filter; nil while Auto still has to read the words.
+    var fixedReason: FilterChoiceReason? {
+        if case .fixed(_, let reason) = self { return reason }
+        return nil
+    }
+
+    /// Settles Auto's Use in check for where the dictation is going, so the
+    /// plan kept with queued or failed work holds the result, never the
+    /// window title. Any other plan is unchanged.
+    func applying(_ context: DictationContext?) -> CleanupFilterPlan {
+        guard case .auto(let config) = self, let choice = FilterAutoSelector.useInChoice(config, context: context) else {
+            return self
+        }
+        return .fixed(choice.filter, choice.reason)
+    }
+
     func resolve(text: String) -> FilterChoice {
         switch self {
         case .fixed(let filter, let reason):
@@ -349,7 +387,10 @@ struct FilterChoice: Equatable, Sendable {
 enum FilterAutoSelector {
     /// Pure and local: the same captured choices and words always give the
     /// same filter, and nothing here leaves this Mac.
-    static func resolve(_ config: FilterAutoConfig, text: String) -> FilterChoice {
+    static func resolve(_ config: FilterAutoConfig, text: String, context: DictationContext? = nil) -> FilterChoice {
+        if let choice = useInChoice(config, context: context) {
+            return choice
+        }
         if let subject = config.subject {
             let signals = subject.signals
             let score = signals.score(text)
@@ -368,6 +409,15 @@ enum FilterAutoSelector {
             return FilterChoice(filter: config.snapshot(of: filter), reason: .triggers(hits))
         }
         return FilterChoice(filter: config.fallbackSnapshot, reason: .fallback)
+    }
+
+    /// Check 2: the saved filter one of whose Use in rules fits the context.
+    static func useInChoice(_ config: FilterAutoConfig, context: DictationContext?) -> FilterChoice? {
+        guard let (filter, rule) = FilterUseIn.match(among: config.candidates, context: context) else { return nil }
+        return FilterChoice(
+            filter: config.snapshot(of: filter),
+            reason: .useIn(app: rule.appName, titleWords: rule.hasTitleWords ? FilterTriggers.display(rule.titleWords) : "")
+        )
     }
 
     /// History keeps a few more cues than its label shows.
@@ -626,7 +676,7 @@ enum FilterAutoSettings {
         let filters = CustomCleanupFilterStore.load(from: defaults)
         let fallback = capture(fallback(in: defaults, filters: filters), filters: filters, defaults: defaults)
             ?? .builtIn(.everyday, learned: LearnedPreferenceStore.activePreferences(for: .everyday, in: defaults))
-        let candidates = filters.filter { $0.triggers.count >= FilterTriggers.minimumDistinctHits }
+        let candidates = filters.filter { $0.triggers.count >= FilterTriggers.minimumDistinctHits || !$0.useIn.isEmpty }
         let subject = currentSubjectConfig(in: defaults, filters: filters)
         var learning = candidates
         for case .custom(let filter)? in [fallback, subject?.mathFilter] where !learning.contains(where: { $0.id == filter.id }) {
@@ -638,6 +688,13 @@ enum FilterAutoSettings {
             filterLearned: learning.flatMap { LearnedPreferenceStore.activePreferences(for: .filter($0), in: defaults) },
             subject: subject
         )
+    }
+
+    /// Whether a dictation starting now needs its window title: only under
+    /// Auto with a saved filter whose Use in rule names title words.
+    static func needsWindowTitle(in defaults: UserDefaults = .standard) -> Bool {
+        isEnabled(in: defaults)
+            && CustomCleanupFilterStore.load(from: defaults).contains { $0.useIn.contains(where: \.hasTitleWords) }
     }
 
     /// The plan for a dictation starting or stopping now.

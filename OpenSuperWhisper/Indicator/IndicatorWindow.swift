@@ -61,7 +61,13 @@ class IndicatorViewModel: ObservableObject {
     /// The dictation's recognition while it is recorded, if the engine can.
     private var liveTranscription: LiveTranscription?
     private let pasteTarget: PasteTarget?
+    /// The focused window's title as recording began, read only when a Use
+    /// in rule needs it. It stays in this object: Auto turns it into the
+    /// rule that matched, and it is never saved, logged or sent.
+    private var windowTitle: String?
+    private var windowTitleSessionID: UUID?
     private let delivery: ((String) -> DictationDisposition)?
+    private let windowTitleReader: @Sendable (pid_t) -> String?
     
     init(
         pasteTarget: PasteTarget? = nil,
@@ -69,7 +75,8 @@ class IndicatorViewModel: ObservableObject {
         transcriptionService: TranscriptionService? = nil,
         recordingStore: RecordingStore? = nil,
         cleanupPipeline: TranscriptCleanupPipeline? = nil,
-        delivery: ((String) -> DictationDisposition)? = nil
+        delivery: ((String) -> DictationDisposition)? = nil,
+        windowTitleReader: @escaping @Sendable (pid_t) -> String? = { WindowTitleReader.focusedWindowTitle(pid: $0) }
     ) {
         self.recordingStore = recordingStore ?? .shared
         self.transcriptionService = transcriptionService ?? .shared
@@ -77,6 +84,7 @@ class IndicatorViewModel: ObservableObject {
         self.latestDictationGate = latestDictationGate ?? .shared
         self.pasteTarget = pasteTarget
         self.delivery = delivery
+        self.windowTitleReader = windowTitleReader
         
         recorder.$isConnecting
             .receive(on: RunLoop.main)
@@ -186,6 +194,32 @@ class IndicatorViewModel: ObservableObject {
         state = .recording
         recordingStartedAt = Date()
         cleanupPipeline.warmConnectionIfRequested(targetBundleID: pasteTarget?.bundleID)
+        readWindowTitle(for: sessionID)
+    }
+
+    /// Where this dictation is going, for Auto's Use in rules.
+    private var dictationContext: DictationContext? {
+        guard let pasteTarget else { return nil }
+        return DictationContext(bundleID: pasteTarget.bundleID, appName: pasteTarget.appName, windowTitle: windowTitle)
+    }
+
+    /// Reads the title off the main thread, since a busy app answers
+    /// Accessibility slowly, and keeps it only for the recording it began with.
+    /// The recording is matched by its own token, since stopping clears
+    /// `recorderSessionID` before a slow read may answer.
+    @discardableResult
+    func readWindowTitle(for sessionID: UUID) -> Task<Void, Never>? {
+        windowTitle = nil
+        windowTitleSessionID = sessionID
+        guard let pid = pasteTarget?.pid, FilterAutoSettings.needsWindowTitle() else { return nil }
+        let reader = windowTitleReader
+        return Task.detached(priority: .userInitiated) { [weak self] in
+            let title = reader(pid)
+            await MainActor.run {
+                guard let self, self.windowTitleSessionID == sessionID else { return }
+                self.windowTitle = title
+            }
+        }
     }
     
     func handleCancelRequest() -> Bool {
@@ -267,6 +301,7 @@ class IndicatorViewModel: ObservableObject {
                             globalDefault: AppPreferences.shared.bedrockCleanupEnabled
                         ),
                         targetBundleID: self.pasteTarget?.bundleID,
+                        context: self.dictationContext,
                         captureOrigin: .live
                     )
                 }
@@ -343,7 +378,7 @@ class IndicatorViewModel: ObservableObject {
                 try? FileManager.default.removeItem(at: tempURL)
                 print("No speech detected, dictation discarded")
             } else {
-                let plan = cleanupPipeline.selectedPlan()
+                let plan = cleanupPipeline.selectedPlan().applying(self.dictationContext)
                 self.isFinalizing = true
                 let cleanupInterval = PerfSignpost.begin(.cleanup)
                 let cleanup = await self.cleanupPipeline.finalize(
@@ -464,12 +499,13 @@ class IndicatorViewModel: ObservableObject {
         } catch {
             self.isFinalizing = false
             print("Audio transcription failed; the audio is kept in History.")
-            let plan = cleanupPipeline.selectedPlan()
+            let plan = cleanupPipeline.selectedPlan().applying(dictationContext)
             _ = await recordingStore.addFailedDictation(
                 audioAt: tempURL,
                 error: error,
                 duration: duration,
                 selectedFilter: plan.provisionalFilter,
+                selectedReason: plan.fixedReason,
                 autoConfig: plan.autoConfig,
                 cleanupRequested: cleanupPipeline.cleanupRequested(targetBundleID: pasteTarget?.bundleID),
                 targetBundleID: pasteTarget?.bundleID,

@@ -86,6 +86,9 @@ This runbook lets a local coding agent install and verify WorkFlow without recei
      -only-testing:OpenSuperWhisperTests/AutoTrialTests \
      -only-testing:OpenSuperWhisperTests/FilterTrainingSessionTests \
      -only-testing:OpenSuperWhisperTests/FilterTrainingPromptTests \
+     -only-testing:OpenSuperWhisperTests/FilterUseRuleTests \
+     -only-testing:OpenSuperWhisperTests/FilterUseInSelectorTests \
+     -only-testing:OpenSuperWhisperTests/FilterAutoQueueAndHistoryTests \
      -only-testing:OpenSuperWhisperTests/FilterAutoSelectorTests \
      -only-testing:OpenSuperWhisperTests/FilterCollectionStoreTests \
      -only-testing:OpenSuperWhisperTests/FilterAutoPipelineTests \

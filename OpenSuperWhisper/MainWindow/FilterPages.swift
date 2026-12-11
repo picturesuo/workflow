@@ -614,6 +614,9 @@ struct FilterPage: View {
     @State private var instructions: [CleanupInstruction] = []
     @State private var appStyleRules = 0
     @State private var width: CGFloat = 800
+    @State private var useInApps: [UseInApp] = []
+    @State private var useInBundleID = ""
+    @State private var useInTitleWords = ""
     @Environment(\.colorScheme) private var colorScheme
 
     private var filter: CustomCleanupFilter? {
@@ -656,7 +659,10 @@ struct FilterPage: View {
         .onReceive(NotificationCenter.default.publisher(for: RecordingStore.recordingsDidUpdateNotification)) { _ in
             Task { await loadRecent() }
         }
-        .onAppear(perform: loadInstructions)
+        .onAppear {
+            loadInstructions()
+            useInApps = UseInApp.running()
+        }
         // Saved filters, learned preferences, Vocabulary and Apps rules all
         // live in preferences; any change there may change the request.
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
@@ -703,6 +709,8 @@ struct FilterPage: View {
                 FilterChangeCard(name: listing.name, change: change)
                 FilterTrainingCard(target: trainingTarget(listing), session: training)
                 if let filter {
+                    useInCard(filter)
+                        .disabled(isEditing)
                     autoWordsCard(filter)
                         .disabled(isEditing)
                 }
@@ -908,6 +916,55 @@ struct FilterPage: View {
         }
     }
 
+    private func useInCard(_ filter: CustomCleanupFilter) -> some View {
+        let isFull = filter.useIn.count >= FilterUseIn.maximumRules
+        return PageCard(
+            title: "Auto picks it in",
+            detail: "Dictating into one of these uses this filter before Auto checks math or Auto words. The window title is read as you start and kept in memory; History shows only the rule."
+        ) {
+            if isEditing {
+                Text("Save or cancel the edit to change these.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if filter.useIn.isEmpty {
+                Text("No apps yet. For example, Google Chrome with HW picks it in a Google Docs window titled “Bio HW 4”.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(filter.useIn) { rule in
+                UseInRuleRow(rule: rule) { removeUseIn(rule, from: filter) }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("App", selection: $useInBundleID) {
+                    Text("Choose an app").tag("")
+                    ForEach(useInApps) { app in
+                        Text(app.name).tag(app.bundleID)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .accessibilityLabel("App where \(filter.name) is used")
+                HStack(spacing: 6) {
+                    TextField("Window title has (optional)", text: $useInTitleWords)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { addUseIn(to: filter) }
+                        .accessibilityLabel("Words the window title must have, optional")
+                    Button("Add") { addUseIn(to: filter) }
+                        .disabled(useInBundleID.isEmpty || isFull)
+                        .accessibilityLabel("Add where \(filter.name) is used")
+                }
+            }
+            .disabled(isFull)
+            if isFull {
+                Text("Up to \(FilterUseIn.maximumRules) places per filter.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var learnedCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             LearnedPreferencesList(target: learningTarget, session: learningSession, defaults: defaults)
@@ -1001,6 +1058,33 @@ struct FilterPage: View {
         return true
     }
 
+    private func addUseIn(to filter: CustomCleanupFilter) {
+        guard let app = useInApps.first(where: { $0.bundleID == useInBundleID }) else { return }
+        let rule = FilterUseRule(bundleID: app.bundleID, appName: app.name, titleWords: useInTitleWords)
+        guard (try? Self.addUseIn(rule, to: filter, in: defaults)) == true else { return }
+        useInBundleID = ""
+        useInTitleWords = ""
+    }
+
+    /// Saves a Use in rule onto the filter; false when it already has it.
+    @MainActor
+    static func addUseIn(_ rule: FilterUseRule, to filter: CustomCleanupFilter, in defaults: UserDefaults) throws -> Bool {
+        let updated = FilterUseIn.sanitized(filter.useIn + [rule])
+        guard updated != filter.useIn else { return false }
+        var saved = filter
+        saved.useIn = updated
+        try CustomCleanupFilterStore.upsert(saved, in: defaults)
+        NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+        return true
+    }
+
+    private func removeUseIn(_ rule: FilterUseRule, from filter: CustomCleanupFilter) {
+        var updated = filter
+        updated.useIn.removeAll { $0.id == rule.id }
+        try? CustomCleanupFilterStore.upsert(updated, in: defaults)
+        NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+    }
+
     private func removeWord(_ word: String, from filter: CustomCleanupFilter) {
         var updated = filter
         updated.triggers.removeAll { $0 == word }
@@ -1034,6 +1118,56 @@ struct FilterPage: View {
                 break
             }
         }
+    }
+}
+
+/// An app a Use in rule can name.
+struct UseInApp: Identifiable, Hashable {
+    let bundleID: String
+    let name: String
+    var id: String { bundleID }
+
+    /// Apps with windows that are running now, by name, without WorkFlow.
+    static func running() -> [UseInApp] {
+        var seen = Set<String>()
+        return NSWorkspace.shared.runningApplications.compactMap { app in
+            guard app.activationPolicy == .regular,
+                  let bundleID = app.bundleIdentifier, let name = app.localizedName,
+                  bundleID != Bundle.main.bundleIdentifier,
+                  seen.insert(bundleID.lowercased()).inserted else { return nil }
+            return UseInApp(bundleID: bundleID, name: name)
+        }
+        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+}
+
+/// A Use in rule: its app and the title words it needs, with a remove button.
+struct UseInRuleRow: View {
+    let rule: FilterUseRule
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            AppIconView(bundleID: rule.bundleID, fallbackSymbol: "app", size: 18)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(rule.appName)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                Text(rule.hasTitleWords ? "Window title has “\(FilterTriggers.display(rule.titleWords))”" : "Any window")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Button(action: onRemove) {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Remove")
+            .accessibilityLabel("Remove \(rule.summary)")
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -1077,6 +1211,9 @@ struct AutoFilterPage: View {
     let defaults: UserDefaults
 
     @State private var sentence: String
+    /// Try's app, by bundle ID; empty for none.
+    @State private var trialApp: String
+    @State private var trialTitle: String
     @State private var trial: AutoTrial?
     @Environment(\.colorScheme) private var colorScheme
 
@@ -1084,32 +1221,53 @@ struct AutoFilterPage: View {
         writingFilter: WritingFilterPreferences,
         defaults: UserDefaults = .standard,
         sentence: String = "",
+        app: String = "",
+        windowTitle: String = "",
         onOpen: @escaping (MainWindowPage) -> Void
     ) {
         self.writingFilter = writingFilter
         self.defaults = defaults
         self.onOpen = onOpen
         _sentence = State(initialValue: sentence)
-        _trial = State(initialValue: AutoTrial.run(sentence, in: defaults))
+        _trialApp = State(initialValue: app)
+        _trialTitle = State(initialValue: windowTitle)
+        _trial = State(initialValue: AutoTrial.run(
+            sentence, context: Self.context(app: app, title: windowTitle, filters: CustomCleanupFilterStore.load(from: defaults)), in: defaults
+        ))
     }
 
     /// Run on every keystroke and every preference change: the word lists
     /// and Vocabulary it reads are keys the page's own preferences do not
     /// observe. The checks are a few regular expressions over one sentence.
     private func retry() {
-        trial = AutoTrial.run(sentence, in: defaults)
+        trial = AutoTrial.run(sentence, context: Self.context(app: trialApp, title: trialTitle, filters: writingFilter.filters), in: defaults)
+    }
+
+    /// The apps Try offers: every app a Use in rule names, once.
+    static func trialApps(_ filters: [CustomCleanupFilter]) -> [FilterUseRule] {
+        var seen = Set<String>()
+        return filters.flatMap(\.useIn).filter { seen.insert($0.bundleID.lowercased()).inserted }
+    }
+
+    static func context(app: String, title: String, filters: [CustomCleanupFilter]) -> DictationContext? {
+        guard !app.isEmpty else { return nil }
+        let name = trialApps(filters).first { $0.bundleID == app }?.appName ?? app
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return DictationContext(bundleID: app, appName: name, windowTitle: title.isEmpty ? nil : title)
     }
 
     /// One column at every width: the settings rows need about 460 points
     /// each to keep their labels on one line, and the page is at most
     /// WritingPage.maximumWidth wide, so two columns would squeeze them.
     var body: some View {
-        WritingPage(intro: "Auto picks a filter for each dictation from the words you say.") {
+        WritingPage(intro: "Auto picks a filter for each dictation from where you dictate and the words you say.") {
             checksCard(lit: trial?.decidingCheck)
             tryCard(trial)
             AutoFilterSettingsGroup(writingFilter: writingFilter)
         }
         .onChange(of: sentence) { _, _ in retry() }
+        .onChange(of: trialApp) { _, _ in retry() }
+        .onChange(of: trialTitle) { _, _ in retry() }
         // Preferences change on whichever thread writes them, such as the
         // cleanup pipeline after a dictation; the page's state changes on main.
         .onReceive(
@@ -1123,10 +1281,14 @@ struct AutoFilterPage: View {
     private func checksCard(lit: AutoTrial.Check?) -> some View {
         PageCard(
             title: "How Auto picks a filter",
-            detail: "Auto reads only the words of the dictation, on this Mac. It does not look at the app, the window or your screen, and it asks no AI. The first check that picks a filter decides."
+            detail: "Auto reads the words of the dictation and, for Use in rules, the app you dictate into and its window title, on this Mac. The title stays in memory; History shows only the rule that matched. Auto asks no AI. The first check that picks a filter decides."
         ) {
             VStack(alignment: .leading, spacing: WFSpace.md) {
                 checkRow(.handPick, lit: lit, title: "A filter you pick by hand wins", detail: handPickDetail)
+                checkRow(.useIn, lit: lit, title: "A saved filter is used where you dictate",
+                         detail: "Its Use in rule names the app in front as you start, and words its window title may need. A rule with title words beats an app-only rule; two filters equally fitting go on to the next check.") {
+                    useInFilters
+                }
                 checkRow(.math, lit: lit, title: mathTitle, detail: mathDetail)
                 checkRow(.autoWords, lit: lit, title: "One saved filter hears two of its Auto words",
                          detail: "Two different Auto words of the same filter must come up, and no other filter may also reach two.") {
@@ -1162,6 +1324,23 @@ struct AutoFilterPage: View {
 
     private var fallbackName: String {
         writingFilter.name(of: writingFilter.autoFallback)
+    }
+
+    @ViewBuilder
+    private var useInFilters: some View {
+        let used = writingFilter.filters.filter { !$0.useIn.isEmpty }
+        if used.isEmpty {
+            Text("No filter has Use in rules yet. Add them on a filter’s page.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        ForEach(used) { filter in
+            listenRow(
+                symbol: FilterSymbol.symbol(for: filter),
+                name: filter.name,
+                detail: filter.useIn.map(\.summary).joined(separator: " · ")
+            ) { onOpen(.filter(.custom(filter.id))) }
+        }
     }
 
     @ViewBuilder
@@ -1233,12 +1412,29 @@ struct AutoFilterPage: View {
     private func tryCard(_ trial: AutoTrial?) -> some View {
         PageCard(
             title: "Try a sentence",
-            detail: "Type what you might say to see which filter Auto picks and why. It runs here on this Mac; nothing is saved or sent."
+            detail: "Type what you might say, and where, to see which filter Auto picks and why. It runs here on this Mac; nothing is saved or sent."
         ) {
             TextField("For example: the derivative of x squared equals 2x", text: $sentence, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...4)
                 .accessibilityLabel("Sentence to try")
+            let apps = Self.trialApps(writingFilter.filters)
+            if !apps.isEmpty {
+                HStack(spacing: 6) {
+                    Picker("Dictated into", selection: $trialApp) {
+                        Text("No Use in app").tag("")
+                        ForEach(apps) { rule in
+                            Text(rule.appName).tag(rule.bundleID)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                    TextField("Window title, e.g. Bio HW 4 - Google Docs", text: $trialTitle)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(trialApp.isEmpty)
+                        .accessibilityLabel("Window title to try")
+                }
+            }
             if let trial {
                 trialResult(trial)
             }
@@ -1261,7 +1457,7 @@ struct AutoFilterPage: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let score = trial.score, let margin = trial.requiredMargin {
+                    if let score = trial.score, let margin = trial.requiredMargin, AutoTrial.check(for: trial.choice.reason) != .useIn {
                         Text("Math cues \(Self.points(score.math)), everyday cues \(Self.points(score.everyday)): a lead of \(Self.points(score.margin)), and math needs \(margin).")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)

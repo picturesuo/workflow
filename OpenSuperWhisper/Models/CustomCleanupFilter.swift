@@ -18,6 +18,9 @@ struct CustomCleanupFilter: Identifiable, Codable, Equatable {
     /// The SF Symbol the person picked for it. Nil shows the base filter's
     /// symbol, as every filter saved before icons existed does.
     var symbol: String? = nil
+    /// Apps, and optionally window title words, where Auto uses this filter
+    /// before checking math or Auto words. Unused unless Auto is chosen.
+    var useIn: [FilterUseRule] = []
 }
 
 extension CustomCleanupFilter {
@@ -40,6 +43,8 @@ extension CustomCleanupFilter {
         triggers = try container.decodeIfPresent([String].self, forKey: .triggers) ?? []
         // Filters saved before icons existed decode with none.
         symbol = FilterSymbol.validated(try container.decodeIfPresent(String.self, forKey: .symbol))
+        // Filters saved before Use in existed decode with no rules.
+        useIn = FilterUseIn.sanitized(try container.decodeIfPresent([FilterUseRule].self, forKey: .useIn) ?? [])
     }
 }
 
@@ -329,7 +334,8 @@ enum CustomCleanupFilterStore {
         )
         return CustomCleanupFilter(
             id: filter.id, name: name, baseMode: filter.baseMode, instructions: instructions,
-            writesDigits: filter.writesDigits, triggers: triggers, symbol: FilterSymbol.validated(filter.symbol)
+            writesDigits: filter.writesDigits, triggers: triggers, symbol: FilterSymbol.validated(filter.symbol),
+            useIn: FilterUseIn.sanitized(filter.useIn)
         )
     }
 
@@ -445,6 +451,7 @@ enum CustomCleanupFilterStore {
             // Stored phrases that are invalid, or already pick an earlier
             // filter, are dropped rather than costing the filter itself.
             filter.triggers = FilterTriggers.sanitized(filter.triggers, excluding: &seenTriggers)
+            filter.useIn = FilterUseIn.sanitized(filter.useIn)
             result.append(filter)
             if result.count == maximumFilters { break }
         }

@@ -129,4 +129,42 @@ final class AutoTrialTests: XCTestCase {
     func testBlankTextHasNoResult() {
         XCTAssertNil(AutoTrial.run("  \n ", in: defaults, vocabulary: []))
     }
+
+    // Use in: the ask was that Auto also reads "the app and window title you
+    // dictate into", and that Try shows it. The title is Chrome's real form.
+    private let chromeHomework = DictationContext(
+        bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "Bio HW 4 - Google Docs - Google Chrome"
+    )
+
+    private func saveBioHomework() throws {
+        let bio = CustomCleanupFilter(
+            name: "Bio homework", baseMode: .homework, instructions: "Answer each question in full sentences.",
+            useIn: [FilterUseRule(bundleID: "com.google.Chrome", appName: "Google Chrome", titleWords: "HW")]
+        )
+        try CustomCleanupFilterStore.upsert(bio, in: defaults)
+    }
+
+    func testAUseInWindowLightsCheckTwoAsADictationThereWould() throws {
+        turnAutoOn()
+        try saveBioHomework()
+        let text = "the derivative of x squared equals two x"
+        let trial = try XCTUnwrap(AutoTrial.run(text, context: chromeHomework, in: defaults, vocabulary: []))
+        XCTAssertEqual(trial.decidingCheck, .useIn)
+        XCTAssertEqual(trial.decidingCheck.rawValue, 2, "Use in is drawn second, after the hand pick")
+        XCTAssertEqual(trial.choice.filter.displayName, "Bio homework")
+        XCTAssertEqual(trial.choice.reason, .useIn(app: "Google Chrome", titleWords: "HW"))
+        XCTAssertEqual(trial.choice, FilterAutoSettings.currentPlan(in: defaults).applying(chromeHomework).resolve(text: text))
+        let notes = DictationContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "Bio Notes - Google Docs - Google Chrome")
+        XCTAssertEqual(try XCTUnwrap(AutoTrial.run(text, context: notes, in: defaults, vocabulary: [])).decidingCheck, .math)
+    }
+
+    func testAnAppAloneCanBeTriedAndTheTriedTitleIsNotSaved() throws {
+        turnAutoOn()
+        try saveBioHomework()
+        let before = try XCTUnwrap(defaults.persistentDomain(forName: suiteName)) as NSDictionary
+        let trial = try XCTUnwrap(AutoTrial.run("", context: chromeHomework, in: defaults, vocabulary: []))
+        XCTAssertEqual(trial.choice.filter.displayName, "Bio homework")
+        let after = try XCTUnwrap(defaults.persistentDomain(forName: suiteName)) as NSDictionary
+        XCTAssertEqual(before, after)
+    }
 }

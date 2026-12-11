@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorkFlow: free dictation for your Mac</title>
+<meta name="description" content="Hold a key, talk, and WorkFlow writes it the way each app needs. Free and open source. Speech-to-text runs on your Mac.">
+<meta name="theme-color" content="#f4f2ec">
+<meta property="og:title" content="WorkFlow: free dictation for your Mac">
+<meta property="og:description" content="Hold a key, talk, and it's written the way each app needs. Free and open source.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><img src="icon.png" width="28" height="28" alt="">WorkFlow</a>
+  <nav aria-label="Main">
+    <a href="#auto">Auto</a>
+    <a href="#cost">Cost</a>
+    <a href="#install">Install</a>
+    <a href="#support">Support</a>
+    <a href="https://github.com/picturesuo/workflow">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero" aria-labelledby="headline">
+    <div class="hero-text">
+      <p class="kicker">Dictation for macOS · Free and open source</p>
+      <h1 id="headline">Hold a key. Say it. It&rsquo;s written.</h1>
+      <p class="lede">WorkFlow turns what you say into finished text right where you&rsquo;re typing. Speech-to-text runs on your Mac, and it writes the way each app needs: an essay in Docs, a prompt in Claude, a quick reply in Mail.</p>
+      <div class="cta">
+        <!-- download:start -->
+        <span class="button soon">Coming soon</span>
+        <a class="button ghost" href="https://github.com/picturesuo/workflow">View the source</a>
+        <!-- download:end -->
+      </div>
+      <p class="fine">macOS 14 or later · Apple silicon · No account</p>
+    </div>
+
+    <div class="showcase">
+    <figure aria-label="The WorkFlow recording capsule, a small glass pill with a red dot, a live waveform and a running timer, drawn to the app's own measurements, floating over colored windows and the whole page; it can be dragged anywhere">
+      <div class="stage">
+      <div class="panels" aria-hidden="true">
+        <div class="panel p1"><i></i><i></i><i></i><i class="short"></i></div>
+        <div class="panel p2"><i></i><i></i><i class="short"></i><i></i></div>
+        <div class="panel p3"><i></i><i class="short"></i><i></i><i></i></div>
+        <div class="panel p4"><i></i><i></i><i></i><i class="short"></i></div>
+        <div class="panel p5"><i class="short"></i><i></i><i></i><i></i></div>
+        <div class="panel p6"><i></i><i></i><i class="short"></i><i></i></div>
+      </div>
+      <div class="capsule" id="capsule" aria-hidden="true">
+        <span class="dot"></span>
+        <span class="wave"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></span>
+        <span class="clock">0:00</span>
+      </div>
+      </div>
+      <figcaption>The capsule beside your cursor while you talk: Liquid Glass on macOS 26, in any color you like.</figcaption>
+    </figure>
+      <div class="swatches" role="group" aria-label="Try a capsule color">
+      <button type="button" data-tint="" aria-pressed="true">Glass</button>
+      <button type="button" data-tint="#006BE0" aria-pressed="false" style="--s:#007AFF">Blue</button>
+      <button type="button" data-tint="#A34FA5" aria-pressed="false" style="--s:#A550A7">Purple</button>
+      <button type="button" data-tint="#D90A6B" aria-pressed="false" style="--s:#F74F9E">Pink</button>
+      <button type="button" data-tint="#E10006" aria-pressed="false" style="--s:#FF5257">Red</button>
+      <button type="button" data-tint="#B15606" aria-pressed="false" style="--s:#F7821B">Orange</button>
+      <button type="button" data-tint="#8A6B00" aria-pressed="false" style="--s:#FFC600">Yellow</button>
+      <button type="button" data-tint="#427D2F" aria-pressed="false" style="--s:#62BA46">Green</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="auto" id="auto" aria-labelledby="auto-title">
+    <div class="section-head">
+      <p class="num">01</p>
+      <h2 id="auto-title">It knows where you&rsquo;re writing.</h2>
+      <p>Auto picks a filter from the app in front and words in its window title, on your Mac, with no extra request. Same voice, the right register.</p>
+    </div>
+    <ol class="examples">
+      <li>
+        <p class="where"><span class="app">Google Docs</span> title has <q>Lab report</q></p>
+        <p class="filter">Science paper</p>
+        <p class="said">so the rate like doubled when we went from twenty to thirty degrees see figure two</p>
+        <p class="wrote">The reaction rate doubled when the temperature rose from 20&nbsp;°C to 30&nbsp;°C (Figure&nbsp;2).</p>
+      </li>
+      <li>
+        <p class="where"><span class="app">Google Docs</span> title has <q>English</q></p>
+        <p class="filter">English essay</p>
+        <p class="said">i think the green light is um less of a promise and more like how far away he is from her</p>
+        <p class="wrote">The green light is less a promise than a measure of how far Gatsby stands from Daisy.</p>
+      </li>
+      <li>
+        <p class="where"><span class="app">Claude</span></p>
+        <p class="filter">Technical</p>
+        <p class="said">add a retry with back off to the upload client and uh cover it with a unit test</p>
+        <p class="wrote">Add a retry with backoff to the upload client and cover it with a unit test.</p>
+      </li>
+      <li>
+        <p class="where"><span class="app">Mail</span></p>
+        <p class="filter">Everyday</p>
+        <p class="said">sounds good i'll send the outline tonight so we can go over it friday</p>
+        <p class="wrote">Sounds good! I&rsquo;ll send the outline tonight so we can go over it Friday.</p>
+      </li>
+    </ol>
+    <p class="note">You write the filters in your own words, or drop in work you&rsquo;ve finished and WorkFlow proposes the rules. Examples are illustrations, not recordings.</p>
+  </section>
+
+  <section class="window" aria-label="The main window">
+    <img src="main-window.jpg" width="1400" height="971" alt="WorkFlow's main window: a sidebar with History, Meetings and filters such as Technical, Writing and Calculus; a list of cleaned-up dictations; and an inspector showing the words cleanup changed">
+  </section>
+
+  <section class="cost" id="cost" aria-labelledby="cost-title">
+    <div class="section-head">
+      <p class="num">02</p>
+      <h2 id="cost-title">What it costs.</h2>
+      <p>The app is free. Speech-to-text runs on your Mac with Parakeet or Whisper, so it has no fees. Cleanup is optional and uses something you already have.</p>
+    </div>
+    <table>
+      <caption class="visually-hidden">Cost of each part of WorkFlow</caption>
+      <thead><tr><th scope="col">Part</th><th scope="col">Cost</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">WorkFlow</th><td><strong>$0</strong>, no subscription, no account</td></tr>
+        <tr><th scope="row">Speech-to-text</th><td><strong>$0</strong>, on your Mac, audio never leaves it</td></tr>
+        <tr><th scope="row">Cleanup with your ChatGPT plan</th><td>Included in the plan you pay for</td></tr>
+        <tr><th scope="row">Cleanup with Claude plan credits</th><td>Included with Max, Ultra and Team plans</td></tr>
+        <tr><th scope="row">Cleanup with Ollama</th><td><strong>$0</strong>, runs on your Mac</td></tr>
+        <tr><th scope="row">Cleanup with Amazon Bedrock</th><td>The maintainer&rsquo;s real month: <strong>$0.0048</strong> for 253 cleanups. WorkFlow pauses it at $0.25 a month unless you change that.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="install" id="install" aria-labelledby="install-title">
+    <div class="section-head">
+      <p class="num">03</p>
+      <h2 id="install-title">Install in a minute.</h2>
+    </div>
+    <div class="ways">
+      <!-- install:start -->
+      <div class="way">
+        <h3>The first release is on its way</h3>
+        <p>Until it&rsquo;s out you can build WorkFlow from source; the <a href="https://github.com/picturesuo/workflow#install">README</a> has the steps.</p>
+      </div>
+      <!-- install:end -->
+      <div class="way">
+        <h3>Opening it the first time</h3>
+        <p>Move WorkFlow to Applications and open it. If macOS says it could not verify WorkFlow, click Done, then open System Settings › Privacy &amp; Security and click Open Anyway. Homebrew skips this step.</p>
+      </div>
+      <div class="way">
+        <h3>Then allow three things</h3>
+        <p>Microphone, so it can hear you; Accessibility, so it can type where your cursor is; and Input Monitoring, so it can hear the Fn key. Hold Fn and talk.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="support" id="support" aria-labelledby="support-title">
+    <div class="section-head">
+      <p class="num">04</p>
+      <h2 id="support-title">Keep it free.</h2>
+      <p>WorkFlow has no ads, no tracking and no paid tier. If it saves you time, sponsoring it pays for signed releases, test Macs and the hours that go into fixing bugs.</p>
+    </div>
+    <div class="cta">
+      <!-- sponsor:start -->
+      <a class="button ghost" href="https://github.com/picturesuo/workflow">Star it on GitHub</a>
+      <p class="fine">Sponsorships open soon.</p>
+      <!-- sponsor:end -->
+    </div>
+    <p class="fine">Companies that sponsor a release get their name here.</p>
+  </section>
+</main>
+
+<footer>
+  <p><img src="icon.png" width="20" height="20" alt=""> WorkFlow · <a href="https://github.com/picturesuo/workflow/blob/master/LICENSE">MIT license</a> · Built on <a href="https://github.com/Starmel/OpenSuperWhisper">OpenSuperWhisper</a></p>
+  <p><a href="https://github.com/picturesuo/workflow">Source</a> · <a href="https://github.com/picturesuo/workflow#privacy">Privacy</a> · <a href="https://github.com/picturesuo/workflow/issues">Report a bug</a></p>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>

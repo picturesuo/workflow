@@ -51,6 +51,12 @@ gh release create v0.6.0 dist/WorkFlow-0.6.0-macOS-arm64.zip --notes-file docs/r
 
 Then copy `dist/workflow.rb` to `Casks/workflow.rb` in the [picturesuo/homebrew-tap](https://github.com/picturesuo/homebrew-tap) repository and push it. `brew upgrade` picks up the new version from there.
 
+Then rebuild the launch site so its Download button links to the release instead of reading Coming soon (it also rebuilds daily):
+
+```bash
+gh workflow run pages.yml
+```
+
 ### What people see
 
 - **With Homebrew:** `brew install --cask picturesuo/tap/workflow`, then open WorkFlow from Applications. The cask removes the download mark macOS uses to block apps that Apple has not notarized, so no warning appears. `brew upgrade` installs later versions the same way, and earlier permission grants carry over.
@@ -119,3 +125,11 @@ gh release create vVERSION dist/WorkFlow-VERSION-macOS-arm64.zip --notes-file do
 ```
 
 After publication, confirm that [the latest-release page](https://github.com/picturesuo/WorkFlow/releases/latest) serves the notarized archive and that a clean Mac accepts it without bypassing Gatekeeper, then update the tap's cask as for a self-signed release.
+
+## Launch site
+
+The one-page site in `site/` is plain HTML and CSS, published to GitHub Pages by `.github/workflows/pages.yml` whenever `site/` changes on `master`. `Scripts/build-site.sh` copies it and swaps in the blocks from `Scripts/site-blocks/`: once a release exists, the Download button, the Homebrew line and the download step; once the GitHub Sponsors page is public, the Sponsor button. Preview it with `Scripts/build-site.sh /tmp/workflow-site false false` (or `true true`) and any static file server. Pages must use **GitHub Actions** as its source (Settings > Pages).
+
+The site uses Avenir Next from the visitor's own system, falling back to Avenir and then the system font. Don't add the font file: Apple licenses it only for use on its own devices.
+
+It answers at `https://picturesuo.github.io/workflow/`. To serve it at `workflow.picturesuo.com`, add a `CNAME` record for `workflow` pointing to `picturesuo.github.io` at the domain's DNS provider, then enter the address under Settings > Pages > Custom domain and turn on Enforce HTTPS once the certificate is issued. Set the custom domain only after the record exists, because the github.io address then redirects to it.

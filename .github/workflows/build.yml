@@ -21,6 +21,8 @@ jobs:
           submodules: recursive
       - name: Test the dictation benchmark scorer
         run: python3 -I -m unittest discover -s Scripts/dictation-benchmark
+      - name: Test the release packaging script
+        run: python3 -I -m unittest discover -s Scripts/package-release-tests
       - name: Install dependencies
         run: brew install cmake libomp rust
       - name: Build with run.sh
@@ -137,3 +139,83 @@ jobs:
             -only-testing:OpenSuperWhisperTests/RecordingAudioCompressorTests \
             -only-testing:OpenSuperWhisperTests/RecordingCompressionStoreTests \
             -only-testing:OpenSuperWhisperTests/SpeechModelStorageTests
+
+  # Started by hand only: it builds Release a second time. It runs the
+  # self-signed release route end to end with a certificate made for this run,
+  # so its archive is for testing and is never published.
+  self-signed-package:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository (with submodules)
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        run: brew install cmake libomp rust
+      - name: Make a throwaway signing certificate
+        run: |
+          work="$RUNNER_TEMP/check-signing"
+          mkdir -p "$work"
+          cat > "$work/openssl.cnf" <<'EOF'
+          [req]
+          distinguished_name = dn
+          x509_extensions = ext
+          prompt = no
+          [dn]
+          CN = WorkFlow CI Check Signing
+          [ext]
+          basicConstraints = critical, CA:false
+          keyUsage = critical, digitalSignature
+          extendedKeyUsage = critical, codeSigning
+          EOF
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 7 \
+            -config "$work/openssl.cnf" -keyout "$work/key.pem" -out "$work/cert.pem"
+          p12_password=$(/usr/bin/openssl rand -hex 16)
+          keychain_password=$(/usr/bin/openssl rand -hex 16)
+          /usr/bin/openssl pkcs12 -export -inkey "$work/key.pem" -in "$work/cert.pem" \
+            -name "WorkFlow CI Check Signing" -passout "pass:$p12_password" -out "$work/check.p12"
+          keychain="$RUNNER_TEMP/check-signing.keychain-db"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$work/check.p12" -P "$p12_password" -A -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$work/key.pem" "$work/check.p12"
+          fingerprint=$(/usr/bin/openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)
+          echo "WORKFLOW_SELF_SIGNED_CERTIFICATE_SHA1=$fingerprint" >> "$GITHUB_ENV"
+          security find-identity -p codesigning "$keychain"
+      - name: Package the self-signed release
+        id: package
+        env:
+          WORKFLOW_RELEASE_MODE: self-signed
+          WORKFLOW_SIGNING_IDENTITY: WorkFlow CI Check Signing
+        run: |
+          version=$(sed -nE 's/^[[:space:]]*MARKETING_VERSION = ([0-9.]+);/\1/p' OpenSuperWhisper.xcodeproj/project.pbxproj | sort -u)
+          if [[ $(printf '%s\n' "$version" | wc -l) -ne 1 ]]; then
+            echo "Expected one MARKETING_VERSION, found: $version" >&2
+            exit 1
+          fi
+          ./Scripts/package-release.sh "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Inspect the signed app
+        run: |
+          check="$RUNNER_TEMP/inspect"
+          mkdir -p "$check"
+          ditto -x -k "dist/WorkFlow-${{ steps.package.outputs.version }}-macOS-arm64.zip" "$check"
+          codesign --verify --deep --strict --verbose=2 "$check/WorkFlow.app"
+          codesign -dv --verbose=4 "$check/WorkFlow.app" 2>&1 | grep -E '^(Identifier|Authority|Timestamp|Runtime Version|CodeDirectory)'
+          codesign -d -r- "$check/WorkFlow.app"
+          codesign -d --entitlements - "$check/WorkFlow.app"
+          shasum -a 256 dist/*.zip
+          cat dist/workflow.rb
+      - name: Upload the check archive and cask
+        uses: actions/upload-artifact@v6
+        with:
+          name: WorkFlow-self-signed-check-${{ steps.package.outputs.version }}
+          path: |
+            dist/WorkFlow-${{ steps.package.outputs.version }}-macOS-arm64.zip
+            dist/workflow.rb
+          if-no-files-found: error
+          retention-days: 7

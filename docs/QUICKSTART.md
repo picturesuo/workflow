@@ -2,9 +2,28 @@
 
 ## Install
 
-### Public release status
+### With Homebrew
 
-A notarized `WorkFlow-…-macOS-arm64.zip` isn't published yet, so use the local source build below, which builds `master`. Do not bypass Gatekeeper for an unsigned or unnotarized build. Future signed builds will appear on [WorkFlow Releases](https://github.com/picturesuo/WorkFlow/releases/latest).
+On an Apple Silicon Mac with macOS 14 or newer:
+
+```bash
+brew install --cask picturesuo/tap/workflow
+open -a WorkFlow
+```
+
+Updates: `brew upgrade`. Permissions you grant carry over to new versions. Until the first release is listed on [WorkFlow Releases](https://github.com/picturesuo/WorkFlow/releases), use the local source build below.
+
+WorkFlow's releases are signed with WorkFlow's own certificate but are not notarized by Apple, which needs a paid Apple Developer Program membership. The Homebrew cask removes macOS's download mark, so WorkFlow opens without a warning.
+
+### Download without Homebrew
+
+1. Download `WorkFlow-VERSION-macOS-arm64.zip` from [WorkFlow Releases](https://github.com/picturesuo/WorkFlow/releases/latest), open it, and drag WorkFlow to Applications.
+2. Open WorkFlow. macOS says Apple could not verify it; choose **Done**.
+3. Open Apple menu → System Settings → Privacy & Security.
+4. Scroll to Security and choose **Open Anyway** next to WorkFlow.
+5. Choose **Open Anyway** again and enter your login password.
+
+Repeat steps 2 to 5 for each new version. Permissions you grant carry over. When WorkFlow later ships notarized builds, they open without these steps, and you grant Microphone, Accessibility, and Input Monitoring once more.
 
 ### Local source build
 

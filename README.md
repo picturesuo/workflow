@@ -52,7 +52,7 @@ Audio never leaves your Mac. With cleanup on, only transcript text and your 50 n
 
 ## Install
 
-Until the first release is listed on [WorkFlow Releases](https://github.com/picturesuo/WorkFlow/releases), build from source as described below. After that, with [Homebrew](https://brew.sh), on an Apple Silicon Mac with macOS 14 or newer:
+With [Homebrew](https://brew.sh), on an Apple Silicon Mac with macOS 14 or newer:
 
 ```bash
 brew install --cask picturesuo/tap/workflow

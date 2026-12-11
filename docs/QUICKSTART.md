@@ -4,7 +4,7 @@
 
 ### With Homebrew
 
-Until the first release is listed on [WorkFlow Releases](https://github.com/picturesuo/WorkFlow/releases), use the local source build below. After that, on an Apple Silicon Mac with macOS 14 or newer:
+On an Apple Silicon Mac with macOS 14 or newer:
 
 ```bash
 brew install --cask picturesuo/tap/workflow

@@ -24,7 +24,7 @@ cask "workflow" do
   # offers Open Anyway.
   postflight_steps do
     run "/usr/bin/xattr",
-        args:         ["-d", "com.apple.quarantine", "{{appdir}}/WorkFlow.app"],
+        args:         ["-d", "-r", "com.apple.quarantine", "{{appdir}}/WorkFlow.app"],
         must_succeed: false
   end
 

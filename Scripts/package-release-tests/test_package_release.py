@@ -275,7 +275,7 @@ class SelfSignedReleaseTests(PackageReleaseHarness):
             'v#{version}/WorkFlow-#{version}-macOS-arm64.zip"',
             cask,
         )
-        self.assertIn('"com.apple.quarantine", "{{appdir}}/WorkFlow.app"', cask)
+        self.assertIn('"-d", "-r", "com.apple.quarantine", "{{appdir}}/WorkFlow.app"', cask)
         self.assertNotIn("@", cask.replace("{{appdir}}", ""))
         ruby = shutil.which("ruby")
         if ruby:

@@ -128,7 +128,7 @@ After publication, confirm that [the latest-release page](https://github.com/pic
 
 ## Launch site
 
-The one-page site in `site/` is plain HTML and CSS, published to GitHub Pages by `.github/workflows/pages.yml` whenever `site/` changes on `master`. `Scripts/build-site.sh` copies it and, once a release exists, turns the Coming soon button into a link to the latest release and shows the Homebrew line. Preview it with `Scripts/build-site.sh /tmp/workflow-site false` and any static file server. Pages must use **GitHub Actions** as its source (Settings > Pages).
+The one-page site in `site/` is plain HTML and CSS, published to GitHub Pages by `.github/workflows/pages.yml` whenever `site/` changes on `master`. `Scripts/build-site.sh` copies it and swaps in the blocks from `Scripts/site-blocks/`: once a release exists, the Download button, the Homebrew line and the download step; once the GitHub Sponsors page is public, the Sponsor button. Preview it with `Scripts/build-site.sh /tmp/workflow-site false false` (or `true true`) and any static file server. Pages must use **GitHub Actions** as its source (Settings > Pages).
 
 The site uses Avenir Next from the visitor's own system, falling back to Avenir and then the system font. Don't add the font file: Apple licenses it only for use on its own devices.
 

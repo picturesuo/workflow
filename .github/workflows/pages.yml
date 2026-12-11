@@ -6,11 +6,13 @@ on:
     paths:
       - "site/**"
       - "Scripts/build-site.sh"
+      - "Scripts/site-blocks/**"
       - ".github/workflows/pages.yml"
   # The release event is not used: it runs on the tag, which the github-pages
   # environment refuses to deploy. The Download button instead follows a
   # release through the Notarized Release workflow's completion, a manual run
-  # after gh release create (docs/RELEASING.md), and a daily rebuild.
+  # after gh release create (docs/RELEASING.md), and a daily rebuild, which
+  # also picks up a newly opened GitHub Sponsors page.
   workflow_run:
     workflows: ["Notarized Release"]
     types: [completed]
@@ -46,8 +48,20 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check for a public GitHub Sponsors page
+        id: sponsors
+        # The page answers 200 once the profile is public and redirects to the
+        # account page before that.
+        run: |
+          status=$(curl -s -o /dev/null -w '%{http_code}' "https://github.com/sponsors/${GITHUB_REPOSITORY_OWNER}")
+          if [[ "$status" == "200" ]]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build site
-        run: Scripts/build-site.sh _site "${{ steps.release.outputs.exists }}"
+        run: Scripts/build-site.sh _site "${{ steps.release.outputs.exists }}" "${{ steps.sponsors.outputs.exists }}"
 
       - uses: actions/configure-pages@v5
 

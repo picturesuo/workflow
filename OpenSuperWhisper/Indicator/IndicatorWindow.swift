@@ -76,7 +76,7 @@ class IndicatorViewModel: ObservableObject {
         recordingStore: RecordingStore? = nil,
         cleanupPipeline: TranscriptCleanupPipeline? = nil,
         delivery: ((String) -> DictationDisposition)? = nil,
-        windowTitleReader: @escaping @Sendable (pid_t) -> String? = WindowTitleReader.focusedWindowTitle
+        windowTitleReader: @escaping @Sendable (pid_t) -> String? = { WindowTitleReader.focusedWindowTitle(pid: $0) }
     ) {
         self.recordingStore = recordingStore ?? .shared
         self.transcriptionService = transcriptionService ?? .shared

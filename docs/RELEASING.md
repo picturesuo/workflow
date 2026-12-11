@@ -112,10 +112,10 @@ The workflow imports the certificate into an ephemeral keychain and delegates pa
 
 ### Publish a notarized release
 
-Review public release text for private information, then use the version tag that matches the app:
+Write the release notes in `docs/releases/vVERSION.md`, review them for private information, then use the version tag that matches the app:
 
 ```bash
-gh release create v0.6.0 dist/WorkFlow-0.6.0-macOS-arm64.zip --notes-file docs/releases/v0.6.0.md
+gh release create vVERSION dist/WorkFlow-VERSION-macOS-arm64.zip --notes-file docs/releases/vVERSION.md
 ```
 
 After publication, confirm that [the latest-release page](https://github.com/picturesuo/WorkFlow/releases/latest) serves the notarized archive and that a clean Mac accepts it without bypassing Gatekeeper, then update the tap's cask as for a self-signed release.

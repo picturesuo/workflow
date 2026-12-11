@@ -39,6 +39,9 @@ struct OpenSuperWhisperApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .sidebar) {
+                InspectorMenuItem()
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings...") {
                     if let delegate = NSApplication.shared.delegate as? AppDelegate {

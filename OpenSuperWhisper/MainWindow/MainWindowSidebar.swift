@@ -6,7 +6,16 @@ import SwiftUI
 /// give their room to History.
 enum MainWindowPanes {
     static let sidebarWidth: CGFloat = 200
+    /// The inspector's width until the person drags its edge.
     static let inspectorWidth: CGFloat = 300
+    /// The widths a drag of the inspector's edge can leave it at.
+    static let inspectorWidthRange: ClosedRange<CGFloat> = 240...420
+    /// A drag that would leave the inspector narrower than this hides it.
+    static let inspectorHideWidth: CGFloat = 200
+    /// The inspector's width, kept across launches.
+    static let inspectorWidthKey = "mainWindowInspectorWidth"
+    /// Whether the person wants the inspector, kept across launches.
+    static let inspectorShownKey = "mainWindowInspectorShown"
     /// The size the window opens at.
     static let opening = CGSize(width: 980, height: 680)
     static let minimum = CGSize(width: 440, height: 460)
@@ -43,6 +52,37 @@ enum MainWindowPanes {
             sidebar: width >= sidebarMinimumWindowWidth,
             inspector: inspectorRequested && width >= inspectorMinimumWindowWidth
         )
+    }
+
+    /// History's room beside the sidebar and a default inspector in the
+    /// narrowest window that shows the inspector. A wider inspector never
+    /// takes more than this from History.
+    static let historyMinimumWidth = inspectorMinimumWindowWidth - sidebarWidth - inspectorWidth - 2
+
+    /// The inspector's drawn width: the kept `width`, within the drag range,
+    /// and narrow enough to leave History its room in a window of
+    /// `windowWidth`.
+    static func inspectorWidth(_ width: CGFloat, windowWidth: CGFloat) -> CGFloat {
+        let sidebar = visibility(width: windowWidth).sidebar ? sidebarWidth + 1 : 0
+        let room = windowWidth - sidebar - 1 - historyMinimumWidth
+        let kept = min(max(width, inspectorWidthRange.lowerBound), inspectorWidthRange.upperBound)
+        return max(min(kept, room), inspectorWidthRange.lowerBound)
+    }
+
+    /// Where a drag of the inspector's left edge leaves it.
+    enum InspectorDrag: Equatable {
+        case shown(width: CGFloat)
+        case hidden
+    }
+
+    /// A drag that began with the inspector `startWidth` wide (0 when hidden,
+    /// for a drag from the window's right edge) and moved `translation`
+    /// points right. Left widens the inspector; under `inspectorHideWidth` it
+    /// hides, and between that and the range it holds at the narrowest.
+    static func inspectorDrag(startWidth: CGFloat, translation: CGFloat, windowWidth: CGFloat) -> InspectorDrag {
+        let proposed = startWidth - translation
+        guard proposed >= inspectorHideWidth else { return .hidden }
+        return .shown(width: inspectorWidth(proposed, windowWidth: windowWidth))
     }
 }
 

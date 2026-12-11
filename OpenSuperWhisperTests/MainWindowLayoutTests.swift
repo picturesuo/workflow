@@ -216,6 +216,106 @@ final class MainWindowLayoutTests: XCTestCase {
         narrow.close()
     }
 
+    /// The plan's drag rules for the right pane: 240 to 420 points, hidden
+    /// by a drag that would leave it under 200, and never taking more of a
+    /// narrow window from History than the 300-point pane did.
+    func testDraggingTheInspectorEdgeFollowsThePlansWidths() {
+        let drag = MainWindowPanes.inspectorDrag
+        XCTAssertEqual(drag(300, -80, 980), .shown(width: 380), "80 points left widens 300 to 380")
+        XCTAssertEqual(drag(300, -200, 980), .shown(width: 420), "Wider stops at 420")
+        XCTAssertEqual(drag(300, 80, 980), .shown(width: 240), "220 holds at the narrowest, 240")
+        XCTAssertEqual(drag(300, 100, 980), .shown(width: 240), "200 still shows")
+        XCTAssertEqual(drag(300, 101, 980), .hidden, "Under 200 hides it")
+        XCTAssertEqual(drag(0, -150, 980), .hidden, "From the right edge, 150 is not yet enough")
+        XCTAssertEqual(drag(0, -330, 980), .shown(width: 330), "and 330 brings it back at 330")
+        // 760 = 201 sidebar + 258 History + 1 hairline + 300 inspector.
+        XCTAssertEqual(drag(300, -120, 760), .shown(width: 300), "The narrowest window keeps History's 258 points")
+        XCTAssertEqual(MainWindowPanes.inspectorWidth(420, windowWidth: 860), 400)
+        XCTAssertEqual(MainWindowPanes.inspectorWidth(100, windowWidth: 980), 240, "A kept width outside the range reads within it")
+    }
+
+    /// The right pane can be pulled away by dragging its edge, and WorkFlow
+    /// keeps its width and whether it shows across launches. AppKit mouse
+    /// events go to the view AppKit's hit test finds at the edge of the real
+    /// window; a new window on the same preferences stands in for the next
+    /// launch.
+    func testDraggingTheInspectorResizesHidesAndIsRemembered() throws {
+        let width = Self.opening.width
+        var window = try host()
+        func historyEnd() throws -> CGFloat { window.frameInHost(try XCTUnwrap(window.historyScrollView)).maxX }
+
+        // The edge sits over the hairline left of the 300-point inspector.
+        window.drag(fromX: width - 300, by: -80)
+        XCTAssertEqual(try historyEnd(), width - 381, accuracy: 0.5, "80 points left makes the inspector 380 wide")
+        XCTAssertEqual(appStorage.double(forKey: MainWindowPanes.inspectorWidthKey), 380)
+        window.close()
+
+        window = try host()
+        XCTAssertEqual(try historyEnd(), width - 381, accuracy: 0.5, "The next window opens at 380")
+        window.drag(fromX: width - 380, by: 200)
+        XCTAssertEqual(try historyEnd(), width, accuracy: 0.5, "Dragging it under 200 points hides it")
+        XCTAssertFalse(appStorage.bool(forKey: MainWindowPanes.inspectorShownKey))
+        window.close()
+
+        window = try host()
+        XCTAssertEqual(try historyEnd(), width, accuracy: 0.5, "The next window opens without it")
+        window.drag(fromX: width - 6, by: -330)
+        XCTAssertEqual(try historyEnd(), width - 331, accuracy: 0.5, "A drag from the right edge brings it back 330 wide")
+        window.close()
+
+        window = try host()
+        XCTAssertEqual(try historyEnd(), width - 331, accuracy: 0.5, "and the next window keeps it")
+        window.drag(fromX: width - 330, by: 250)
+        try XCTUnwrap(window.inspectorToggle).performClick(nil)
+        window.settle()
+        XCTAssertEqual(try historyEnd(), width - 331, accuracy: 0.5, "The toolbar brings it back at its kept width")
+        window.close()
+
+        // A narrow window keeps the old rules: 740 shows no inspector.
+        appStorage.set(420, forKey: MainWindowPanes.inspectorWidthKey)
+        window = try host(size: CGSize(width: 740, height: 680))
+        XCTAssertEqual(try historyEnd(), 740, accuracy: 0.5, "No inspector below 760 points")
+        window.close()
+    }
+
+    /// A drag on the pane's edge in a shown window, its events dispatched by
+    /// NSApp.sendEvent from the application's queue as the app dispatches a
+    /// pointer's, resizes, hides and brings back the pane and never moves or
+    /// resizes the window. Events made in the test never pass through the
+    /// window server, which moves a window by its background, so this test
+    /// cannot show a drag on the strip moving the window; a real pointer can.
+    /// It shows a window and takes focus, so it runs only when
+    /// WF_SHOWN_WINDOW_DRAG is set (passed as TEST_RUNNER_WF_SHOWN_WINDOW_DRAG).
+    func testAPointerDragOnTheEdgeMovesThePaneNotTheWindow() throws {
+        guard ProcessInfo.processInfo.environment["WF_SHOWN_WINDOW_DRAG"] == "1" else {
+            throw XCTSkip("Set TEST_RUNNER_WF_SHOWN_WINDOW_DRAG=1 to drag the edge in a shown window")
+        }
+        let width = Self.opening.width
+        let window = try host()
+        defer { window.close() }
+        window.window.setFrameOrigin(CGPoint(x: 120, y: 120))
+        window.window.makeKeyAndOrderFront(nil)
+        window.settle()
+        XCTAssertTrue(window.window.isMovableByWindowBackground, "The window moves by its background, as in the app")
+        let frame = window.window.frame
+        func historyEnd() throws -> CGFloat { window.frameInHost(try XCTUnwrap(window.historyScrollView)).maxX }
+
+        window.window.sendDrag(fromX: width - 300, by: -80)
+        window.settle()
+        XCTAssertEqual(try historyEnd(), width - 381, accuracy: 0.5, "80 points left makes the pane 380 wide")
+        XCTAssertEqual(window.window.frame, frame, "and the window stays put")
+
+        window.window.sendDrag(fromX: width - 380, by: 200)
+        window.settle()
+        XCTAssertEqual(try historyEnd(), width, accuracy: 0.5, "Dragging it under 200 points hides it")
+        XCTAssertEqual(window.window.frame, frame, "and the window stays put")
+
+        window.window.sendDrag(fromX: width - 6, by: -330)
+        window.settle()
+        XCTAssertEqual(try historyEnd(), width - 331, accuracy: 0.5, "A drag from the right edge brings it back 330 wide")
+        XCTAssertEqual(window.window.frame, frame, "and the window neither moves nor resizes")
+    }
+
     func testDictationStatesKeepHistoryInPlace() throws {
         var historyHeights: [String: CGFloat] = [:]
         for scheme in [ColorScheme.light, .dark] {
@@ -1157,6 +1257,15 @@ final class MainWindowHost: HostedControls {
         buttons.filter { frameInHost($0).maxY <= WFChrome.titleBarHeight }
     }
 
+    /// Drags the left mouse button from `x` points across the window's
+    /// content, halfway down, `dx` points to the right.
+    func drag(fromX x: CGFloat, by dx: CGFloat, file: StaticString = #filePath, line: UInt = #line) {
+        let target = window.dragMouse(fromX: x, by: dx)
+        XCTAssertTrue(target is PaneResizeHandle.HandleView,
+                      "At \(x) points the pointer is over \(String(describing: target)), not the inspector's edge", file: file, line: line)
+        settle()
+    }
+
     /// The toolbar's inspector toggle: its rightmost button.
     var inspectorToggle: NSButton? {
         let toggle = toolbarButtons.max { frameInHost($0).minX < frameInHost($1).minX }
@@ -1385,4 +1494,68 @@ enum MainWindowFixtures {
 
 extension ColorScheme {
     var label: String { self == .dark ? "dark" : "light" }
+}
+
+extension NSWindow {
+    /// Drags with the left button from `x` points across the content and
+    /// halfway down it, `dx` points to the right: down, two moves, up. The
+    /// window is never shown, so the window server delivers nothing to it;
+    /// AppKit's hit test picks the view under the point, as for a real
+    /// click, and that view receives the events. Returns the view hit.
+    @discardableResult
+    func dragMouse(fromX x: CGFloat, by dx: CGFloat) -> NSView? {
+        guard let content = contentView else { return nil }
+        content.layoutSubtreeIfNeeded()
+        let y = content.bounds.height / 2
+        let start = CGPoint(x: x, y: y)
+        guard let target = content.hitTest(content.superview?.convert(start, from: nil) ?? start) else { return nil }
+        let steps: [(NSEvent.EventType, CGFloat)] = [
+            (.leftMouseDown, 0), (.leftMouseDragged, dx / 2), (.leftMouseDragged, dx), (.leftMouseUp, dx),
+        ]
+        for (type, offset) in steps {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: x + offset, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                pressure: type == .leftMouseUp ? 0 : 1
+            ) else { continue }
+            switch type {
+            case .leftMouseDown: target.mouseDown(with: event)
+            case .leftMouseDragged: target.mouseDragged(with: event)
+            default: target.mouseUp(with: event)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            content.layoutSubtreeIfNeeded()
+        }
+        return target
+    }
+}
+
+extension NSWindow {
+    /// A left-button drag `x` points from the content's left edge and
+    /// halfway down, posted to the application's event queue and dispatched
+    /// with NSApp.sendEvent, the way the app's own loop dispatches a
+    /// pointer's events. They are queued first because a view that tracks
+    /// the mouse after mouse down reads the rest from the queue itself; sent
+    /// one by one, that loop would wait forever for a mouse up. Events made
+    /// here never pass through the window server.
+    func sendDrag(fromX x: CGFloat, by dx: CGFloat) {
+        let y = (contentView?.bounds.height ?? frame.height) / 2
+        let steps: [(NSEvent.EventType, CGFloat)] = [
+            (.leftMouseDown, 0), (.leftMouseDragged, dx / 2), (.leftMouseDragged, dx), (.leftMouseUp, dx),
+        ]
+        for (type, offset) in steps {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: x + offset, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                pressure: type == .leftMouseUp ? 0 : 1
+            ) else { continue }
+            NSApp.postEvent(event, atStart: false)
+        }
+        let mouse: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        while let event = NSApp.nextEvent(matching: mouse, until: Date().addingTimeInterval(0.5), inMode: .default, dequeue: true) {
+            NSApp.sendEvent(event)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            contentView?.layoutSubtreeIfNeeded()
+        }
+    }
 }

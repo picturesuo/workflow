@@ -25,7 +25,7 @@ struct FilterUseRule: Codable, Hashable, Sendable, Identifiable {
     var hasTitleWords: Bool { !FilterTriggers.key(titleWords).isEmpty }
 
     /// The app must match; title words must appear as whole words, in order,
-    /// so “HW” matches “Bio HW 4 - Google Docs” but not “Show notes”.
+    /// so “HW” matches “Bio HW 4 - Google Docs” but not “Schwartz lab notes”.
     func matches(_ context: DictationContext) -> Bool {
         guard let bundleID = context.bundleID,
               bundleID.caseInsensitiveCompare(self.bundleID) == .orderedSame else { return false }

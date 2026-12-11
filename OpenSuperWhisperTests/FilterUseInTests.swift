@@ -24,7 +24,7 @@ final class FilterUseRuleTests: XCTestCase {
         XCTAssertTrue(homework.matches(chrome("Bio HW 4 - Google Docs - Google Chrome")))
         XCTAssertTrue(homework.matches(chrome("bio hw 4 - Google Docs - Google Chrome")), "Case does not matter")
         XCTAssertFalse(homework.matches(chrome("Bio Notes - Google Docs - Google Chrome")))
-        XCTAssertFalse(homework.matches(chrome("Show notes - Google Docs - Google Chrome")), "HW inside a word is no match")
+        XCTAssertFalse(homework.matches(chrome("Schwartz lab notes - Google Docs - Google Chrome")), "HW inside a word is no match")
         XCTAssertFalse(homework.matches(chrome(nil)), "No title read means title words cannot match")
     }
 

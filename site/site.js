@@ -99,6 +99,9 @@ if (still.matches) { levels = [0.2, 0.45, 0.7, 0.5, 0.85, 0.6, 0.35, 0.65, 0.4];
 setInterval(listen, 50);
 
 capsule.addEventListener('pointerdown', function (e) {
+  // Without this the browser may start a native drag of the page beneath
+  // and cancel the pointer a few moves in, dropping the capsule mid-drag.
+  e.preventDefault();
   capsule.setPointerCapture(e.pointerId);
   capsule.classList.add('dragging');
   dragging = { dx: e.clientX - pos.x, dy: e.clientY - pos.y };

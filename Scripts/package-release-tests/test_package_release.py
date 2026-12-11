@@ -8,7 +8,7 @@ command, including ditto, xattr, PlistBuddy and shasum, is the real one.
 Intents under test:
 - Self-signed releases: WorkFlow ships before it pays for Apple's Developer
   Program, signed only with its own certificate (never another project's), and
-  without asking Apple to notarize or timestamp it.
+  without asking Apple to notarize it.
 - The notarized route stays as it was, so it can be switched back on later.
 - Every shipped app carries LICENSE and NOTICE, which the MIT and Apache-2.0
   licenses of WorkFlow and the code it bundles require.

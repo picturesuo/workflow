@@ -52,13 +52,13 @@ Audio never leaves your Mac. With cleanup on, only transcript text and your 50 n
 
 ## Install
 
-With [Homebrew](https://brew.sh), on an Apple Silicon Mac with macOS 14 or newer:
+Until the first release is listed on [WorkFlow Releases](https://github.com/picturesuo/WorkFlow/releases), build from source as described below. After that, with [Homebrew](https://brew.sh), on an Apple Silicon Mac with macOS 14 or newer:
 
 ```bash
 brew install --cask picturesuo/tap/workflow
 ```
 
-Then open WorkFlow from Applications and allow Microphone and Accessibility. `brew upgrade` installs new versions and keeps those permissions. Until the first release is listed on [WorkFlow Releases](https://github.com/picturesuo/WorkFlow/releases), build from source as described below.
+Then open WorkFlow from Applications and allow Microphone and Accessibility. `brew upgrade` installs new versions and keeps those permissions.
 
 WorkFlow's releases are signed with WorkFlow's own certificate but are not notarized by Apple, because that needs a paid Apple Developer Program membership. The Homebrew cask removes macOS's download mark so WorkFlow opens without a warning. If you download the archive from Releases instead, macOS says it could not verify WorkFlow: choose **Done**, then System Settings → Privacy & Security → **Open Anyway**, once per version. See the [quickstart](docs/QUICKSTART.md#install) for those steps.
 

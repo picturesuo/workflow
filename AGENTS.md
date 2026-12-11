@@ -4,4 +4,4 @@ WorkFlow is the public product name and `com.picturesuo.WorkFlow` is its bundle 
 
 For installation and user handoff, follow `docs/AGENT_SETUP.md`. Never request, print, or place API keys in chat, terminal arguments, environment variables, source files, logs, or GitHub. Users enter provider keys only in WorkFlow's secure settings field.
 
-Before shipping, run the focused tests in `docs/AGENT_SETUP.md`, then the full test command in `README.md`. Public app archives must pass `Scripts/package-release.sh`; do not distribute unnotarized substitutes.
+Before shipping, run the focused tests in `docs/AGENT_SETUP.md`, then the full test command in `README.md`. Public app archives must pass `Scripts/package-release.sh`; do not distribute archives built any other way.

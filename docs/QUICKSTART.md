@@ -4,14 +4,14 @@
 
 ### With Homebrew
 
-On an Apple Silicon Mac with macOS 14 or newer:
+Until the first release is listed on [WorkFlow Releases](https://github.com/picturesuo/WorkFlow/releases), use the local source build below. After that, on an Apple Silicon Mac with macOS 14 or newer:
 
 ```bash
 brew install --cask picturesuo/tap/workflow
 open -a WorkFlow
 ```
 
-Updates: `brew upgrade`. Permissions you grant carry over to new versions. Until the first release is listed on [WorkFlow Releases](https://github.com/picturesuo/WorkFlow/releases), use the local source build below.
+Updates: `brew upgrade`. Permissions you grant carry over to new versions.
 
 WorkFlow's releases are signed with WorkFlow's own certificate but are not notarized by Apple, which needs a paid Apple Developer Program membership. The Homebrew cask removes macOS's download mark, so WorkFlow opens without a warning.
 

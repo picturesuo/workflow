@@ -27,7 +27,7 @@ xcodebuild test \
   -destination 'platform=macOS,arch=arm64' \
   CODE_SIGNING_ALLOWED=NO
 
-WORKFLOW_RELEASE_MODE=self-signed ./Scripts/package-release.sh 0.5.1
+WORKFLOW_RELEASE_MODE=self-signed ./Scripts/package-release.sh 0.6.0
 ```
 
 macOS may ask once to let `codesign` use the certificate's key; choose **Allow**. The script builds Release, checks the app version, refuses coverage-instrumented builds and apps missing `LICENSE` or `NOTICE` in `Contents/Resources`, signs nested code with the hardened runtime, a secure timestamp, and the pinned certificate, confirms the signature names that certificate, and writes:
@@ -43,10 +43,10 @@ Test the archive on macOS 26 in a user account or virtual machine that has never
 
 ### Publish
 
-Review public release text for private information, then publish the archive under the version tag that matches the app, saying in the notes that the build is self-signed:
+Write the release notes in `docs/releases/vVERSION.md`, saying that the build is self-signed and how to install it. Review them for private information, then publish the archive under the version tag that matches the app:
 
 ```bash
-gh release create v0.5.1 dist/WorkFlow-0.5.1-macOS-arm64.zip --generate-notes
+gh release create v0.6.0 dist/WorkFlow-0.6.0-macOS-arm64.zip --notes-file docs/releases/v0.6.0.md
 ```
 
 Then copy `dist/workflow.rb` to `Casks/workflow.rb` in the [picturesuo/homebrew-tap](https://github.com/picturesuo/homebrew-tap) repository and push it. `brew upgrade` picks up the new version from there.
@@ -87,7 +87,7 @@ xcodebuild test \
 
 WORKFLOW_SIGNING_IDENTITY='Developer ID Application: Your Name (TEAMID)' \
 WORKFLOW_NOTARY_PROFILE=workflow-notary \
-./Scripts/package-release.sh 0.5.1
+./Scripts/package-release.sh 0.6.0
 ```
 
 The packaging script verifies the certificate type and app version, refuses a build whose bundle carries LLVM code-coverage instrumentation or lacks the `LICENSE` and `NOTICE` files, builds Release, enables hardened runtime, signs nested code, submits to Apple, staples the ticket, runs Gatekeeper assessment, and writes `dist/WorkFlow-VERSION-macOS-arm64.zip` and the `dist/workflow.rb` cask. The legacy `CHAT_SIGNING_IDENTITY` and `CHAT_NOTARY_PROFILE` aliases remain accepted only for migration during the 0.x series.
@@ -115,7 +115,7 @@ The workflow imports the certificate into an ephemeral keychain and delegates pa
 Review public release text for private information, then use the version tag that matches the app:
 
 ```bash
-gh release create v0.5.1 dist/WorkFlow-0.5.1-macOS-arm64.zip --generate-notes
+gh release create v0.6.0 dist/WorkFlow-0.6.0-macOS-arm64.zip --notes-file docs/releases/v0.6.0.md
 ```
 
 After publication, confirm that [the latest-release page](https://github.com/picturesuo/WorkFlow/releases/latest) serves the notarized archive and that a clean Mac accepts it without bypassing Gatekeeper, then update the tap's cask as for a self-signed release.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 — 2026-12-11
+
 - Ship releases before a paid Apple Developer Program membership: `Scripts/package-release.sh` gains a self-signed mode (`WORKFLOW_RELEASE_MODE=self-signed`) that signs only with WorkFlow's own pinned certificate and skips notarization, and every release now writes a Homebrew cask for `brew install --cask picturesuo/tap/workflow`. The notarized route is unchanged for later. WorkFlow.app now carries `LICENSE` and `NOTICE`, and packaging refuses an app without them.
 - Let Auto pick a filter from where you dictate: each saved filter can list Use in apps, optionally with words the focused window title must have (such as Google Chrome with HW for a Google Docs homework file), checked right after a hand pick and before math or Auto words. WorkFlow reads the title through the Accessibility access it already has for pasting, keeps it in memory for that dictation, and History records the rule that matched, never the title. Each filter's page edits its Use in rules, and Auto's page draws the new check and lets Try a sentence name an app and window title.
 - Let you resize the main window's inspector, the Written and Heard pane, by dragging its left edge from 240 to 420 points, and drag it away; bring it back from the toolbar, View → Show Inspector (⌥⌘I), or a drag from the window's right edge. WorkFlow remembers its width and whether it shows.

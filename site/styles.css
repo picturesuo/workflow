@@ -103,7 +103,7 @@ h1 {
 .capsule .wave b:nth-child(3n+1) { animation-delay: -.65s; }
 .capsule .wave b:nth-child(4n) { animation-duration: .8s; }
 .capsule .clock { font: 500 13px var(--sans); font-variant-numeric: tabular-nums; }
-.showcase { margin: 0; }
+.showcase figure { margin: 0; }
 .showcase figcaption { margin: 14px 0 10px; font-size: 14px; color: var(--mut); }
 @keyframes glide {
   from { transform: translateX(6%); }

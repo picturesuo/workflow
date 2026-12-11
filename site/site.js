@@ -67,6 +67,8 @@ window.addEventListener('resize', function () {
   var b = bounds();
   pos.x = Math.min(pos.x, b.w); pos.y = Math.min(pos.y, b.h);
   place();
+  // The old target may now lie outside the smaller window.
+  if (!still.matches) pickTarget();
 });
 
 capsule.addEventListener('pointerdown', function (e) {

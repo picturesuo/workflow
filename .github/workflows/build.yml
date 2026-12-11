@@ -94,11 +94,17 @@ jobs:
           TEST_RUNNER_GITHUB_ACTIONS: "true"
         run: |
           set -o pipefail
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -scheme OpenSuperWhisper -configuration Debug -derivedDataPath build-ui \
             -destination 'platform=macOS,arch=arm64' -skipPackagePluginValidation -skipMacroValidation \
             -clonedSourcePackagesDirPath SourcePackages \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)|TEST BUILD (SUCCEEDED|FAILED)"
+          test -d build-ui/Build/Products/Debug/WorkFlow.app
+          .github/ci/grant-workflow-tcc.sh
+          xcodebuild test-without-building \
+            -scheme OpenSuperWhisper -configuration Debug -derivedDataPath build-ui \
+            -destination 'platform=macOS,arch=arm64' -clonedSourcePackagesDirPath SourcePackages \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
             -only-testing:OpenSuperWhisperUITests/InspectorPointerDragUITests \
             -resultBundlePath renders/pointer.xcresult \
@@ -132,15 +138,25 @@ jobs:
           set -o pipefail
           sed -i '' '/override var mouseDownCanMoveWindow/d' OpenSuperWhisper/MainWindow/PaneResizeHandle.swift
           ! grep -q mouseDownCanMoveWindow OpenSuperWhisper/MainWindow/PaneResizeHandle.swift
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -scheme OpenSuperWhisper -configuration Debug -derivedDataPath build-ui \
             -destination 'platform=macOS,arch=arm64' -skipPackagePluginValidation -skipMacroValidation \
             -clonedSourcePackagesDirPath SourcePackages \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)|TEST BUILD (SUCCEEDED|FAILED)"
+          test -d build-ui/Build/Products/Debug/WorkFlow.app
+          .github/ci/grant-workflow-tcc.sh
+          xcodebuild test-without-building \
+            -scheme OpenSuperWhisper -configuration Debug -derivedDataPath build-ui \
+            -destination 'platform=macOS,arch=arm64' -clonedSourcePackagesDirPath SourcePackages \
+            -resultBundlePath renders/pointer-break.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
             -only-testing:OpenSuperWhisperUITests/InspectorPointerDragUITests \
             2>&1 | grep -E "error:|INSPECTOR-PROOF|Test Case .*started|Test Case .*(passed|failed|skipped)|TEST (SUCCEEDED|FAILED)|Executed"
           git checkout OpenSuperWhisper/MainWindow/PaneResizeHandle.swift
+      - name: Export the break-check pictures
+        if: always()
+        run: xcrun xcresulttool export attachments --path renders/pointer-break.xcresult --output-path renders/pointer-break-shots || true
       - name: Keep the renders
         if: always()
         uses: actions/upload-artifact@v4

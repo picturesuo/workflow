@@ -1095,76 +1095,247 @@ struct AutoWordChip: View {
 struct AutoFilterPage: View {
     let writingFilter: WritingFilterPreferences
     let onOpen: (MainWindowPage) -> Void
+    /// Where Try a sentence reads the filters and Auto's settings; the same
+    /// store the page's preferences read.
+    let defaults: UserDefaults
+
+    @State private var sentence: String
+    @State private var trial: AutoTrial?
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(
+        writingFilter: WritingFilterPreferences,
+        defaults: UserDefaults = .standard,
+        sentence: String = "",
+        onOpen: @escaping (MainWindowPage) -> Void
+    ) {
+        self.writingFilter = writingFilter
+        self.defaults = defaults
+        self.onOpen = onOpen
+        _sentence = State(initialValue: sentence)
+        _trial = State(initialValue: AutoTrial.run(sentence, in: defaults))
+    }
+
+    /// Run on every keystroke and every preference change: the word lists
+    /// and Vocabulary it reads are keys the page's own preferences do not
+    /// observe. The checks are a few regular expressions over one sentence.
+    private func retry() {
+        trial = AutoTrial.run(sentence, in: defaults)
+    }
 
     /// One column at every width: the settings rows need about 460 points
     /// each to keep their labels on one line, and the page is at most
     /// WritingPage.maximumWidth wide, so two columns would squeeze them.
     var body: some View {
         WritingPage(intro: "Auto picks a filter for each dictation from the words you say.") {
-            listeningCard
+            checksCard(lit: trial?.decidingCheck)
+            tryCard(trial)
             AutoFilterSettingsGroup(writingFilter: writingFilter)
         }
+        .onChange(of: sentence) { _, _ in retry() }
+        // Preferences change on whichever thread writes them, such as the
+        // cleanup pipeline after a dictation; the page's state changes on main.
+        .onReceive(
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+                .receive(on: DispatchQueue.main)
+        ) { _ in retry() }
     }
 
-    private var listeningCard: some View {
-        PageCard(title: "What Auto listens for", detail: "Two of a filter’s words in one dictation pick it.") {
-            if writingFilter.isRecognizingMath {
-                listenRow(
-                    symbol: "function",
-                    name: "Math and science",
-                    detail: writingFilter.isMathFilterMissing
-                        ? "Skipped until you pick another math filter"
-                        : "Built-in signals · uses \(writingFilter.mathFilterName)",
-                    action: nil
-                )
-            }
-            let listening = writingFilter.filters.filter { !$0.triggers.isEmpty }
-            if listening.isEmpty {
-                Text("No filter has Auto words yet. Add them on a filter’s page.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(listening) { filter in
-                listenRow(
-                    symbol: FilterSymbol.symbol(for: filter),
-                    name: filter.name,
-                    detail: filter.triggers.joined(separator: " · ")
-                        + (filter.triggers.count < FilterTriggers.minimumDistinctHits ? " · needs one more" : "")
-                ) { onOpen(.filter(.custom(filter.id))) }
+    // MARK: Auto's checks
+
+    private func checksCard(lit: AutoTrial.Check?) -> some View {
+        PageCard(
+            title: "How Auto picks a filter",
+            detail: "Auto reads only the words of the dictation, on this Mac. It does not look at the app, the window or your screen, and it asks no AI. The first check that picks a filter decides."
+        ) {
+            VStack(alignment: .leading, spacing: WFSpace.md) {
+                checkRow(.handPick, lit: lit, title: "A filter you pick by hand wins", detail: handPickDetail)
+                checkRow(.math, lit: lit, title: mathTitle, detail: mathDetail)
+                checkRow(.autoWords, lit: lit, title: "One saved filter hears two of its Auto words",
+                         detail: "Two different Auto words of the same filter must come up, and no other filter may also reach two.") {
+                    autoWordFilters
+                }
+                checkRow(.whenUnsure, lit: lit, title: "Otherwise, \(fallbackName)",
+                         detail: "One Auto word, a tie between filters, or none uses the When unsure filter. Auto never guesses.")
             }
         }
     }
 
-    /// A filter Auto listens for. The math row has no action: its settings
-    /// sit below it on this page.
+    private var handPickDetail: String {
+        writingFilter.isAuto
+            ? "Auto is on. Picking a filter in the Filter menu turns Auto off."
+            : "Auto is off, so every dictation uses \(writingFilter.name(of: writingFilter.selection)). Turn on Choose a filter automatically below to use the next checks."
+    }
+
+    private var sensitivity: SubjectSignals.Sensitivity { writingFilter.sensitivityBinding.wrappedValue }
+
+    private var mathTitle: String {
+        "Math cues beat everyday cues by \(sensitivity.rawValue)"
+    }
+
+    private var mathDetail: String {
+        guard writingFilter.recognizesMathBinding.wrappedValue else {
+            return "Skipped: Recognize math and science is off."
+        }
+        guard !writingFilter.isMathFilterMissing else {
+            return "Skipped until you pick another math filter below."
+        }
+        return "Math and science cues, such as equals, squared or subject words, must outscore everyday cues such as money, clock times, dates and errands by \(sensitivity.rawValue) or more (\(sensitivity.displayName)) to use \(writingFilter.mathFilterName)."
+    }
+
+    private var fallbackName: String {
+        writingFilter.name(of: writingFilter.autoFallback)
+    }
+
     @ViewBuilder
-    private func listenRow(symbol: String, name: String, detail: String, action: (() -> Void)?) -> some View {
-        let row = HStack(alignment: .top, spacing: 10) {
-            FilterIconTile(symbol: symbol, size: 24)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.callout.weight(.medium))
-                Text(detail)
+    private var autoWordFilters: some View {
+        let listening = writingFilter.filters.filter { !$0.triggers.isEmpty }
+        if listening.isEmpty {
+            Text("No filter has Auto words yet. Add them on a filter’s page.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        ForEach(listening) { filter in
+            listenRow(
+                symbol: FilterSymbol.symbol(for: filter),
+                name: filter.name,
+                detail: filter.triggers.joined(separator: " · ")
+                    + (filter.triggers.count < FilterTriggers.minimumDistinctHits ? " · needs one more" : "")
+            ) { onOpen(.filter(.custom(filter.id))) }
+        }
+    }
+
+    private func checkRow(
+        _ check: AutoTrial.Check,
+        lit: AutoTrial.Check?,
+        title: String,
+        detail: String
+    ) -> some View {
+        checkRow(check, lit: lit, title: title, detail: detail) { EmptyView() }
+    }
+
+    /// One of Auto's checks, numbered in the selector's order. The check
+    /// that decided the tried sentence is drawn in the window's ink.
+    private func checkRow<Extra: View>(
+        _ check: AutoTrial.Check,
+        lit: AutoTrial.Check?,
+        title: String,
+        detail: String,
+        @ViewBuilder extra: () -> Extra
+    ) -> some View {
+        let isLit = check == lit
+        return HStack(alignment: .top, spacing: 10) {
+            Text("\(check.rawValue)")
+                .font(.callout.weight(.semibold).monospacedDigit())
+                .foregroundStyle(isLit ? ThemePalette.onInk(colorScheme) : Color.primary)
+                .frame(width: 24, height: 24)
+                .background(
+                    isLit ? ThemePalette.ink(colorScheme) : ThemePalette.panelSurface(colorScheme),
+                    in: Circle()
+                )
+                .overlay(Circle().strokeBorder(isLit ? Color.clear : ThemePalette.panelBorder(colorScheme), lineWidth: 1))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.callout.weight(.medium))
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Check \(check.rawValue): \(title). \(detail)\(isLit ? " This check decided the sentence you tried." : "")")
+                extra()
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: Try a sentence
+
+    private func tryCard(_ trial: AutoTrial?) -> some View {
+        PageCard(
+            title: "Try a sentence",
+            detail: "Type what you might say to see which filter Auto picks and why. It runs here on this Mac; nothing is saved or sent."
+        ) {
+            TextField("For example: the derivative of x squared equals 2x", text: $sentence, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(1...4)
+                .accessibilityLabel("Sentence to try")
+            if let trial {
+                trialResult(trial)
+            }
+        }
+    }
+
+    private func trialResult(_ trial: AutoTrial) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !trial.isAutoOn {
+                Text("Auto is off, so this would use \(trial.handPicked.displayName). Turned on, Auto would pick:")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
-            if action != nil {
+            HStack(alignment: .top, spacing: 10) {
+                FilterIconTile(symbol: symbol(for: trial.choice.filter), size: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(trial.choice.filter.displayName).font(.body.weight(.semibold))
+                    Text("Check \(AutoTrial.check(for: trial.choice.reason).rawValue) · \(trial.choice.reason.explanation)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let score = trial.score, let margin = trial.requiredMargin {
+                        Text("Math cues \(Self.points(score.math)), everyday cues \(Self.points(score.everyday)): a lead of \(Self.points(score.margin)), and math needs \(margin).")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ThemePalette.panelSurface(colorScheme), in: RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous))
+    }
+
+    private func symbol(for filter: CleanupFilterSnapshot) -> String {
+        if let id = filter.customID, let saved = writingFilter.filters.first(where: { $0.id == id }) {
+            return FilterSymbol.symbol(for: saved)
+        }
+        return FilterSymbol.symbol(for: filter.mode)
+    }
+
+    /// Cue weights come in halves.
+    static func points(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...1)))
+    }
+
+    // MARK: Rows
+
+    /// A filter Auto listens for; it opens the filter's page.
+    private func listenRow(symbol: String, name: String, detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 10) {
+                FilterIconTile(symbol: symbol, size: 24)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name).font(.callout.weight(.medium))
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
+            .contentShape(Rectangle())
         }
-        if let action {
-            Button(action: action) { row.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(name): \(detail)")
-        } else {
-            row
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(name): \(detail)")
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(name): \(detail)")
     }
 }
 

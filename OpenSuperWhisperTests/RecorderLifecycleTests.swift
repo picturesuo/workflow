@@ -1190,7 +1190,8 @@ final class MeetingLifecycleTests: XCTestCase {
         await wait("the dictation to record") { recorder.isRecording }
         hardware.captures[1].feed(seconds: 1)
         hardware.captures[0].feed(seconds: 1)
-        XCTAssertNotNil(await recorder.stopRecording(sessionID: dictation))
+        let dictationFile = await recorder.stopRecording(sessionID: dictation)
+        XCTAssertNotNil(dictationFile)
         try? await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(meeting.state, .recording(title: "Standup"))
         XCTAssertEqual(meeting.startedAt, startedAt, "The clock keeps running")

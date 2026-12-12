@@ -87,7 +87,8 @@ final class LiveMeetingAlongsideTests: XCTestCase {
             XCTAssertEqual(meeting.state, .recording(title: "Live meeting"), "Take \(take): the meeting keeps recording after the dictation stops")
             XCTAssertTrue(recorder.isMeetingRecording, "Take \(take): the meeting's capture is still open")
             let text = try await engine.transcribeAudio(url: dictation, settings: Settings())
-            note("dictation \(take): \(String(format: "%.2f", try seconds(of: dictation))) s, meeting state \(meeting.state): \(text)")
+            let length = try seconds(of: dictation)
+            note("dictation \(take): \(String(format: "%.2f", length)) s, meeting state \(meeting.state): \(text)")
             XCTAssertTrue(text.lowercased().contains("country"), "Take \(take) heard the played speech: \(text)")
         }
 
@@ -131,9 +132,11 @@ final class LiveMeetingAlongsideTests: XCTestCase {
         let dictation = try XCTUnwrap(url, "The dictation is kept")
         let meetingFile = try XCTUnwrap(saved.first, "The meeting is kept")
         let dictationText = try await engine.transcribeAudio(url: dictation, settings: Settings())
-        note("mid-dictation meeting: \(String(format: "%.2f", try seconds(of: meetingFile))) s; dictation \(String(format: "%.2f", try seconds(of: dictation))) s: \(dictationText)")
-        XCTAssertGreaterThan(try seconds(of: meetingFile), 5)
-        XCTAssertGreaterThan(try seconds(of: dictation), 11)
+        let meetingLength = try seconds(of: meetingFile)
+        let dictationLength = try seconds(of: dictation)
+        note("mid-dictation meeting: \(String(format: "%.2f", meetingLength)) s; dictation \(String(format: "%.2f", dictationLength)) s: \(dictationText)")
+        XCTAssertGreaterThan(meetingLength, 5)
+        XCTAssertGreaterThan(dictationLength, 11)
         XCTAssertTrue(dictationText.lowercased().contains("country"), "The dictation heard the played speech: \(dictationText)")
     }
 

@@ -42,6 +42,8 @@ final class LiveMeetingAlongsideTests: XCTestCase {
         try await engine.initialize()
 
         let speech = Self.root.appendingPathComponent("jfk.wav")
+        let control = try await engine.transcribeAudio(url: speech, settings: Settings())
+        note("control, the clip itself: \(control)")
         let player = try BuiltInSpeakers(playing: speech)
         defer { player.stop() }
 
@@ -177,13 +179,15 @@ final class LiveMeetingAlongsideTests: XCTestCase {
         let file = try AVAudioFile(forReading: url)
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
         try file.read(into: buffer)
-        var loudest: Float = 0
+        var peaks: [String] = []
         if let channels = buffer.floatChannelData {
             for channel in 0..<Int(buffer.format.channelCount) {
+                var loudest: Float = 0
                 for frame in 0..<Int(buffer.frameLength) { loudest = max(loudest, abs(channels[channel][frame])) }
+                peaks.append(String(format: "%.3f", loudest))
             }
         }
-        return String(format: "%.3f", loudest)
+        return "\(peaks.joined(separator: "/")) at \(Int(file.fileFormat.sampleRate)) Hz, \(file.fileFormat.channelCount) ch"
     }
 
     private static func seconds(_ duration: Duration) -> Double {

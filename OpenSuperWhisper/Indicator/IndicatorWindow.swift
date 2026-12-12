@@ -139,6 +139,12 @@ class IndicatorViewModel: ObservableObject {
     }
 
     func startRecording() {
+        if recorder.isMeetingRecording {
+            ShortcutManager.endTriggerFlows(outcome: "busy")
+            showBusyMessage()
+            return
+        }
+
         if isTranscriptionBusy {
             ShortcutManager.endTriggerFlows(outcome: "busy")
             showBusyMessage()

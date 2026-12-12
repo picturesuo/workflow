@@ -1,5 +1,4 @@
 import GRDB
-import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
 
@@ -695,7 +694,7 @@ final class PreferenceLearningFlowTests: PreferenceLearningTestCase {
         XCTAssertEqual(session.missingSources, [secondID])
     }
 
-    func testDetailsRenderOffscreenFromMemoryOnly() async throws {
+    func testLearningReportIncludesOneWordChange() async throws {
         let h = harness
         let a = "We counted twelve chairs in the hall and the caterer said there would be enough for every guest tonight."
         try await h.dictation("we counted twelve chairs in the hall and the caterer said there would be enough for every guest tonight", emitted: a, at: 1_000)
@@ -709,42 +708,7 @@ final class PreferenceLearningFlowTests: PreferenceLearningTestCase {
         try await h.settle(session)
         let report = try XCTUnwrap(session.report, session.errorMessage ?? "")
         XCTAssertEqual(report.plan.wordChanges.count, 1)
-        // A rule kept from before the current contract, listed as not applied.
-        var stored = LearnedPreferenceStore.load(from: h.defaults)
-        stored.append(preference(.spelling, from: "Anna", to: "Anne", evidence: ["old"]))
-        LearnedPreferenceStore.save(stored, to: h.defaults)
-        let views: [(String, AnyView)] = [
-            ("learning-details", AnyView(CorrectionLearningDetails(report: report, destination: session.destination, session: session))),
-            ("learning-card-after-learn", AnyView(CorrectionLearningCard(session: session, defaults: h.defaults)))
-        ]
-        for (name, content) in views {
-        for scheme in [ColorScheme.light, .dark] {
-            let view = content
-                .padding()
-                .frame(width: 560)
-                .background(Color(.windowBackgroundColor))
-                .environment(\.colorScheme, scheme)
-            let host = NSHostingView(rootView: view)
-            let size = host.fittingSize
-            XCTAssertGreaterThan(size.height, 150)
-            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-            window.contentView = host
-            host.frame = NSRect(origin: .zero, size: size)
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])), uniformTypeIdentifier: "public.png")
-            attachment.name = "\(name)-\(scheme == .dark ? "dark" : "light")"
-            attachment.lifetime = .keepAlways
-            add(attachment)
-            if let directory = ProcessInfo.processInfo.environment["WORKFLOW_RENDER_DIR"] {
-                try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(attachment.name!).png"))
-            }
-            XCTAssertFalse(window.isVisible, "Visual verification stays offscreen")
-        }
-        }
-        XCTAssertEqual(chat.requests.count, 1, "Rendering sent nothing more")
+        XCTAssertEqual(chat.requests.count, 1)
     }
 
     // MARK: A5: learned digits

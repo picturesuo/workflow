@@ -1645,138 +1645,6 @@ final class UIScreenshotCatalogTests: XCTestCase {
         resetSuite()
     }
 
-    // MARK: - Correction learning
-
-    func testCorrectionLearning() throws {
-        let defaults = suite!
-        let local = CleanupProviderDestination(providerID: .ollama, model: "llama3.2:3b", isOnThisMac: true)
-        let remote = CleanupProviderDestination(providerID: .bedrock, model: BedrockCleanupConfiguration.defaultModelID, isOnThisMac: false)
-        func session(remote isRemote: Bool = false, mode: CleanupMode = .everyday,
-                     candidates: @escaping () async throws -> [CorrectionCandidate] = { [] },
-                     chat: CatalogChat = CatalogChat(respond: Catalog.learningReply)) -> CorrectionLearningSession {
-            CorrectionLearningSession(
-                mode: mode, destination: isRemote ? remote : local, chatResolver: { chat }, budgetProvider: { nil },
-                candidateProvider: candidates, defaults: defaults
-            )
-        }
-        func card(_ session: CorrectionLearningSession) -> AnyView {
-            AnyView(
-                CorrectionLearningCard(session: session, defaults: defaults)
-                    .padding(16)
-                    .settingsSurface()
-                    .padding(20)
-            )
-        }
-        let method = "CorrectionLearningCard(session:defaults:) with scripted History candidates and provider"
-        // A fixed name in a folder of its own, so the rendered summary is the same every run.
-        let textFolder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("UIScreenshotCatalog-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: textFolder, withIntermediateDirectories: true)
-        let textFile = textFolder.appendingPathComponent("catalog-finished-document.txt")
-        try Catalog.learningDocument.write(to: textFile, atomically: true, encoding: .utf8)
-        fixtureFiles.append(textFolder)
-
-        for scheme in schemes {
-            let background = ThemePalette.windowBackground(scheme)
-            func capture(_ state: String, _ host: CatalogHost, how: String? = nil, note: String = "") throws {
-                try recordNatural(host, screen: "correction-learning", state: state, scheme: scheme, family: CatalogFamily.other,
-                                  view: "CorrectionLearningCard", method: how ?? method, note: note)
-            }
-
-            resetSuite()
-            try withHost(card(session(remote: true)), width: 660, scheme: scheme, background: background) { host in
-                try capture("idle-empty", host, note: "Remote provider named in the disclosure")
-            }
-
-            resetSuite()
-            let pasted = session()
-            pasted.document = Catalog.learningDocument
-            try withHost(card(pasted), width: 660, scheme: scheme, background: background) { host in
-                try capture("document-pasted", host)
-            }
-
-            resetSuite()
-            let loaded = session()
-            try withHost(card(loaded), width: 660, scheme: scheme, background: background) { host in
-                loaded.load([textFile])
-                host.settle(0.3, timeout: 4) { !loaded.isLoadingFile }
-                try capture("file-loaded", host, how: method + "; load(_:) with a synthetic text file")
-            }
-
-            resetSuite()
-            let historyGate = CatalogGate()
-            let checking = session(mode: .writing, candidates: {
-                await historyGate.wait()
-                return Catalog.learningCandidates()
-            })
-            checking.document = Catalog.learningDocument
-            try withHost(card(checking), width: 660, scheme: scheme, background: background) { host in
-                checking.check()
-                host.settle(0.3)
-                try capture("checking", host, how: method + "; check() held while History is read")
-                historyGate.open()
-                host.settle(0.4, timeout: 5) { !checking.isBusy }
-                try capture("check-results", host, how: method + "; check() finished",
-                            note: "Report status: \(checking.report.map { "\($0.status)" } ?? checking.errorMessage ?? "none")")
-            }
-
-            resetSuite()
-            let providerGate = CatalogGate()
-            let learning = session(mode: .writing, candidates: { Catalog.learningCandidates() },
-                                   chat: CatalogChat(gate: providerGate, respond: Catalog.learningReply))
-            learning.document = Catalog.learningDocument
-            try withHost(card(learning), width: 660, scheme: scheme, background: background) { host in
-                learning.learn()
-                host.settle(0.4)
-                try capture("learning", host, how: method + "; learn() held at the provider")
-                providerGate.open()
-                host.settle(0.4, timeout: 5) { !learning.isBusy }
-                try capture("learned", host, how: method + "; learn() finished",
-                            note: "Report status: \(learning.report.map { "\($0.status)" } ?? learning.errorMessage ?? "none")")
-            }
-
-            resetSuite()
-            let unmatched = session(mode: .writing, candidates: { Catalog.learningCandidates() })
-            unmatched.document = "Completely different words about cooking dinner tonight with friends and family at home after the long week."
-            try withHost(card(unmatched), width: 660, scheme: scheme, background: background) { host in
-                unmatched.check()
-                host.settle(0.4, timeout: 5) { !unmatched.isBusy }
-                try capture("no-matches", host)
-            }
-
-            resetSuite()
-            let failing = session(candidates: { throw CatalogError() })
-            failing.document = Catalog.learningDocument
-            try withHost(card(failing), width: 660, scheme: scheme, background: background) { host in
-                failing.check()
-                host.settle(0.4, timeout: 5) { !failing.isBusy }
-                try capture("error", host, how: method + "; History could not be read")
-            }
-
-            resetSuite()
-            defaults.set(false, forKey: LearnedPreferenceStore.enabledKey)
-            try withHost(card(session()), width: 660, scheme: scheme, background: background) { host in
-                try capture("learning-off", host, how: method + "; learning switched off in defaults")
-            }
-
-            resetSuite()
-            CustomCleanupFilterStore.select(.builtIn(.writing), in: defaults)
-            _ = LearnedPreferenceStore.merge(Catalog.learnedPreferences(.writing), into: .writing, in: defaults)
-            try withHost(card(session(mode: .writing)), width: 660, scheme: scheme, background: background) { host in
-                try capture("learned-preferences-list", host, how: method + "; learned preferences seeded in defaults",
-                            note: "Applied, switched off, and not-applied preferences for Writing")
-            }
-
-            resetSuite()
-            let tooLong = session()
-            tooLong.document = String(repeating: "Finished words. ", count: 6_400)
-            try withHost(card(tooLong), width: 660, scheme: scheme, background: background) { host in
-                try capture("document-too-long", host, note: "More characters than Learn accepts")
-            }
-        }
-        resetSuite()
-    }
-
     // MARK: - Finished folder
 
     func testFinishedFolder() throws {
@@ -3162,24 +3030,9 @@ private struct CatalogNotCapturable {
             why: "Opens a visible open panel. Imported files are captured through importFiles(_:into:) with synthetic files."
         ),
         CatalogNotCapturable(
-            state: "Learn details expanded", view: "CorrectionLearningCard",
-            file: "OpenSuperWhisper/CorrectionLearningView.swift", needle: "@State private var showsDetails = false",
-            why: "Private @State bound to a DisclosureGroup that SwiftUI draws itself, so only a real click opens it."
-        ),
-        CatalogNotCapturable(
             state: "Tooltips", view: ".help(_:) on every control",
             file: "OpenSuperWhisper/MainWindow/HistoryList.swift", needle: ".help(",
             why: "AppKit shows them in a separate window after a real pointer rests on a control."
-        ),
-        CatalogNotCapturable(
-            state: "Drop target highlight on the learning document", view: "CorrectionLearningCard",
-            file: "OpenSuperWhisper/CorrectionLearningView.swift", needle: "@State private var isDropTargeted = false",
-            why: "Private @State set only by a real drag session."
-        ),
-        CatalogNotCapturable(
-            state: "File chooser for Add File…", view: "CorrectionLearningCard",
-            file: "OpenSuperWhisper/CorrectionLearningView.swift", needle: "@State private var isChoosingFile = false",
-            why: "Opens a visible open panel. The loaded-file result is captured through load(_:) with a synthetic file."
         ),
         CatalogNotCapturable(
             state: "Model download in progress", view: "DictationSettingsView, OnboardingUnifiedModelItemView",
@@ -3397,13 +3250,6 @@ private enum Catalog {
         + learningSentences[0].replacingOccurrences(of: "last spring and", with: "last spring; and")
         + "\n\n"
         + learningSentences[1].replacingOccurrences(of: "in bronze and", with: "in bronze; and")
-
-    static func learningCandidates() -> [CorrectionCandidate] {
-        learningSentences.enumerated().map { index, sentence in
-            CorrectionCandidate(timestamp: Date().addingTimeInterval(-86_400 - Double(index) * 600), emitted: sentence,
-                                cleanupInput: sentence, recognizer: sentence, provenance: .mode(.writing))
-        }
-    }
 
     /// A careful provider's answer: every numbered edit is a semicolon join.
     static func learningReply(_ request: ProviderChatRequest) -> String {

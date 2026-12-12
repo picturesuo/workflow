@@ -1,5 +1,4 @@
 import GRDB
-import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
 
@@ -1460,108 +1459,16 @@ final class CorrectionLearningSessionTests: XCTestCase {
         XCTAssertTrue(sent.contains("«note book» → «notebook»"), sent)
         XCTAssertTrue(sent.contains("«Basically the» → «The»"), sent)
     }
-}
 
-@MainActor
-final class CorrectionLearningLayoutTests: XCTestCase {
-    func testLearningCardRendersOffscreenInLightAndDark() async throws {
-        let (defaults, suite) = try makeDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let learned = [
-            LearnedPreference(mode: .writing, kind: .semicolonJoin, from: nil, to: nil, origin: .cleanup, evidence: ["a", "b"],
-                              fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date()),
-            LearnedPreference(mode: .writing, kind: .spelling, from: "note book", to: "notebook", origin: .recognition,
-                              evidence: ["c"], fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date()),
-            LearnedPreference(mode: .writing, kind: .removeFiller, from: "basically", to: nil, isEnabled: false, origin: .finalEdit,
-                              evidence: ["d"], fromLegacyOnly: true, learnedAt: Date(), updatedAt: Date())
-        ]
-        LearnedPreferenceStore.merge(learned, into: .writing, in: defaults)
-        LearnedPreferenceStore.setEnabled(LearnedPreferenceStore.preferences(for: .writing, in: defaults)[2].id, false, in: defaults)
-
-        let filled = CorrectionLearningSession(
-            mode: .writing,
-            destination: CleanupProviderDestination(providerID: .bedrock, model: "us.amazon.nova-micro-v1:0", isOnThisMac: false),
-            chatResolver: { XCTFail("Rendering must not send"); return ScriptedLearningChat() },
-            budgetProvider: { nil },
-            candidateProvider: { XCTFail("Rendering must not read History"); return [] },
-            defaults: defaults
-        )
-        filled.document = "So I started running in the spring; and I noticed two things: the mornings were cooler."
-        let empty = CorrectionLearningSession(
-            mode: .homework,
-            destination: CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true),
-            chatResolver: { ScriptedLearningChat() },
-            budgetProvider: { nil },
-            candidateProvider: { [] },
-            defaults: defaults
-        )
-        for (name, session) in [("learned", filled), ("empty", empty)] {
-            for scheme in [ColorScheme.light, .dark] {
-                try render(AnyView(CorrectionLearningCard(session: session, defaults: defaults)), name: "correction-learning-\(name)", scheme: scheme)
-            }
-        }
-    }
-
-    /// The fallback picker sets the mode only older dictations without a
-    /// recorded mode teach, never the mode new dictations use, says so to
-    /// VoiceOver, and Learn leaves the dictation mode alone too.
-    func testLearnForPickerSaysAndKeepsTheDictationModeUnchanged() async throws {
-        let (defaults, suite) = try makeDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func testLearningForAnotherModeKeepsTheDictationModeUnchanged() async throws {
         CustomCleanupFilterStore.select(.builtIn(.writing), in: defaults)
         let standardMode = UserDefaults.standard.object(forKey: CustomCleanupFilterStore.modeKey) as? String
-        let session = CorrectionLearningSession(
-            mode: .writing,
-            destination: CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true),
-            chatResolver: { ScriptedLearningChat() },
-            budgetProvider: { nil },
-            candidateProvider: { [] },
-            defaults: defaults
-        )
-        let (hints, selected) = AccessibilityTree.withSwiftUITree {
-            let card = OffscreenHost(CorrectionLearningCard(session: session, defaults: defaults), size: CGSize(width: 560, height: 640))
-            // The picker's own binding, set while the card is on screen so any
-            // reaction in the view runs too.
-            session.mode = .homework
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-            return (AccessibilityTree.hints(in: card.host, roles: [.radioGroup]),
-                    card.segmentedControls.first.map { $0.label(forSegment: $0.selectedSegment) })
-        }
-        XCTAssertEqual(hints, [CorrectionLearningCard.dictationModeNote], "VoiceOver hears that this is not the dictation mode")
-        XCTAssertEqual(selected, "Homework", "Older dictations now teach Homework")
-
+        let session = self.session(ScriptedLearningChat(), mode: .writing)
+        session.mode = .homework
         session.document = "A finished Homework document that matches no dictation."
         session.learn()
-        for _ in 0..<200 where session.isLearning { try await Task.sleep(nanoseconds: 5_000_000) }
-        XCTAssertFalse(session.isLearning)
+        try await finish(session)
         XCTAssertEqual(CustomCleanupFilterStore.currentSnapshot(in: defaults).mode, .writing, "New dictations still use Writing")
         XCTAssertEqual(UserDefaults.standard.object(forKey: CustomCleanupFilterStore.modeKey) as? String, standardMode)
-    }
-
-    private func render(_ view: AnyView, name: String, scheme: ColorScheme) throws {
-        let content = view
-            .padding()
-            .frame(width: 560)
-            .background(Color(.windowBackgroundColor))
-            .environment(\.colorScheme, scheme)
-        let host = NSHostingView(rootView: content)
-        let size = host.fittingSize
-        XCTAssertGreaterThan(size.height, 200)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        window.contentView = host
-        host.frame = NSRect(origin: .zero, size: size)
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
-        attachment.name = "\(name)-\(scheme == .dark ? "dark" : "light")"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-        if let directory = ProcessInfo.processInfo.environment["WORKFLOW_RENDER_DIR"] {
-            try data.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(attachment.name ?? name).png"))
-        }
-        XCTAssertFalse(window.isVisible, "Visual verification must stay offscreen")
     }
 }

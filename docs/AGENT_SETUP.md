@@ -133,7 +133,6 @@ This runbook lets a local coding agent install and verify WorkFlow without recei
      -only-testing:OpenSuperWhisperTests/LearnedPreferenceStoreTests \
      -only-testing:OpenSuperWhisperTests/LearnedPreferenceScopeTests \
      -only-testing:OpenSuperWhisperTests/CorrectionLearningSessionTests \
-     -only-testing:OpenSuperWhisperTests/CorrectionLearningLayoutTests \
      -only-testing:OpenSuperWhisperTests/LearnedWordChangeTests \
      -only-testing:OpenSuperWhisperTests/PreferenceLearningFlowTests \
      -only-testing:OpenSuperWhisperTests/FinishedFolderMatchTests \

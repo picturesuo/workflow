@@ -1,9 +1,22 @@
 import Foundation
 
+/// Recognitions run one at a time within a lane, and the two lanes run side
+/// by side, so saved audio that takes minutes never holds up speech a
+/// person is waiting for.
+enum TranscriptionLane: Hashable {
+    /// Speech a person is waiting for: a dictation, a recording made in the
+    /// window, voice input to the filter assistant.
+    case live
+    /// Saved audio worked through in order: meetings, imported files and
+    /// regenerations. Its progress and cancellation are the published ones.
+    case queue
+}
+
 @MainActor
 class TranscriptionService: ObservableObject {
     static let shared = TranscriptionService()
     
+    /// True while either lane is recognizing.
     @Published private(set) var isTranscribing = false
     @Published private(set) var transcribedText = ""
     @Published private(set) var currentSegment = ""
@@ -37,7 +50,7 @@ class TranscriptionService: ObservableObject {
     private var currentEngineChoice: SpeechModelChoice?
     private var engineLoadTask: Task<any TranscriptionEngine, Error>?
     private var engineLoadGeneration: UInt64 = 0
-    private var transcriptionTask: TranscriptionTaskBox? = nil
+    private var transcriptionTasks: [TranscriptionLane: TranscriptionTaskBox] = [:]
     
     init() {
         loadEngine()
@@ -48,14 +61,24 @@ class TranscriptionService: ObservableObject {
         currentEngine = engine
     }
 
+    /// Whether `lane` holds a recognition, from its reservation until its
+    /// engine returns.
+    func isTranscribing(in lane: TranscriptionLane) -> Bool {
+        transcriptionTasks[lane] != nil
+    }
+
     func cancelTranscription(requestID: UUID) {
-        guard let request = transcriptionTask, request.requestID == requestID else { return }
-        request.engine?.cancelTranscription()
+        guard let (lane, request) = transcriptionTasks.first(where: { $0.value.requestID == requestID }) else { return }
+        // The reservation stays until the engine actually returns. Starting
+        // another transcription in this lane while cancellation unwinds would
+        // reuse the decoding state it is still using.
         request.task.cancel()
+        // The engine's own cancel stops its queue recognition, whichever
+        // request asks, so a live request ends with its task alone.
+        guard lane == .queue else { return }
+        request.engine?.cancelTranscription()
         currentSegment = ""
         progress = 0
-        // Keep the reservation until the engine actually returns. Starting another
-        // transcription while cancellation unwinds would reuse its live context.
     }
 
     private func loadEngine() {
@@ -133,15 +156,21 @@ class TranscriptionService: ObservableObject {
     /// `live` is the dictation's recognition while it was recorded; its
     /// result is used when it covers this exact audio, the same engine, and
     /// the same language, and the file is recognized otherwise.
-    func transcribeAudio(url: URL, settings: Settings, requestID: UUID = UUID(), live: LiveTranscription? = nil) async throws -> String {
+    func transcribeAudio(
+        url: URL,
+        settings: Settings,
+        requestID: UUID = UUID(),
+        live: LiveTranscription? = nil,
+        lane: TranscriptionLane = .queue
+    ) async throws -> String {
         try Task.checkCancellation()
-        while let existing = transcriptionTask {
+        while let existing = transcriptionTasks[lane] {
             _ = try? await existing.task.value
             // Cancelling a queued caller must not let it enter the engine after
             // the unrelated active request finishes.
             try Task.checkCancellation()
-            if transcriptionTask === existing {
-                transcriptionTask = nil
+            if transcriptionTasks[lane] === existing {
+                transcriptionTasks[lane] = nil
             }
         }
 
@@ -149,9 +178,9 @@ class TranscriptionService: ObservableObject {
         // first transcription while a model is still loading.
         let token = UUID()
         let task = Task {
-            try await performTranscription(url: url, settings: settings, token: token, live: live)
+            try await performTranscription(url: url, settings: settings, token: token, live: live, lane: lane)
         }
-        transcriptionTask = TranscriptionTaskBox(requestID: requestID, token: token, task: task)
+        transcriptionTasks[lane] = TranscriptionTaskBox(requestID: requestID, token: token, task: task)
         return try await withTaskCancellationHandler {
             try await task.value
         } onCancel: {
@@ -159,23 +188,31 @@ class TranscriptionService: ObservableObject {
         }
     }
 
-    private func performTranscription(url: URL, settings: Settings, token: UUID, live: LiveTranscription?) async throws -> String {
+    private func performTranscription(
+        url: URL, settings: Settings, token: UUID, live: LiveTranscription?, lane: TranscriptionLane
+    ) async throws -> String {
         defer {
             // Cleanup runs before waiters resume and cannot clear a newer request.
-            if transcriptionTask?.token == token {
-                isTranscribing = false
-                isConverting = false
-                currentSegment = ""
-                transcriptionTask = nil
+            if transcriptionTasks[lane]?.token == token {
+                transcriptionTasks[lane] = nil
+                isTranscribing = !transcriptionTasks.isEmpty
+                if lane == .queue {
+                    isConverting = false
+                    currentSegment = ""
+                }
             }
         }
         try Task.checkCancellation()
-        progress = 0
-        conversionProgress = 0
-        isConverting = true
         isTranscribing = true
         transcribedText = ""
-        currentSegment = ""
+        // The queue's History row follows these, so a live recognition
+        // beside it leaves them alone.
+        if lane == .queue {
+            progress = 0
+            conversionProgress = 0
+            isConverting = true
+            currentSegment = ""
+        }
 
         let engine = try await readyEngine()
         // A recognition keeps its model even if the engine is replaced
@@ -184,19 +221,21 @@ class TranscriptionService: ObservableObject {
         if let modelInUse { SpeechModelStorage.beginUse(modelInUse) }
         defer { if let modelInUse { SpeechModelStorage.endUse(modelInUse) } }
         try Task.checkCancellation()
-        transcriptionTask?.engine = engine
+        transcriptionTasks[lane]?.engine = engine
 
-        let reportProgress: @Sendable (Float) -> Void = { [weak self] newProgress in
-            Task { @MainActor in
-                guard let self, let request = self.transcriptionTask,
-                      request.token == token, !request.task.isCancelled else { return }
-                self.progress = newProgress
+        if lane == .queue {
+            let reportProgress: @Sendable (Float) -> Void = { [weak self] newProgress in
+                Task { @MainActor in
+                    guard let self, let request = self.transcriptionTasks[.queue],
+                          request.token == token, !request.task.isCancelled else { return }
+                    self.progress = newProgress
+                }
             }
-        }
-        if let whisperEngine = engine as? WhisperEngine {
-            whisperEngine.onProgressUpdate = reportProgress
-        } else if let fluidEngine = engine as? FluidAudioEngine {
-            fluidEngine.onProgressUpdate = reportProgress
+            if let whisperEngine = engine as? WhisperEngine {
+                whisperEngine.onProgressUpdate = reportProgress
+            } else if let fluidEngine = engine as? FluidAudioEngine {
+                fluidEngine.onProgressUpdate = reportProgress
+            }
         }
 
         let engineTask = Task.detached(priority: .userInitiated) {
@@ -207,7 +246,10 @@ class TranscriptionService: ObservableObject {
                 try Task.checkCancellation()
                 return FluidAudioEngine.postprocess(text, settings: settings)
             }
-            let result = try await engine.transcribeAudio(url: url, settings: settings)
+            let result = switch lane {
+            case .live: try await engine.transcribeLiveAudio(url: url, settings: settings)
+            case .queue: try await engine.transcribeAudio(url: url, settings: settings)
+            }
             try Task.checkCancellation()
             return result
         }
@@ -218,7 +260,7 @@ class TranscriptionService: ObservableObject {
         }
         try Task.checkCancellation()
         transcribedText = result
-        progress = 1
+        if lane == .queue { progress = 1 }
         return result
     }
 

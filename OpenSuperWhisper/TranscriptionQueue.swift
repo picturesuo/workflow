@@ -136,10 +136,10 @@ class TranscriptionQueue: ObservableObject {
         }
     }
 
-    /// Queues audio for transcription. `captureOrigin` is `.live` only for a
-    /// dictation queued because the engine was busy; its processing time,
-    /// which includes waiting in the queue, is never measured, and its active
-    /// speech is measured once its audio has moved into History.
+    /// Queues audio for transcription. A `.live` `captureOrigin` marks a
+    /// dictation's own recording: its processing time, which includes
+    /// waiting in the queue, is never measured, and its active speech is
+    /// measured once its audio has moved into History.
     func addFileToQueue(
         url: URL,
         title: String? = nil,
@@ -365,7 +365,9 @@ class TranscriptionQueue: ObservableObject {
                 }
 
                 let settings = Settings()
-                let text = try await transcriptionService.transcribeAudio(url: sourceURL, settings: settings, requestID: recording.id)
+                let text = try await transcriptionService.transcribeAudio(
+                    url: sourceURL, settings: settings, requestID: recording.id, lane: .queue
+                )
 
                 if isRecordingCancelled(recording.id) || Task.isCancelled {
                     return

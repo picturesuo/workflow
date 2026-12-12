@@ -15,6 +15,9 @@ class FluidAudioEngine: TranscriptionEngine {
     private var asrManager: AsrManager?
     /// Recognizers sharing the loaded models, for pieces recognized at once.
     private var pieceManagers: [AsrManager] = []
+    /// Recognizers of their own for speech a person is waiting for, so the
+    /// pieces of queued audio never hold it up.
+    private var liveManagers: [AsrManager] = []
     private var asrModels: AsrModels?
     private var isCancelled = false
     private var transcriptionTask: Task<String, Error>?
@@ -61,20 +64,43 @@ class FluidAudioEngine: TranscriptionEngine {
     func initialize() async throws {
         let version: AsrModelVersion = modelVersion == "v2" ? .v2 : .v3
 
-        let models = try await AsrModels.downloadAndLoad(to: modelDirectory, version: version)
+        try await load(try await AsrModels.downloadAndLoad(to: modelDirectory, version: version))
+    }
+
+    /// Takes models that are already loaded, so nothing is downloaded.
+    func load(_ models: AsrModels) async throws {
         let manager = AsrManager(config: .default)
         try await manager.loadModels(models)
 
         asrManager = manager
         asrModels = models
         pieceManagers = [manager] + (1..<Self.pieceConcurrency).map { _ in AsrManager(config: .default, models: models) }
+        liveManagers = (0..<Self.pieceConcurrency).map { _ in AsrManager(config: .default, models: models) }
         if let booster, let terms = boostTerms(), !terms.isEmpty {
             await booster.prepare()
         }
     }
 
+    /// What one recognition runs on. Two recognitions at once share no
+    /// recognizer, progress report or cancellation.
+    private struct Run {
+        let managers: [AsrManager]
+        let onProgress: (@Sendable (Float) -> Void)?
+        let isCancelled: () -> Bool
+    }
+
+    /// The run of queued audio: the shared recognizers, with the progress
+    /// and the cancellation `cancelTranscription` reaches.
+    private var queueRun: Run {
+        Run(
+            managers: pieceManagers.isEmpty ? [asrManager].compactMap { $0 } : pieceManagers,
+            onProgress: onProgressUpdate,
+            isCancelled: { [weak self] in self?.isCancelled ?? true }
+        )
+    }
+
     func transcribeAudio(url: URL, settings: Settings) async throws -> String {
-        guard let asrManager = asrManager else {
+        guard asrManager != nil else {
             throw TranscriptionError.contextInitializationFailed
         }
 
@@ -87,16 +113,7 @@ class FluidAudioEngine: TranscriptionEngine {
             throw CancellationError()
         }
 
-        let audioFile = try AVAudioFile(forReading: url)
-        let seconds = Double(audioFile.length) / audioFile.processingFormat.sampleRate
-        let text: String
-        if seconds > Self.segmentedLimitSeconds {
-            text = try await transcribeLongForm(url: url, manager: asrManager, settings: settings)
-        } else {
-            text = try await transcribeSegmented(
-                Self.segmentedSamples(of: url), settings: settings, rescorer: await vocabularyRescorer()
-            )
-        }
+        let text = try await recognize(url, settings: settings, run: queueRun)
 
         guard !isCancelled else {
             throw CancellationError()
@@ -104,6 +121,25 @@ class FluidAudioEngine: TranscriptionEngine {
 
         onProgressUpdate?(1.0)
         return Self.postprocess(text, settings: settings)
+    }
+
+    func transcribeLiveAudio(url: URL, settings: Settings) async throws -> String {
+        guard !liveManagers.isEmpty else {
+            throw TranscriptionError.contextInitializationFailed
+        }
+        let run = Run(managers: liveManagers, onProgress: nil, isCancelled: { false })
+        return Self.postprocess(try await recognize(url, settings: settings, run: run), settings: settings)
+    }
+
+    private func recognize(_ url: URL, settings: Settings, run: Run) async throws -> String {
+        let audioFile = try AVAudioFile(forReading: url)
+        let seconds = Double(audioFile.length) / audioFile.processingFormat.sampleRate
+        if seconds > Self.segmentedLimitSeconds {
+            return try await transcribeLongForm(url: url, settings: settings, run: run)
+        }
+        return try await transcribeSegmented(
+            Self.segmentedSamples(of: url), settings: settings, rescorer: await vocabularyRescorer(), run: run
+        )
     }
 
     /// The 16 kHz samples the segmented path recognizes: the mix of a
@@ -137,12 +173,18 @@ class FluidAudioEngine: TranscriptionEngine {
     func transcribeSegmented(
         _ samples: [Float], settings: Settings, rescorer: (any PieceRescoring)?
     ) async throws -> String {
+        try await transcribeSegmented(samples, settings: settings, rescorer: rescorer, run: queueRun)
+    }
+
+    private func transcribeSegmented(
+        _ samples: [Float], settings: Settings, rescorer: (any PieceRescoring)?, run: Run
+    ) async throws -> String {
         var segmenter = SpeechSegmenter()
         var pieces = segmenter.append(samples)
         if let last = segmenter.finish() { pieces.append(last) }
-        let managers = pieceManagers.isEmpty ? [asrManager].compactMap { $0 } : pieceManagers
+        let managers = run.managers
         let languageHint = Language(rawValue: settings.selectedLanguage)
-        let onProgress = onProgressUpdate
+        let onProgress = run.onProgress
         var texts = [String](repeating: "", count: pieces.count)
         var done = 0
         try await withThrowingTaskGroup(of: (index: Int, slot: Int, text: String).self) { group in
@@ -159,7 +201,7 @@ class FluidAudioEngine: TranscriptionEngine {
             }
             for slot in managers.indices { add(slot: slot) }
             while let finished = try await group.next() {
-                if isCancelled { throw CancellationError() }
+                if run.isCancelled() { throw CancellationError() }
                 texts[finished.index] = finished.text
                 done += 1
                 onProgress?(0.05 + Float(done) / Float(pieces.count) * 0.90)
@@ -203,49 +245,57 @@ class FluidAudioEngine: TranscriptionEngine {
         return await rescorer.rescoredText(result.text, tokenTimings: timings, audioSamples: samples) ?? result.text
     }
 
-    private func transcribeLongForm(url: URL, manager asrManager: AsrManager, settings: Settings) async throws -> String {
+    private func transcribeLongForm(url: URL, settings: Settings, run: Run) async throws -> String {
         // FluidAudio's long-form path takes only a file and reads its first
         // channel, so a recording with several channels reaches it as a
         // 16 kHz mix, which it reads in place.
         guard let plan = try SpeechAudioReader.channelPlan(for: url) else {
-            return try await transcribeLongFormFile(url, manager: asrManager, settings: settings)
+            return try await transcribeLongFormFile(url, settings: settings, run: run)
         }
         let mixURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("workflow-speech-\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: mixURL) }
         try SpeechAudioReader.writeSpeechFile(of: url, plan: plan, to: mixURL)
-        return try await transcribeLongFormFile(mixURL, manager: asrManager, settings: settings)
+        return try await transcribeLongFormFile(mixURL, settings: settings, run: run)
     }
 
-    private func transcribeLongFormFile(_ url: URL, manager asrManager: AsrManager, settings: Settings) async throws -> String {
-        // Start progress monitoring task using FluidAudio's transcriptionProgressStream
-        let onProgress = onProgressUpdate
-        progressTask?.cancel()
-        progressTask = Task { [weak self] in
-            guard let self = self else { return }
+    private func transcribeLongFormFile(_ url: URL, settings: Settings, run: Run) async throws -> String {
+        guard let asrManager = run.managers.first else {
+            throw TranscriptionError.contextInitializationFailed
+        }
+        // Follows FluidAudio's transcriptionProgressStream for a run that
+        // reports progress; `cancelTranscription` ends it through `progressTask`.
+        let monitor = run.onProgress.map { onProgress in
+            Task {
+                do {
+                    // Get the real progress stream from FluidAudio
+                    let progressStream = await asrManager.transcriptionProgressStream
 
-            do {
-                // Get the real progress stream from FluidAudio
-                let progressStream = await asrManager.transcriptionProgressStream
+                    for try await progress in progressStream {
+                        guard !Task.isCancelled, !run.isCancelled() else { break }
 
-                for try await progress in progressStream {
-                    guard !Task.isCancelled, !self.isCancelled else { break }
+                        // FluidAudio reports 0.0-1.0, we map to 0.05-0.95
+                        let scaledProgress = 0.05 + Float(progress) * 0.90
 
-                    // FluidAudio reports 0.0-1.0, we map to 0.05-0.95
-                    let scaledProgress = 0.05 + Float(progress) * 0.90
-
-                    await MainActor.run {
-                        onProgress?(scaledProgress)
+                        await MainActor.run {
+                            onProgress(scaledProgress)
+                        }
                     }
+                } catch {
+                    // Stream finished or error
                 }
-            } catch {
-                // Stream finished or error
             }
+        }
+        if let monitor {
+            progressTask?.cancel()
+            progressTask = monitor
         }
 
         defer {
-            progressTask?.cancel()
-            progressTask = nil
+            if let monitor {
+                monitor.cancel()
+                progressTask = nil
+            }
         }
 
         // FluidAudio 0.15+ requires an explicit decoder state per transcription.

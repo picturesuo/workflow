@@ -132,6 +132,8 @@ jobs:
             -only-testing:OpenSuperWhisperTests/ChatGPTPlanTokenTests \
             -only-testing:OpenSuperWhisperTests/ChatGPTPlanTransportTests \
             -only-testing:OpenSuperWhisperTests/MeetingLifecycleTests \
+            -only-testing:OpenSuperWhisperTests/DictationBesideQueueTests \
+            -only-testing:OpenSuperWhisperTests/DictationBesideMeetingModelTests \
             -only-testing:OpenSuperWhisperTests/MeetingStartHeaderTests \
             -only-testing:OpenSuperWhisperTests/RecordControlTests \
             -only-testing:OpenSuperWhisperTests/CapsuleColorTests \

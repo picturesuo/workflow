@@ -540,7 +540,9 @@ class ContentViewModel: ObservableObject {
         let duration = await AudioUtil.audioDuration(url: tempURL)
         let rawText: String
         do {
-            rawText = try await transcriptionService.transcribeAudio(url: tempURL, settings: Settings(), live: live)
+            rawText = try await transcriptionService.transcribeAudio(
+                url: tempURL, settings: Settings(), live: live, lane: .live
+            )
         } catch is CancellationError {
             try? FileManager.default.removeItem(at: tempURL)
             state = .idle

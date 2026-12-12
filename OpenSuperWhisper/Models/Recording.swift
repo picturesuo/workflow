@@ -581,87 +581,16 @@ class RecordingStore: ObservableObject {
         case custom(id: UUID, name: String)
     }
 
-    /// How many dictations each filter wrote. Rows whose evidence keeps the
-    /// saved filter's id count by id, so a rename keeps its count and a new
-    /// filter reusing a deleted one's name starts at zero; older rows
-    /// without that evidence count by name.
-    struct FilterUseCounts: Equatable {
-        var builtIn: [CleanupMode: Int] = [:]
-        var byFilterID: [UUID: Int] = [:]
-        var byName: [String: Int] = [:]
-
-        func count(_ use: FilterUse) -> Int {
-            switch use {
-            case .builtIn(let mode): builtIn[mode] ?? 0
-            case .custom(let id, let name): (byFilterID[id] ?? 0) + (byName[name] ?? 0)
-            }
-        }
-    }
-
-    /// The newest dictations a filter wrote, newest first, matched as
-    /// FilterUseCounts counts them.
+    /// The newest dictations a filter wrote, newest first. Rows whose
+    /// evidence keeps the saved filter's id match by id, so a rename keeps
+    /// them and a new filter reusing a deleted one's name starts empty; older
+    /// rows without that evidence match by name.
     nonisolated func recentDictations(by filter: FilterUse, limit: Int) async throws -> [Recording] {
         try await dbQueue.read { db in
             try Self.written(by: filter, Recording.filter(Recording.Columns.mode == RecordingMode.dictation.rawValue))
                 .order(Recording.Columns.timestamp.desc)
                 .limit(limit)
                 .fetchAll(db)
-        }
-    }
-
-    /// How much a filter changes what it hears, over its newest dictations
-    /// that cleanup rewrote whole and that kept what the recognizer heard.
-    /// A partly cleaned dictation is left out: its failed parts kept the
-    /// words as spoken, which would understate the share. The word
-    /// comparison runs here, off the main actor, since long dictations make
-    /// it slow.
-    nonisolated func changeShare(by filter: FilterUse) async throws -> FilterChangeShare {
-        let rewrote = TranscriptCleanupOutcome.Source.allCases.filter(\.rewroteText).map(\.rawValue)
-        let partly = CleanupDisposition.Result.partlyCleaned.rawValue
-        let samples = try await dbQueue.read { db -> [FilterChangeShare.Sample] in
-            let sources = DictationSource.databaseTableName
-            let rows = try Self.written(by: filter, Recording
-                .filter(Recording.Columns.mode == RecordingMode.dictation.rawValue)
-                .filter(Recording.Columns.status == RecordingStatus.completed.rawValue)
-                .filter(rewrote.contains(Recording.Columns.cleanupSource))
-                .filter(sql: "cleanupDisposition IS NULL OR json_extract(cleanupDisposition, '$.result') IS NOT ?", arguments: [partly])
-                .filter(sql: "id IN (SELECT recordingID FROM \(sources) WHERE recognizerText IS NOT NULL AND recognizerText != '')"))
-                .order(Recording.Columns.timestamp.desc)
-                .limit(FilterChangeShare.window)
-                .fetchAll(db)
-            let heard = Dictionary(
-                try DictationSource.filter(keys: rows.map(\.id)).fetchAll(db).map { ($0.recordingID, $0.recognizerText ?? "") },
-                uniquingKeysWith: { first, _ in first }
-            )
-            return rows.compactMap { row in
-                heard[row.id].map { FilterChangeShare.Sample(heard: $0, written: row.transcription) }
-            }
-        }
-        return FilterChangeShare(samples: samples)
-    }
-
-    /// How many dictations each filter wrote since `date`.
-    nonisolated func filterUseCounts(since date: Date) async throws -> FilterUseCounts {
-        try await dbQueue.read { db in
-            let rows = try Row.fetchAll(db, sql: """
-                SELECT r.cleanupMode, r.cleanupFilterName, s.filterID, COUNT(*) AS uses
-                FROM \(Recording.databaseTableName) r
-                LEFT JOIN \(DictationSource.databaseTableName) s ON s.recordingID = r.id
-                WHERE r.mode = ? AND r.timestamp >= ? AND r.cleanupMode IS NOT NULL
-                GROUP BY r.cleanupMode, r.cleanupFilterName, s.filterID
-                """, arguments: [RecordingMode.dictation.rawValue, date])
-            var counts = FilterUseCounts()
-            for row in rows {
-                let uses: Int = row["uses"]
-                if let id: UUID = row["filterID"] {
-                    counts.byFilterID[id, default: 0] += uses
-                } else if let name: String = row["cleanupFilterName"], !name.isEmpty {
-                    counts.byName[name, default: 0] += uses
-                } else if let raw: String = row["cleanupMode"], let mode = CleanupMode(rawValue: raw) {
-                    counts.builtIn[mode, default: 0] += uses
-                }
-            }
-            return counts
         }
     }
 

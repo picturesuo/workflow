@@ -188,7 +188,7 @@ struct MainWindowSidebar: View {
                     item(.scope(.meetings), HistoryScope.meetings.title, HistoryScope.meetings.symbol,
                          count: counts.meetings, isSelected: page == .history(.meetings))
 
-                    filtersHeading {
+                    section("Filters") {
                         Button { onOpen(.newFilter) } label: {
                             Image(systemName: "plus")
                                 .font(.system(size: 11, weight: FilterSymbol.weight))
@@ -200,7 +200,7 @@ struct MainWindowSidebar: View {
                         .help("New filter")
                         .accessibilityLabel("New filter")
                     }
-                    item(.auto, WritingFilterPicker.autoTitle, FilterSymbol.auto, isSelected: page == .auto)
+                    item(.filters, "All filters", "square.grid.3x3", isSelected: page == .filters || page == .auto)
                     ForEach(FilterSymbol.sidebarModes) { mode in
                         item(.builtIn(mode), mode.displayName, FilterSymbol.symbol(for: mode),
                              isSelected: page == .filter(.builtIn(mode)))
@@ -230,31 +230,6 @@ struct MainWindowSidebar: View {
         .frame(width: MainWindowPanes.sidebarWidth)
         .frame(maxHeight: .infinity)
         .background(ThemePalette.sidebarBackground(colorScheme))
-    }
-
-    /// The Filters heading opens the overview of every filter; its + opens
-    /// New filter.
-    private func filtersHeading<Accessory: View>(@ViewBuilder accessory: () -> Accessory) -> some View {
-        let isSelected = page == .filters
-        return HStack(spacing: 0) {
-            Button { onOpen(.filters) } label: {
-                Text("Filters")
-                    .font(.caption.weight(isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Show every filter")
-            .accessibilityLabel("Filters")
-            .accessibilityHint("Shows every filter")
-            .accessibilityAddTraits(isSelected ? [.isHeader, .isSelected] : .isHeader)
-            accessory()
-        }
-        .padding(.leading, 10)
-        .padding(.trailing, 4)
-        .padding(.top, WFSpace.md)
-        .padding(.bottom, 3)
     }
 
     private func section(_ title: String) -> some View {

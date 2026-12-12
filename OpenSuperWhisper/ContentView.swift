@@ -991,16 +991,10 @@ struct ContentView: View {
         case .history:
             EmptyView()
         case .filters:
-            FiltersOverviewPage(
-                writingFilter: writingFilter,
-                facts: filterFacts,
-                onOpen: show,
-                onCreate: { request, example in
-                    newFilterSeed = NewFilterSeed(request: request, example: example)
-                    show(.newFilter)
-                }
-            )
-            .task(id: page) { await loadFilterFacts() }
+            FiltersOverviewPage(writingFilter: writingFilter) { page in
+                if case .newFilter = page { newFilterSeed = nil }
+                show(page)
+            }
         case .auto:
             AutoFilterPage(writingFilter: writingFilter, onOpen: show)
         case .filter(let selection):
@@ -1012,9 +1006,9 @@ struct ContentView: View {
                 finishedFolder: finishedFolder,
                 training: trainingSession,
                 onOpen: show,
-                onOpenDictation: { id in
-                    show(.history(.all))
-                    selectedID = id
+                onMakeFilter: { rule, mode in
+                    newFilterSeed = NewFilterSeed(request: rule, basedOn: mode)
+                    show(.newFilter)
                 }
             )
             .id(selection)
@@ -1022,8 +1016,7 @@ struct ContentView: View {
             NewFilterPage(
                 writingFilter: writingFilter,
                 request: newFilterSeed?.request ?? "",
-                example: newFilterSeed?.example,
-                startsDrafting: newFilterSeed != nil,
+                basedOn: newFilterSeed?.basedOn,
                 onOpen: show
             )
             .id(newFilterSeed?.id)
@@ -1034,12 +1027,6 @@ struct ContentView: View {
         case .learn:
             LearnPage(learningSession: learningSession, finishedFolder: finishedFolder)
         }
-    }
-
-    @State private var filterFacts = FilterFacts()
-
-    private func loadFilterFacts() async {
-        filterFacts = await FilterFacts.load(store: viewModel.recordingStore, filters: writingFilter.filters)
     }
 
     private func toolbar(_ visibility: MainWindowPanes.Visibility, inspectorFits: Bool) -> some View {

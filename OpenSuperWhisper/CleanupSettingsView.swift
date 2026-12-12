@@ -14,7 +14,7 @@ struct AutoFilterSettingsGroup: View {
     var body: some View {
         SettingsGroup(
             title: "Automatic choice",
-            footer: "Picking a mode or filter by hand turns Auto off. Auto runs on this Mac before cleanup and makes no extra request. It reads the transcribed words and, for a filter's Use in rules, the app you dictate into and its window title, which it keeps in memory only. A matching Use in rule decides first. Otherwise, with Recognize math and science on and its filter available, a dictation that clearly sounds like math uses that filter; otherwise filter phrases decide, and one phrase, a tie between filters, or none uses the “When unsure” filter."
+            footer: "Picking a mode or filter by hand turns Auto off."
         ) {
             SettingsToggleRow(
                 title: "Choose a filter automatically",

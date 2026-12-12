@@ -9,7 +9,8 @@ enum FilterSymbol {
     /// Every symbol in the main window is drawn at this weight.
     static let weight: Font.Weight = .regular
 
-    static let auto = "sparkles"
+    /// Auto routes each dictation to a filter.
+    static let auto = "arrow.triangle.branch"
 
     static func symbol(for mode: CleanupMode) -> String {
         switch mode {

@@ -1,25 +1,23 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The one place on a filter's page that takes finished work: Import… or a
-/// drop of many files, each listed with what it taught and the rules it
-/// proposed for review.
+/// The one place on a filter's page that takes finished work: Choose file…
+/// or a drop of many files, each listed with what it taught and the rules
+/// it suggested for Keep or Skip.
 struct FilterTrainingCard: View {
     let target: FilterTrainingTarget
     @ObservedObject var session: FilterTrainingSession
 
-    @State private var isImporting = false
     @State private var isDropTargeted = false
     @Environment(\.colorScheme) private var colorScheme
 
-    static let title = "Train from finished work"
-    static let detail = "Import finished work, typed or dictated. WorkFlow keeps the rules it learns, never the file."
+    static let title = "Teach it from your writing"
 
     private var canImport: Bool { session.isLearningEnabled && !session.isBusy && session.ask == nil }
 
     var body: some View {
         let files = session.files(for: target)
-        PageCard(title: Self.title, detail: Self.detail) {
+        PageCard(title: Self.title) {
             if !session.isLearningEnabled {
                 Text("Learning is off, so finished work can’t train \(target.name) and rules from files aren’t used. Turn it on in Learn.")
                     .font(.caption)
@@ -45,12 +43,12 @@ struct FilterTrainingCard: View {
             }
             disclosureRow
         }
-        .fileImporter(
-            isPresented: $isImporting,
-            allowedContentTypes: DocumentTextExtractor.supportedTypes,
-            allowsMultipleSelection: true
-        ) { result in
-            if case .success(let urls) = result { session.importFiles(urls, into: target) }
+    }
+
+    private func chooseFiles() {
+        FilePicker.chooseDocuments { urls in
+            guard !urls.isEmpty else { return }
+            session.importFiles(urls, into: target)
         }
     }
 
@@ -62,16 +60,21 @@ struct FilterTrainingCard: View {
                 .font(.system(size: 14, weight: FilterSymbol.weight))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Text("Drop PDF, Word, OpenDocument, RTF, text, or Markdown files")
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Drop finished writing here")
+                    .font(.callout.weight(.medium))
+                HStack(spacing: 4) {
+                    Text("PDF, Word, text or Markdown ·")
+                        .foregroundStyle(.secondary)
+                    Button("Choose file…", action: chooseFiles)
+                        .buttonStyle(.link)
+                        .disabled(!canImport)
+                        .help("Choose one or more files of finished writing")
+                        .accessibilityLabel("Choose finished writing to teach \(target.name)")
+                }
                 .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 4)
-            Button("Import…") { isImporting = true }
-                .controlSize(.small)
-                .disabled(!canImport)
-                .help("Choose one or more files of finished work")
-                .accessibilityLabel("Import finished work to train \(target.name)")
         }
         .padding(10)
         .frame(maxWidth: .infinity)
@@ -202,24 +205,21 @@ struct FilterTrainingCard: View {
                     .help("Removes the file’s rules and what its dictations taught")
                     .accessibilityLabel("Remove \(file.name) and what it taught")
             }
-            ForEach(file.approvedRules) { rule in
-                ruleRow(rule, approved: true)
-            }
             if !proposed.isEmpty {
                 HStack(spacing: 6) {
-                    Text(proposed.count == 1 ? "1 rule waiting for you" : "\(proposed.count) rules waiting for you")
+                    Text(proposed.count == 1 ? "1 suggested rule" : "\(proposed.count) suggested rules")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 4)
                     if proposed.count > 1 {
-                        Button("Approve All") { session.approveAll(in: file, target: target) }
+                        Button("Keep All") { session.approveAll(in: file, target: target) }
                             .buttonStyle(.borderless)
                             .controlSize(.small)
-                            .accessibilityLabel("Approve every rule from \(file.name)")
+                            .accessibilityLabel("Keep every rule from \(file.name)")
                     }
                 }
                 ForEach(proposed) { rule in
-                    ruleRow(rule, approved: false)
+                    ruleRow(rule)
                 }
             }
         }
@@ -231,36 +231,21 @@ struct FilterTrainingCard: View {
         )
     }
 
-    private func ruleRow(_ rule: TrainedRule, approved: Bool) -> some View {
+    /// A suggested rule, for Keep or Skip. Kept rules are listed under Rules.
+    private func ruleRow(_ rule: TrainedRule) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: approved ? "checkmark" : "sparkles")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
             Text(rule.text)
                 .font(.callout)
-                .foregroundStyle(approved ? Color.primary : Color.secondary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if approved {
-                Button {
-                    session.removeRule(rule)
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                }
-                .buttonStyle(.borderless)
-                .help("Stop using this rule")
-                .accessibilityLabel("Remove rule: \(rule.text)")
-            } else {
-                Button("Approve") { session.approve(rule, in: target) }
-                    .controlSize(.small)
-                    .accessibilityLabel("Approve rule: \(rule.text)")
-                Button("Dismiss") { session.removeRule(rule) }
-                    .controlSize(.small)
-                    .accessibilityLabel("Dismiss rule: \(rule.text)")
-            }
+            Button("Keep") { session.approve(rule, in: target) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .accessibilityLabel("Keep rule: \(rule.text)")
+            Button("Skip") { session.removeRule(rule) }
+                .controlSize(.small)
+                .accessibilityLabel("Skip rule: \(rule.text)")
         }
     }
 
@@ -282,28 +267,20 @@ struct FilterTrainingCard: View {
         ].joined(separator: " · ")
     }
 
+    /// The card's one line on what leaves this Mac. A remembered yes can be
+    /// taken back here; until then each import asks first.
     private var disclosureRow: some View {
         let destination = session.destination
         let remembered = !destination.isOnThisMac && session.sendsWithoutAsking(to: destination)
-        let text = if destination.isOnThisMac {
-            "Files are read on this Mac, and \(destination.summary) runs here too. Only rules you approve change cleanup."
-        } else if remembered {
-            "Files are read on this Mac. You said yes to sending finished work to \(destination.summary), so each file’s first parts go there to propose rules, and matching sends short edits from your dictations, as Learn does. Only rules you approve change cleanup."
-        } else {
-            "Files are read on this Mac. Matching sends only short edits from your dictations to \(destination.summary), as Learn does; after you say yes, each file’s first parts go there to propose rules. Only rules you approve change cleanup."
-        }
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(text)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            PrivacyLineText(text: FilterPrivacyLine.teach(destination))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if remembered {
                 Button("Ask Before Sending") { session.askBeforeSending() }
                     .buttonStyle(.borderless)
                     .controlSize(.small)
-                    .help("Ask again before finished work goes to \(destination.summary)")
-                    .accessibilityLabel("Ask before sending finished work to \(destination.summary)")
+                    .help("Ask again before finished writing goes to \(destination.summary)")
+                    .accessibilityLabel("Ask before sending finished writing to \(destination.summary)")
             }
         }
     }

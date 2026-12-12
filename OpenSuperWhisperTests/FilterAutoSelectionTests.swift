@@ -1262,23 +1262,23 @@ final class FilterCollectionLayoutTests: XCTestCase {
     func testFiltersOverviewWithFiftyFiltersSearches() throws {
         CustomCleanupFilterStore.save(FilterCollectionStoreTests.fifty(), to: defaults)
         let host = OffscreenHost(
-            FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900).defaultAppStorage(defaults),
+            FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }).frame(height: 900).defaultAppStorage(defaults),
             size: CGSize(width: 560, height: 3_600)
         )
         let fields = host.allViews().compactMap { $0 as? NSTextField }.filter(\.isEditable)
         XCTAssertTrue(fields.contains { $0.placeholderString?.hasPrefix("Search 50 filters") == true }, "Search appears past eight filters")
-        try render(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900), name: "filters-card-large")
+        try render(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }).frame(height: 900), name: "filters-card-large")
     }
 
     func testFiltersOverviewSmallAndEditorShowPhrases() throws {
         CustomCleanupFilterStore.save(Array(Fixtures.all.prefix(3)), to: defaults)
         let overview = OffscreenHost(
-            FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900).defaultAppStorage(defaults),
+            FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }).frame(height: 900).defaultAppStorage(defaults),
             size: CGSize(width: 560, height: 900)
         )
         XCTAssertFalse(overview.allViews().compactMap { $0 as? NSTextField }.contains { $0.placeholderString?.hasPrefix("Search") == true },
                        "No search for a short list")
-        try render(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900), name: "filters-card-small")
+        try render(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }).frame(height: 900), name: "filters-card-small")
         var draft = Fixtures.chemistry
         draft.id = UUID()
         draft.name = "Organic chemistry"

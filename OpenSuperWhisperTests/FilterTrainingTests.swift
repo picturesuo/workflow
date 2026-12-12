@@ -324,7 +324,7 @@ final class FilterTrainingSessionTests: XCTestCase {
             candidateProvider: { [] }, defaults: defaults
         )
         let host = cardHost(session)
-        let askBefore = "Ask before sending finished work to \(school.summary)"
+        let askBefore = "Ask before sending finished writing to \(school.summary)"
 
         session.importFiles([try write("We weighed each sample twice.", "week-1.txt")], into: labTarget)
         settle(host)
@@ -481,8 +481,8 @@ final class FilterTrainingSessionTests: XCTestCase {
         XCTAssertFalse(before.contains(unit))
 
         let host = cardHost(session)
-        XCTAssertTrue(press("Approve rule: \(unit)", in: host))
-        XCTAssertTrue(press("Dismiss rule: \(paragraph)", in: host))
+        XCTAssertTrue(press("Keep rule: \(unit)", in: host))
+        XCTAssertTrue(press("Skip rule: \(paragraph)", in: host))
 
         let reviewed = try XCTUnwrap(FilterTrainingStore.files(for: labTarget.learning, in: defaults).first)
         XCTAssertEqual(reviewed.approvedRules.map(\.text), [unit])

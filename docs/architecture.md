@@ -32,7 +32,7 @@ event sources            pure core                    effect runner             
 
 | State | Owner today | Target owner |
 |---|---|---|
-| Who owns the microphone, capture phase | `AudioRecordingSessionGate` + `capture` + `currentRecordingURL` + two published flags, spread over a lock, a queue and the main thread | `RecorderCore` state inside `AudioRecorder` |
+| Who owns the microphone, capture phase | two `RecordingLane`s (dictation and meeting), each an `AudioRecordingSessionGate` + capture + URL, plus four published flags, spread over locks, a queue and the main thread | `RecorderCore` state inside `AudioRecorder` |
 | Hotkey gesture (press, hold, double-press, chord) | six vars in `ShortcutManager`, one of them a mirror of the session | `TriggerCore` state inside `ShortcutManager`; "is a dictation capturing" is asked of the session owner, never mirrored |
 | In-flight native library calls at exit | `ProcessExitGate` (`ExitGateCore` state) | `ExitGateCore` state inside `ProcessExitGate` |
 | Dictation session phase (capturing, stopping, transcribing, refining, notice) | `IndicatorViewModel` flags and timers, duplicated in `ContentViewModel` | one `DictationSessionCore` store that the capsule and the main window's toolbar record control both render |

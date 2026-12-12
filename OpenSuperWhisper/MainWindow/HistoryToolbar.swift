@@ -159,10 +159,10 @@ struct MoreMenuItem: Identifiable, Equatable {
         return items
     }
 
-    /// A meeting can start only when neither a meeting nor a dictation is
-    /// using the microphone.
-    static func meetingAvailable(isMeetingBusy: Bool, dictationState: RecordingState) -> Bool {
-        !isMeetingBusy && dictationState == .idle
+    /// A meeting can start whenever no other meeting is recording or
+    /// saving; dictation records in its own lane beside it.
+    static func meetingAvailable(isMeetingBusy: Bool) -> Bool {
+        !isMeetingBusy
     }
 }
 
@@ -377,10 +377,11 @@ struct ToolbarRecordControl: View {
             currentMicrophoneID: microphoneService.currentMicrophone?.id,
             onSelectMicrophone: { microphoneService.selectMicrophone($0) }
         ) {
-            if meetingController.isRecording {
-                Task { await meetingController.stop() }
-            } else if viewModel.isRecording {
+            // The press acts on what the control shows: a dictation first.
+            if viewModel.isRecording {
                 viewModel.startDecoding()
+            } else if meetingController.isRecording {
+                Task { await meetingController.stop() }
             } else {
                 viewModel.startRecording()
             }

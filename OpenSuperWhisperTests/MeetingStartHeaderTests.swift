@@ -53,20 +53,14 @@ final class MeetingStartHeaderTests: XCTestCase {
 
     // MARK: - Status
 
-    func testStatusFollowsTheMeetingAndTheDictation() {
+    func testStatusFollowsTheMeeting() {
         let started = Date(timeIntervalSince1970: 1_000)
-        XCTAssertEqual(MeetingStartHeader.Status.of(meeting: .idle, startedAt: nil, dictationState: .idle), .ready)
-        XCTAssertEqual(MeetingStartHeader.Status.of(meeting: .idle, startedAt: nil, dictationState: .recording),
-                       .unavailable(reason: "A dictation is recording. Start the meeting once it ends."))
-        XCTAssertEqual(MeetingStartHeader.Status.of(meeting: .idle, startedAt: nil, dictationState: .connecting),
-                       .unavailable(reason: "A dictation is recording. Start the meeting once it ends."))
-        XCTAssertEqual(MeetingStartHeader.Status.of(meeting: .idle, startedAt: nil, dictationState: .decoding),
-                       .unavailable(reason: "A dictation is being transcribed. Start the meeting once it finishes."))
-        XCTAssertEqual(MeetingStartHeader.Status.of(meeting: .recording(title: "Sync"), startedAt: nil, dictationState: .idle),
+        XCTAssertEqual(MeetingStartHeader.Status.of(meeting: .idle, startedAt: nil), .ready)
+        XCTAssertEqual(MeetingStartHeader.Status.of(meeting: .recording(title: "Sync"), startedAt: nil),
                        .connecting(title: "Sync"), "No clock until the microphone delivers audio")
-        XCTAssertEqual(MeetingStartHeader.Status.of(meeting: .recording(title: "Sync"), startedAt: started, dictationState: .idle),
+        XCTAssertEqual(MeetingStartHeader.Status.of(meeting: .recording(title: "Sync"), startedAt: started),
                        .recording(title: "Sync", startedAt: started))
-        XCTAssertEqual(MeetingStartHeader.Status.of(meeting: .saving(title: "Sync"), startedAt: nil, dictationState: .idle),
+        XCTAssertEqual(MeetingStartHeader.Status.of(meeting: .saving(title: "Sync"), startedAt: nil),
                        .saving(title: "Sync"))
     }
 
@@ -105,26 +99,32 @@ final class MeetingStartHeaderTests: XCTestCase {
         window.close()
     }
 
-    func testStartIsOffWithItsReasonWhileADictationRecords() throws {
+    /// The approved plan's meeting-alongside part removes the dictation lock:
+    /// "you can't start a meeting while you're having other chats, so try
+    /// and make it so that you can do both at once".
+    func testStartMeetingWorksWhileADictationRecordsAndSaysTheMeetingKeepsRecording() throws {
         let window = try host()
         openMeetings(window)
+        XCTAssertTrue(window.headerText.contains(MeetingStartHeader.dictationNote), "The header says dictation keeps working: \(window.headerText)")
+        let dictation = UUID()
+        XCTAssertTrue(recorder.startRecording(sessionID: dictation))
         window.viewModel.state = .recording
-        window.settle()
+        window.settle { self.recorder.isRecording }
 
-        XCTAssertEqual(window.headerButtonEnabled(MeetingStartHeader.startTitle), false)
-        XCTAssertTrue(window.headerText.contains("A dictation is recording. Start the meeting once it ends."),
-                      "The reason shows: \(window.headerText)")
-        _ = window.pressHeaderButton(MeetingStartHeader.startTitle)
-        XCTAssertEqual(meeting.state, .idle, "Pressing Start meeting starts no meeting over a dictation")
-        window.pressReturnInNameField()
-        XCTAssertEqual(meeting.state, .idle, "Return in the name field starts no meeting over a dictation")
+        XCTAssertEqual(window.headerButtonEnabled(MeetingStartHeader.startTitle), true, "Start meeting stays on during a dictation")
+        XCTAssertEqual(window.pressHeaderButton(MeetingStartHeader.startTitle), true)
+        window.settle { self.meeting.startedAt != nil }
+        XCTAssertTrue(meeting.isRecording, "The meeting starts beside the dictation")
+        XCTAssertTrue(recorder.ownsRecordingSession(dictation), "The dictation keeps its session")
+        XCTAssertTrue(window.headerText.contains(MeetingStartHeader.dictatingNote),
+                      "The recording bar says the meeting keeps recording while you dictate: \(window.headerText)")
 
+        recorder.cancelRecording(sessionID: dictation)
         window.viewModel.state = .idle
+        window.settle { !self.recorder.isRecording }
         window.settle()
-        XCTAssertEqual(window.headerButtonEnabled(MeetingStartHeader.startTitle), true)
-        window.pressReturnInNameField()
-        window.settle { self.meeting.isRecording }
-        XCTAssertTrue(meeting.isRecording, "Once the dictation ends, Return in the name field starts the meeting")
+        XCTAssertFalse(window.headerText.contains(MeetingStartHeader.dictatingNote), "The note goes with the dictation: \(window.headerText)")
+        XCTAssertTrue(meeting.isRecording, "Ending the dictation leaves the meeting recording")
         window.close()
     }
 

@@ -14,8 +14,9 @@ enum DictationStatus: Equatable {
         isConnecting ? .meetingConnecting : .meeting(0)
     }
 
-    /// The status from the services' states, in priority order: a meeting
-    /// first, then this window's dictation, then the shared services.
+    /// The status from the services' states, in priority order: this
+    /// window's dictation, which can run beside a meeting and is what the
+    /// person is watching, then a meeting, then the shared services.
     static func current(
         meetingSaving: Bool,
         meetingRecording: Bool,
@@ -26,12 +27,12 @@ enum DictationStatus: Equatable {
         isProcessing: Bool,
         hasMicrophone: Bool
     ) -> DictationStatus {
-        if meetingSaving { return .savingMeeting }
-        if meetingRecording { return .startedMeeting(isConnecting: meetingConnecting) }
         if dictationState == .decoding { return .transcribing }
         // Stopping dictation must remain available even when another service becomes busy.
         if isRecording { return .recording(0) }
         if dictationState == .connecting || dictationState == .recording { return .connecting }
+        if meetingSaving { return .savingMeeting }
+        if meetingRecording { return .startedMeeting(isConnecting: meetingConnecting) }
         if isLoadingModel { return .loadingModel }
         if isProcessing { return .processingQueue }
         if !hasMicrophone { return .noMicrophone }

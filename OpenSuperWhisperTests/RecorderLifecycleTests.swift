@@ -328,7 +328,9 @@ final class RecorderLifecycleTests: XCTestCase {
         let before = hardware.captures.count
         XCTAssertTrue(recorder.startRecording(sessionID: id, purpose: purpose))
         await wait("the microphone to open") { hardware.captures.count == before + 1 }
-        await wait("the recorder to publish recording") { recorder.isRecording }
+        await wait("the recorder to publish recording") {
+            purpose == .meeting ? recorder.isMeetingRecording : recorder.isRecording
+        }
         return (id, hardware.captures[before])
     }
 
@@ -691,6 +693,154 @@ final class RecorderLifecycleTests: XCTestCase {
         XCTAssertEqual(hardware.currentDefaultInput, 99, "Their change during the recording is not undone")
     }
 
+    // MARK: A dictation beside a meeting
+
+    /// The approved plan's meeting-alongside part: the dictation shortcut
+    /// works while a meeting records, both recordings save, and stopping
+    /// either leaves the other running.
+    func testDictationsRecordBesideAMeetingAndStoppingOneLeavesTheOtherRunning() async throws {
+        let (meeting, meetingCapture) = await startLive(purpose: .meeting)
+        XCTAssertFalse(recorder.isRecording, "A meeting does not show as a dictation")
+        meetingCapture.feed(seconds: 1)
+
+        var dictationFiles: [URL] = []
+        for take in 1...2 {
+            let (dictation, dictationCapture) = await startLive()
+            XCTAssertTrue(recorder.isMeetingRecording, "Take \(take): the meeting still records")
+            dictationCapture.feed(seconds: 1)
+            meetingCapture.feed(seconds: 1)
+            let saved = await recorder.stopRecording(sessionID: dictation)
+            dictationFiles.append(try XCTUnwrap(saved, "Take \(take): the dictation is saved"))
+            XCTAssertEqual(meetingCapture.finishCount, 0, "Take \(take): stopping the dictation leaves the meeting open")
+            XCTAssertTrue(recorder.ownsRecordingSession(meeting))
+            XCTAssertTrue(recorder.isMeetingRecording)
+            XCTAssertFalse(recorder.isRecording)
+            meetingCapture.feed(seconds: 1)
+        }
+
+        let meetingFile = await recorder.stopRecording(sessionID: meeting)
+        let meetingURL = try XCTUnwrap(meetingFile, "The meeting is saved")
+        XCTAssertEqual(try seconds(of: meetingURL), 5, accuracy: 0.01, "The meeting kept every second, the dictated ones too")
+        for file in dictationFiles {
+            XCTAssertEqual(try seconds(of: file), 1, accuracy: 0.01)
+        }
+        XCTAssertEqual(Set(recordingFiles()), Set((dictationFiles + [meetingURL]).map(\.lastPathComponent)))
+        await settle()
+        XCTAssertFalse(recorder.isMeetingRecording)
+        XCTAssertEqual(hardware.events.filter { $0.hasPrefix("setDefaultInput") }, ["setDefaultInput 42", "setDefaultInput 7"],
+                       "The input switched once and went back once, after the last recording closed")
+    }
+
+    /// "You can't start a meeting while you're having other chats, so try
+    /// and make it so that you can do both at once."
+    func testAMeetingStartsBesideADictationAndStoppingItLeavesTheDictationRunning() async throws {
+        let (dictation, dictationCapture) = await startLive()
+        dictationCapture.feed(seconds: 1)
+        let (meeting, meetingCapture) = await startLive(purpose: .meeting)
+        XCTAssertEqual(hardware.events.filter { $0.hasPrefix("startStandardCapture") }.count, 2)
+        meetingCapture.feed(seconds: 2)
+        dictationCapture.feed(seconds: 1)
+
+        let meetingFile = await recorder.stopRecording(sessionID: meeting)
+        XCTAssertEqual(try seconds(of: try XCTUnwrap(meetingFile)), 2, accuracy: 0.01)
+        XCTAssertEqual(dictationCapture.finishCount, 0, "The dictation keeps recording")
+        XCTAssertTrue(recorder.isRecording)
+        XCTAssertNotEqual(hardware.currentDefaultInput, ScriptedRecordingHardware.originalDefaultInput,
+                          "The input stays on the microphone while the dictation records")
+        dictationCapture.feed(seconds: 1)
+
+        let dictationFile = await recorder.stopRecording(sessionID: dictation)
+        XCTAssertEqual(try seconds(of: try XCTUnwrap(dictationFile)), 3, accuracy: 0.01)
+        await settle()
+        XCTAssertEqual(hardware.currentDefaultInput, ScriptedRecordingHardware.originalDefaultInput)
+    }
+
+    /// Unplugging the microphone ends both recordings and keeps their audio,
+    /// whichever capture reports it first.
+    func testALostMicrophoneEndsTheMeetingAndTheDictationAndBothKeepTheirAudio() async throws {
+        for meetingReportsIt in [true, false] {
+            makeRecorder()
+            let (meeting, meetingCapture) = await startLive(purpose: .meeting)
+            let (dictation, dictationCapture) = await startLive()
+            meetingCapture.feed(seconds: 2)
+            dictationCapture.feed(seconds: 1)
+
+            (meetingReportsIt ? meetingCapture : dictationCapture).endOnItsOwn()
+            await wait("both owners to be told") { Set(stoppedCaptures) == [meeting, dictation] }
+            XCTAssertFalse(recorder.isRecording)
+            XCTAssertFalse(recorder.isMeetingRecording)
+            // The other capture's own report of the same loss tells nobody again.
+            (meetingReportsIt ? dictationCapture : meetingCapture).endOnItsOwn()
+            await settle()
+            XCTAssertEqual(stoppedCaptures.count, 2, "Each owner is told once")
+
+            let dictationFile = await recorder.stopRecording(sessionID: dictation)
+            let meetingFile = await recorder.stopRecording(sessionID: meeting)
+            XCTAssertEqual(try seconds(of: try XCTUnwrap(dictationFile)), 1, accuracy: 0.01)
+            XCTAssertEqual(try seconds(of: try XCTUnwrap(meetingFile)), 2, accuracy: 0.01)
+            await settle()
+            XCTAssertEqual(hardware.currentDefaultInput, ScriptedRecordingHardware.originalDefaultInput)
+        }
+    }
+
+    /// Voice processing that cannot restart is the dictation's own engine,
+    /// not the microphone: the meeting keeps recording.
+    func testVoiceProcessingThatStopsBesideAMeetingEndsOnlyTheDictation() async throws {
+        UserDefaults.standard.set(true, forKey: "reduceBackgroundAudio")
+        let engine = ScriptedVoiceEngine()
+        let replacement = ScriptedVoiceEngine()
+        replacement.startError = NSError(domain: "scripted", code: -10876)
+        hardware.provide(engine)
+        hardware.provide(replacement)
+        let dictation = UUID()
+        XCTAssertTrue(recorder.startRecording(sessionID: dictation))
+        await wait("voice processing to start") { recorder.isRecording }
+        let (meeting, meetingCapture) = await startLive(purpose: .meeting)
+        engine.deliver(seconds: 1)
+        meetingCapture.feed(seconds: 1)
+
+        engine.changeHardware()
+        await wait("the dictation's owner to be told") { stoppedCaptures == [dictation] }
+        await settle()
+        XCTAssertEqual(stoppedCaptures, [dictation], "The meeting is not told")
+        XCTAssertTrue(recorder.isMeetingRecording)
+        XCTAssertEqual(meetingCapture.finishCount, 0)
+        _ = await recorder.stopRecording(sessionID: dictation)
+        let meetingFile = await recorder.stopRecording(sessionID: meeting)
+        XCTAssertNotNil(meetingFile)
+    }
+
+    /// Voice processing would take a call out of what the microphone hears,
+    /// so a dictation during a meeting records the microphone as is.
+    func testADictationDuringAMeetingRecordsTheMicrophoneAsIs() async throws {
+        UserDefaults.standard.set(true, forKey: "reduceBackgroundAudio")
+        let (meeting, _) = await startLive(purpose: .meeting)
+        let (dictation, _) = await startLive()
+        XCTAssertFalse(hardware.events.contains("makeVoiceEngine"))
+        await wait("Settings to say why") { BackgroundAudioReductionMonitor.shared.status == .offDuringMeeting }
+        recorder.cancelRecording(sessionID: dictation)
+        recorder.cancelRecording(sessionID: meeting)
+        await settle()
+    }
+
+    /// Each lane takes one session: a second dictation or a second meeting
+    /// is refused, and neither can stop the other's.
+    func testEachLaneHoldsOneSessionAndOnlyItsOwnerStopsIt() async {
+        let (meeting, meetingCapture) = await startLive(purpose: .meeting)
+        let (dictation, dictationCapture) = await startLive()
+        XCTAssertFalse(recorder.startRecording(sessionID: UUID(), purpose: .meeting), "One meeting at a time")
+        XCTAssertFalse(recorder.startRecording(sessionID: UUID()), "One dictation at a time")
+        recorder.cancelRecording(sessionID: UUID())
+        await settle()
+        XCTAssertEqual(meetingCapture.finishCount + dictationCapture.finishCount, 0)
+        recorder.cancelRecording(sessionID: dictation)
+        await wait("the dictation to close") { dictationCapture.finishCount == 1 }
+        XCTAssertEqual(meetingCapture.finishCount, 0, "Cancelling the dictation leaves the meeting")
+        recorder.cancelRecording(sessionID: meeting)
+        await wait("the meeting to close") { meetingCapture.finishCount == 1 }
+        XCTAssertEqual(recordingFiles(), [], "Cancelled recordings leave nothing")
+    }
+
     // MARK: Playback
 
     /// A History recording still playing through the speakers would be
@@ -1027,6 +1177,53 @@ final class MeetingLifecycleTests: XCTestCase {
         meeting.cancel()
     }
 
+    /// A dictation started and stopped beside the meeting, as the shortcut
+    /// does, leaves the meeting's controller recording and its clock running.
+    func testADictationBesideAMeetingLeavesTheMeetingRecording() async throws {
+        XCTAssertTrue(meeting.start(title: "Standup"))
+        await wait("the meeting's clock to start") { meeting.startedAt != nil }
+        let startedAt = meeting.startedAt
+        hardware.captures[0].feed(seconds: 1)
+
+        let dictation = UUID()
+        XCTAssertTrue(recorder.startRecording(sessionID: dictation, adaptiveStopTail: true))
+        await wait("the dictation to record") { recorder.isRecording }
+        hardware.captures[1].feed(seconds: 1)
+        hardware.captures[0].feed(seconds: 1)
+        XCTAssertNotNil(await recorder.stopRecording(sessionID: dictation))
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(meeting.state, .recording(title: "Standup"))
+        XCTAssertEqual(meeting.startedAt, startedAt, "The clock keeps running")
+        XCTAssertFalse(meeting.isConnecting)
+
+        hardware.captures[0].feed(seconds: 1)
+        await meeting.stop()
+        let saved = try XCTUnwrap(queued.first)
+        XCTAssertEqual(queued.count, 1)
+        let file = try AVAudioFile(forReading: saved.url)
+        XCTAssertEqual(Double(file.length) / file.fileFormat.sampleRate, 3, accuracy: 0.01)
+    }
+
+    /// The microphone is unplugged while a dictation records beside the
+    /// meeting: the meeting is saved with its audio and says it stopped early.
+    func testAMeetingWhoseDictationLosesTheMicrophoneIsSavedAndSaysSo() async throws {
+        XCTAssertTrue(meeting.start(title: "Review"))
+        await wait("the meeting's clock to start") { meeting.startedAt != nil }
+        let dictation = UUID()
+        XCTAssertTrue(recorder.startRecording(sessionID: dictation))
+        await wait("the dictation to record") { recorder.isRecording }
+        hardware.captures[0].feed(seconds: 2)
+        hardware.captures[1].feed(seconds: 1)
+
+        hardware.captures[1].endOnItsOwn()
+        await wait("the meeting to be saved") { meeting.state == .idle && !queued.isEmpty }
+        XCTAssertEqual(meeting.issue, .stoppedEarly)
+        let file = try AVAudioFile(forReading: try XCTUnwrap(queued.first).url)
+        XCTAssertEqual(Double(file.length) / file.fileFormat.sampleRate, 2, accuracy: 0.01)
+        let dictationFile = await recorder.stopRecording(sessionID: dictation)
+        XCTAssertNotNil(dictationFile, "The dictation keeps its audio too")
+    }
+
     func testCancellingAMeetingDiscardsIt() async {
         XCTAssertTrue(meeting.start(title: "Cancelled"))
         await wait("the meeting's clock to start") { meeting.startedAt != nil }
@@ -1040,9 +1237,9 @@ final class MeetingLifecycleTests: XCTestCase {
 
     func testAMeetingWithNoMicrophoneOrABusyRecorderSaysWhy() async {
         let other = UUID()
-        XCTAssertTrue(recorder.startRecording(sessionID: other))
+        XCTAssertTrue(recorder.startRecording(sessionID: other, purpose: .meeting))
         XCTAssertFalse(meeting.start(title: "Busy"))
-        XCTAssertEqual(meeting.issue, .failed("Another recording is already starting or active."))
+        XCTAssertEqual(meeting.issue, .failed("Another meeting is already starting or recording."))
         recorder.cancelRecording(sessionID: other)
 
         hardware.removeMicrophone()

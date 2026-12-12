@@ -45,7 +45,9 @@ final class MeetingSessionController: ObservableObject {
     @Published private(set) var isConnecting = false
     private var cleanupRequested = false
     private var activeSessionID: UUID?
-    private let recorder: AudioRecorder
+    /// The recorder this meeting records with; a dictation may record
+    /// beside it in its own lane.
+    let recorder: AudioRecorder
     private let enqueue: (_ url: URL, _ title: String, _ cleanupRequested: Bool) async -> Void
     private var cancellables = Set<AnyCancellable>()
 
@@ -62,15 +64,15 @@ final class MeetingSessionController: ObservableObject {
             )
         }
 
-        recorder.$isRecording.combineLatest(recorder.$isConnecting)
+        recorder.$isMeetingRecording.combineLatest(recorder.$isMeetingConnecting)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self, let sessionID = self.activeSessionID,
                       self.recorder.ownsRecordingSession(sessionID) else { return }
                 // Both flags publish in the same main-queue block; read the
                 // settled pair.
-                self.isConnecting = self.recorder.isConnecting
-                if self.recorder.isRecording, self.startedAt == nil {
+                self.isConnecting = self.recorder.isMeetingConnecting
+                if self.recorder.isMeetingRecording, self.startedAt == nil {
                     self.startedAt = Date()
                 }
             }
@@ -132,7 +134,7 @@ final class MeetingSessionController: ObservableObject {
             }
         })
         guard accepted else {
-            fail("Another recording is already starting or active.")
+            fail("Another meeting is already starting or recording.")
             return false
         }
 

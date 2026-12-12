@@ -2,23 +2,18 @@ import SwiftUI
 
 /// The top of the Meetings page: a large Start meeting button beside the
 /// meeting's name, and, while a meeting records, its clock and Stop and save.
-/// One click starts recording; there is no name dialog.
+/// One click starts recording; there is no name dialog. A meeting records in
+/// its own lane, so dictation keeps working before, during and after it.
 struct MeetingStartHeader: View {
     enum Status: Equatable {
         case ready
-        /// Start is off, and the sentence says why.
-        case unavailable(reason: String)
         /// Recording was asked for and the microphone has not delivered
         /// audio yet, as a Bluetooth microphone does while it connects.
         case connecting(title: String)
         case recording(title: String, startedAt: Date)
         case saving(title: String)
 
-        static func of(
-            meeting: MeetingSessionController.State,
-            startedAt: Date?,
-            dictationState: RecordingState
-        ) -> Status {
+        static func of(meeting: MeetingSessionController.State, startedAt: Date?) -> Status {
             switch meeting {
             case .recording(let title):
                 // The meeting's clock starts when audio arrives.
@@ -27,26 +22,15 @@ struct MeetingStartHeader: View {
             case .saving(let title):
                 return .saving(title: title)
             case .idle:
-                return MoreMenuItem.meetingAvailable(isMeetingBusy: false, dictationState: dictationState)
-                    ? .ready
-                    : .unavailable(reason: unavailableReason(dictationState))
-            }
-        }
-
-        static func unavailableReason(_ dictationState: RecordingState) -> String {
-            switch dictationState {
-            case .connecting, .recording:
-                "A dictation is recording. Start the meeting once it ends."
-            case .decoding, .busy:
-                "A dictation is being transcribed. Start the meeting once it finishes."
-            default:
-                "A dictation is using the microphone. Start the meeting once it finishes."
+                return .ready
             }
         }
     }
 
     static let startTitle = "Start meeting"
     static let stopTitle = "Stop and save"
+    static let dictationNote = "Dictation keeps working."
+    static let dictatingNote = "You’re dictating. The meeting keeps recording."
     /// Start meeting, Stop and save and the name field share this height, so
     /// the row keeps its place as a meeting starts and ends.
     private static let rowHeight: CGFloat = 36
@@ -58,6 +42,8 @@ struct MeetingStartHeader: View {
     @Binding var focusRequested: Bool
     let onStart: () -> Void
     let onStop: () -> Void
+    /// Read for whether a dictation records beside the meeting.
+    var recorder: AudioRecorder = .shared
 
     @FocusState private var nameFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
@@ -65,7 +51,7 @@ struct MeetingStartHeader: View {
     var body: some View {
         Group {
             switch status {
-            case .ready, .unavailable:
+            case .ready:
                 idle
             case .connecting(let title):
                 live(title: title) {
@@ -93,24 +79,34 @@ struct MeetingStartHeader: View {
     private var isReady: Bool { status == .ready }
 
     private var idle: some View {
-        VStack(alignment: .leading, spacing: WFSpace.sm) {
-            ViewThatFits(in: .horizontal) {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: WFSpace.md) {
+                startButton
+                nameField.frame(width: 280)
+                Spacer(minLength: WFSpace.md)
+                dictationNote
+            }
+            VStack(alignment: .leading, spacing: WFSpace.sm) {
                 HStack(spacing: WFSpace.md) {
-                    startButton
-                    nameField.frame(width: 280)
-                }
-                VStack(alignment: .leading, spacing: WFSpace.sm) {
                     startButton
                     nameField
                 }
+                dictationNote
             }
-            if case .unavailable(let reason) = status {
-                Text(reason)
-                    .font(WFType.meta)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: WFSpace.sm) {
+                startButton
+                nameField
+                dictationNote
             }
         }
+    }
+
+    private var dictationNote: some View {
+        Text(Self.dictationNote)
+            .font(WFType.meta)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
     }
 
     private var startButton: some View {
@@ -133,14 +129,11 @@ struct MeetingStartHeader: View {
         .buttonStyle(MeetingStartButtonStyle())
         .disabled(!isReady)
         .fixedSize()
-        .help(helpText)
-        .accessibilityHint(helpText)
+        .help(Self.startHelp)
+        .accessibilityHint(Self.startHelp)
     }
 
-    private var helpText: String {
-        if case .unavailable(let reason) = status { return reason }
-        return "Starts recording this meeting under the name beside it"
-    }
+    private static let startHelp = "Starts recording this meeting under the name beside it"
 
     private var nameField: some View {
         TextField("Meeting name", text: $title)
@@ -152,6 +145,13 @@ struct MeetingStartHeader: View {
     }
 
     private func live<Clock: View>(title: String, @ViewBuilder clock: () -> Clock) -> some View {
+        VStack(alignment: .leading, spacing: WFSpace.xs) {
+            liveRow(title: title, clock: clock)
+            MeetingDictatingNote(recorder: recorder)
+        }
+    }
+
+    private func liveRow<Clock: View>(title: String, @ViewBuilder clock: () -> Clock) -> some View {
         HStack(spacing: WFSpace.sm) {
             Circle()
                 .fill(ThemePalette.signal(colorScheme))
@@ -193,6 +193,21 @@ struct MeetingStartHeader: View {
         focusRequested = false
         // The field may only now be joining the window, after the page switch.
         DispatchQueue.main.async { nameFocused = true }
+    }
+}
+
+/// Says, while a meeting records, that a dictation is recording beside it.
+/// Only this view observes the recorder, so the page does not redraw with it.
+private struct MeetingDictatingNote: View {
+    @ObservedObject var recorder: AudioRecorder
+
+    var body: some View {
+        if recorder.isRecording || recorder.isConnecting {
+            Text(MeetingStartHeader.dictatingNote)
+                .font(WFType.meta)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
     }
 }
 

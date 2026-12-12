@@ -464,7 +464,6 @@ class ContentViewModel: ObservableObject {
     }
     
     func startRecording() {
-        guard !MeetingSessionController.shared.isRecording else { return }
         guard microphoneService.getActiveMicrophone() != nil else { return }
 
         if microphoneService.isActiveMicrophoneRequiresConnection() {
@@ -879,18 +878,15 @@ struct ContentView: View {
 
                 if page == .history(.meetings) {
                     MeetingStartHeader(
-                        status: .of(
-                            meeting: meetingController.state,
-                            startedAt: meetingController.startedAt,
-                            dictationState: viewModel.state
-                        ),
+                        status: .of(meeting: meetingController.state, startedAt: meetingController.startedAt),
                         title: $meetingTitle,
                         focusRequested: $meetingNameFocusRequested,
                         onStart: {
                             // The default name carries the start time, so it is made now.
                             _ = meetingController.start(title: refreshMeetingTitle(force: false))
                         },
-                        onStop: { Task { await meetingController.stop() } }
+                        onStop: { Task { await meetingController.stop() } },
+                        recorder: meetingController.recorder
                     )
                     .background(ThemePalette.contentBackground(colorScheme))
                 }
@@ -1044,9 +1040,7 @@ struct ContentView: View {
 
     private func toolbar(_ visibility: MainWindowPanes.Visibility, inspectorFits: Bool) -> some View {
         let scope = page.historyScope
-        let canStartMeeting = MoreMenuItem.meetingAvailable(
-            isMeetingBusy: meetingController.isBusy, dictationState: viewModel.state
-        )
+        let canStartMeeting = MoreMenuItem.meetingAvailable(isMeetingBusy: meetingController.isBusy)
         return HistoryToolbar(
             title: page.title,
             subtitle: scope.map { $0.countLabel(viewModel.counts.count(for: $0)) } ?? "",

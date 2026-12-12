@@ -349,7 +349,7 @@ final class MainWindowLayoutTests: XCTestCase {
 
                 let record = try XCTUnwrap(window.recordButton)
                 XCTAssertLessThanOrEqual(window.frameInHost(record).maxY, WFChrome.titleBarHeight, "The record control is in the toolbar")
-                let canStartMeeting = MoreMenuItem.meetingAvailable(isMeetingBusy: false, dictationState: model.state)
+                let canStartMeeting = MoreMenuItem.meetingAvailable(isMeetingBusy: false)
                 switch state {
                 case "ready":
                     XCTAssertTrue(record.isEnabled, "Start recording is available when ready")
@@ -357,11 +357,11 @@ final class MainWindowLayoutTests: XCTestCase {
                     XCTAssertNil(model.live.phase, "No live row when nothing records")
                 case "recording":
                     XCTAssertTrue(record.isEnabled, "Stop stays available while recording")
-                    XCTAssertFalse(canStartMeeting, "No meeting over a dictation")
+                    XCTAssertTrue(canStartMeeting, "A meeting can start beside a dictation")
                     guard case .listening? = model.live.phase else { return XCTFail("History's first row listens") }
                 case "transcribing":
                     XCTAssertFalse(record.isEnabled, "No second recording while transcribing")
-                    XCTAssertFalse(canStartMeeting)
+                    XCTAssertTrue(canStartMeeting)
                 default:
                     XCTAssertFalse(record.isEnabled, "Nothing to record with")
                 }
@@ -808,9 +808,8 @@ final class MainWindowLayoutTests: XCTestCase {
         badged.host.cacheDisplay(in: badged.host.bounds, to: bitmap)
         save(bitmap, name: "toolbar-440-learn-count-light")
         withExtendedLifetime(badged) {}
-        XCTAssertTrue(MoreMenuItem.meetingAvailable(isMeetingBusy: false, dictationState: .idle))
-        XCTAssertFalse(MoreMenuItem.meetingAvailable(isMeetingBusy: true, dictationState: .idle))
-        XCTAssertFalse(MoreMenuItem.meetingAvailable(isMeetingBusy: false, dictationState: .recording))
+        XCTAssertTrue(MoreMenuItem.meetingAvailable(isMeetingBusy: false))
+        XCTAssertFalse(MoreMenuItem.meetingAvailable(isMeetingBusy: true))
         withExtendedLifetime(toolbar) {}
     }
 

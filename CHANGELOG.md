@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dictate while a meeting records: the dictation shortcut works for the whole meeting, a meeting can start while you dictate, and stopping one leaves the other recording. Both are saved, and the meeting's recording keeps what you dictated. If the microphone goes away, both end and keep their audio.
 - Start a meeting from a large red Start meeting button at the top of Meetings, in one click under the name beside it, with no name dialog. While it records, the top of Meetings shows its clock and Stop and save. Start Meeting Recording in More now opens Meetings with the name ready instead of a name dialog, and the menu bar's Start Meeting Recording opens Meetings there instead of starting a recording at once; it still stops a meeting that is recording.
 
 ## 0.6.0 — 2026-12-11

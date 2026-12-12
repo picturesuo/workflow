@@ -1006,8 +1006,8 @@ struct ContentView: View {
                 finishedFolder: finishedFolder,
                 training: trainingSession,
                 onOpen: show,
-                onMakeFilter: { rule, mode in
-                    newFilterSeed = NewFilterSeed(request: rule, basedOn: mode)
+                onMakeFilter: { mode in
+                    newFilterSeed = NewFilterSeed(request: "", basedOn: mode)
                     show(.newFilter)
                 }
             )
@@ -1025,7 +1025,7 @@ struct ContentView: View {
         case .apps:
             AppsPage()
         case .learn:
-            LearnPage(learningSession: learningSession, finishedFolder: finishedFolder)
+            LearnPage(finishedFolder: finishedFolder, training: trainingSession, onOpen: show)
         }
     }
 

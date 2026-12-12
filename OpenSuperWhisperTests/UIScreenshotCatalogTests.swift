@@ -1209,6 +1209,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
                            app: app, windowTitle: windowTitle, onOpen: { _ in })
         }
         let withUseIn = three + [Catalog.bioHomework]
+        func learnPage(file: DroppedWriting? = nil, remote: Bool = false) -> LearnPage {
+            LearnPage(finishedFolder: finished(), training: Catalog.trainingSession(defaults, remote: remote),
+                      teaches: .builtIn(.writing), file: file, defaults: defaults)
+        }
         func filterPage(_ selection: CleanupFilterSelection) -> FilterPage {
             FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
                        learningSession: Catalog.learningSession(defaults), finishedFolder: finished(),
@@ -1313,11 +1317,27 @@ final class UIScreenshotCatalogTests: XCTestCase {
             PageCase(screen: "apps-page", state: "empty", view: "AppsPage", sizes: [pageSize, narrow], setUp: { _ in
                 UserDefaults.standard.removeObject(forKey: "targetAppRulesData")
             }, make: { AnyView(AppsPage()) }),
-            PageCase(screen: "learn-page", state: "default", view: "LearnPage", sizes: [pageSize, narrow], setUp: { _ in },
-                     make: { AnyView(LearnPage(learningSession: Catalog.learningSession(defaults), finishedFolder: finished(), defaults: defaults)) }),
+            PageCase(screen: "learn-page", state: "default", view: "LearnPage", sizes: [pageSize, narrow, minimum], setUp: { _ in },
+                     make: { AnyView(learnPage()) }),
             PageCase(screen: "learn-page", state: "learning-off", view: "LearnPage", sizes: [pageSize], setUp: { defaults in
                 defaults.set(false, forKey: LearnedPreferenceStore.enabledKey)
-            }, make: { AnyView(LearnPage(learningSession: Catalog.learningSession(defaults), finishedFolder: finished(), defaults: defaults)) }),
+            }, make: { AnyView(learnPage()) }),
+            PageCase(screen: "learn-page", state: "file-added", view: "LearnPage", sizes: [pageSize, minimum], setUp: { _ in },
+                     make: { AnyView(learnPage(file: DroppedWriting(name: "Essay final.docx", text: Catalog.learningDocument))) },
+                     note: "A Word file read on this Mac, Writing picked, before Learn"),
+            PageCase(screen: "learn-page", state: "suggestions", view: "LearnPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
+                _ = try? FilterTrainingStore.add(Catalog.suggestedFile, in: defaults)
+            }, make: { AnyView(learnPage()) }, note: "Three suggested rules for Writing, each to Keep or Skip"),
+            PageCase(screen: "filter-page", state: "built-in-typed-rule", view: "FilterPage", sizes: [pageSize, minimum], setUp: { defaults in
+                _ = try? TypedRuleStore.add("Never use em dashes", to: .mode(.everyday), in: defaults)
+            }, make: { AnyView(filterPage(.builtIn(.everyday))) }, note: "A rule typed on Everyday's page, under You added"),
+            PageCase(screen: "words-page", state: "three-words", view: "WordsPage", sizes: [pageSize, minimum], setUp: { _ in
+                VocabularyStore.save([
+                    VocabularyEntry(spoken: "work flow", replacement: "WorkFlow"),
+                    VocabularyEntry(spoken: "fable orchestrator", replacement: "Fable Orchestrator"),
+                    VocabularyEntry(spoken: "", replacement: "Kubernetes"),
+                ])
+            }, make: { AnyView(WordsPage()) }, note: "Three words, newest first under the add row"),
         ]
         captureBaseline()
         for item in cases {
@@ -1336,6 +1356,23 @@ final class UIScreenshotCatalogTests: XCTestCase {
                         settle: 0.5
                     )
                 }
+            }
+        }
+        // Learn asking before a file goes to a provider off this Mac.
+        for scheme in schemes {
+            resetSuite()
+            try shot(
+                AnyView(learnPage(file: DroppedWriting(name: "Essay final.docx", text: Catalog.learningDocument), remote: true)),
+                screen: "learn-page", state: "asking-before-sending", scheme: scheme, size: pageSize,
+                background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main, view: "LearnPage",
+                method: "LearnPage with Learn pressed the way VoiceOver presses it, a provider off this Mac",
+                note: "The question asked before any of the file is sent", settle: 0.5
+            ) { host in
+                let pressed = AccessibilityTree.withSwiftUITree {
+                    HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == "Learn from this writing for Writing" }?.press() ?? false
+                }
+                host.settle(0.3)
+                return pressed
             }
         }
         // New filter with Write it yourself's editor open.
@@ -3265,6 +3302,19 @@ private enum Catalog {
         return FilterTrainingSession(
             destinationProvider: { destination }, chatResolver: { chat }, budgetProvider: { nil },
             candidateProvider: { [] }, defaults: defaults
+        )
+    }
+
+    /// A finished essay that taught Writing three rules still to Keep or Skip.
+    static var suggestedFile: TrainedFile {
+        TrainedFile(
+            targetKey: LearningTarget.mode(.writing).storageKey, name: "Essay final.docx", importedAt: Date(),
+            characters: 14_200, partsSent: 1, matchedDictations: 0, contributions: [], reviewed: [],
+            rules: [
+                TrainedRule(text: "Use the Oxford comma in lists of three or more.", status: .proposed),
+                TrainedRule(text: "Spell out numbers under ten.", status: .proposed),
+                TrainedRule(text: "No em dashes; use commas instead.", status: .proposed),
+            ]
         )
     }
 

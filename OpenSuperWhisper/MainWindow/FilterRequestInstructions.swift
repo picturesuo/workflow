@@ -9,7 +9,8 @@ extension FilterPage {
         return CleanupPromptBuilder.instructions(
             filter: snapshot,
             vocabulary: VocabularyTerms.preferred(VocabularyStore.load()),
-            trained: FilterTrainingStore.activeRules(for: snapshot, in: defaults)
+            trained: FilterTrainingStore.activeRules(for: snapshot, in: defaults),
+            typed: TypedRuleStore.rules(for: snapshot, in: defaults)
         )
     }
 }

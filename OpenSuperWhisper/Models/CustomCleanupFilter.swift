@@ -356,13 +356,15 @@ enum CustomCleanupFilterStore {
         return filters
     }
 
-    /// Deletes a filter and what it learned.
+    /// Deletes a filter, what it learned and the rules typed for it.
     @discardableResult
     static func delete(id: UUID, in defaults: UserDefaults = .standard) -> [CustomCleanupFilter] {
         let filters = load(from: defaults).filter { $0.id != id }
         save(filters, to: defaults)
         LearnedPreferenceStore.removeFilter(id, in: defaults)
-        FilterTrainingStore.removeTarget(LearningTarget(mode: .everyday, filterID: id, filterName: nil, filterWritesDigits: false).storageKey, in: defaults)
+        let key = LearningTarget(mode: .everyday, filterID: id, filterName: nil, filterWritesDigits: false).storageKey
+        FilterTrainingStore.removeTarget(key, in: defaults)
+        TypedRuleStore.removeTarget(key, in: defaults)
         return filters
     }
 

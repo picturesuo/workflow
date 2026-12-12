@@ -104,26 +104,34 @@ class WhisperEngine: TranscriptionEngine {
     /// gets the model loaded a second time; both then hold it in memory
     /// until neither is recognizing.
     private func borrowContext() throws -> MyWhisperContext {
-        contextLock.lock()
-        defer { contextLock.unlock() }
-        guard let context else {
-            throw TranscriptionError.contextInitializationFailed
+        let (borrowed, pathToLoad): (MyWhisperContext?, String?) = try contextLock.withLock {
+            guard let context else {
+                throw TranscriptionError.contextInitializationFailed
+            }
+            if !contextInUse {
+                contextInUse = true
+                return (context, nil)
+            }
+            guard !besideInUse, let modelPath else {
+                throw TranscriptionError.contextInitializationFailed
+            }
+            besideInUse = true
+            return (besideContext, besideContext == nil ? modelPath : nil)
         }
-        if !contextInUse {
-            contextInUse = true
-            return context
+        if let borrowed { return borrowed }
+        // Loaded outside the lock: a recognition that has just finished
+        // must not wait for this load to hand its context back.
+        let loaded = pathToLoad.flatMap {
+            MyWhisperContext.initFromFileNoState(path: $0, params: WhisperContextParams())
         }
-        guard !besideInUse, let modelPath else {
-            throw TranscriptionError.contextInitializationFailed
+        return try contextLock.withLock {
+            guard let loaded else {
+                besideInUse = false
+                throw TranscriptionError.contextInitializationFailed
+            }
+            besideContext = loaded
+            return loaded
         }
-        if besideContext == nil {
-            besideContext = MyWhisperContext.initFromFileNoState(path: modelPath, params: WhisperContextParams())
-        }
-        guard let besideContext else {
-            throw TranscriptionError.contextInitializationFailed
-        }
-        besideInUse = true
-        return besideContext
     }
 
     private func giveBack(_ borrowed: MyWhisperContext) {

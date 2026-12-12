@@ -128,6 +128,9 @@ final class DictationBesideMeetingModelTests: XCTestCase {
     /// What `jfk.wav` says, as `words(in:)` gives it.
     private static let clipWords =
         "and so my fellow americans ask not what your country can do for you ask what you can do for your country"
+    /// The clip says "country" twice, so a transcript of the whole meeting
+    /// says it at least that often per clip.
+    private static let countriesPerClip = 2
     private var scratch: URL!
     private var cleanup: [URL] = []
 
@@ -152,6 +155,7 @@ final class DictationBesideMeetingModelTests: XCTestCase {
         let meeting = try meetingAudio(clips: 30)
         let alone = try await engine.transcribeAudio(url: meeting, settings: Settings())
         XCTAssertTrue(Self.words(in: alone).hasPrefix(Self.clipWords), String(alone.prefix(200)))
+        XCTAssertGreaterThanOrEqual(Self.countries(in: alone), 30 * Self.countriesPerClip)
         let beside = try await pastesADictationWhileTheMeetingIsTranscribed(engine: engine, meeting: meeting, log: "whisper")
         XCTAssertEqual(beside, alone)
     }
@@ -176,6 +180,7 @@ final class DictationBesideMeetingModelTests: XCTestCase {
         let meeting = try meetingAudio(clips: 115)
         let alone = try await engine.transcribeAudio(url: meeting, settings: Settings())
         XCTAssertTrue(Self.words(in: alone).hasPrefix(Self.clipWords), String(alone.prefix(200)))
+        XCTAssertGreaterThanOrEqual(Self.countries(in: alone), 115 * Self.countriesPerClip)
         let beside = try await pastesADictationWhileTheMeetingIsTranscribed(
             engine: engine, meeting: meeting, log: "parakeet-long-form"
         )
@@ -284,6 +289,10 @@ final class DictationBesideMeetingModelTests: XCTestCase {
     /// The words of `text` in lower case with one space between them.
     private static func words(in text: String) -> String {
         text.lowercased().split { !$0.isLetter }.joined(separator: " ")
+    }
+
+    private static func countries(in text: String) -> Int {
+        words(in: text).split(separator: " ").filter { $0 == "country" }.count
     }
 
     private static func clipWords(times: Int) -> String {

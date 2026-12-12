@@ -228,7 +228,7 @@ final class DictationLearningFlowTests: XCTestCase {
         print("FLOW_TRACE learned=\(learned.map(\.instruction)) origin=\(learned.first?.origin.label ?? "")")
         print("FLOW_TRACE next=\(next.transcription) technical=\(technical.transcription) off=\(off.transcription)")
 
-        // The same flow in the shipped UI: History, the learning card, and the toolbar's record control.
+        // The same flow in the shipped UI: History and the toolbar's record control.
         for scheme in [ColorScheme.light, .dark] {
             try render(AnyView(VStack(spacing: WFSpace.md) {
                 ForEach([next, first]) { recording in
@@ -239,9 +239,6 @@ final class DictationLearningFlowTests: XCTestCase {
             }
             .padding(.top, WFSpace.lg)
             .background(ThemePalette.windowBackground(scheme))), name: "flow-history-and-toolbar", width: 560, scheme: scheme)
-            try render(AnyView(CorrectionLearningCard(session: session, defaults: defaults)
-                .padding()
-                .background(Color(.windowBackgroundColor))), name: "flow-learning-card", width: 600, scheme: scheme)
         }
     }
 

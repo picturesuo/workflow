@@ -1074,6 +1074,17 @@ extension HostedControls {
     var segmentedControls: [NSSegmentedControl] { allViews().compactMap { $0 as? NSSegmentedControl } }
 }
 
+extension NSPopUpButton {
+    /// SwiftUI fills a Menu's items only as it opens, from its menu delegate's
+    /// popUpButtonCell:willShowMenu:; menu update() and menuWillOpen: leave it
+    /// empty. Calling that method fills the items without showing the menu.
+    func fillSwiftUIItems() {
+        let willShowMenu = NSSelectorFromString("popUpButtonCell:willShowMenu:")
+        guard let menu, let delegate = menu.delegate as? NSObject, delegate.responds(to: willShowMenu) else { return }
+        _ = delegate.perform(willShowMenu, with: cell, with: menu)
+    }
+}
+
 /// One production component alone in an offscreen window.
 @MainActor
 final class OffscreenHost<Content: View>: HostedControls {
@@ -1133,6 +1144,7 @@ final class MainWindowHost: HostedControls {
         pasteboard: NSPasteboard.Name = NSPasteboard.Name("MainWindowHost-unused"),
         permissions: PermissionsManager? = nil,
         windowOnScreen: Bool? = true,
+        meetingController: MeetingSessionController? = nil,
         viewModel makeViewModel: ((TranscriptionService, TranscriptionQueue, RecordingStore) -> ContentViewModel)? = nil
     ) throws {
         store = try RecordingStore(
@@ -1168,7 +1180,8 @@ final class MainWindowHost: HostedControls {
 
         let content = ContentView(
             viewModel: model,
-            permissionsManager: permissions ?? PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true)
+            permissionsManager: permissions ?? PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
+            meetingController: meetingController
         )
         .tint(ThemePalette.controlTint)
         .environment(\.colorScheme, scheme)

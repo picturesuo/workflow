@@ -367,9 +367,15 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 )
                 try windowShot(
                     "meetings-list", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "MainWindowSidebar", method: "ContentViewModel.show(.meetings), what the sidebar's Meetings item does",
+                    view: "MeetingStartHeader",
+                    method: "More's Start Meeting Recording… item, which opens Meetings at every width",
                     prepare: { window in
-                        window.model.show(.meetings)
+                        // Chosen in this window's own More menu: a page request goes to
+                        // one listening window, and an earlier catalog window can take it.
+                        let popUps = window.host.allViews.compactMap { $0 as? NSPopUpButton }
+                        popUps.forEach { $0.fillSwiftUIItems() }
+                        guard let more = popUps.first(where: { $0.itemTitles.contains("Start Meeting Recording…") }) else { return false }
+                        more.menu?.performActionForItem(at: more.indexOfItem(withTitle: "Start Meeting Recording…"))
                         window.host.settle(0.3, timeout: 3) { window.model.recordings.allSatisfy { $0.mode == .meeting } }
                         return !window.model.recordings.isEmpty && window.model.recordings.allSatisfy { $0.mode == .meeting }
                     }
@@ -612,6 +618,44 @@ final class UIScreenshotCatalogTests: XCTestCase {
         }
         resetSuite()
         InputLevelMeter.shared.reset()
+    }
+
+    // MARK: - Meetings header
+
+    /// The top of Meetings: Start meeting beside the name, off with its
+    /// reason during a dictation, and a meeting starting, recording and saving.
+    func testMeetingStartHeader() throws {
+        let name = "Meeting Dec 10, 2026 at 3:15 PM"
+        let cases: [(state: String, status: MeetingStartHeader.Status, note: String)] = [
+            ("idle", .ready, ""),
+            ("unavailable-dictation-recording",
+             .unavailable(reason: MeetingStartHeader.Status.unavailableReason(.recording)), "A dictation holds the microphone"),
+            ("connecting", .connecting(title: name), "The microphone has not delivered audio yet"),
+            ("recording-12-34", .recording(title: name, startedAt: .distantPast), "Started 12:34 ago"),
+            ("saving", .saving(title: name), ""),
+        ]
+        for item in cases {
+            for width in [CGFloat(760), 440] {
+                for scheme in schemes {
+                    var status = item.status
+                    if case .recording(let title, _) = status {
+                        // Set for each render, since earlier renders take seconds:
+                        // 754.05 s ago reads 12:34 for the next 0.95 s.
+                        status = .recording(title: title, startedAt: Date().addingTimeInterval(-754.05))
+                    }
+                    let header = MeetingStartHeader(
+                        status: status, title: .constant(name), focusRequested: .constant(false),
+                        onStart: {}, onStop: {}
+                    )
+                    try shot(
+                        header, screen: "meetings-header", state: item.state, scheme: scheme, width: width,
+                        background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main,
+                        view: "MeetingStartHeader", method: "MeetingStartHeader(status:title:focusRequested:onStart:onStop:)",
+                        note: [item.note, "Standalone; the Meetings list sits below it"].filter { !$0.isEmpty }.joined(separator: "; ")
+                    )
+                }
+            }
+        }
     }
 
     /// The toolbar's filter chip and record control, as the toolbar lays them out.
@@ -2914,6 +2958,7 @@ private enum CatalogSource {
         "OpenSuperWhisper/MainWindow/HistoryToolbar.swift",
         "OpenSuperWhisper/MainWindow/HistoryInspector.swift",
         "OpenSuperWhisper/MainWindow/MainWindowSidebar.swift",
+        "OpenSuperWhisper/MainWindow/MeetingStartHeader.swift",
         "OpenSuperWhisper/MainWindow/FilterPages.swift",
         "OpenSuperWhisper/MainWindow/TeachPages.swift",
         "OpenSuperWhisper/Design/FilterIconPicker.swift",
@@ -2974,7 +3019,7 @@ private struct CatalogNotCapturable {
         CatalogNotCapturable(
             state: "Whole window while a meeting records or saves", view: "ContentView / ToolbarRecordControl",
             file: "OpenSuperWhisper/MeetingSessionController.swift", needle: "@Published private(set) var state",
-            why: "MeetingSessionController.shared.state is private(set), and only a real microphone session moves it. The record control is rendered standalone in the meeting and saving states instead."
+            why: "MeetingSessionController.shared.state is private(set), and only a real microphone session moves it. The record control and the Meetings header are rendered standalone in the meeting and saving states instead."
         ),
         CatalogNotCapturable(
             state: "Whole window listening with a running clock (0:07, 12:34)", view: "ToolbarRecordControl",
@@ -3024,7 +3069,7 @@ private struct CatalogNotCapturable {
         CatalogNotCapturable(
             state: "Alerts and confirmation dialogs", view: "ContentView, AISettingsView, FilterPage, LearnedPreferencesList, StorageSettingsView, RecordingStorageSettingsView",
             file: "OpenSuperWhisper/ContentView.swift", needle: ".confirmationDialog(",
-            why: "Delete All, the meeting name prompt, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, Remove Unused Speech Models, and Delete Old Recordings each present a visible window or sheet."
+            why: "Delete All, meeting failures, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, Remove Unused Speech Models, and Delete Old Recordings each present a visible window or sheet."
         ),
         CatalogNotCapturable(
             state: "Settings presented as a sheet on the main window", view: "ContentView",

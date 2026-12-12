@@ -466,15 +466,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// Idle reads as an action, the way the main window's More menu does.
     static func meetingMenuTitle(_ meeting: MeetingSessionController) -> String {
-        meeting.state == .idle && meeting.errorMessage == nil ? "Start Meeting Recording" : meeting.statusLabel
+        meeting.state == .idle && meeting.errorMessage == nil ? "Start Meeting Recording…" : meeting.statusLabel
     }
 
     @objc private func toggleMeeting() {
-        let meeting = MeetingSessionController.shared
+        Self.performMeetingMenuItem(MeetingSessionController.shared, showMainWindow: showMainWindow)
+    }
+
+    /// Stops a recording meeting; otherwise opens Meetings with its name
+    /// field focused, where Start meeting records.
+    static func performMeetingMenuItem(_ meeting: MeetingSessionController, showMainWindow: () -> Void) {
         if meeting.isRecording {
             Task { await meeting.stop() }
         } else if !meeting.isBusy {
-            _ = meeting.start(title: MeetingSessionController.defaultTitle())
+            showMainWindow()
+            MainWindowRequest.startMeeting()
         }
     }
 

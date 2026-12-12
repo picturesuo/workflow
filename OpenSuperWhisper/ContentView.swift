@@ -662,7 +662,7 @@ class ContentViewModel: ObservableObject {
 struct ContentView: View {
     @StateObject private var viewModel: ContentViewModel
     @StateObject private var permissionsManager: PermissionsManager
-    @StateObject private var meetingController = MeetingSessionController.shared
+    @StateObject private var meetingController: MeetingSessionController
     @Environment(\.colorScheme) private var colorScheme
     @State private var isSettingsPresented = false
     @ObservedObject private var finishedFolder: FinishedFolderSession
@@ -680,8 +680,13 @@ struct ContentView: View {
     /// keeps going while another page is open.
     @StateObject private var trainingSession = FilterTrainingSession()
     @State private var showDeleteConfirmation = false
-    @State private var showMeetingNamePrompt = false
-    @State private var meetingTitle = MeetingSessionController.defaultTitle()
+    /// The name the Meetings header's Start meeting records under, filled
+    /// when Meetings opens.
+    @State private var meetingTitle = ""
+    /// The default name `meetingTitle` was last filled with, so a name the
+    /// person typed is never replaced.
+    @State private var meetingDefaultTitle = ""
+    @State private var meetingNameFocusRequested = false
     /// The History row the inspector shows.
     @State private var selectedID: UUID?
     /// The person can close the inspector from the toolbar, the View menu or
@@ -703,8 +708,9 @@ struct ContentView: View {
     /// Nil uses the shared services and live permission checks.
     @MainActor
     init(viewModel: ContentViewModel? = nil, permissionsManager: PermissionsManager? = nil,
-         finishedFolder: FinishedFolderSession? = nil) {
+         finishedFolder: FinishedFolderSession? = nil, meetingController: MeetingSessionController? = nil) {
         _viewModel = StateObject(wrappedValue: viewModel ?? ContentViewModel())
+        _meetingController = StateObject(wrappedValue: meetingController ?? .shared)
         _permissionsManager = StateObject(wrappedValue: permissionsManager ?? PermissionsManager())
         _finishedFolder = ObservedObject(wrappedValue: finishedFolder ?? .shared)
     }
@@ -789,15 +795,6 @@ struct ContentView: View {
         } message: {
             Text("This deletes every recording, including recordings outside the current search. This cannot be undone.")
         }
-        .alert("Start meeting recording", isPresented: $showMeetingNamePrompt) {
-            TextField("Meeting name", text: $meetingTitle)
-            Button("Cancel", role: .cancel) {}
-            Button("Start") {
-                _ = meetingController.start(title: meetingTitle)
-            }
-        } message: {
-            Text("\(AppIdentity.productName) records locally until you stop it. Meeting mode never pastes into another app.")
-        }
         .alert(
             meetingController.issue?.title ?? "Meeting recording failed",
             isPresented: Binding(
@@ -832,7 +829,14 @@ struct ContentView: View {
             Text(viewModel.historyDeletionError ?? "Please try again.")
         }
         .modifier(OpenSettingsRequests(isPresented: $isSettingsPresented, pane: $settingsPane))
-        .modifier(OpenMainWindowPageRequests { show($0) })
+        .modifier(OpenMainWindowPageRequests(request: { request in
+            show(request.page)
+            if request.focusesMeetingName { meetingNameFocusRequested = true }
+        }))
+        .onChange(of: meetingController.state) { old, new in
+            // A saved meeting leaves its name behind; the next one gets a fresh default.
+            if case .saving = old, new == .idle { refreshMeetingTitle(force: true) }
+        }
         .onDisappear { viewModel.search.cancel() }
     }
 
@@ -871,6 +875,24 @@ struct ContentView: View {
                     InputMonitoringNotice(shortcut: currentShortcutDescription) {
                         permissionsManager.requestInputMonitoringPermissionOrOpenSystemPreferences()
                     }
+                }
+
+                if page == .history(.meetings) {
+                    MeetingStartHeader(
+                        status: .of(
+                            meeting: meetingController.state,
+                            startedAt: meetingController.startedAt,
+                            dictationState: viewModel.state
+                        ),
+                        title: $meetingTitle,
+                        focusRequested: $meetingNameFocusRequested,
+                        onStart: {
+                            // The default name carries the start time, so it is made now.
+                            _ = meetingController.start(title: refreshMeetingTitle(force: false))
+                        },
+                        onStop: { Task { await meetingController.stop() } }
+                    )
+                    .background(ThemePalette.contentBackground(colorScheme))
                 }
 
                 if page.historyScope == nil {
@@ -1040,8 +1062,8 @@ struct ContentView: View {
             onMore: { action in
                 switch action {
                 case .startMeeting:
-                    meetingTitle = MeetingSessionController.defaultTitle()
-                    showMeetingNamePrompt = true
+                    show(.history(.meetings))
+                    meetingNameFocusRequested = true
                 case .open(let page):
                     show(page)
                 case .settings:
@@ -1088,6 +1110,19 @@ struct ContentView: View {
             viewModel.show(scope)
         }
         self.page = page
+        if page == .history(.meetings) { refreshMeetingTitle(force: false) }
+    }
+
+    /// Fills the meeting name with the current default unless the person
+    /// typed their own, or `force`s it after a meeting was saved, and
+    /// returns the name the field now holds.
+    @discardableResult
+    private func refreshMeetingTitle(force: Bool) -> String {
+        guard force || meetingTitle == meetingDefaultTitle else { return meetingTitle }
+        let title = MeetingSessionController.defaultTitle()
+        meetingTitle = title
+        meetingDefaultTitle = title
+        return title
     }
 }
 

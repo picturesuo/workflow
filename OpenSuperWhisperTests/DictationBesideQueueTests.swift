@@ -77,6 +77,7 @@ final class DictationBesideQueueTests: XCTestCase {
         await wait("the dictation to be pasted") { !pasted.isEmpty }
         XCTAssertEqual(pasted, ["send the notes to the team"])
         XCTAssertTrue(queue.isProcessing, "The meeting was still being transcribed when the dictation was pasted")
+        XCTAssertEqual(service.progress, 0, "The held meeting's progress is not moved by the dictation")
 
         let dictation = try await row(in: store) { $0.mode == .dictation && !$0.isPending }
         XCTAssertEqual(dictation.status, .completed)
@@ -118,14 +119,15 @@ final class DictationBesideQueueTests: XCTestCase {
 ///
 /// The queue, the service, the capsule's finish and History are the app's
 /// own. The audio comes from files, not a microphone, and pasting is read
-/// at the capsule's delivery call. Set `TEST_RUNNER_WF_BENCH_OUT` to keep a
-/// log of each run.
+/// at the capsule's delivery call. Parakeet is loaded from files already
+/// on this Mac, in place, and nothing is downloaded. Set
+/// `TEST_RUNNER_WF_BENCH_OUT` to keep a log of each run.
 @MainActor
 final class DictationBesideMeetingModelTests: XCTestCase {
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-    /// The clip says "country" twice: "ask not what your country can do
-    /// for you, ask what you can do for your country."
-    private static let countriesPerClip = 2
+    /// What `jfk.wav` says, as `words(in:)` gives it.
+    private static let clipWords =
+        "and so my fellow americans ask not what your country can do for you ask what you can do for your country"
     private var scratch: URL!
     private var cleanup: [URL] = []
 
@@ -149,7 +151,7 @@ final class DictationBesideMeetingModelTests: XCTestCase {
         try engine.load(modelPath: Self.root.appendingPathComponent("ggml-tiny.en.bin").path)
         let meeting = try meetingAudio(clips: 30)
         let alone = try await engine.transcribeAudio(url: meeting, settings: Settings())
-        XCTAssertGreaterThanOrEqual(Self.countries(in: alone), 30 * Self.countriesPerClip, alone)
+        XCTAssertTrue(Self.words(in: alone).hasPrefix(Self.clipWords), String(alone.prefix(200)))
         let beside = try await pastesADictationWhileTheMeetingIsTranscribed(engine: engine, meeting: meeting, log: "whisper")
         XCTAssertEqual(beside, alone)
     }
@@ -158,38 +160,35 @@ final class DictationBesideMeetingModelTests: XCTestCase {
     /// minutes, which its piece-by-piece path recognizes. Skipped unless
     /// the model is already on this Mac.
     func testParakeetPastesADictationWhileItTranscribesAMeeting() async throws {
-        try XCTSkipUnless(
-            AsrModels.modelsExist(at: AsrModels.defaultCacheDirectory(for: .v3), version: .v3),
-            "The cached Parakeet v3 model is required; this test never downloads it"
-        )
-        let engine = FluidAudioEngine(modelVersion: "v3", booster: nil)
-        try await engine.initialize()
         let transcript = try await pastesADictationWhileTheMeetingIsTranscribed(
-            engine: engine, meeting: try meetingAudio(clips: 98), log: "parakeet"
+            engine: try await parakeet(), meeting: try meetingAudio(clips: 98), log: "parakeet"
         )
-        XCTAssertEqual(Self.countries(in: transcript), 98 * Self.countriesPerClip)
+        XCTAssertEqual(Self.words(in: transcript), Self.clipWords(times: 98))
     }
 
     /// Parakeet v3 with a meeting over twenty minutes, which takes its
-    /// long-form path on the engine's first recognizer.
+    /// long-form path on the engine's first recognizer. That path does not
+    /// give the looped clip back word for word, so the meeting's transcript
+    /// is compared with the one the same model gives that file with
+    /// nothing beside it.
     func testParakeetPastesADictationWhileItTranscribesALongMeeting() async throws {
-        try XCTSkipUnless(
-            AsrModels.modelsExist(at: AsrModels.defaultCacheDirectory(for: .v3), version: .v3),
-            "The cached Parakeet v3 model is required; this test never downloads it"
+        let engine = try await parakeet()
+        let meeting = try meetingAudio(clips: 115)
+        let alone = try await engine.transcribeAudio(url: meeting, settings: Settings())
+        XCTAssertTrue(Self.words(in: alone).hasPrefix(Self.clipWords), String(alone.prefix(200)))
+        let beside = try await pastesADictationWhileTheMeetingIsTranscribed(
+            engine: engine, meeting: meeting, log: "parakeet-long-form"
         )
-        let engine = FluidAudioEngine(modelVersion: "v3", booster: nil)
-        try await engine.initialize()
-        let transcript = try await pastesADictationWhileTheMeetingIsTranscribed(
-            engine: engine, meeting: try meetingAudio(clips: 115), log: "parakeet-long-form"
-        )
-        XCTAssertEqual(Self.countries(in: transcript), 115 * Self.countriesPerClip)
+        XCTAssertEqual(beside, alone)
     }
 
     /// Deleting a meeting from History while it is transcribed stops
-    /// whisper through the engine's cancel. The dictation the ask wants
-    /// pasted is recognized beside it on its own decoding state, so it
-    /// still returns its words.
-    func testCancellingWhispersMeetingLeavesTheDictationBesideItWhole() async throws {
+    /// whisper through the engine's cancel. The cancel is sent here as the
+    /// dictation the ask wants pasted starts beside the meeting, and it
+    /// stays set until the next queued recognition, so a dictation that
+    /// read it would stop. Cancelling at a chosen point inside the
+    /// dictation's decoding is not shown: the engine reports none.
+    func testWhispersCancelOfTheMeetingDoesNotStopADictationStartingBesideIt() async throws {
         let engine = WhisperEngine()
         try engine.load(modelPath: Self.root.appendingPathComponent("ggml-tiny.en.bin").path)
         let meeting = try meetingAudio(clips: 30)
@@ -204,7 +203,7 @@ final class DictationBesideMeetingModelTests: XCTestCase {
         engine.cancelTranscription()
 
         let words = try await dictationResult.value
-        XCTAssertEqual(Self.countries(in: words), Self.countriesPerClip, words)
+        XCTAssertEqual(Self.words(in: words), Self.clipWords)
         do {
             _ = try await meetingResult.value
             XCTFail("The cancelled meeting still returned a transcript")
@@ -258,7 +257,7 @@ final class DictationBesideMeetingModelTests: XCTestCase {
             + "meeting still transcribing: \(delivery.meetingStillTranscribing), meeting progress \(String(format: "%.2f", delivery.progress))")
         note("dictation text: \(delivery.text)")
         XCTAssertEqual(pasted.count, 1)
-        XCTAssertEqual(Self.countries(in: delivery.text), Self.countriesPerClip, delivery.text)
+        XCTAssertEqual(Self.words(in: delivery.text), Self.clipWords)
         XCTAssertTrue(delivery.meetingStillTranscribing, "The dictation was pasted while the meeting was still being transcribed")
 
         let dictation = try await row(in: store) { $0.mode == .dictation && !$0.isPending }
@@ -268,7 +267,7 @@ final class DictationBesideMeetingModelTests: XCTestCase {
 
         await wait("the meeting to finish", timeout: 600) { !queue.isProcessing }
         let meeting = try await row(in: store) { $0.mode == .meeting }
-        note("meeting finished: status \(meeting.status), \"country\" \(Self.countries(in: meeting.transcription)) times, "
+        note("meeting finished: status \(meeting.status), \(Self.words(in: meeting.transcription).split(separator: " ").count) words, "
             + "\(meeting.transcription.count) characters")
         note("meeting text begins: \(meeting.transcription.prefix(160))")
         XCTAssertEqual(meeting.status, .completed)
@@ -282,8 +281,27 @@ final class DictationBesideMeetingModelTests: XCTestCase {
         return meeting.transcription
     }
 
-    private static func countries(in text: String) -> Int {
-        text.lowercased().components(separatedBy: "country").count - 1
+    /// The words of `text` in lower case with one space between them.
+    private static func words(in text: String) -> String {
+        text.lowercased().split { !$0.isLetter }.joined(separator: " ")
+    }
+
+    private static func clipWords(times: Int) -> String {
+        Array(repeating: clipWords, count: times).joined(separator: " ")
+    }
+
+    /// Parakeet v3 from its files on this Mac: a private copy named in
+    /// `TEST_RUNNER_WF_PARAKEET_DIR`, else FluidAudio's cache. The files are
+    /// only read, so a failed load changes nothing and fetches nothing.
+    private func parakeet() async throws -> FluidAudioEngine {
+        let directory = ParakeetFixture.directory ?? AsrModels.defaultCacheDirectory(for: .v3)
+        try XCTSkipUnless(
+            AsrModels.modelsExist(at: directory, version: .v3),
+            "Parakeet v3 must already be on this Mac; this test never downloads it"
+        )
+        let engine = FluidAudioEngine(modelVersion: "v3", booster: nil)
+        try await engine.load(try AsrModels.loadLocal(from: directory, version: .v3))
+        return engine
     }
 
     /// `jfk.wav` end to end `clips` times, as one saved meeting.

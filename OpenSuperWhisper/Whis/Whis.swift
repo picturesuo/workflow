@@ -102,30 +102,14 @@ public class MyWhisperContext {
     
     private var ctx: OpaquePointer?
     private var state: OpaquePointer?
-    /// The context whose model this one borrows; nil when it owns its model.
-    private let modelOwner: MyWhisperContext?
     
     init(context: OpaquePointer?, state: OpaquePointer? = nil) {
         self.ctx = context
         self.state = state
-        self.modelOwner = nil
-    }
-
-    private init(sharingModelOf owner: MyWhisperContext) {
-        self.ctx = owner.ctx
-        self.state = nil
-        self.modelOwner = owner
-    }
-
-    /// A second handle on this loaded model with a decoding state of its
-    /// own, so two recordings can be recognized at once. It keeps this
-    /// context alive and never frees the model.
-    public func sharingModel() -> MyWhisperContext {
-        MyWhisperContext(sharingModelOf: self)
     }
     
     deinit {
-        if modelOwner == nil { freeContext() }
+        freeContext()
         freeState()
     }
     

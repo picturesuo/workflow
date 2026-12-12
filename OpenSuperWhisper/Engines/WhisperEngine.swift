@@ -53,9 +53,12 @@ class WhisperEngine: TranscriptionEngine {
         .path(forResource: "ggml-silero-v5.1.2", ofType: "bin")
     
     private var context: MyWhisperContext?
-    /// The loaded model again with a decoding state of its own, for speech
-    /// a person is waiting for while queued audio is recognized.
-    private var liveContext: MyWhisperContext?
+    /// The model loaded a second time, for a recognition that starts while
+    /// another is using `context`.
+    private var besideContext: MyWhisperContext?
+    private var contextInUse = false
+    private var besideInUse = false
+    private let contextLock = NSLock()
     private var vadContext: MyWhisperVadContext?
     /// A second speech detector, since one detects for one recording at a time.
     private var liveVadContext: MyWhisperVadContext?
@@ -90,17 +93,55 @@ class WhisperEngine: TranscriptionEngine {
         // created per transcription, so recordings can share the model weights
         // while keeping their decoding context (prompt_past) fully isolated.
         context = MyWhisperContext.initFromFileNoState(path: modelPath, params: params)
-        liveContext = context?.sharingModel()
         
         guard context != nil else {
             throw TranscriptionError.contextInitializationFailed
         }
     }
     
-    func transcribeAudio(url: URL, settings: Settings) async throws -> String {
-        guard let context = context else {
+    /// The model for one recognition. whisper.cpp lets one thread at a time
+    /// use a context, so a recognition that starts while another is running
+    /// gets the model loaded a second time; both then hold it in memory
+    /// until neither is recognizing.
+    private func borrowContext() throws -> MyWhisperContext {
+        contextLock.lock()
+        defer { contextLock.unlock() }
+        guard let context else {
             throw TranscriptionError.contextInitializationFailed
         }
+        if !contextInUse {
+            contextInUse = true
+            return context
+        }
+        guard !besideInUse, let modelPath else {
+            throw TranscriptionError.contextInitializationFailed
+        }
+        if besideContext == nil {
+            besideContext = MyWhisperContext.initFromFileNoState(path: modelPath, params: WhisperContextParams())
+        }
+        guard let besideContext else {
+            throw TranscriptionError.contextInitializationFailed
+        }
+        besideInUse = true
+        return besideContext
+    }
+
+    private func giveBack(_ borrowed: MyWhisperContext) {
+        contextLock.lock()
+        defer { contextLock.unlock() }
+        if borrowed === besideContext {
+            besideInUse = false
+        } else {
+            contextInUse = false
+        }
+        if !contextInUse, !besideInUse {
+            besideContext = nil
+        }
+    }
+
+    func transcribeAudio(url: URL, settings: Settings) async throws -> String {
+        let context = try borrowContext()
+        defer { giveBack(context) }
         
         abortFlag.isSet = false
         
@@ -118,15 +159,14 @@ class WhisperEngine: TranscriptionEngine {
     }
 
     func transcribeLiveAudio(url: URL, settings: Settings) async throws -> String {
-        guard let liveContext else {
-            throw TranscriptionError.contextInitializationFailed
-        }
+        let context = try borrowContext()
+        defer { giveBack(context) }
         return try await recognize(
-            url, settings: settings, context: liveContext, vad: \.liveVadContext, abortFlag: nil, progress: nil
+            url, settings: settings, context: context, vad: \.liveVadContext, abortFlag: nil, progress: nil
         )
     }
 
-    /// One recognition on `context`'s own decoding state. `abortFlag` and
+    /// One recognition on a context nothing else is using. `abortFlag` and
     /// `progress` must outlive the call: whisper holds them unretained.
     private func recognize(
         _ url: URL,

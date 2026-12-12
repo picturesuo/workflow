@@ -64,7 +64,11 @@ class FluidAudioEngine: TranscriptionEngine {
     func initialize() async throws {
         let version: AsrModelVersion = modelVersion == "v2" ? .v2 : .v3
 
-        let models = try await AsrModels.downloadAndLoad(to: modelDirectory, version: version)
+        try await load(try await AsrModels.downloadAndLoad(to: modelDirectory, version: version))
+    }
+
+    /// Takes models that are already loaded, so nothing is downloaded.
+    func load(_ models: AsrModels) async throws {
         let manager = AsrManager(config: .default)
         try await manager.loadModels(models)
 

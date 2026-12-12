@@ -1283,10 +1283,14 @@ enum CleanupPromptBuilder {
     /// Typed rules as sent: one line each, free of the markers, within the
     /// store's limits.
     private static func typedLines(_ rules: [String]) -> [String] {
-        rules.prefix(TypedRuleStore.maximumRulesPerFilter).compactMap { rule in
-            let text = String(sanitizeDelimited(rule).prefix(TypedRuleStore.maximumRuleLength))
-            return text.isEmpty ? nil : text
-        }
+        rules.prefix(TypedRuleStore.maximumRulesPerFilter).map(typedLine).filter { !$0.isEmpty }
+    }
+
+    /// A typed rule as the prompt sends it, and as a filter's page lists it:
+    /// straight double quotes become apostrophes there, so the page finds
+    /// the stored rule to remove by comparing this form, never the raw text.
+    static func typedLine(_ rule: String) -> String {
+        String(sanitizeDelimited(rule).prefix(TypedRuleStore.maximumRuleLength))
     }
 
     private static func sanitizeDelimited(_ value: String) -> String {

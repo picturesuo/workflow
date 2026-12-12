@@ -350,6 +350,13 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertTrue(press("Remove rule: Never use em dashes.", in: host))
         XCTAssertEqual(typedRules(.custom(Self.lab.id)), [])
 
+        // Review finding: the page lists a rule as the prompt sends it, with
+        // its double quotes as apostrophes, and its remove still finds it.
+        XCTAssertTrue(type(#"Never write "basically""#, intoFieldWithPlaceholder: "Add a rule", in: host))
+        XCTAssertTrue(press("Add the rule", in: host))
+        XCTAssertTrue(press("Remove rule: Never write 'basically'", in: host))
+        XCTAssertEqual(TypedRuleStore.rules(for: .filter(Self.lab), in: defaults), [])
+
         XCTAssertTrue(try TypedRuleStore.add("Write SI units with symbols.", to: .filter(Self.lab), in: defaults))
         CustomCleanupFilterStore.delete(id: Self.lab.id, in: defaults)
         XCTAssertEqual(TypedRuleStore.rules(for: .filter(Self.lab), in: defaults), [], "Deleting the filter takes its typed rules")

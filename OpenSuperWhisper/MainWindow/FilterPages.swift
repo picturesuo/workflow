@@ -1027,7 +1027,9 @@ struct FilterPage: View {
         }
     }
 
-    private func removeTypedRule(_ rule: String) {
+    private func removeTypedRule(_ shown: String) {
+        guard let rule = TypedRuleStore.rules(for: learningTarget, in: defaults)
+            .first(where: { CleanupPromptBuilder.typedLine($0) == shown }) else { return }
         TypedRuleStore.remove(rule, from: learningTarget, in: defaults)
         NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
     }

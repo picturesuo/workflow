@@ -96,6 +96,12 @@ enum FilterPrivacyLine {
             : "Create sends your description and sample to \(destination.summary). Nothing is saved until you press Save."
     }
 
+    static func learn(_ destination: CleanupProviderDestination) -> String {
+        destination.isOnThisMac
+            ? "Read on this Mac, and \(destination.summary) suggests rules here when you press Learn."
+            : "Read on this Mac. When you press Learn, parts of it go to \(destination.summary) to suggest rules."
+    }
+
     static func auto(_ destination: CleanupProviderDestination) -> String {
         destination.isOnThisMac
             ? "Auto picks on this Mac and asks no AI; cleanup runs here with \(destination.summary)."
@@ -562,9 +568,8 @@ struct FilterPage: View {
     @ObservedObject var finishedFolder: FinishedFolderSession
     @ObservedObject var training: FilterTrainingSession
     let onOpen: (MainWindowPage) -> Void
-    /// Opens New filter building on this built-in, with a typed rule as its
-    /// description: built-in filters stay as they are.
-    var onMakeFilter: (String, CleanupMode) -> Void = { _, _ in }
+    /// Opens New filter building on this filter's base.
+    var onMakeFilter: (CleanupMode) -> Void = { _ in }
     var defaults: UserDefaults = .standard
 
     @State private var isEditing = false
@@ -723,7 +728,7 @@ struct FilterPage: View {
             if filter != nil {
                 Button("Edit…") { isEditing = true }
             }
-            Button("Make a New Filter from It") { onMakeFilter("", baseMode) }
+            Button("Make a New Filter from It") { onMakeFilter(baseMode) }
             Button("Reset What It Learned…") { pendingReset = true }
                 .disabled(learnedCount == 0 || learningSession.isBusy)
             if filter != nil {
@@ -790,8 +795,9 @@ struct FilterPage: View {
             case .fromFile:
                 let text = instruction.text
                 lines.append((text, { removeTrainedRule(text) }))
-            // The header's "· digits" already names the digits setting.
-            case .digitsSetting, .learned, .safety, .vocabulary:
+            // The header's "· digits" already names the digits setting, and
+            // typed rules have their own You added list.
+            case .digitsSetting, .learned, .safety, .vocabulary, .typed:
                 continue
             }
         }
@@ -801,28 +807,24 @@ struct FilterPage: View {
     private func rulesCard(_ listing: FilterListing) -> some View {
         let safety = instructions.filter { $0.source == .safety }
         let vocabulary = instructions.filter { $0.source == .vocabulary }
+        let typed = instructions.filter { $0.source == .typed }.map(\.text)
         return PageCard(title: "Rules") {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(ruleLines) { rule in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("•").foregroundStyle(.secondary).accessibilityHidden(true)
-                        Text(rule.text)
-                            .font(.callout)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if let remove = rule.remove {
-                            Button(action: remove) {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 9, weight: .bold))
-                            }
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(.secondary)
-                            .help("Remove this rule")
-                            .accessibilityLabel("Remove rule: \(rule.text)")
-                        }
+                    ruleRow(rule.text, remove: rule.remove)
+                }
+            }
+            if !typed.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("You added")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(typed, id: \.self) { rule in
+                        ruleRow(rule, remove: { removeTypedRule(rule) })
                     }
                 }
+                .padding(.top, 2)
             }
             HStack(spacing: 6) {
                 TextField("Add a rule, e.g. Never use em dashes", text: $newRule)
@@ -831,13 +833,7 @@ struct FilterPage: View {
                     .accessibilityLabel("Add a rule to \(listing.name)")
                 Button("Add", action: addRule)
                     .disabled(newRule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityLabel(listing.isCustom ? "Add the rule" : "Make a new filter from \(listing.name) with this rule")
-            }
-            if !listing.isCustom {
-                Text("Built-in filters stay as they are, so Add makes a new filter from \(listing.name) with your rule.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Add the rule")
             }
             if let ruleError {
                 Text(ruleError)
@@ -863,6 +859,27 @@ struct FilterPage: View {
                     foldedRules(vocabulary)
                 }
                 .font(.caption)
+            }
+        }
+    }
+
+    private func ruleRow(_ text: String, remove: (() -> Void)?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("•").foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(text)
+                .font(.callout)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let remove {
+                Button(action: remove) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help("Remove this rule")
+                .accessibilityLabel("Remove rule: \(text)")
             }
         }
     }
@@ -995,21 +1012,26 @@ struct FilterPage: View {
         FilterTrainingTarget(learning: learningTarget, name: listing.name, written: filter?.instructions)
     }
 
+    /// Saves the typed rule for this filter alone, built-in or saved; a
+    /// rule it already has is not added twice.
     private func addRule() {
         let typed = newRule.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else { return }
-        guard let filter else {
-            newRule = ""
-            onMakeFilter(typed, baseMode)
-            return
-        }
         do {
-            guard try Self.addRule(typed, to: filter, in: defaults) else { return }
+            try TypedRuleStore.add(typed, to: learningTarget, in: defaults)
             newRule = ""
             ruleError = nil
+            NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
         } catch {
             ruleError = error.localizedDescription
         }
+    }
+
+    private func removeTypedRule(_ shown: String) {
+        guard let rule = TypedRuleStore.rules(for: learningTarget, in: defaults)
+            .first(where: { CleanupPromptBuilder.typedLine($0) == shown }) else { return }
+        TypedRuleStore.remove(rule, from: learningTarget, in: defaults)
+        NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
     }
 
     /// The rules a saved filter's instructions hold, one per line.
@@ -1018,19 +1040,6 @@ struct FilterPage: View {
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-    }
-
-    /// Adds a typed rule as a new line of a saved filter's instructions,
-    /// which cleanup sends with that filter; false when nothing was typed.
-    @MainActor
-    static func addRule(_ typed: String, to filter: CustomCleanupFilter, in defaults: UserDefaults) throws -> Bool {
-        let rule = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !rule.isEmpty else { return false }
-        var updated = filter
-        updated.instructions = (rules(in: filter.instructions) + [rule]).joined(separator: "\n")
-        try CustomCleanupFilterStore.upsert(updated, in: defaults)
-        NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
-        return true
     }
 
     /// Removes one line of a saved filter's instructions. The page offers no

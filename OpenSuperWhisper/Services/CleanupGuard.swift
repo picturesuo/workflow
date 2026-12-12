@@ -989,6 +989,8 @@ struct CleanupInstruction: Equatable, Hashable {
         case learned(files: [String])
         /// A rule the person approved from the named finished file.
         case fromFile(String)
+        /// A rule the person typed on the filter's page.
+        case typed
         /// A term from Vocabulary.
         case vocabulary
     }
@@ -1087,9 +1089,10 @@ enum CleanupPromptBuilder {
         filter: CleanupFilterSnapshot,
         instruction: String? = nil,
         vocabulary: [VocabularyTerms.Term] = [],
-        trained: [CleanupTrainedRule] = []
+        trained: [CleanupTrainedRule] = [],
+        typed: [String] = []
     ) -> String {
-        sections(filter: filter, instruction: instruction, vocabulary: vocabulary, trained: trained)
+        sections(filter: filter, instruction: instruction, vocabulary: vocabulary, trained: trained, typed: typed)
             .map(\.text)
             .joined(separator: "\n\n")
     }
@@ -1103,25 +1106,28 @@ enum CleanupPromptBuilder {
     static func instructions(
         filter: CleanupFilterSnapshot,
         vocabulary: [VocabularyTerms.Term] = [],
-        trained: [CleanupTrainedRule] = []
+        trained: [CleanupTrainedRule] = [],
+        typed: [String] = []
     ) -> [CleanupInstruction] {
-        sections(filter: filter, instruction: nil, vocabulary: vocabulary, trained: trained).flatMap(\.instructions)
+        sections(filter: filter, instruction: nil, vocabulary: vocabulary, trained: trained, typed: typed).flatMap(\.instructions)
     }
 
     private static func sections(
         filter: CleanupFilterSnapshot,
         instruction: String?,
         vocabulary: [VocabularyTerms.Term],
-        trained: [CleanupTrainedRule]
+        trained: [CleanupTrainedRule],
+        typed: [String]
     ) -> [CleanupPromptSection] {
         var sections: [CleanupPromptSection]
         let trainedLines = trainedLines(trained)
+        let typedLines = typedLines(typed)
         let numberRule = if filter.isCustom {
             customFilterNumberRule
         } else if filter.mode.formatsNumbers {
             formattedModeNumberRule
-        } else if !trainedLines.isEmpty {
-            // An approved rule may ask for digits or for words.
+        } else if !trainedLines.isEmpty || !typedLines.isEmpty {
+            // An approved or typed rule may ask for digits or for words.
             trainedNumberRule
         } else if filter.learned.contains(where: \.formatsNumbers) {
             learnedNumberRule
@@ -1200,6 +1206,23 @@ enum CleanupPromptBuilder {
             ))
         }
 
+        if !typedLines.isEmpty {
+            let scope = filter.customName.map {
+                "the \"\(String(sanitizeDelimited($0).prefix(CustomCleanupFilterStore.maximumNameLength)))\" filter"
+            } ?? "\(filter.mode.displayName) mode"
+            sections.append(CleanupPromptSection(
+                text: """
+                Rules the user typed for \(scope):
+                <<<
+                \(typedLines.map { "- " + $0 }.joined(separator: "\n"))
+                >>>
+                \(Self.customGuard)
+                """,
+                instructions: typedLines.map { CleanupInstruction(text: $0, source: .typed) }
+                    + [CleanupInstruction(text: Self.customGuard, source: .safety)]
+            ))
+        }
+
         if let section = vocabularySection(vocabulary) {
             sections.append(section)
         }
@@ -1255,6 +1278,19 @@ enum CleanupPromptBuilder {
             guard !text.isEmpty else { return nil }
             return CleanupTrainedRule(text: text, file: LearnedPreference.sourceFileName(rule.file) ?? "")
         }
+    }
+
+    /// Typed rules as sent: one line each, free of the markers, within the
+    /// store's limits.
+    private static func typedLines(_ rules: [String]) -> [String] {
+        rules.prefix(TypedRuleStore.maximumRulesPerFilter).map(typedLine).filter { !$0.isEmpty }
+    }
+
+    /// A typed rule as the prompt sends it, and as a filter's page lists it:
+    /// straight double quotes become apostrophes there, so the page finds
+    /// the stored rule to remove by comparing this form, never the raw text.
+    static func typedLine(_ rule: String) -> String {
+        String(sanitizeDelimited(rule).prefix(TypedRuleStore.maximumRuleLength))
     }
 
     private static func sanitizeDelimited(_ value: String) -> String {

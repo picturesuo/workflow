@@ -12,6 +12,22 @@ struct FilterTrainingTarget: Equatable, Sendable {
     var key: String { learning.storageKey }
 }
 
+/// Finished work to train from: a file, read when its turn comes, or text
+/// already in hand, pasted or read when it was dropped.
+struct FinishedWork: Equatable, Sendable {
+    enum Content: Equatable, Sendable {
+        case file(URL)
+        case text(String)
+    }
+
+    let name: String
+    let content: Content
+
+    static func file(_ url: URL) -> FinishedWork {
+        FinishedWork(name: url.lastPathComponent, content: .file(url))
+    }
+}
+
 /// Trains one filter from finished files at a time. For each file it reads
 /// the text on this Mac, runs Learn's matching for that filter only, and,
 /// with the person's yes, sends the file's first parts to the filter
@@ -24,7 +40,7 @@ final class FilterTrainingSession: ObservableObject {
     struct Ask: Equatable {
         let target: FilterTrainingTarget
         let destination: CleanupProviderDestination
-        let urls: [URL]
+        let works: [FinishedWork]
     }
 
     enum Answer {
@@ -111,18 +127,23 @@ final class FilterTrainingSession: ObservableObject {
     /// to a provider that is not on this Mac, it asks instead.
     func importFiles(_ urls: [URL], into target: FilterTrainingTarget) {
         var seen = Set<URL>()
-        let urls = urls.filter { seen.insert($0.standardizedFileURL).inserted }
-        guard !urls.isEmpty, !isBusy, ask == nil else { return }
+        importWork(urls.filter { seen.insert($0.standardizedFileURL).inserted }.map(FinishedWork.file), into: target)
+    }
+
+    /// Trains the filter from finished work, files or text, with the same
+    /// question first as `importFiles`.
+    func importWork(_ works: [FinishedWork], into target: FilterTrainingTarget) {
+        guard !works.isEmpty, !isBusy, ask == nil else { return }
         guard isLearningEnabled else {
             notices[target.key] = [FilterTrainingError.learningDisabled.localizedDescription]
             return
         }
         let destination = destinationProvider()
         if sendsWithoutAsking(to: destination) {
-            start(urls, into: target, sendsParts: true)
+            start(works, into: target, sendsParts: true)
         } else {
             notices[target.key] = nil
-            ask = Ask(target: target, destination: destination, urls: urls)
+            ask = Ask(target: target, destination: destination, works: works)
         }
     }
 
@@ -132,9 +153,9 @@ final class FilterTrainingSession: ObservableObject {
         switch answer {
         case .send:
             FilterTrainingStore.approveSending(to: ask.destination, in: defaults)
-            start(ask.urls, into: ask.target, sendsParts: true)
+            start(ask.works, into: ask.target, sendsParts: true)
         case .matchOnly:
-            start(ask.urls, into: ask.target, sendsParts: false)
+            start(ask.works, into: ask.target, sendsParts: false)
         case .cancel:
             break
         }
@@ -151,11 +172,11 @@ final class FilterTrainingSession: ObservableObject {
         notices[activity.targetKey, default: []].append("Cancelled. Nothing was kept from \(activity.fileName).")
     }
 
-    private func start(_ urls: [URL], into target: FilterTrainingTarget, sendsParts: Bool) {
+    private func start(_ works: [FinishedWork], into target: FilterTrainingTarget, sendsParts: Bool) {
         let id = UUID()
         generationID = id
         notices[target.key] = nil
-        activity = Activity(targetKey: target.key, targetName: target.name, fileName: urls[0].lastPathComponent, step: "Reading", index: 1, count: urls.count)
+        activity = Activity(targetKey: target.key, targetName: target.name, fileName: works[0].name, step: "Reading", index: 1, count: works.count)
         task = Task { [weak self] in
             guard let self else { return }
             var candidates: [CorrectionCandidate] = []
@@ -164,11 +185,11 @@ final class FilterTrainingSession: ObservableObject {
             } catch {
                 self.notices[target.key, default: []].append("History could not be read, so no dictations were matched.")
             }
-            for (offset, url) in urls.enumerated() {
+            for (offset, work) in works.enumerated() {
                 guard self.generationID == id, !Task.isCancelled else { return }
                 self.activity?.index = offset + 1
-                self.activity?.fileName = url.lastPathComponent
-                let notice = await self.train(url, into: target, candidates: candidates, sendsParts: sendsParts, generation: id)
+                self.activity?.fileName = work.name
+                let notice = await self.train(work, into: target, candidates: candidates, sendsParts: sendsParts, generation: id)
                 guard self.generationID == id, !Task.isCancelled else { return }
                 if let notice { self.notices[target.key, default: []].append(notice) }
             }
@@ -187,27 +208,32 @@ final class FilterTrainingSession: ObservableObject {
     /// Every request finishes before anything is kept, so a failure or a
     /// cancel leaves the filter as it was.
     private func train(
-        _ url: URL,
+        _ work: FinishedWork,
         into target: FilterTrainingTarget,
         candidates: [CorrectionCandidate],
         sendsParts: Bool,
         generation: UUID
     ) async -> String? {
-        let name = LearnedPreference.sourceFileName(url.lastPathComponent) ?? "Untitled"
+        let name = LearnedPreference.sourceFileName(work.name) ?? "Untitled"
         guard !FilterTrainingStore.files(for: target.learning, in: defaults).contains(where: { $0.name == name }) else {
             return FilterTrainingError.alreadyImported(name).localizedDescription
         }
-        step("Reading", generation)
-        let limit = CorrectionLearningSession.maximumLoadedCharacters
-        let read = await Task.detached(priority: .userInitiated) {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            return Result { try DocumentTextExtractor.text(from: url, maximumCharacters: limit) }
-        }.value
         let text: String
-        switch read {
-        case .success(let value): text = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        case .failure(let error): return (error as? LocalizedError)?.errorDescription ?? "\(name) could not be read."
+        switch work.content {
+        case .text(let value):
+            text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .file(let url):
+            step("Reading", generation)
+            let limit = CorrectionLearningSession.maximumLoadedCharacters
+            let read = await Task.detached(priority: .userInitiated) {
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                return Result { try DocumentTextExtractor.text(from: url, maximumCharacters: limit) }
+            }.value
+            switch read {
+            case .success(let value): text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            case .failure(let error): return (error as? LocalizedError)?.errorDescription ?? "\(name) could not be read."
+            }
         }
 
         do {
@@ -262,7 +288,8 @@ final class FilterTrainingSession: ObservableObject {
             if let provider, withheldFrom == nil {
                 parts = FilterTrainingPrompt.parts(of: text)
                 let existing = FilterTrainingStore.files(for: learning, in: defaults).flatMap(\.rules).map(\.text)
-                let current = (target.written.map { [$0] } ?? []) + FilterTrainingStore.files(for: learning, in: defaults)
+                let current = (target.written.map { [$0] } ?? []) + TypedRuleStore.rules(for: learning, in: defaults)
+                    + FilterTrainingStore.files(for: learning, in: defaults)
                     .flatMap(\.approvedRules).map(\.text)
                 for (index, part) in parts.enumerated() {
                     step("Finding rules, part \(index + 1) of \(parts.count)", generation)

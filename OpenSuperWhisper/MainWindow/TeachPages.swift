@@ -77,10 +77,14 @@ extension PageCard where Accessory == EmptyView {
 /// before cleanup, and the backup that carries them with the app rules.
 struct WordsPage: View {
     @State private var vocabulary = VocabularyStore.load()
+    @State private var newHeard = ""
+    @State private var newWritten = ""
     @ObservedObject private var boosting = VocabularyBoosting.shared
 
+    static let intro = "Names and terms WorkFlow gets wrong. Fixed on this Mac, and AI cleanup is asked to prefer your 50 newest spellings."
+
     var body: some View {
-        WritingPage(intro: "Fix names, products, and terms the recognizer gets wrong. Whole phrases are replaced on this Mac, and AI cleanup is asked to prefer your 50 newest spellings.") {
+        WritingPage(intro: Self.intro) {
             vocabularyCard
             PersonalizationBackupCard {
                 vocabulary = VocabularyStore.load()
@@ -93,39 +97,56 @@ struct WordsPage: View {
         }
     }
 
+    private var isFull: Bool { vocabulary.count >= VocabularyStore.maximumEntries }
+
+    /// The one row that adds a word: heard as, optional, and write as.
+    private var addRow: some View {
+        HStack(spacing: WFSpace.sm) {
+            TextField("Heard as, e.g. work flow", text: $newHeard)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(add)
+                .accessibilityLabel("Heard as, for a new word")
+            Image(systemName: "arrow.right")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 14)
+                .accessibilityHidden(true)
+            TextField("Write as, e.g. WorkFlow", text: $newWritten)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(add)
+                .accessibilityLabel("Write as, for a new word")
+            Button("Add", action: add)
+                .disabled(Self.adding(heard: newHeard, written: newWritten, to: vocabulary) == nil)
+                .accessibilityLabel("Add the word")
+        }
+    }
+
+    private func add() {
+        guard let updated = Self.adding(heard: newHeard, written: newWritten, to: vocabulary) else { return }
+        vocabulary = updated
+        newHeard = ""
+        newWritten = ""
+    }
+
+    /// The list with the typed word added last, where the newest go; nil
+    /// when nothing is written as, or the list is full.
+    static func adding(heard: String, written: String, to vocabulary: [VocabularyEntry]) -> [VocabularyEntry]? {
+        let spoken = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+        let replacement = written.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !replacement.isEmpty, vocabulary.count < VocabularyStore.maximumEntries else { return nil }
+        return vocabulary + [VocabularyEntry(spoken: spoken, replacement: replacement)]
+    }
+
     private var vocabularyCard: some View {
-        PageCard(title: "Personal vocabulary") {
-            HStack(spacing: WFSpace.sm) {
-                Text("\(vocabulary.count) of \(VocabularyStore.maximumEntries)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                Button {
-                    vocabulary.append(VocabularyEntry(spoken: "", replacement: ""))
-                } label: {
-                    Label("Add", systemImage: "plus")
-                }
-                .disabled(vocabulary.count >= VocabularyStore.maximumEntries)
-                .accessibilityLabel("Add a vocabulary replacement")
-            }
-        } content: {
-            if vocabulary.isEmpty {
-                Text("For example, heard as “fable orchestrator” → write as “Fable Orchestrator”.")
+        PageCard(title: "Words") {
+            addRow
+            if isFull {
+                Text("You have \(VocabularyStore.maximumEntries) words, the most WorkFlow keeps. Delete one to add another.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else {
-                HStack(spacing: WFSpace.sm) {
-                    Color.clear.frame(width: 32, height: 1)
-                    Text("Heard as").frame(maxWidth: .infinity, alignment: .leading)
-                    Color.clear.frame(width: 14, height: 1)
-                    Text("Write as").frame(maxWidth: .infinity, alignment: .leading)
-                    Color.clear.frame(width: 18, height: 1)
-                }
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
             }
 
-            ForEach(Array($vocabulary.enumerated()), id: \.element.id) { index, $entry in
+            ForEach(Array($vocabulary.enumerated()).reversed(), id: \.element.id) { index, $entry in
                 let name = Self.accessibilityName(index: index, entry: entry)
                 HStack(spacing: WFSpace.sm) {
                     Toggle("", isOn: $entry.isEnabled)
@@ -134,7 +155,7 @@ struct WordsPage: View {
                         .labelsHidden()
                         .frame(width: 32)
                         .accessibilityLabel("Use \(name)")
-                    TextField("What speech recognition writes", text: $entry.spoken)
+                    TextField("Heard as", text: $entry.spoken)
                         .textFieldStyle(.roundedBorder)
                         .accessibilityLabel("Heard as, \(name)")
                     Image(systemName: "arrow.right")
@@ -142,7 +163,7 @@ struct WordsPage: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 14)
                         .accessibilityHidden(true)
-                    TextField("Preferred spelling", text: $entry.replacement)
+                    TextField("Write as", text: $entry.replacement)
                         .textFieldStyle(.roundedBorder)
                         .accessibilityLabel("Write as, \(name)")
                     Button(role: .destructive) {
@@ -153,7 +174,7 @@ struct WordsPage: View {
                     }
                     .buttonStyle(.plain)
                     .frame(width: 18)
-                    .help("Delete this replacement")
+                    .help("Delete this word")
                     .accessibilityLabel("Delete \(name)")
                 }
             }
@@ -365,26 +386,5 @@ struct AppsPage: View {
         guard let app = runningApps.first(where: { $0.bundleID == selectedBundleID }) else { return }
         rules.append(TargetAppRule(bundleID: app.bundleID, appName: app.name))
         selectedBundleID = ""
-    }
-}
-
-// MARK: - Learn
-
-/// Learn: teach filters from writing you finished, dropped here or saved
-/// into a watched folder. What each filter learned is on its own page.
-struct LearnPage: View {
-    @ObservedObject var learningSession: CorrectionLearningSession
-    @ObservedObject var finishedFolder: FinishedFolderSession
-    var defaults: UserDefaults = .standard
-
-    var body: some View {
-        WritingPage(intro: "Teach your filters from writing you finished. This is preference learning, not model training; each filter’s page lists what it learned.") {
-            CorrectionLearningCard(session: learningSession, defaults: defaults)
-                .padding(16)
-                .settingsSurface()
-            FinishedFolderCard(session: finishedFolder)
-                .padding(16)
-                .settingsSurface()
-        }
     }
 }

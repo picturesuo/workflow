@@ -622,18 +622,19 @@ final class UIScreenshotCatalogTests: XCTestCase {
 
     // MARK: - Meetings header
 
-    /// The top of Meetings: Start meeting beside the name, off with its
-    /// reason during a dictation, and a meeting starting, recording and saving.
+    /// The top of Meetings: Start meeting beside the name, and a meeting
+    /// starting, recording, recording beside a dictation, and saving.
     func testMeetingStartHeader() throws {
         let name = "Meeting Dec 10, 2026 at 3:15 PM"
-        let cases: [(state: String, status: MeetingStartHeader.Status, note: String)] = [
-            ("idle", .ready, ""),
-            ("unavailable-dictation-recording",
-             .unavailable(reason: MeetingStartHeader.Status.unavailableReason(.recording)), "A dictation holds the microphone"),
-            ("connecting", .connecting(title: name), "The microphone has not delivered audio yet"),
-            ("recording-12-34", .recording(title: name, startedAt: .distantPast), "Started 12:34 ago"),
-            ("saving", .saving(title: name), ""),
+        let cases: [(state: String, status: MeetingStartHeader.Status, dictating: Bool, note: String)] = [
+            ("idle", .ready, false, ""),
+            ("connecting", .connecting(title: name), false, "The microphone has not delivered audio yet"),
+            ("recording-12-34", .recording(title: name, startedAt: .distantPast), false, "Started 12:34 ago"),
+            ("recording-12-34-dictating", .recording(title: name, startedAt: .distantPast), true, "Started 12:34 ago; a dictation records beside it"),
+            ("saving", .saving(title: name), false, ""),
         ]
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-catalog-header-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
         for item in cases {
             for width in [CGFloat(760), 440] {
                 for scheme in schemes {
@@ -643,9 +644,12 @@ final class UIScreenshotCatalogTests: XCTestCase {
                         // 754.05 s ago reads 12:34 for the next 0.95 s.
                         status = .recording(title: title, startedAt: Date().addingTimeInterval(-754.05))
                     }
+                    // Scripted hardware: only the published flag is set, so no microphone opens.
+                    let recorder = AudioRecorder(hardware: ScriptedRecordingHardware(), temporaryDirectory: directory)
+                    recorder.isRecording = item.dictating
                     let header = MeetingStartHeader(
                         status: status, title: .constant(name), focusRequested: .constant(false),
-                        onStart: {}, onStop: {}
+                        onStart: {}, onStop: {}, recorder: recorder
                     )
                     try shot(
                         header, screen: "meetings-header", state: item.state, scheme: scheme, width: width,

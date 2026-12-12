@@ -50,7 +50,7 @@ The original crash did not reproduce on demand (0 aborts in 45 runs before the c
 
 ## 2 and 3. Recorder (`RecorderCore`)
 
-**Today.** Ownership is `AudioRecordingSessionGate` (a lock). The capture, its URL, two timers and the system-input switch live on a serial queue. `isRecording` and `isConnecting` are published on the main thread. Four clients (capsule, main window, meeting, filter assistant) each keep their own session id and their own idea of the phase.
+**Today.** Ownership is one `RecordingLane` per purpose, dictation and meeting, each with its own `AudioRecordingSessionGate` (a lock), so a dictation and a meeting record at the same time in either order. The table below describes one lane. Each lane's capture, its URL and its connection timer, the level timer and the shared system-input switch live on a serial queue: the first open capture sets the system input, later ones read it as is, and the last to close restores it. A standard capture that ends on its own ends both lanes, each keeping its audio; voice processing that cannot restart ends only its dictation. A dictation that starts while a meeting records uses the microphone as is. `isRecording` and `isConnecting` (dictation) and `isMeetingRecording` and `isMeetingConnecting` are published on the main thread. Four clients (capsule, main window, meeting, filter assistant) each keep their own session id and their own idea of the phase.
 
 | Owner phase | Event | Next | Effects |
 |---|---|---|---|
@@ -111,7 +111,7 @@ Explicit model (one session):
 
 | Phase | Event | Next | Effects |
 |---|---|---|---|
-| idle | start, meeting or queue or engine busy | notice(busy) | scheduleDismiss |
+| idle | start, queue or engine busy | notice(busy) | scheduleDismiss |
 | idle | start, no microphone | notice(noMicrophone) | scheduleDismiss |
 | idle | start accepted by recorder | capturing(optimistic) | retire older deliveries |
 | capturing | recorder connecting | capturing(connecting) | |

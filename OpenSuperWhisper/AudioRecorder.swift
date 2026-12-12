@@ -36,12 +36,36 @@ final class AudioRecordingSessionGate {
     }
 }
 
+/// One recording purpose's session and open capture. Dictation and a
+/// meeting each have one, so a dictation starts, stops and cancels beside a
+/// meeting without touching it. Touched only on the recorder's work queue,
+/// except `gate`, which is its own lock.
+final class RecordingLane {
+    let purpose: RecordingPurpose
+    let gate = AudioRecordingSessionGate()
+    /// The open recording: the standard capture, or the voice-processed engine.
+    var capture: RecordingCapture?
+    /// The session `capture` belongs to.
+    var captureSessionID: UUID?
+    /// The session already told that its capture stopped on its own.
+    var endedSessionID: UUID?
+    var recordingURL: URL?
+    var connectionCheckTimer: DispatchSourceTimer?
+
+    init(purpose: RecordingPurpose) {
+        self.purpose = purpose
+    }
+}
+
 class AudioRecorder: NSObject, ObservableObject {
+    /// The dictation lane's state; a meeting publishes its own below.
     @Published var isRecording = false
     @Published var isPlaying = false
     @Published var currentlyPlayingURL: URL?
     @Published var canRecord = false
     @Published var isConnecting = false
+    @Published var isMeetingRecording = false
+    @Published var isMeetingConnecting = false
     /// Sends, on the main queue, the session whose capture stopped on its own
     /// before its owner stopped it. The owner ends it through its usual stop,
     /// which keeps the audio recorded until then.
@@ -64,7 +88,9 @@ class AudioRecorder: NSObject, ObservableObject {
     // Serializes all recording state mutations (start/stop/cancel/connection monitoring)
     // so a stop arriving right after a start can never overtake it.
     private let workQueue = DispatchQueue(label: "com.opensuperwhisper.audiorecorder")
-    private let sessionGate = AudioRecordingSessionGate()
+    private let dictation = RecordingLane(purpose: .dictation)
+    private let meeting = RecordingLane(purpose: .meeting)
+    private var lanes: [RecordingLane] { [dictation, meeting] }
     
     private let hardware: RecordingHardware
     /// How long a stopped recording keeps capturing; see `stopTailDuration`.
@@ -74,19 +100,14 @@ class AudioRecorder: NSObject, ObservableObject {
     /// The session whose stop may end the tail early: a hotkey dictation.
     /// Meetings and voice input to the filter assistant keep the whole tail.
     private var adaptiveTailSessionID: UUID?
-    /// The open recording: the standard capture, or the voice-processed engine.
-    private var capture: RecordingCapture?
-    /// The session `capture` belongs to.
-    private var captureSessionID: UUID?
-    /// The session already told that its capture stopped on its own.
-    private var endedSessionID: UUID?
-    /// Captures still writing: the open one and any finishing its stop tail.
+    /// Captures still writing, in both lanes: the open ones and any
+    /// finishing their stop tail. They all read one shared system input.
     private var openCaptureCount = 0
+    /// The channel count of the shared input, chosen by the first capture.
+    private var sharedInputChannelCount = 1
     private var playback: RecordingPlayback?
     private let temporaryDirectory: URL
-    private var currentRecordingURL: URL?
     private var observers: [NSObjectProtocol] = []
-    private var connectionCheckTimer: DispatchSourceTimer?
     private var levelTimer: DispatchSourceTimer?
     private var recordingDeviceID: AudioDeviceID?
     private var previousDefaultInputDeviceID: AudioDeviceID?
@@ -186,6 +207,9 @@ class AudioRecorder: NSObject, ObservableObject {
     
     /// `started` receives, on the main queue, the file the recording is being
     /// written to once the capture has begun. Called on the main thread.
+    ///
+    /// A dictation and a meeting record at the same time, in either order:
+    /// each purpose has its own lane, and both read the same microphone.
     @discardableResult
     func startRecording(
         sessionID: UUID,
@@ -194,7 +218,8 @@ class AudioRecorder: NSObject, ObservableObject {
         completion: ((String?) -> Void)? = nil,
         started: ((URL) -> Void)? = nil
     ) -> Bool {
-        guard sessionGate.reserve(sessionID) else { return false }
+        let lane = lane(for: purpose)
+        guard lane.gate.reserve(sessionID) else { return false }
         // A History recording still playing through the speakers would be
         // recorded by the microphone and transcribed as if it were spoken.
         stopPlaying()
@@ -207,10 +232,10 @@ class AudioRecorder: NSObject, ObservableObject {
         let configuration = MicrophoneCaptureConfiguration.forNextRecording(purpose)
         workQueue.async {
             // Cancelled before the microphone was asked for: nothing to open.
-            guard self.sessionGate.isCurrent(sessionID) else { return }
+            guard lane.gate.isCurrent(sessionID) else { return }
             guard let activeMic = self.hardware.activeMicrophone() else {
                 print("Cannot start recording - no audio input available")
-                _ = self.sessionGate.take(ifMatching: sessionID)
+                _ = lane.gate.take(ifMatching: sessionID)
                 DispatchQueue.main.async {
                     completion?("The selected microphone is no longer available.")
                 }
@@ -222,10 +247,10 @@ class AudioRecorder: NSObject, ObservableObject {
             }
             
             let requiresConnection = self.hardware.activeMicrophoneRequiresConnection()
-            self.updateRecordingState(isRecording: false, isConnecting: requiresConnection)
-            self.adaptiveTailSessionID = adaptiveStopTail ? sessionID : nil
-            let failure = self.performStart(activeMic: activeMic, configuration: configuration, monitorConnection: requiresConnection, sessionID: sessionID)
-            let recordingURL = failure == nil ? self.currentRecordingURL : nil
+            self.updateRecordingState(of: lane, isRecording: false, isConnecting: requiresConnection)
+            if adaptiveStopTail { self.adaptiveTailSessionID = sessionID }
+            let failure = self.performStart(in: lane, activeMic: activeMic, configuration: configuration, monitorConnection: requiresConnection, sessionID: sessionID)
+            let recordingURL = failure == nil ? lane.recordingURL : nil
             DispatchQueue.main.async {
                 completion?(failure)
                 if let recordingURL {
@@ -236,96 +261,125 @@ class AudioRecorder: NSObject, ObservableObject {
         return true
     }
     
-    private func performStart(activeMic: MicrophoneService.AudioDevice?, configuration: MicrophoneCaptureConfiguration, monitorConnection: Bool, sessionID: UUID) -> String? {
+    private func performStart(in lane: RecordingLane, activeMic: MicrophoneService.AudioDevice, configuration: MicrophoneCaptureConfiguration, monitorConnection: Bool, sessionID: UUID) -> String? {
         let fileURL = temporaryDirectory.appendingPathComponent(Self.recordingFileName())
-        currentRecordingURL = fileURL
-        
+        lane.recordingURL = fileURL
+
         print("Starting audio recording.")
-        
-        var channelCount = 1
-        #if os(macOS)
-        if let activeMic = activeMic {
-            switchSystemDefaultInput(to: activeMic)
-            channelCount = hardware.inputChannelCount(for: activeMic)
-            print("Recording with \(channelCount) input channel(s).")
+        let channelCount = prepareSharedInput(for: activeMic)
+
+        // Voice processing would take the call out of what the microphone
+        // hears and duck the call's audio, so a dictation during a meeting
+        // records the microphone as is, like the meeting does.
+        let offDuringMeeting = configuration == .voiceProcessing && meeting.capture != nil
+        if offDuringMeeting {
+            Self.publishBackgroundAudioReduction(.offDuringMeeting)
         }
-        #endif
 
         // If voice processing can't start, this recording uses the
         // microphone as is and Settings says so.
-        if configuration == .voiceProcessing, startVoiceProcessedCapture(at: fileURL, monitorConnection: monitorConnection, sessionID: sessionID) {
+        if configuration == .voiceProcessing, !offDuringMeeting,
+           startVoiceProcessedCapture(in: lane, at: fileURL, monitorConnection: monitorConnection, sessionID: sessionID) {
             print("Recording started with voice processing")
             return nil
         }
-        
+
         do {
             let standardCapture = try hardware.startStandardCapture(at: fileURL, channels: channelCount) { [weak self] in
-                self?.workQueue.async { self?.captureEnded(sessionID: sessionID) }
+                self?.workQueue.async { self?.microphoneEnded(sessionID: sessionID) }
             }
             // The capture has begun. A no-op unless a dictation press is timed.
             PerfSignpost.end(.triggerToMicLive)
-            open(standardCapture, sessionID: sessionID)
+            open(standardCapture, in: lane, sessionID: sessionID)
             if monitorConnection {
-                startConnectionMonitoring()
+                startConnectionMonitoring(lane)
             } else {
-                updateRecordingState(isRecording: true, isConnecting: false)
+                updateRecordingState(of: lane, isRecording: true, isConnecting: false)
             }
             print("Recording started successfully")
             return nil
         } catch {
             print("Failed to start recording.")
-            currentRecordingURL = nil
+            lane.recordingURL = nil
             try? FileManager.default.removeItem(at: fileURL)
             restoreSystemDefaultInputWhenIdle()
-            _ = sessionGate.take(ifMatching: sessionID)
-            updateRecordingState(isRecording: false, isConnecting: false)
+            _ = lane.gate.take(ifMatching: sessionID)
+            updateRecordingState(of: lane, isRecording: false, isConnecting: false)
             return (error as? StandardCaptureError)?.message ?? error.localizedDescription
         }
     }
 
-    /// Makes `capture` the open recording of `sessionID`.
-    private func open(_ capture: RecordingCapture, sessionID: UUID) {
-        self.capture = capture
-        captureSessionID = sessionID
+    /// The first capture makes the selected microphone the system input and
+    /// reads its channel count. A capture that opens while another still
+    /// writes reads that same input, so a dictation during a meeting never
+    /// moves the meeting, or a call that follows the system input, to
+    /// another microphone. Returns the channel count to record.
+    private func prepareSharedInput(for device: MicrophoneService.AudioDevice) -> Int {
+        guard openCaptureCount == 0 else { return sharedInputChannelCount }
+        #if os(macOS)
+        switchSystemDefaultInput(to: device)
+        sharedInputChannelCount = hardware.inputChannelCount(for: device)
+        print("Recording with \(sharedInputChannelCount) input channel(s).")
+        #endif
+        return sharedInputChannelCount
+    }
+
+    /// Makes `capture` the open recording of `sessionID` in `lane`.
+    private func open(_ capture: RecordingCapture, in lane: RecordingLane, sessionID: UUID) {
+        lane.capture = capture
+        lane.captureSessionID = sessionID
         openCaptureCount += 1
-        startLevelMetering()
+        refreshLevelMetering()
         if adaptiveTailSessionID == sessionID { stopTailDecider?.prepare() }
     }
 
-    /// The open capture stopped on its own: the device went away, the
-    /// recorder failed, or voice processing could not restart. The session
-    /// stays with its owner, who is told once and ends it through its usual
-    /// stop, which keeps the audio recorded until then. Runs on the work queue.
-    private func captureEnded(sessionID: UUID) {
-        guard captureSessionID == sessionID, capture != nil, endedSessionID != sessionID,
-              sessionGate.isCurrent(sessionID) else { return }
-        endedSessionID = sessionID
-        stopConnectionMonitoring()
-        stopLevelMetering()
-        updateRecordingState(isRecording: false, isConnecting: false)
+    /// A standard capture stopped on its own: the device went away or the
+    /// recorder failed. Both lanes read that one microphone, so every open
+    /// recording ends here, each keeping its audio.
+    private func microphoneEnded(sessionID: UUID) {
+        guard lanes.contains(where: { $0.captureSessionID == sessionID }) else { return }
+        for lane in lanes {
+            if let open = lane.captureSessionID { captureEnded(sessionID: open, in: lane) }
+        }
+    }
+
+    /// The open capture of `lane` stopped on its own. The session stays with
+    /// its owner, who is told once and ends it through its usual stop, which
+    /// keeps the audio recorded until then. Runs on the work queue.
+    private func captureEnded(sessionID: UUID, in lane: RecordingLane) {
+        guard lane.captureSessionID == sessionID, lane.capture != nil, lane.endedSessionID != sessionID,
+              lane.gate.isCurrent(sessionID) else { return }
+        lane.endedSessionID = sessionID
+        stopConnectionMonitoring(lane)
+        updateRecordingState(of: lane, isRecording: false, isConnecting: false)
+        refreshLevelMetering()
         DispatchQueue.main.async {
             self.captureStopped.send(sessionID)
         }
     }
-    
+
     /// Starts the voice-processed engine; false leaves nothing running.
-    private func startVoiceProcessedCapture(at fileURL: URL, monitorConnection: Bool, sessionID: UUID) -> Bool {
+    private func startVoiceProcessedCapture(in lane: RecordingLane, at fileURL: URL, monitorConnection: Bool, sessionID: UUID) -> Bool {
         do {
             let voiceCapture = try VoiceProcessedCapture(url: fileURL, queue: workQueue) { [hardware] in
                 hardware.makeVoiceEngine()
             }
-            voiceCapture.onStopped = { [weak self] reason in
+            // Voice processing that cannot restart ends only its own
+            // dictation; a lost microphone also ends a meeting's standard
+            // capture, which ends both lanes.
+            voiceCapture.onStopped = { [weak self, weak lane] reason in
                 Self.publishBackgroundAudioReduction(.stopped(reason))
-                self?.captureEnded(sessionID: sessionID)
+                guard let lane else { return }
+                self?.captureEnded(sessionID: sessionID, in: lane)
             }
             try voiceCapture.start()
             PerfSignpost.end(.triggerToMicLive)
-            open(voiceCapture, sessionID: sessionID)
+            open(voiceCapture, in: lane, sessionID: sessionID)
             Self.publishBackgroundAudioReduction(.active)
             if monitorConnection {
-                startConnectionMonitoring()
+                startConnectionMonitoring(lane)
             } else {
-                updateRecordingState(isRecording: true, isConnecting: false)
+                updateRecordingState(of: lane, isRecording: true, isConnecting: false)
             }
             return true
         } catch {
@@ -343,7 +397,16 @@ class AudioRecorder: NSObject, ObservableObject {
     }
 
     func ownsRecordingSession(_ sessionID: UUID) -> Bool {
-        sessionGate.isCurrent(sessionID)
+        lanes.contains { $0.gate.isCurrent(sessionID) }
+    }
+
+    private func lane(for purpose: RecordingPurpose) -> RecordingLane {
+        purpose == .meeting ? meeting : dictation
+    }
+
+    /// Takes `sessionID` from whichever lane holds it.
+    private func takeSession(_ sessionID: UUID) -> RecordingLane? {
+        lanes.first { $0.gate.take(ifMatching: sessionID) }
     }
 
     func stopRecording(sessionID: UUID) async -> URL? {
@@ -356,31 +419,31 @@ class AudioRecorder: NSObject, ObservableObject {
     /// the recording if it is long enough to use.
     private func stopRecording(sessionID: UUID, completion: @escaping (URL?) -> Void) {
         workQueue.async {
-            guard self.sessionGate.take(ifMatching: sessionID) else {
+            guard let lane = self.takeSession(sessionID) else {
                 completion(nil)
                 return
             }
-            guard let capture = self.capture, let url = self.currentRecordingURL else {
-                completion(self.performStop(discard: false))
+            guard let capture = lane.capture, let url = lane.recordingURL else {
+                completion(self.performStop(lane, discard: false))
                 return
             }
-            
+
             // Detach the session immediately (UI state, connection monitoring),
             // then keep capturing a short tail before actually stopping, so the
             // end of the last word released together with the hotkey survives.
-            self.capture = nil
-            self.captureSessionID = nil
-            self.currentRecordingURL = nil
-            self.stopConnectionMonitoring()
-            self.stopLevelMetering()
-            self.updateRecordingState(isRecording: false, isConnecting: false)
-            
+            lane.capture = nil
+            lane.captureSessionID = nil
+            lane.recordingURL = nil
+            self.stopConnectionMonitoring(lane)
+            self.refreshLevelMetering()
+            self.updateRecordingState(of: lane, isRecording: false, isConnecting: false)
+
             // The tail ends at its timer or at a verdict to skip it,
             // whichever comes first. Both finish on the work queue, so the
             // capture closes exactly once; the decision reads the file off
             // this queue, so the timer never waits for it.
             let decider = self.adaptiveTailSessionID == sessionID ? self.stopTailDecider : nil
-            self.adaptiveTailSessionID = nil
+            if self.adaptiveTailSessionID == sessionID { self.adaptiveTailSessionID = nil }
             var isFinished = false
             var verdict: StopTailVerdict?
             var judged: [Float] = []
@@ -393,8 +456,9 @@ class AudioRecorder: NSObject, ObservableObject {
                 }
                 let recordedDuration = capture.finish()
                 // A new recording may have started during the tail window,
-                // or still be finishing its own; the system input goes
-                // back once nothing records any more.
+                // a meeting may still record, or another recording may be
+                // finishing its own tail; the system input goes back once
+                // nothing records any more.
                 self.closedCapture()
                 if outcome == StopTailVerdict.skip.code {
                     Self.padSkippedTail(of: url, repeating: judged.suffix(Int(self.stopTail * StopTailRule.sampleRate)))
@@ -503,31 +567,31 @@ class AudioRecorder: NSObject, ObservableObject {
     /// closed on the recorder's queue, so the caller, usually the main
     /// thread, never waits behind a microphone that is still opening.
     func cancelRecording(sessionID: UUID) {
-        guard sessionGate.take(ifMatching: sessionID) else { return }
+        guard let lane = takeSession(sessionID) else { return }
         workQueue.async {
             // A start that failed left nothing of this session to close.
-            guard self.captureSessionID == sessionID else { return }
-            _ = self.performStop(discard: true)
+            guard lane.captureSessionID == sessionID else { return }
+            _ = self.performStop(lane, discard: true)
         }
     }
-    
-    private func performStop(discard: Bool) -> URL? {
-        let recordedDuration = capture?.finish() ?? 0
-        let closed = capture != nil
-        capture = nil
-        captureSessionID = nil
-        stopConnectionMonitoring()
-        stopLevelMetering()
+
+    private func performStop(_ lane: RecordingLane, discard: Bool) -> URL? {
+        let recordedDuration = lane.capture?.finish() ?? 0
+        let closed = lane.capture != nil
+        lane.capture = nil
+        lane.captureSessionID = nil
+        stopConnectionMonitoring(lane)
+        refreshLevelMetering()
         if closed {
             closedCapture()
         } else {
             restoreSystemDefaultInputWhenIdle()
         }
-        updateRecordingState(isRecording: false, isConnecting: false)
-        
-        guard let url = currentRecordingURL else { return nil }
-        currentRecordingURL = nil
-        
+        updateRecordingState(of: lane, isRecording: false, isConnecting: false)
+
+        guard let url = lane.recordingURL else { return nil }
+        lane.recordingURL = nil
+
         if discard || recordedDuration < Self.minimumRecordingDuration {
             try? FileManager.default.removeItem(at: url)
             return nil
@@ -649,24 +713,31 @@ class AudioRecorder: NSObject, ObservableObject {
         }
     }
     
-    private func updateRecordingState(isRecording: Bool, isConnecting: Bool) {
+    private func updateRecordingState(of lane: RecordingLane, isRecording: Bool, isConnecting: Bool) {
+        let purpose = lane.purpose
         DispatchQueue.main.async {
-            self.isRecording = isRecording
-            self.isConnecting = isConnecting
+            switch purpose {
+            case .dictation:
+                self.isRecording = isRecording
+                self.isConnecting = isConnecting
+            case .meeting:
+                self.isMeetingRecording = isRecording
+                self.isMeetingConnecting = isConnecting
+            }
         }
     }
-    
-    private func startConnectionMonitoring() {
-        stopConnectionMonitoring()
-        
+
+    private func startConnectionMonitoring(_ lane: RecordingLane) {
+        stopConnectionMonitoring(lane)
+
         let timer = DispatchSource.makeTimerSource(queue: workQueue)
         timer.schedule(deadline: .now() + 0.05, repeating: 0.05)
         let initialFileSize: Int64 = 4096
         var growthCount = 0
         
-        timer.setEventHandler { [weak self] in
-            guard let self = self, let capture = self.capture, let url = self.currentRecordingURL else { return }
-            
+        timer.setEventHandler { [weak self, weak lane] in
+            guard let self, let lane, let capture = lane.capture, let url = lane.recordingURL else { return }
+
             let totalGrowth: Int64
             if let voiceCapture = capture as? VoiceProcessedCapture {
                 // 16-bit mono at 16 kHz, the same bytes the file grows by.
@@ -681,17 +752,35 @@ class AudioRecorder: NSObject, ObservableObject {
             }
             
             if growthCount >= 2 {
-                self.stopConnectionMonitoring()
-                self.updateRecordingState(isRecording: true, isConnecting: false)
+                self.stopConnectionMonitoring(lane)
+                self.updateRecordingState(of: lane, isRecording: true, isConnecting: false)
             }
         }
-        connectionCheckTimer = timer
+        lane.connectionCheckTimer = timer
         timer.resume()
     }
-    
-    private func stopConnectionMonitoring() {
-        connectionCheckTimer?.cancel()
-        connectionCheckTimer = nil
+
+    private func stopConnectionMonitoring(_ lane: RecordingLane) {
+        lane.connectionCheckTimer?.cancel()
+        lane.connectionCheckTimer = nil
+    }
+
+    /// The meter runs while either lane has a capture still recording.
+    private func refreshLevelMetering() {
+        if meteredCapture == nil {
+            stopLevelMetering()
+        } else if levelTimer == nil {
+            startLevelMetering()
+        }
+    }
+
+    /// A dictation's level shows over a meeting's, since that is what the
+    /// speaker is watching. A capture that stopped on its own is not read.
+    private var meteredCapture: RecordingCapture? {
+        for lane in lanes where lane.capture != nil && lane.endedSessionID != lane.captureSessionID {
+            return lane.capture
+        }
+        return nil
     }
 
     /// Reads the open capture's loudness 20 times a second on the work queue,
@@ -701,7 +790,7 @@ class AudioRecorder: NSObject, ObservableObject {
         let timer = DispatchSource.makeTimerSource(queue: workQueue)
         timer.schedule(deadline: .now() + 0.05, repeating: 0.05)
         timer.setEventHandler { [weak self] in
-            guard let self, let capture = self.capture else { return }
+            guard let self, let capture = self.meteredCapture else { return }
             let level = capture.currentLevel()
             DispatchQueue.main.async {
                 InputLevelMeter.shared.push(level)

@@ -23,7 +23,7 @@ final class FilterHomeTests: XCTestCase {
         defaults = UserDefaults(suiteName: suiteName)
         savedVocabulary = VocabularyStore.load()
         savedRules = TargetAppRuleStore.load()
-        _ = MainWindowRequest.take()
+        _ = MainWindowRequest.takeRequest()
         _ = SettingsRequest.take()
     }
 
@@ -31,7 +31,7 @@ final class FilterHomeTests: XCTestCase {
         VocabularyStore.save(savedVocabulary)
         TargetAppRuleStore.save(savedRules)
         defaults.removePersistentDomain(forName: suiteName)
-        _ = MainWindowRequest.take()
+        _ = MainWindowRequest.takeRequest()
         _ = SettingsRequest.take()
         super.tearDown()
     }
@@ -96,7 +96,7 @@ final class FilterHomeTests: XCTestCase {
         MainWindowRequest.open(.learn)
         var opened: [MainWindowPage] = []
         let host = OffscreenHost(
-            Color.clear.modifier(OpenMainWindowPageRequests { opened.append($0) }),
+            Color.clear.modifier(OpenMainWindowPageRequests(request: { opened.append($0.page) })),
             size: CGSize(width: 100, height: 100)
         )
         XCTAssertEqual(opened, [.learn])
@@ -104,7 +104,7 @@ final class FilterHomeTests: XCTestCase {
         MainWindowRequest.open(.filters)
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         XCTAssertEqual(opened, [.learn, .filters], "A window already open follows the next request")
-        XCTAssertNil(MainWindowRequest.take(), "Each request is handed to one window")
+        XCTAssertNil(MainWindowRequest.takeRequest(), "Each request is handed to one window")
         withExtendedLifetime(host) {}
     }
 
@@ -139,7 +139,7 @@ final class FilterHomeTests: XCTestCase {
         let menu = try XCTUnwrap(host.popUps.first?.menu)
         let manage = try XCTUnwrap(menu.items.firstIndex { $0.title == "Manage Filters…" })
         menu.performActionForItem(at: manage)
-        XCTAssertEqual(MainWindowRequest.take(), .filters)
+        XCTAssertEqual(MainWindowRequest.takeRequest()?.page, .filters)
         XCTAssertNil(SettingsRequest.take(), "Manage Filters no longer opens Settings")
     }
 

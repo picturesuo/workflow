@@ -75,19 +75,11 @@ enum MainWindowRequest {
         defer { pending = nil }
         return pending
     }
-
-    static func take() -> MainWindowPage? {
-        takeRequest()?.page
-    }
 }
 
 /// Shows the requested page in the window that receives it.
 struct OpenMainWindowPageRequests: ViewModifier {
     let open: (MainWindowRequest.Request) -> Void
-
-    init(open: @escaping (MainWindowPage) -> Void) {
-        self.open = { open($0.page) }
-    }
 
     init(request: @escaping (MainWindowRequest.Request) -> Void) {
         open = request

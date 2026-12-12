@@ -27,13 +27,14 @@ img { max-width: 100%; height: auto; }
   display: flex; align-items: center; gap: 24px;
   max-width: 1160px; margin: 0 auto; padding: 22px 28px;
 }
+/* The guide pages keep their section links; the launch page has none. */
+.top nav { display: flex; gap: 22px; font-size: 15px; font-weight: 500; }
+.top nav a { text-decoration: none; color: var(--mut); }
+.top nav a:hover { color: var(--ink); }
 .brand {
   display: flex; align-items: center; gap: 10px; margin-right: auto;
   font-weight: 700; font-size: 19px; letter-spacing: -.3px; text-decoration: none;
 }
-.top nav { display: flex; gap: 22px; font-size: 15px; font-weight: 500; }
-.top nav a { text-decoration: none; color: var(--mut); }
-.top nav a:hover { color: var(--ink); }
 
 main > section { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
 
@@ -59,6 +60,7 @@ h1 {
 .button:hover { background: #000; }
 .button.ghost { background: transparent; color: var(--ink); }
 .button.ghost:hover { background: rgba(0, 0, 0, .05); }
+.button.small { padding: 8px 16px; font-size: 14px; }
 .button.soon { background: transparent; color: var(--mut); border-color: var(--line); }
 .fine { margin: 14px 0 0; font-size: 14px; color: var(--mut); }
 .brew {
@@ -105,8 +107,6 @@ h1 {
 }
 .capsule.dragging { cursor: grabbing; }
 .capsule .dot { width: 6px; height: 6px; border-radius: 50%; background: #c4372c; }
-/* A colored capsule rings the dot in the words' color, as the app does. */
-.capsule.washed .dot { box-shadow: 0 0 0 1px currentColor; }
 .capsule .wave { display: flex; align-items: center; gap: 2px; height: 12px; }
 .capsule .wave b { width: 2px; height: 2px; border-radius: 1px; background: currentColor; transition: height .12s ease-out; }
 .capsule .wave b:nth-child(1) { opacity: .433; }
@@ -120,7 +120,8 @@ h1 {
 .capsule .wave b:nth-child(9) { opacity: .7; }
 .capsule .clock { font-size: 11.5px; font-weight: 400; font-variant-numeric: tabular-nums; opacity: .72; }
 .showcase figure { margin: 0; }
-.showcase figcaption { margin: 14px 0 10px; font-size: 14px; color: var(--mut); }
+.showcase figcaption { margin: 14px 0 0; font-size: 14px; color: var(--mut); }
+.try { margin: 8px 0 12px; font-size: 14px; }
 .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .swatches button {
   display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px 6px 8px;
@@ -146,7 +147,8 @@ h2 { margin: 0 0 12px; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.08; l
   padding: 22px 24px; border-radius: 18px; background: var(--card); border: 1px solid var(--line);
 }
 .examples p { margin: 0; }
-.where { font-size: 14px; color: var(--mut); }
+.where { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 14px; color: var(--mut); }
+.where img { flex: none; width: 20px; height: 20px; }
 .where .app { color: var(--ink); font-weight: 600; }
 .where q { font-style: normal; }
 .filter {
@@ -156,6 +158,14 @@ h2 { margin: 0 0 12px; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.08; l
 .said { margin-top: 16px !important; font-size: 15px; color: var(--mut); }
 .said::before { content: "You said "; font-weight: 600; }
 .wrote { margin-top: 8px !important; font-size: 18px; line-height: 1.45; font-weight: 500; }
+.teach {
+  display: flex; gap: 18px; align-items: flex-start; margin-top: 16px;
+  padding: 22px 24px; border-radius: 18px; background: var(--card); border: 1px solid var(--line);
+}
+.teach img { flex: none; width: 48px; height: 48px; }
+.teach h3 { margin: 0 0 6px; font-size: 18px; }
+.teach p { margin: 0; font-size: 15px; color: var(--mut); max-width: 46em; }
+.teach q { color: var(--ink); }
 .note { margin: 18px 0 0; font-size: 14px; color: var(--mut); }
 
 .window { padding-top: 96px !important; }
@@ -164,6 +174,22 @@ h2 { margin: 0 0 12px; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.08; l
   border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 30px 70px -30px rgba(0, 0, 0, .35);
 }
 
+.figures {
+  list-style: none; margin: 0 0 40px; padding: 0;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px;
+}
+.figures li { padding: 22px 24px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); }
+.figures strong { display: block; font-size: clamp(30px, 3.4vw, 42px); line-height: 1.1; letter-spacing: -1px; }
+.figures span { display: block; margin-top: 8px; font-size: 15px; color: var(--mut); }
+.mine { max-width: 860px; margin-bottom: 40px; padding: 24px 28px; border-radius: 18px; background: var(--ink); color: var(--paper); }
+.mine h3 { margin: 0 0 14px; font-size: 18px; }
+.mine dl { margin: 0; }
+.mine dl div { display: grid; grid-template-columns: 17em 1fr; gap: 4px 20px; padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, .16); }
+.mine dt { color: #c9c6bd; }
+.mine dd { margin: 0; }
+.mine details { margin-top: 12px; font-size: 14px; color: #c9c6bd; }
+.mine summary { cursor: pointer; color: var(--paper); }
+.mine details p { margin: 8px 0 0; }
 .cost table { width: 100%; max-width: 860px; border-collapse: collapse; font-size: 16px; }
 .cost th, .cost td { text-align: left; padding: 16px 0; border-top: 1px solid var(--line); vertical-align: top; }
 .cost thead th { border-top: 0; padding-top: 0; font-size: 13px; color: var(--mut); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
@@ -171,13 +197,15 @@ h2 { margin: 0 0 12px; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.08; l
 .cost td { color: var(--mut); }
 .cost td strong { color: var(--ink); }
 
-.ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.ways { list-style: none; margin: 0; padding: 0; counter-reset: step; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.way { counter-increment: step; }
+.way h3::before { content: counter(step) ". "; color: var(--mut); }
 .way { padding: 22px 24px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); }
 .way h3 { margin: 0 0 8px; font-size: 18px; }
 .way p { margin: 0; font-size: 15px; color: var(--mut); }
 .way .cta { margin-top: 14px; }
 
-.support .cta { margin-top: 4px; }
+.support .cta, .help .cta { margin-top: 4px; }
 
 footer {
   max-width: 1160px; margin: 120px auto 0; padding: 28px 28px 40px;
@@ -206,7 +234,8 @@ footer p { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: w
 
 @media (max-width: 900px) {
   .hero { grid-template-columns: 1fr; }
-  .examples, .ways { grid-template-columns: 1fr; }
+  .examples, .ways, .figures { grid-template-columns: 1fr; }
+  .mine dl div { grid-template-columns: 1fr; }
   .top nav a:not(:last-child) { display: none; }
   .section-head { padding-top: 88px; }
 }

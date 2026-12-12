@@ -2,16 +2,18 @@ var stage = document.querySelector('.stage');
 var capsule = document.getElementById('capsule');
 var still = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-// The capsule floats over the whole page in viewport coordinates. It starts
-// on the colored stage, wanders between random spots in the window, easing
-// toward each like a spring, and can be dragged anywhere as it can in the
-// app. With reduced motion it rests in the window's lower right corner and
-// only moves when dragged.
+// The capsule floats in viewport coordinates. On its own it slides slowly
+// back and forth across the colored stage and scrolls away with it. Dragged,
+// it stays wherever it is dropped, over any part of the page, until a
+// double-click sends it back to the stage, as a double-click sends the app's
+// capsule back to the cursor. With reduced motion it rests in the stage's
+// middle and only moves when dragged.
+var PASS_SECONDS = 7;
 var pos = { x: 0, y: 0 };
-var vel = { x: 0, y: 0 };
-var target = { x: 0, y: 0 };
+var mode = 'track';
 var dragging = null;
-var resumeAt = 0;
+var returning = false;
+var phase = 0;
 var visible = !document.hidden;
 
 function bounds() {
@@ -20,42 +22,36 @@ function bounds() {
     h: Math.max(0, window.innerHeight - capsule.offsetHeight)
   };
 }
-function start() {
-  if (still.matches) {
-    var b = bounds();
-    return { x: Math.max(0, b.w - 24), y: Math.max(0, b.h - 24) };
-  }
+function trackPoint() {
   var r = stage.getBoundingClientRect();
-  return { x: r.left + (r.width - capsule.offsetWidth) / 2, y: r.top + (r.height - capsule.offsetHeight) / 2 };
-}
-function pickTarget() {
-  var b = bounds();
-  // Keep a margin so the glass never hugs the window's edge.
-  target.x = b.w * (0.04 + Math.random() * 0.92);
-  target.y = b.h * (0.08 + Math.random() * 0.84);
+  var margin = Math.min(24, r.width * 0.05);
+  var lo = r.left + margin, hi = r.right - margin - capsule.offsetWidth;
+  var t = still.matches ? 0.5 : 0.5 - 0.5 * Math.cos(phase);
+  return { x: lo + (hi - lo) * t, y: r.top + (r.height - capsule.offsetHeight) / 2 };
 }
 function place() {
   capsule.style.transform = 'translate(' + pos.x.toFixed(1) + 'px,' + pos.y.toFixed(1) + 'px)';
 }
 
-pos = start();
-target = { x: pos.x, y: pos.y };
+pos = trackPoint();
 place();
-if (!still.matches) pickTarget();
 
 var last = performance.now();
 function tick(now) {
   var dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (visible && !dragging && !still.matches && now >= resumeAt) {
-    var dx = target.x - pos.x, dy = target.y - pos.y;
-    // A slightly underdamped spring (stiffness 3 per s², damping 2.8 per s):
-    // it glides in, overshoots a touch and settles, then heads somewhere new.
-    vel.x += (dx * 3 - vel.x * 2.8) * dt;
-    vel.y += (dy * 3 - vel.y * 2.8) * dt;
-    pos.x += vel.x * dt;
-    pos.y += vel.y * dt;
-    if (Math.abs(dx) < 12 && Math.abs(dy) < 12) pickTarget();
+  if (visible && mode === 'track') {
+    if (!still.matches) phase += dt * Math.PI / PASS_SECONDS;
+    var p = trackPoint();
+    if (returning) {
+      // Glide back from where it was dropped instead of jumping.
+      var k = Math.min(1, dt * 6);
+      pos.x += (p.x - pos.x) * k;
+      pos.y += (p.y - pos.y) * k;
+      if (Math.abs(p.x - pos.x) < 1 && Math.abs(p.y - pos.y) < 1) returning = false;
+    } else {
+      pos = p;
+    }
     place();
   }
   requestAnimationFrame(tick);
@@ -64,13 +60,10 @@ requestAnimationFrame(tick);
 
 document.addEventListener('visibilitychange', function () { visible = !document.hidden; });
 window.addEventListener('resize', function () {
+  if (mode !== 'placed') return;
   var b = bounds();
   pos.x = Math.min(pos.x, b.w); pos.y = Math.min(pos.y, b.h);
   place();
-  // The old target and the speed toward it may lie beyond the smaller window,
-  // so drop both or the spring carries the capsule out of view.
-  vel.x = vel.y = 0;
-  if (!still.matches) pickTarget();
 });
 
 // The waveform and clock run like the app's while it listens: nine recent
@@ -104,8 +97,9 @@ capsule.addEventListener('pointerdown', function (e) {
   e.preventDefault();
   capsule.setPointerCapture(e.pointerId);
   capsule.classList.add('dragging');
+  mode = 'drag';
+  returning = false;
   dragging = { dx: e.clientX - pos.x, dy: e.clientY - pos.y };
-  vel.x = vel.y = 0;
 });
 capsule.addEventListener('pointermove', function (e) {
   if (!dragging) return;
@@ -118,12 +112,14 @@ function release() {
   if (!dragging) return;
   dragging = null;
   capsule.classList.remove('dragging');
-  // Let it sit where it was dropped for a moment before wandering again.
-  resumeAt = performance.now() + 1500;
-  pickTarget();
+  mode = 'placed';
 }
 capsule.addEventListener('pointerup', release);
 capsule.addEventListener('pointercancel', release);
+capsule.addEventListener('dblclick', function () {
+  mode = 'track';
+  returning = true;
+});
 
 // The swatches tint the glass the way the app's Capsule color look does: a
 // 30% wash inside the glass of the picked color's tone at relative luminance
@@ -135,7 +131,6 @@ document.querySelectorAll('.swatches button').forEach(function (button) {
     });
     var tint = button.dataset.tint;
     capsule.style.setProperty('--tint', tint ? tint + '4d' : 'transparent');
-    capsule.classList.toggle('washed', !!tint);
   });
 });
 

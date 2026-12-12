@@ -1,15 +1,18 @@
 #!/bin/bash
 # Builds the launch site from site/ into the given folder for GitHub Pages.
-# Usage: Scripts/build-site.sh OUTPUT_DIR HAS_RELEASE HAS_SPONSORS
+# Usage: Scripts/build-site.sh OUTPUT_DIR HAS_RELEASE HAS_SPONSORS [DOWNLOAD_URL]
 # Each flag is "true" or "false". The page ships with placeholders between
 # <!-- name:start --> and <!-- name:end --> markers, and a true flag swaps in
 # Scripts/site-blocks/name.html, so the page never offers a download, a
 # Homebrew cask or a sponsor page that does not exist yet.
+# DOWNLOAD_URL is the latest release's zip, so Download starts the download in
+# one click; without it the buttons open the latest release's page instead.
 set -euo pipefail
 
 output_dir=${1:?output folder}
 has_release=${2:?true or false}
 has_sponsors=${3:?true or false}
+download_url=${4:-https://github.com/picturesuo/workflow/releases/latest}
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 
 for flag in "$has_release" "$has_sponsors"; do
@@ -35,8 +38,10 @@ swap() {
 }
 
 if [[ "$has_release" == "true" ]]; then
+  swap header
   swap download
   swap install
+  DOWNLOAD_URL="$download_url" perl -pi -e 's/__DOWNLOAD_URL__/$ENV{DOWNLOAD_URL}/g' "$output_dir/index.html"
 fi
 if [[ "$has_sponsors" == "true" ]]; then
   swap sponsor

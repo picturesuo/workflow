@@ -111,7 +111,7 @@ Explicit model (one session):
 
 | Phase | Event | Next | Effects |
 |---|---|---|---|
-| idle | start, queue or engine busy | notice(busy) | scheduleDismiss |
+| idle | start, an earlier dictation still being recognized or delivered | notice(busy) | scheduleDismiss |
 | idle | start, no microphone | notice(noMicrophone) | scheduleDismiss |
 | idle | start accepted by recorder | capturing(optimistic) | retire older deliveries |
 | capturing | recorder connecting | capturing(connecting) | |
@@ -178,7 +178,7 @@ Invariants (tested in `RecordingRecoveryTests`, `RecordingRecoveryCoreTests` and
 - A second pass adopts nothing: adopted audio has left the folder, or is referenced by its row when it could not move.
 - Deleting a History row also deletes its audio that is still in the temporary folder (a queued row, or audio kept there after a failed move), so launch recovery never brings back a recording the user deleted (`testDeletingARowDeletesItsTemporaryAudioSoItIsNeverRecovered`).
 
-Two cases were already recovered and still are: queued imports, and dictations stopped while the engine was busy, because both get a pending row at stop through `TranscriptionQueue.addFileToQueue`.
+Queued imports were already recovered and still are, because they get a pending row through `TranscriptionQueue.addFileToQueue`. A dictation stopped while the queue is transcribing no longer takes a pending row: it is recognized beside the queue and saved by `finishDictation`, so until then launch recovery covers it like any other dictation.
 
 **Nothing discarded comes back.** Recovery turns every leftover recording into a row, so a path that drops a recording must delete its file. Every owner of a temporary recording was followed to its end:
 
@@ -189,7 +189,6 @@ Two cases were already recovered and still are: queued imports, and dictations s
 | Esc after stop, or superseded by a newer dictation | History row, not pasted |
 | Too short, no speech, or cleanup returned nothing | deleted (`AudioRecorder.stopRecording`, `finishDictation`) |
 | Refused with "Processing…" at the press | nothing was recorded |
-| Stopped while the queue held the engine | pending row (`TranscriptionQueue.addFileToQueue`) |
 | Recognizer failed | failed row (`RecordingStore.addFailedDictation`), deleted if the row cannot be saved |
 | Transcription cancelled | deleted (`finishDictation`) |
 | Main-window recording, each of the above | same owners (`ContentViewModel.finishRecording`) |
@@ -210,7 +209,9 @@ Limits, by decision:
 
 ## 7. Transcription queue and engine reservation (suspected only)
 
-`TranscriptionQueue`: `isProcessing`, `currentRecordingId`, `cancelledRecordingIds`, plus each row's database `status`; "regeneration" is inferred from the transcript not being one of two sentinel strings. `TranscriptionService`: `currentEngine`, `engineLoadTask`, `engineLoadGeneration`, `transcriptionTask`. Both are covered by focused tests and showed up in no crash, trace or benchmark. Not changed.
+`TranscriptionQueue`: `isProcessing`, `currentRecordingId`, `cancelledRecordingIds`, plus each row's database `status`; "regeneration" is inferred from the transcript not being one of two sentinel strings. `TranscriptionService`: `currentEngine`, `engineLoadTask`, `engineLoadGeneration`, `transcriptionTasks`. Both are covered by focused tests and showed up in no crash, trace or benchmark. Not changed.
+
+The engine is reserved per `TranscriptionLane`. `live` holds speech a person is waiting for (a shortcut dictation, a recording made in the window, voice input to the filter assistant) and `queue` holds saved audio (meetings, imported files, regenerations). Requests in one lane run one at a time; the two lanes run side by side, each engine giving the live lane decoding state of its own (`transcribeLiveAudio`), so the shortcut is refused with "Processing…" only while an earlier dictation is still being recognized or delivered, never because of queue work (`DictationBesideQueueTests`, `DictationBesideMeetingModelTests`). Published progress and the engine's cancel belong to the queue lane.
 
 ## History list (`RecordingHistoryModel`)
 

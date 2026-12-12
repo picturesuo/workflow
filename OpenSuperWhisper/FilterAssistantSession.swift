@@ -311,7 +311,9 @@ final class FilterAssistantVoiceInput: ObservableObject {
                 start: { id, completion in AudioRecorder.shared.startRecording(sessionID: id, completion: completion) },
                 stop: { id in await AudioRecorder.shared.stopRecording(sessionID: id) },
                 cancel: { id in AudioRecorder.shared.cancelRecording(sessionID: id) },
-                transcribe: { url in try await TranscriptionService.shared.transcribeAudio(url: url, settings: Settings()) },
+                transcribe: { url in
+                    try await TranscriptionService.shared.transcribeAudio(url: url, settings: Settings(), lane: .live)
+                },
                 modelLoading: TranscriptionService.shared.$isLoading.eraseToAnyPublisher(),
                 removeFile: { url in try? FileManager.default.removeItem(at: url) },
                 captureStopped: AudioRecorder.shared.captureStopped.eraseToAnyPublisher()

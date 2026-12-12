@@ -48,8 +48,6 @@ class IndicatorViewModel: ObservableObject {
     
     private let recordingStore: RecordingStore
     private let transcriptionService: TranscriptionService
-    // Resolved on first use: the shared queue loads the speech engine.
-    private lazy var transcriptionQueue: TranscriptionQueue = .shared
     private let cleanupPipeline: TranscriptCleanupPipeline
     private let latestDictationGate: LatestDictationGate
     private var dictationGeneration: UInt64?
@@ -118,8 +116,11 @@ class IndicatorViewModel: ObservableObject {
             .store(in: &cancellables)
     }
     
+    /// An earlier dictation is still on its way to being pasted. Queue work
+    /// (a meeting, an imported file, a regeneration) recognizes in its own
+    /// lane and never makes the shortcut wait.
     var isTranscriptionBusy: Bool {
-        transcriptionService.isTranscribing || transcriptionQueue.isProcessing || isFinalizing
+        transcriptionService.isTranscribing(in: .live) || isFinalizing
     }
     
     func showBusyMessage() {
@@ -272,38 +273,6 @@ class IndicatorViewModel: ObservableObject {
         let stopInterval = PerfSignpost.begin(.stopToDelivered)
         let live = takeLiveTranscription()
         
-        if transcriptionQueue.isProcessing {
-            PerfSignpost.end(.stopToDelivered, outcome: "queued", id: stopInterval)
-            Self.cancel(live)
-            // Queue work (imports, meetings, regenerations) can hold the engine
-            // for minutes: keep the user's audio and queue it instead of deleting
-            // it. The queue never pastes. A dictation stopped while an older
-            // dictation is still transcribing does not come here: starting it
-            // already retired the older one, so queueing it would paste neither.
-            // Transcription is serialized, so it waits and is delivered.
-            Task { [weak self] in
-                guard let self = self else { return }
-                let stopTailInterval = PerfSignpost.begin(.stopTail)
-                let stopped = await self.recorder.stopRecording(sessionID: sessionID)
-                PerfSignpost.end(.stopTail, outcome: stopped == nil ? "no_audio" : "ok", id: stopTailInterval)
-                if let tempURL = stopped {
-                    let rule = TargetAppRuleStore.rule(for: self.pasteTarget?.bundleID)
-                    await self.transcriptionQueue.addFileToQueue(
-                        url: tempURL,
-                        cleanupRequested: TargetAppRuleStore.cleanupEnabled(
-                            rule: rule,
-                            globalDefault: AppPreferences.shared.bedrockCleanupEnabled
-                        ),
-                        targetBundleID: self.pasteTarget?.bundleID,
-                        context: self.dictationContext,
-                        captureOrigin: .live
-                    )
-                }
-            }
-            showBusyMessage()
-            return
-        }
-        
         state = .decoding
         let recordingStartedAt = self.recordingStartedAt
         // Processing is timed from the moment the person stopped speaking.
@@ -360,7 +329,9 @@ class IndicatorViewModel: ObservableObject {
             let transcribeInterval = PerfSignpost.begin(.transcribe)
             let rawText: String
             do {
-                rawText = try await transcriptionService.transcribeAudio(url: tempURL, settings: Settings(), live: live)
+                rawText = try await transcriptionService.transcribeAudio(
+                    url: tempURL, settings: Settings(), live: live, lane: .live
+                )
                 PerfSignpost.end(.transcribe, id: transcribeInterval)
             } catch {
                 PerfSignpost.end(.transcribe, outcome: error is CancellationError ? "cancelled" : "failed", id: transcribeInterval)

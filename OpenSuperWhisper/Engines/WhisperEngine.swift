@@ -53,7 +53,12 @@ class WhisperEngine: TranscriptionEngine {
         .path(forResource: "ggml-silero-v5.1.2", ofType: "bin")
     
     private var context: MyWhisperContext?
+    /// The loaded model again with a decoding state of its own, for speech
+    /// a person is waiting for while queued audio is recognized.
+    private var liveContext: MyWhisperContext?
     private var vadContext: MyWhisperVadContext?
+    /// A second speech detector, since one detects for one recording at a time.
+    private var liveVadContext: MyWhisperVadContext?
     private let abortFlag = AbortFlag()
     private var progressContext: ProgressContext?
     
@@ -85,6 +90,7 @@ class WhisperEngine: TranscriptionEngine {
         // created per transcription, so recordings can share the model weights
         // while keeping their decoding context (prompt_past) fully isolated.
         context = MyWhisperContext.initFromFileNoState(path: modelPath, params: params)
+        liveContext = context?.sharingModel()
         
         guard context != nil else {
             throw TranscriptionError.contextInitializationFailed
@@ -99,21 +105,46 @@ class WhisperEngine: TranscriptionEngine {
         abortFlag.isSet = false
         
         // Setup progress context for callback
-        progressContext = ProgressContext(onProgress: onProgressUpdate)
+        let progress = ProgressContext(onProgress: onProgressUpdate)
+        progressContext = progress
         
         defer {
             progressContext = nil
         }
         
+        return try await recognize(
+            url, settings: settings, context: context, vad: \.vadContext, abortFlag: abortFlag, progress: progress
+        )
+    }
+
+    func transcribeLiveAudio(url: URL, settings: Settings) async throws -> String {
+        guard let liveContext else {
+            throw TranscriptionError.contextInitializationFailed
+        }
+        return try await recognize(
+            url, settings: settings, context: liveContext, vad: \.liveVadContext, abortFlag: nil, progress: nil
+        )
+    }
+
+    /// One recognition on `context`'s own decoding state. `abortFlag` and
+    /// `progress` must outlive the call: whisper holds them unretained.
+    private func recognize(
+        _ url: URL,
+        settings: Settings,
+        context: MyWhisperContext,
+        vad: ReferenceWritableKeyPath<WhisperEngine, MyWhisperVadContext?>,
+        abortFlag: AbortFlag?,
+        progress: ProgressContext?
+    ) async throws -> String {
         // Notify conversion start (0-10% is conversion phase)
-        onProgressUpdate?(0.05)
+        progress?.onProgress?(0.05)
         
         guard let converted = try await convertAudioToPCM(fileURL: url) else {
             throw TranscriptionError.audioConversionFailed
         }
         
         // Conversion done, now processing
-        onProgressUpdate?(0.10)
+        progress?.onProgress?(0.10)
         
         try Task.checkCancellation()
         
@@ -121,7 +152,7 @@ class WhisperEngine: TranscriptionEngine {
         // produce hallucinated text and long pauses are not decoded at all.
         // (whisper_full_with_state has no built-in VAD path — params.vad works
         // only through whisper_full, which would share decoding state.)
-        let speechSegments = try detectSpeech(in: converted)
+        let speechSegments = try detectSpeech(in: converted, vad: vad)
         if speechSegments.isEmpty {
             return ""
         }
@@ -179,17 +210,20 @@ class WhisperEngine: TranscriptionEngine {
             }
         }
         
-        let progressContextPtr = Unmanaged.passUnretained(progressContext!).toOpaque()
-        params.progressCallback = progressCallback
-        params.progressCallbackUserData = progressContextPtr
+        if let progress {
+            params.progressCallback = progressCallback
+            params.progressCallbackUserData = Unmanaged.passUnretained(progress).toOpaque()
+        }
         
         if settings.useBeamSearch {
             params.beamSearchBeamSize = Int32(settings.beamSize)
         }
         
         var cParams = params.toC()
-        cParams.abort_callback = abortCallback
-        cParams.abort_callback_user_data = Unmanaged.passUnretained(abortFlag).toOpaque()
+        if let abortFlag {
+            cParams.abort_callback = abortCallback
+            cParams.abort_callback_user_data = Unmanaged.passUnretained(abortFlag).toOpaque()
+        }
         
         try Task.checkCancellation()
         
@@ -245,15 +279,17 @@ class WhisperEngine: TranscriptionEngine {
     
     // MARK: - VAD
     
-    private func detectSpeech(in samples: [Float]) throws -> [WhisperVadSegment] {
-        if vadContext == nil {
+    private func detectSpeech(
+        in samples: [Float], vad: ReferenceWritableKeyPath<WhisperEngine, MyWhisperVadContext?>
+    ) throws -> [WhisperVadSegment] {
+        if self[keyPath: vad] == nil {
             guard let path = Self.vadModelPath,
-                  let vad = MyWhisperVadContext(modelPath: path) else {
+                  let detector = MyWhisperVadContext(modelPath: path) else {
                 throw TranscriptionError.contextInitializationFailed
             }
-            vadContext = vad
+            self[keyPath: vad] = detector
         }
-        guard let segments = vadContext?.speechSegments(in: samples) else {
+        guard let segments = self[keyPath: vad]?.speechSegments(in: samples) else {
             throw TranscriptionError.processingFailed
         }
         return segments

@@ -1205,6 +1205,35 @@ final class MeetingLifecycleTests: XCTestCase {
         XCTAssertEqual(Double(file.length) / file.fileFormat.sampleRate, 3, accuracy: 0.01)
     }
 
+    /// The shortcut's capsule starts a dictation while a meeting records, and
+    /// stopping it leaves the meeting recording. The meeting runs on this
+    /// test's scripted recorder: the app's shared meeting records with the
+    /// real microphone.
+    func testTheShortcutsCapsuleStartsADictationWhileAMeetingRecords() async throws {
+        let microphones = MicrophoneService.shared
+        let savedMicrophone = microphones.currentMicrophone
+        microphones.currentMicrophone = MainWindowFixtures.microphone
+        defer { microphones.currentMicrophone = savedMicrophone }
+        XCTAssertTrue(meeting.start(title: "Standup"))
+        await wait("the meeting's clock to start") { meeting.startedAt != nil }
+
+        let capsule = IndicatorViewModel(cleanupPipeline: TranscriptCleanupPipeline(
+            isEnabled: { false }, vocabularyProvider: { [] }, appRuleProvider: { _ in nil },
+            bedrockBudgetProvider: { nil }, filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in }
+        ))
+        defer { capsule.cleanup() }
+        capsule.recorder = recorder
+        capsule.startRecording()
+        XCTAssertTrue(capsule.state == .recording, "The capsule shows recording, not Processing")
+        let dictation = try XCTUnwrap(capsule.recorderSessionID, "The capsule's start reached the recorder")
+        await wait("the capsule's dictation to record") { recorder.isRecording }
+        hardware.captures[1].feed(seconds: 1)
+        let dictationFile = await recorder.stopRecording(sessionID: dictation)
+        XCTAssertNotNil(dictationFile)
+        XCTAssertEqual(meeting.state, .recording(title: "Standup"))
+        XCTAssertTrue(recorder.isMeetingRecording)
+    }
+
     /// The microphone is unplugged while a dictation records beside the
     /// meeting: the meeting is saved with its audio and says it stopped early.
     func testAMeetingWhoseDictationLosesTheMicrophoneIsSavedAndSaysSo() async throws {

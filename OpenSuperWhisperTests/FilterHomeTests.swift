@@ -145,11 +145,11 @@ final class FilterHomeTests: XCTestCase {
 
     // MARK: Uses
 
-    /// Defect found in review: a filter's uses this week and its recent
-    /// dictations followed its name, so renaming it emptied them and a new
-    /// filter reusing a deleted one's name took them over. They follow the
-    /// filter's id; a row saved before History kept the id counts by name.
-    func testFilterUsesFollowTheFilterThroughARename() async throws {
+    /// Defect found in review: a filter's recent dictations followed its
+    /// name, so renaming it emptied them and a new filter reusing a deleted
+    /// one's name took them over. They follow the filter's id; a row saved
+    /// before History kept the id matches by name.
+    func testRecentDictationsFollowTheFilterThroughARename() async throws {
         let store = try RecordingStore(
             database: DatabaseQueue(),
             recordingsDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("FilterHomeTests"),
@@ -177,10 +177,6 @@ final class FilterHomeTests: XCTestCase {
         }
         let legacy = dictation("Written before History kept the filter's id.")
         try await store.addRecordingSync(legacy)
-
-        let counts = try await store.filterUseCounts(since: Date().addingTimeInterval(-3_600))
-        XCTAssertEqual(counts.count(.custom(id: renamed.id, name: renamed.name)), 2, "The renamed filter keeps its uses")
-        XCTAssertEqual(counts.count(.custom(id: sameName.id, name: sameName.name)), 1, "Only the row without an id counts by name")
 
         let recent = try await store.recentDictations(by: .custom(id: renamed.id, name: renamed.name), limit: 5)
         XCTAssertEqual(Set(recent.map(\.id)), [first.id, second.id])
@@ -383,10 +379,12 @@ final class FilterHomeTests: XCTestCase {
         var opened: [MainWindowPage] = []
         let host = OffscreenHost(AnyView(
             NewFilterPage(writingFilter: WritingFilterPreferences(), request: "Lab notebook entries in past tense.",
-                          example: notes, startsDrafting: true, tryOut: tryOut, defaults: defaults,
+                          example: notes, tryOut: tryOut, defaults: defaults,
                           chatResolver: { drafter }) { opened.append($0) }
                 .defaultAppStorage(defaults)
         ), size: CGSize(width: 900, height: 2_000))
+        settle(host)
+        XCTAssertTrue(press("Create", in: host))
         for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
         settle(host)
 

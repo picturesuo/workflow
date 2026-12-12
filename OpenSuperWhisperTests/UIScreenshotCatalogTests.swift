@@ -1357,7 +1357,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             }
         }
         // New filter after Create drafted and Try ran: a scripted
-        // provider drafts, and Try is pressed the way VoiceOver presses it.
+        // provider drafts, and Create and Try are pressed the way VoiceOver presses them.
         for scheme in schemes {
             resetSuite()
             let tryOut = FilterTryOut(defaults: defaults) { _, _ in
@@ -1366,18 +1366,20 @@ final class UIScreenshotCatalogTests: XCTestCase {
             }
             tryOut.sentence = "a ball dropped from twenty meters falls for about two seconds"
             let page = NewFilterPage(writingFilter: WritingFilterPreferences(),
-                                     request: "Write numbers as digits and use × for times.", startsDrafting: true,
+                                     request: "Write numbers as digits and use × for times.",
                                      tryOut: tryOut, defaults: defaults, chatResolver: { CatalogChat() }, onOpen: { _ in })
             try shot(
                 AnyView(page), screen: "new-filter-page", state: "draft-review-tried", scheme: scheme,
                 size: CGSize(width: pageSize.width, height: 1_500), background: ThemePalette.contentBackground(scheme),
                 family: CatalogFamily.main, view: "NewFilterPage, DraftCard",
-                method: "NewFilterPage(startsDrafting: true) with a scripted provider and a stand-in Try",
+                method: "NewFilterPage with Create and Try pressed, a scripted provider and a stand-in Try",
                 note: "The draft under review and Try's result", settle: 0.5
             ) { host in
-                @MainActor func tryButton() -> HostedAction? {
-                    HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == "Try the draft" }
+                @MainActor func button(_ label: String) -> HostedAction? {
+                    HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == label }
                 }
+                @MainActor func tryButton() -> HostedAction? { button("Try the draft") }
+                guard AccessibilityTree.withSwiftUITree({ button("Create")?.press() }) == true else { return false }
                 host.settle(0.2, timeout: 10) { AccessibilityTree.withSwiftUITree { tryButton()?.isEnabled == true } }
                 guard AccessibilityTree.withSwiftUITree({ tryButton()?.press() }) == true else { return false }
                 host.settle(0.3, timeout: 10) { tryOut.result != nil }

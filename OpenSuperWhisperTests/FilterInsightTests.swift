@@ -1,11 +1,8 @@
-import GRDB
 import XCTest
 @testable import OpenSuperWhisper
 
 /// A filter's page lists what the filter demands: its Rules card reads
-/// every instruction cleanup sends for it, each with its source. History
-/// still measures the share of words a filter changes over its newest 20
-/// dictations.
+/// every instruction cleanup sends for it, each with its source.
 @MainActor
 final class FilterInsightTests: XCTestCase {
     private var suiteName = ""
@@ -134,88 +131,6 @@ final class FilterInsightTests: XCTestCase {
         again.sourceFileNames = ["/Users/someone/Documents/Essay draft.pages"]
         LearnedPreferenceStore.merge([again], into: .everyday, in: defaults)
         XCTAssertEqual(LearnedPreferenceStore.load(from: defaults).map(\.sourceFileNames), [["Essay draft.pages"]])
-    }
-
-    // MARK: How much it changes
-
-    /// "um the limit is zero" → "The limit is zero.": 5 words, 1 changed.
-    private static let limit = FilterChangeShare.Sample(heard: "um the limit is zero", written: "The limit is zero.")
-    /// "the integral of one over x is ln x" → "The integral of 1/x is ln x.":
-    /// 9 words heard, 8 written, 7 in common, so 2 changed.
-    private static let integral = FilterChangeShare.Sample(heard: "the integral of one over x is ln x", written: "The integral of 1/x is ln x.")
-
-    private func makeStore() throws -> RecordingStore {
-        try RecordingStore(
-            database: DatabaseQueue(),
-            recordingsDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("FilterInsightTests"),
-            cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
-        )
-    }
-
-    private func dictate(_ sample: FilterChangeShare.Sample, by filter: CleanupFilterSnapshot, at seconds: Double,
-                         source: TranscriptCleanupOutcome.Source = .ollama, keepsHeard: Bool = true,
-                         disposition: CleanupDisposition? = nil, into store: RecordingStore) async throws {
-        let id = UUID()
-        var row = Recording(
-            id: id, timestamp: Date(timeIntervalSince1970: 1_800_000_000 + seconds), fileName: "\(id).m4a",
-            transcription: sample.written, duration: 4, status: .completed, progress: 1, sourceFileURL: nil,
-            cleanupSource: source, cleanupMode: filter.mode, cleanupFilterName: filter.customName
-        )
-        row.cleanupDisposition = disposition
-        try await store.addRecordingSync(row, source: DictationSource(
-            recordingID: id, recognizerText: keepsHeard ? sample.heard : nil, emittedText: sample.written,
-            disposition: .pasteSent, filter: filter, cleanupSource: source
-        ))
-    }
-
-    func testTheShareCountsTheNewestTwentyRewrittenDictations() async throws {
-        let store = try makeStore()
-        let calculus = CleanupFilterSnapshot(filter: Self.calculus)
-        // Five old dictations that change every word: outside the newest 20.
-        for index in 0..<5 {
-            try await dictate(.init(heard: "like um yeah", written: "Totally different words here."), by: calculus,
-                              at: Double(index), into: store)
-        }
-        for index in 0..<20 {
-            // Dictations saved before cleanup recorded how it ended have no
-            // disposition; the newest records a whole clean.
-            let disposition = index == 19 ? CleanupDisposition(chunks: 1, failedChunks: 0, retries: 0, reason: nil) : nil
-            try await dictate(index.isMultiple(of: 2) ? Self.limit : Self.integral, by: calculus, at: 100 + Double(index),
-                              disposition: disposition, into: store)
-        }
-        // Newer, but none of these shows what the filter did.
-        let unchanged = FilterChangeShare.Sample(heard: "uh the limit is zero", written: "uh the limit is zero")
-        try await dictate(unchanged, by: calculus, at: 200, source: .rawFallback, into: store)
-        try await dictate(unchanged, by: calculus, at: 201, source: .disabled, into: store)
-        try await dictate(unchanged, by: calculus, at: 202, keepsHeard: false, into: store)
-        try await dictate(unchanged, by: .builtIn(.homework), at: 203, into: store)
-        // One of two parts failed and kept the words as spoken, though a
-        // provider cleaned the other.
-        try await dictate(unchanged, by: calculus, at: 204,
-                          disposition: CleanupDisposition(chunks: 2, failedChunks: 1, retries: 1, reason: .timedOut), into: store)
-
-        let use = FilterListing(filter: Self.calculus).use
-        let share = try await store.changeShare(by: use)
-        // 10 × 1 + 10 × 2 changed of 10 × 5 + 10 × 9 words: 30 / 140.
-        XCTAssertEqual(share, FilterChangeShare(dictations: 20, changedWords: 30, words: 140))
-        XCTAssertEqual(share.percentText, "21%")
-        let homework = try await store.changeShare(by: .builtIn(.homework))
-        XCTAssertEqual(homework.dictations, 1, "Homework's one dictation is its own, not Calculus's")
-    }
-
-    func testFewerThanFiveDictationsShowNoShare() async throws {
-        let store = try makeStore()
-        for index in 0..<4 {
-            try await dictate(Self.limit, by: .builtIn(.everyday), at: Double(index), into: store)
-        }
-        let four = try await store.changeShare(by: .builtIn(.everyday))
-        XCTAssertEqual(four.dictations, 4)
-        XCTAssertNil(four.share)
-
-        try await dictate(Self.integral, by: .builtIn(.everyday), at: 10, into: store)
-        let five = try await store.changeShare(by: .builtIn(.everyday))
-        // 4 × 1 + 2 changed of 4 × 5 + 9 words: 6 / 29.
-        XCTAssertEqual(five.percentText, "21%")
     }
 }
 

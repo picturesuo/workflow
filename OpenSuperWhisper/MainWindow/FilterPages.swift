@@ -495,7 +495,7 @@ struct FilterCard: View {
                 Text(line)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -783,8 +783,9 @@ struct FilterPage: View {
                 lines.append((instruction.text, nil))
             case .written:
                 guard let filter else { continue }
-                for line in Self.rules(in: filter.instructions) {
-                    lines.append((line, { removeRule(line, from: filter) }))
+                let written = Self.rules(in: filter.instructions)
+                for line in written {
+                    lines.append((line, written.count > 1 ? { removeRule(line, from: filter) } : nil))
                 }
             case .fromFile:
                 let text = instruction.text
@@ -1032,8 +1033,8 @@ struct FilterPage: View {
         return true
     }
 
-    /// Removes one line of a saved filter's instructions. The last line
-    /// stays: a saved filter needs instructions.
+    /// Removes one line of a saved filter's instructions. The page offers no
+    /// remove on the last line, since a saved filter needs instructions.
     @MainActor
     static func removeRule(_ rule: String, from filter: CustomCleanupFilter, in defaults: UserDefaults) throws {
         var lines = rules(in: filter.instructions)
@@ -1586,7 +1587,6 @@ struct NewFilterPage: View {
     @State private var manualDraft: CustomCleanupFilter?
     @State private var isEditingDraft = false
     @StateObject private var tryOut: FilterTryOut
-    private let startsDrafting: Bool
     private let chatResolver: () throws -> any CleanupChatCompleting
 
     init(
@@ -1594,7 +1594,6 @@ struct NewFilterPage: View {
         request: String = "",
         example: DroppedWriting? = nil,
         basedOn: CleanupMode? = nil,
-        startsDrafting: Bool = false,
         tryOut: FilterTryOut? = nil,
         defaults: UserDefaults = .standard,
         chatResolver: @escaping () throws -> any CleanupChatCompleting = { try CleanupProviderFactory.makeSelectedChat() },
@@ -1605,7 +1604,6 @@ struct NewFilterPage: View {
         self.onOpen = onOpen
         self.defaults = defaults
         self.basedOn = basedOn
-        self.startsDrafting = startsDrafting
         _request = State(initialValue: request)
         _example = State(initialValue: example)
         _tryOut = StateObject(wrappedValue: tryOut ?? FilterTryOut(defaults: defaults))
@@ -1665,7 +1663,6 @@ struct NewFilterPage: View {
                 }
             }
         }
-        .onAppear { if startsDrafting { draft() } }
     }
 
     private func draft() {

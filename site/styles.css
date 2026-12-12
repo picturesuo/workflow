@@ -27,6 +27,10 @@ img { max-width: 100%; height: auto; }
   display: flex; align-items: center; gap: 24px;
   max-width: 1160px; margin: 0 auto; padding: 22px 28px;
 }
+/* The guide pages keep their section links; the launch page has none. */
+.top nav { display: flex; gap: 22px; font-size: 15px; font-weight: 500; }
+.top nav a { text-decoration: none; color: var(--mut); }
+.top nav a:hover { color: var(--ink); }
 .brand {
   display: flex; align-items: center; gap: 10px; margin-right: auto;
   font-weight: 700; font-size: 19px; letter-spacing: -.3px; text-decoration: none;
@@ -232,6 +236,7 @@ footer p { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: w
   .hero { grid-template-columns: 1fr; }
   .examples, .ways, .figures { grid-template-columns: 1fr; }
   .mine dl div { grid-template-columns: 1fr; }
+  .top nav a:not(:last-child) { display: none; }
   .section-head { padding-top: 88px; }
 }
 @media (max-width: 480px) {

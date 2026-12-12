@@ -97,10 +97,10 @@ struct OpenMainWindowPageRequests: ViewModifier {
     }
 }
 
-/// What the overview's box hands to New filter: the words typed and the
-/// writing dropped there. A new seed is a new New filter page.
+/// What a filter page hands to New filter: the built-in it builds on and
+/// a rule typed there. A new seed is a new New filter page.
 struct NewFilterSeed: Equatable {
     let id = UUID()
     let request: String
-    let example: DroppedWriting?
+    let basedOn: CleanupMode
 }

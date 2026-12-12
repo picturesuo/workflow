@@ -971,7 +971,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         // window too narrow for the sidebar.
         let cases: [CatalogCardCase] = [
             CatalogCardCase("empty", widths: [780, 560]),
-            CatalogCardCase("three-filters", widths: [780, 560], filters: three, selection: .custom(three[0].id)),
+            CatalogCardCase("three-filters", widths: [780, 560, 440], filters: three, selection: .custom(three[0].id)),
             CatalogCardCase("three-filters-auto-on", widths: [780], filters: three, selection: .custom(three[0].id), auto: true,
                             note: "Auto on, so its card reads On and no filter is marked in use"),
             CatalogCardCase("large-collection", widths: [780], filters: large, selection: .custom(largeSelected.id),
@@ -990,14 +990,11 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     if !item.filters.isEmpty { CustomCleanupFilterStore.save(item.filters, to: suite) }
                     if let selection = item.selection { CustomCleanupFilterStore.select(selection, in: suite) }
                     if item.auto { FilterAutoSettings.setEnabled(true, in: suite) }
-                    let page = FiltersOverviewPage(
-                        writingFilter: WritingFilterPreferences(), facts: Catalog.filterFacts(item.filters),
-                        onOpen: { _ in }, onCreate: { _, _ in }
-                    )
+                    let page = FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in })
                     try shot(
                         page, screen: "filters-overview", state: item.state, scheme: scheme, size: CGSize(width: width, height: 900),
                         background: ThemePalette.contentBackground(scheme), family: CatalogFamily.other,
-                        view: "FiltersOverviewPage", method: "FiltersOverviewPage(writingFilter:facts:onOpen:onCreate:) with synthetic counts",
+                        view: "FiltersOverviewPage", method: "FiltersOverviewPage(writingFilter:onOpen:) with synthetic filters",
                         note: item.note, settle: 0.4,
                         prepare: { host in
                             guard let search = item.search else { return true }
@@ -1199,6 +1196,9 @@ final class UIScreenshotCatalogTests: XCTestCase {
         let fifty = Catalog.fiftyFilters
         let pageSize = CGSize(width: 780, height: 900)
         let narrow = CGSize(width: 560, height: 1_300)
+        // The main window's minimum width; the sidebar is hidden there, so a page
+        // gets the whole window.
+        let minimum = CGSize(width: MainWindowPanes.minimum.width, height: 1_500)
         func finished() -> FinishedFolderSession {
             FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { CatalogChat(respond: Catalog.learningReply) },
                                   budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
@@ -1213,7 +1213,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
                        learningSession: Catalog.learningSession(defaults), finishedFolder: finished(),
                        training: Catalog.trainingSession(defaults),
-                       onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults)
+                       onOpen: { _ in }, defaults: defaults)
         }
         struct PageCase {
             let screen: String
@@ -1225,7 +1225,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             var note = ""
         }
         let cases: [PageCase] = [
-            PageCase(screen: "filter-page", state: "built-in-everyday", view: "FilterPage", sizes: [pageSize, narrow], setUp: { defaults in
+            PageCase(screen: "filter-page", state: "built-in-everyday", view: "FilterPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
                 _ = LearnedPreferenceStore.merge(Catalog.learnedPreferences(.everyday), into: .everyday, in: defaults)
             }, make: { AnyView(filterPage(.builtIn(.everyday))) }, note: "Learned preferences for Everyday; no dictations yet, so the example is the built-in one"),
             PageCase(screen: "filter-page", state: "built-in-homework-in-use", view: "FilterPage", sizes: [pageSize], setUp: { defaults in
@@ -1240,13 +1240,13 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 filters[1].triggers = ["standup"]
                 CustomCleanupFilterStore.save(filters, to: defaults)
             }, make: { AnyView(filterPage(.custom(three[1].id))) }, note: "One Auto word, so the card asks for one more"),
-            PageCase(screen: "filter-page", state: "custom-with-use-in", view: "FilterPage", sizes: [pageSize, narrow], setUp: { defaults in
+            PageCase(screen: "filter-page", state: "custom-with-use-in", view: "FilterPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
                 CustomCleanupFilterStore.save(withUseIn, to: defaults)
             }, make: { AnyView(filterPage(.custom(Catalog.bioHomework.id))) },
                      note: "Use in: Google Chrome when the window title has HW, and Microsoft Word in any window"),
             PageCase(screen: "filter-page", state: "deleted-filter", view: "FilterPage", sizes: [pageSize], setUp: { _ in },
                      make: { AnyView(filterPage(.custom(UUID()))) }),
-            PageCase(screen: "auto-page", state: "off", view: "AutoFilterPage", sizes: [pageSize, narrow], setUp: { defaults in
+            PageCase(screen: "auto-page", state: "off", view: "AutoFilterPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
             }, make: { AnyView(autoPage()) }),
             PageCase(screen: "auto-page", state: "on", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
@@ -1292,14 +1292,14 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 CustomCleanupFilterStore.save(three, to: defaults)
             }, make: { AnyView(autoPage("Draft the changelog for this release and thank the testers")) },
                      note: "Auto off: Try says the hand-picked filter is used and what Auto would pick"),
-            PageCase(screen: "new-filter-page", state: "empty", view: "NewFilterPage", sizes: [pageSize, narrow], setUp: { _ in },
+            PageCase(screen: "new-filter-page", state: "empty", view: "NewFilterPage", sizes: [pageSize, narrow, minimum], setUp: { _ in },
                      make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in })) }),
             PageCase(screen: "new-filter-page", state: "typed-request", view: "NewFilterPage", sizes: [pageSize], setUp: { _ in },
                      make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(),
                                                    request: "Lab notebook entries in past tense, SI units, one line per step.",
                                                    example: DroppedWriting(name: "Lab notebook.txt", text: Catalog.learningDocument),
                                                    defaults: defaults, onOpen: { _ in })) },
-                     note: "Typed request and a dropped document, before Create with AI"),
+                     note: "Typed request and a sample file, before Create"),
             PageCase(screen: "new-filter-page", state: "fifty-filters-limit", view: "NewFilterPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(fifty, to: defaults)
             }, make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in })) }),
@@ -1338,8 +1338,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 }
             }
         }
-        // New filter with Start Blank's editor open: the page's own Icon and
-        // Builds on cards give way to the editor's, and Try is off.
+        // New filter with Write it yourself's editor open.
         for scheme in schemes {
             resetSuite()
             try shot(
@@ -1347,7 +1346,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 screen: "new-filter-page", state: "start-blank-editor", scheme: scheme,
                 size: CGSize(width: pageSize.width, height: 1_300), background: ThemePalette.contentBackground(scheme),
                 family: CatalogFamily.main, view: "NewFilterPage, FilterEditor",
-                method: "NewFilterPage with Start Blank pressed the way VoiceOver presses it",
+                method: "NewFilterPage with Write it yourself pressed the way VoiceOver presses it",
                 note: "The blank filter's editor open", settle: 0.5
             ) { host in
                 let pressed = AccessibilityTree.withSwiftUITree {
@@ -1357,7 +1356,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 return pressed
             }
         }
-        // New filter after Create with AI drafted and Try ran: a scripted
+        // New filter after Create drafted and Try ran: a scripted
         // provider drafts, and Try is pressed the way VoiceOver presses it.
         for scheme in schemes {
             resetSuite()
@@ -1372,9 +1371,9 @@ final class UIScreenshotCatalogTests: XCTestCase {
             try shot(
                 AnyView(page), screen: "new-filter-page", state: "draft-review-tried", scheme: scheme,
                 size: CGSize(width: pageSize.width, height: 1_500), background: ThemePalette.contentBackground(scheme),
-                family: CatalogFamily.main, view: "NewFilterPage, DraftReviewCard",
+                family: CatalogFamily.main, view: "NewFilterPage, DraftCard",
                 method: "NewFilterPage(startsDrafting: true) with a scripted provider and a stand-in Try",
-                note: "The AI's draft under review, its suggested icon, and Try's result", settle: 0.5
+                note: "The draft under review and Try's result", settle: 0.5
             ) { host in
                 @MainActor func tryButton() -> HostedAction? {
                     HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == "Try the draft" }
@@ -1447,25 +1446,13 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     FilterPage(selection: page.selection, writingFilter: WritingFilterPreferences(), store: store,
                                learningSession: Catalog.learningSession(defaults), finishedFolder: finished,
                                training: Catalog.trainingSession(defaults),
-                               onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults),
+                               onOpen: { _ in }, defaults: defaults),
                     screen: "filter-page", state: page.state, scheme: scheme, size: size,
                     background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main,
-                    view: "FilterPage, FilterRequestCard, FilterChangeCard",
+                    view: "FilterPage",
                     method: "FilterPage over a private History with synthetic dictations", note: page.note, settle: 0.8
                 )
             }
-        }
-        let facts = try runAsync { await FilterFacts.load(store: store, filters: Catalog.threeFilters, defaults: defaults) }
-        for scheme in schemes {
-            resetSuite()
-            CustomCleanupFilterStore.save(Catalog.threeFilters, to: defaults)
-            try shot(
-                FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: facts, onOpen: { _ in }, onCreate: { _, _ in }),
-                screen: "filters-overview", state: "change-shares", scheme: scheme, size: CGSize(width: 780, height: 900),
-                background: ThemePalette.contentBackground(scheme), family: CatalogFamily.other,
-                view: "FiltersOverviewPage", method: "FilterFacts.load over the same private History",
-                note: "Calculus has 20 dictations; Everyday has 3", settle: 0.4
-            )
         }
         resetSuite()
     }
@@ -1531,10 +1518,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 FilterPage(selection: .custom(calculus.id), writingFilter: WritingFilterPreferences(), store: store,
                            learningSession: Catalog.learningSession(defaults), finishedFolder: finished,
                            training: Catalog.trainingSession(defaults),
-                           onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults),
+                           onOpen: { _ in }, defaults: defaults),
                 screen: "filter-page", state: "trained-from-files", scheme: scheme, size: CGSize(width: 780, height: 1_700),
                 background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main,
-                view: "FilterPage, FilterTrainingCard, FilterRequestCard",
+                view: "FilterPage, FilterTrainingCard",
                 method: "FilterPage with two trained files saved in defaults",
                 note: "Problem set 4.docx: two approved rules and one learned preference; Midterm review.pdf: two rules waiting", settle: 0.8
             )
@@ -1544,7 +1531,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             FilterPage(selection: .builtIn(.everyday), writingFilter: WritingFilterPreferences(), store: store,
                        learningSession: Catalog.learningSession(defaults), finishedFolder: finished,
                        training: Catalog.trainingSession(defaults),
-                       onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults),
+                       onOpen: { _ in }, defaults: defaults),
             screen: "filter-page", state: "built-in-untrained", scheme: .light, size: CGSize(width: 780, height: 1_500),
             background: ThemePalette.contentBackground(.light), family: CatalogFamily.main,
             view: "FilterPage, FilterTrainingCard", method: "FilterPage with no trained files",
@@ -1869,7 +1856,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 selection: .custom(labFilter.id), writingFilter: WritingFilterPreferences(), store: pageStore,
                 learningSession: Catalog.learningSession(defaults), finishedFolder: suggesting,
                 training: Catalog.trainingSession(defaults),
-                onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults
+                onOpen: { _ in }, defaults: defaults
             )
             .frame(height: 900)
             try withHost(filterPage, width: 780, scheme: scheme, background: ThemePalette.contentBackground(scheme)) { host in
@@ -3117,7 +3104,7 @@ private struct CatalogNotCapturable {
             why: "Private @State set only by the Edit button, which SwiftUI draws itself. FilterEditor is captured on its own with each kind of draft."
         ),
         CatalogNotCapturable(
-            state: "Drop target highlight on the type-or-drop box of New filter and Filters", view: "FilterComposer",
+            state: "Drop target highlight on New filter's box", view: "FilterComposer",
             file: "OpenSuperWhisper/MainWindow/FilterPages.swift", needle: "@State private var isTargeted = false",
             why: "Private @State set only by a real drag session."
         ),
@@ -3127,8 +3114,8 @@ private struct CatalogNotCapturable {
             why: "Private @State set only by a real drag session."
         ),
         CatalogNotCapturable(
-            state: "File chooser for the Train card's Import…", view: "FilterTrainingCard",
-            file: "OpenSuperWhisper/MainWindow/FilterTrainingCard.swift", needle: "@State private var isImporting = false",
+            state: "File chooser for Teach it from your writing and New filter's sample file", view: "FilePicker",
+            file: "OpenSuperWhisper/Utils/FilePicker.swift", needle: "panel.beginSheetModal(for: window",
             why: "Opens a visible open panel. Imported files are captured through importFiles(_:into:) with synthetic files."
         ),
         CatalogNotCapturable(
@@ -3252,25 +3239,6 @@ private enum Catalog {
         CustomCleanupFilter(name: "Release notes", baseMode: .technical, instructions: "Use present tense and name each changed setting exactly.",
                             triggers: ["changelog", "release"]),
     ]
-
-    /// Synthetic counts for filter cards: a few learned preferences and
-    /// uses this week, different per filter so each card reads its own.
-    static func filterFacts(_ filters: [CustomCleanupFilter]) -> FilterFacts {
-        var facts = FilterFacts()
-        facts.learned[.mode(.everyday)] = 3
-        facts.usesThisWeek.builtIn[.everyday] = 18
-        facts.usesThisWeek.builtIn[.technical] = 5
-        facts.changes[.builtIn(.everyday)] = FilterChangeShare(dictations: 18, changedWords: 41, words: 360)
-        facts.changes[.builtIn(.technical)] = FilterChangeShare(dictations: 5, changedWords: 70, words: 180)
-        for (index, filter) in filters.enumerated() {
-            facts.learned[.filter(filter)] = index % 3
-            facts.usesThisWeek.byFilterID[filter.id] = (index * 7) % 11
-            if index % 2 == 0 {
-                facts.changes[.custom(id: filter.id, name: filter.name)] = FilterChangeShare(dictations: 20, changedWords: 30 + index, words: 140)
-            }
-        }
-        return facts
-    }
 
     /// A learning session on this Mac's scripted provider, as the window
     /// shares one between a filter's page and Learn.

@@ -517,7 +517,7 @@ final class MainWindowLayoutTests: XCTestCase {
         for mode in CleanupMode.allCases {
             XCTAssertEqual(FilterSymbol.symbol(for: mode), planned[mode], "\(mode)")
         }
-        XCTAssertEqual(FilterSymbol.auto, "sparkles")
+        XCTAssertEqual(FilterSymbol.auto, "arrow.triangle.branch")
         let symbols = [FilterSymbol.auto] + CleanupMode.allCases.map(FilterSymbol.symbol(for:))
         XCTAssertEqual(Set(symbols).count, symbols.count, "Every filter has its own symbol")
         for symbol in symbols + ["character.book.closed", "square.grid.2x2", "doc.text.magnifyingglass", "gearshape",

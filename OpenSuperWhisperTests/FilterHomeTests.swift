@@ -190,8 +190,8 @@ final class FilterHomeTests: XCTestCase {
 
     // MARK: Pages with a stand-in provider
 
-    /// The plan's describe-or-drop box: a dropped file is named and its
-    /// text, cut to the example limit rather than refused, becomes the
+    /// New filter's sample: a file is named and its text, cut to the
+    /// example limit rather than refused however long it is, becomes the
     /// style example; dropped plain text is used directly, under the same limit.
     func testDroppedWritingIsNamedAndCutToTheExampleLimit() async throws {
         let folder = try scratchFolder()
@@ -208,6 +208,16 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(example.name, "lab-notebook.txt")
         XCTAssertEqual(example.text.count, FilterAssistantPrompt.maximumExampleLength)
         XCTAssertTrue(long.hasPrefix(example.text), "The example is the file's opening")
+
+        // A file past the Learn page's read bound is cut too, not refused.
+        let huge = String(repeating: entry, count: 5_200)
+        XCTAssertGreaterThan(huge.count, CorrectionLearningSession.maximumLoadedCharacters)
+        let hugeURL = folder.appendingPathComponent("whole-semester.txt")
+        try huge.write(to: hugeURL, atomically: true, encoding: .utf8)
+        let cut = await FilterComposer.read(hugeURL)
+        guard case .example(let semester) = cut else { return XCTFail("The huge file was refused: \(cut)") }
+        XCTAssertEqual(semester.text.count, FilterAssistantPrompt.maximumExampleLength)
+        XCTAssertTrue(huge.hasPrefix(semester.text))
 
         let short = await FilterComposer.read([NSItemProvider(object: shortURL as NSURL)])
         XCTAssertEqual(short, .example(DroppedWriting(name: "one-entry.txt", text: entry.trimmingCharacters(in: .whitespacesAndNewlines))))
@@ -238,10 +248,9 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(files.map(\.characters), [first.count, second.count])
     }
 
-    /// One place on a filter's page takes finished work: the Train card's
-    /// Import is there once on a built-in and a saved filter's page, neither
-    /// page's change box nor its Learned card takes a file any more, and New
-    /// filter's box still takes an example.
+    /// One place on a filter's page takes finished work: Teach it from
+    /// your writing's Choose file is there once on a built-in and a saved
+    /// filter's page, and New filter's box takes a sample file instead.
     func testEachFilterPageTakesFinishedWorkOnlyInItsTrainCard() async throws {
         CustomCleanupFilterStore.save([Self.lab], to: defaults)
         let finished = try await suggestingSession()
@@ -249,13 +258,13 @@ final class FilterHomeTests: XCTestCase {
         let custom = AccessibilityTree.withSwiftUITree { controlNames(in: .customPage, finished: finished) }
         let newFilter = AccessibilityTree.withSwiftUITree { controlNames(in: .newFilterPage, finished: finished) }
 
-        XCTAssertEqual(builtIn.filter { $0 == "Import finished work to train Technical" }.count, 1, builtIn.description)
-        XCTAssertEqual(custom.filter { $0 == "Import finished work to train Lab report" }.count, 1, custom.description)
+        XCTAssertEqual(builtIn.filter { $0 == "Choose finished writing to teach Technical" }.count, 1, builtIn.description)
+        XCTAssertEqual(custom.filter { $0 == "Choose finished writing to teach Lab report" }.count, 1, custom.description)
         for names in [builtIn, custom] {
-            XCTAssertFalse(names.contains("Choose a file of finished writing"), "The change box takes no file")
-            XCTAssertFalse(names.contains { $0.hasPrefix("Teach ") }, "The Learned card no longer sends writing to Learn")
+            XCTAssertFalse(names.contains("Add a sample file of writing in this style"), "A filter's page takes no sample file")
         }
-        XCTAssertTrue(newFilter.contains("Choose a file of finished writing"), "New filter's box still takes an example")
+        XCTAssertTrue(newFilter.contains("Add a sample file of writing in this style"), "New filter's box takes a sample")
+        XCTAssertFalse(newFilter.contains { $0.hasPrefix("Choose finished writing") }, "New filter has nothing to teach yet")
     }
 
     /// A custom filter's page: a suggested Auto word is added, a word is
@@ -296,51 +305,74 @@ final class FilterHomeTests: XCTestCase {
         withExtendedLifetime(host) {}
     }
 
-    /// Create with AI on a custom filter's page sends what was asked to the
-    /// provider and saves nothing until the draft is reviewed.
-    func testCreateWithAIOnAFilterPageSendsTheChangeAndSavesNothing() async throws {
+    /// Rules with Add a rule (the approved preview): on a saved filter's
+    /// page a typed rule becomes a line of its instructions, which cleanup
+    /// sends, and its remove button takes that line out again.
+    func testARuleAddedOnASavedFilterPageIsSavedAndRemovable() async throws {
         CustomCleanupFilterStore.save([Self.lab], to: defaults)
         let finished = try await suggestingSession()
-        let drafter = Drafter(reply: Self.reply(name: "Lab report"))
-        let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: drafter)
-        let change = try XCTUnwrap(FilterChangeSuggestions.suggestions(for: Self.lab.baseMode).first)
+        let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: Drafter(reply: ""))
 
-        XCTAssertTrue(press("Add the change: \(change)", in: host))
-        XCTAssertTrue(press("Improve Lab report with AI", in: host))
-        for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(type("Never use em dashes.", intoFieldWithPlaceholder: "Add a rule", in: host))
+        XCTAssertTrue(press("Add the rule", in: host))
+        XCTAssertEqual(storedLab()?.instructions, "Past tense, like a lab notebook.\nNever use em dashes.")
 
-        XCTAssertEqual(drafter.requests.count, 1)
-        XCTAssertTrue(drafter.sent.contains(change), "The change reaches the provider")
-        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [Self.lab], "Nothing is saved before Save")
+        XCTAssertTrue(press("Remove rule: Past tense, like a lab notebook.", in: host))
+        XCTAssertEqual(storedLab()?.instructions, "Never use em dashes.")
+        XCTAssertFalse(try FilterPage.addRule("   ", to: try XCTUnwrap(storedLab()), in: defaults), "Nothing typed, nothing saved")
         withExtendedLifetime(host) {}
     }
 
-    /// A built-in filter's page cannot edit it; Create with AI drafts a new
-    /// filter built on it, and the built-in stays as it is.
-    func testABuiltInFilterPageDraftsANewFilterBuiltOnIt() async throws {
-        // No saved filter here, so no Auto word suggestions either.
+    /// A built-in filter stays as it is: Add a rule on its page opens New
+    /// filter with the rule, built on that filter, and saves nothing.
+    func testARuleAddedOnABuiltInPageStartsANewFilterBuiltOnIt() throws {
         let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] },
                                              chatResolver: { throw URLError(.cancelled) })
-        let drafter = Drafter(reply: Self.reply(name: "Plain Writing"))
-        let host = filterPageHost(.builtIn(.writing), finished: finished, drafter: drafter)
+        var made: [(String, CleanupMode)] = []
+        let host = filterPageHost(.builtIn(.writing), finished: finished, drafter: Drafter(reply: "")) { made.append(($0, $1)) }
         let labels = AccessibilityTree.withSwiftUITree { AccessibilityTree.labels(in: host.host, roles: [.button]) }
         XCTAssertFalse(labels.contains { $0.hasPrefix("Edit") }, "A built-in has no Edit: \(labels)")
-        let change = try XCTUnwrap(FilterChangeSuggestions.suggestions(for: .writing).first)
 
-        XCTAssertTrue(press("Add the change: \(change)", in: host))
-        XCTAssertTrue(press("Make a new filter from Writing with AI", in: host))
-        for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(type("Never use em dashes.", intoFieldWithPlaceholder: "Add a rule", in: host))
+        XCTAssertTrue(press("Make a new filter from Writing with this rule", in: host))
 
-        XCTAssertTrue(drafter.sent.contains("builds on the built-in Writing filter"), drafter.sent)
-        XCTAssertTrue(drafter.sent.contains(change))
+        XCTAssertEqual(made.map(\.0), ["Never use em dashes."])
+        XCTAssertEqual(made.map(\.1), [.writing])
         XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [], "Writing stays built in; nothing is saved")
         withExtendedLifetime(host) {}
     }
 
-    /// New filter: a description and dropped writing go to the provider,
+    /// Defect reproduced on the Filters screen: Create with AI was greyed
+    /// out until something was typed, so pressing it did nothing. Create
+    /// stays pressable on an empty box and says what it needs, sending
+    /// nothing; once a description is typed it drafts.
+    func testCreateOnAnEmptyBoxSaysWhatItNeedsThenDrafts() async throws {
+        let drafter = Drafter(reply: Self.reply(name: "Lab notebook"))
+        let host = OffscreenHost(AnyView(
+            NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults,
+                          chatResolver: { drafter }) { _ in }
+                .defaultAppStorage(defaults)
+        ), size: CGSize(width: 900, height: 2_000))
+        settle(host)
+
+        XCTAssertTrue(press("Create", in: host), "Create can be pressed on an empty box")
+        let shown = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
+        XCTAssertTrue(shown.contains("Describe the filter or add a sample file first."), shown.description)
+        XCTAssertTrue(drafter.requests.isEmpty, "Nothing is sent")
+
+        let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.isEditable }, "The describe box")
+        editor.string = "Lab notebook entries in past tense."
+        editor.didChangeText()
+        settle(host)
+        XCTAssertTrue(press("Create", in: host))
+        for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(drafter.sent.contains("Lab notebook entries in past tense."))
+    }
+
+    /// New filter: a description and a sample file go to the provider,
     /// Try runs a sentence through the draft without saving it, and Save
-    /// keeps the picked icon.
-    func testNewFilterDraftsTriesAndSavesWithThePickedIcon() async throws {
+    /// keeps the draft and opens its page.
+    func testNewFilterDraftsTriesAndSaves() async throws {
         let drafter = Drafter(reply: Self.reply(name: "Lab notebook"))
         var tried: [(String, CleanupFilterSnapshot)] = []
         let tryOut = FilterTryOut(defaults: defaults) { text, filter in
@@ -359,7 +391,7 @@ final class FilterHomeTests: XCTestCase {
         settle(host)
 
         XCTAssertTrue(drafter.sent.contains("Lab notebook entries in past tense."))
-        XCTAssertTrue(drafter.sent.contains(notes.text), "The dropped writing goes as the style example")
+        XCTAssertTrue(drafter.sent.contains(notes.text), "The sample file goes as the style example")
         XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [], "A draft is not saved")
 
         tryOut.sentence = "the burette read twelve point five milliliters"
@@ -371,46 +403,37 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(tried.first?.1.customName, "Lab notebook", "Try runs the draft")
         XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [], "Trying saves nothing")
 
-        XCTAssertTrue(press("Icon: leaf", in: host))
         XCTAssertTrue(press("Save filter", in: host))
         let saved = try XCTUnwrap(CustomCleanupFilterStore.load(from: defaults).first)
         XCTAssertEqual(saved.name, "Lab notebook")
-        XCTAssertEqual(saved.symbol, "leaf", "The picked icon is kept")
+        XCTAssertEqual(saved.instructions, "Past tense, SI units, one line per step.")
         XCTAssertEqual(opened.last, .filter(.custom(saved.id)))
     }
 
-    /// New filter's Start from half: an icon picked before the editor
-    /// opens goes into the editor and is the one saved. The page's own
-    /// Icon and Builds on cards, which the open editor never reads, are
-    /// hidden while it is open, and Try, which runs only the AI's draft, is
-    /// off (an icon not kept is the plan's adverse case). The icon is
-    /// picked before the editor opens because the editor's own icon menu is
-    /// a SwiftUI Menu, which hosts no AppKit menu a test can choose from.
-    func testAFilterStartedFromAnExampleKeepsTheEditorsIcon() throws {
-        let example = try XCTUnwrap(CustomCleanupFilterStore.examples.first)
+    /// New filter's Write it yourself: the typed description goes into
+    /// the editor, built on the filter New filter was opened from, and
+    /// Save keeps it without the provider.
+    func testAFilterWrittenByHandSavesWithoutTheProvider() throws {
         var opened: [MainWindowPage] = []
         let host = OffscreenHost(AnyView(
-            NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults) { opened.append($0) }
+            NewFilterPage(writingFilter: WritingFilterPreferences(), request: "Past tense, like a lab notebook.",
+                          basedOn: .homework, defaults: defaults,
+                          chatResolver: { throw URLError(.cancelled) }) { opened.append($0) }
                 .defaultAppStorage(defaults)
         ), size: CGSize(width: 900, height: 2_000))
-        func control(_ label: String) -> HostedAction? {
-            AccessibilityTree.withSwiftUITree {
-                HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == label }
-            }
-        }
-        XCTAssertNotNil(control("Icon: leaf"), "The page's icon grid shows before an editor opens")
-        XCTAssertEqual(control("Sentence to try")?.isEnabled, true, "Try's field reads as on before an editor opens")
-        XCTAssertTrue(press("Icon: leaf", in: host))
+        settle(host)
 
-        XCTAssertTrue(press("Start from \(example.name)", in: host))
-        XCTAssertNil(control("Icon: leaf"), "The page's icon grid is hidden while the editor is open")
-        XCTAssertEqual(host.segmentedControls.count, 1, "Only the editor's own Based on remains")
-        XCTAssertEqual(control("Sentence to try")?.isEnabled, false, "Try is off while the editor is open")
-
+        XCTAssertTrue(press("Start a blank filter", in: host))
+        let field = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextField }.first { $0.isEditable }, "Filter name field")
+        field.stringValue = "Lab report"
+        field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+        settle(host)
         XCTAssertTrue(press("Save", in: host))
+
         let saved = try XCTUnwrap(CustomCleanupFilterStore.load(from: defaults).first)
-        XCTAssertEqual(saved.name, example.name)
-        XCTAssertEqual(saved.symbol, "leaf", "The editor's icon is kept")
+        XCTAssertEqual(saved.name, "Lab report")
+        XCTAssertEqual(saved.baseMode, .homework)
+        XCTAssertEqual(saved.instructions, "Past tense, like a lab notebook.")
         XCTAssertEqual(opened.last, .filter(.custom(saved.id)))
     }
 
@@ -462,7 +485,8 @@ final class FilterHomeTests: XCTestCase {
         )
     }
 
-    private func filterPageHost(_ selection: CleanupFilterSelection, finished: FinishedFolderSession, drafter: Drafter) -> OffscreenHost<AnyView> {
+    private func filterPageHost(_ selection: CleanupFilterSelection, finished: FinishedFolderSession, drafter: Drafter,
+                                onMakeFilter: @escaping (String, CleanupMode) -> Void = { _, _ in }) -> OffscreenHost<AnyView> {
         let store = try! RecordingStore(
             database: try! DatabaseQueue(), recordingsDirectory: Recording.recordingsDirectory,
             cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
@@ -470,7 +494,7 @@ final class FilterHomeTests: XCTestCase {
         let page = FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
                               learningSession: learningSession(), finishedFolder: finished,
                               training: trainingSession(chat: drafter),
-                              onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults, chatResolver: { drafter })
+                              onOpen: { _ in }, onMakeFilter: onMakeFilter, defaults: defaults)
         let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: 900, height: 2_400))
         settle(host)
         return host
@@ -479,6 +503,17 @@ final class FilterHomeTests: XCTestCase {
     private func settle(_ host: OffscreenHost<AnyView>) {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         host.host.layoutSubtreeIfNeeded()
+    }
+
+    /// Types into the AppKit field behind a SwiftUI text field, the way
+    /// AppKit reports typing.
+    private func type(_ text: String, intoFieldWithPlaceholder prefix: String, in host: OffscreenHost<AnyView>) -> Bool {
+        guard let field = host.allViews().compactMap({ $0 as? NSTextField })
+            .first(where: { $0.isEditable && ($0.placeholderString ?? "").hasPrefix(prefix) }) else { return false }
+        field.stringValue = text
+        field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+        settle(host)
+        return true
     }
 
     /// Presses the control VoiceOver names `label`, as VoiceOver would.
@@ -542,15 +577,15 @@ final class FilterHomeTests: XCTestCase {
             Moved(old: "How sure before switching", new: "How sure before switching", place: .autoPage),
             Moved(old: "Filter when a dictation sounds like math", new: "Filter when a dictation sounds like math", place: .autoPage),
             Moved(old: "Technical dictation mode", new: "Use Technical", place: .builtInPage),
-            Moved(old: "New custom filter", new: "Create a filter with AI", place: .newFilterPage),
+            Moved(old: "New custom filter", new: "Create", place: .newFilterPage),
             Moved(old: "Blank filter", new: "Start a blank filter", place: .newFilterPage),
-            Moved(old: "Everyday with digits", new: "Start from Everyday with digits", place: .newFilterPage),
+            Moved(old: "Everyday with digits", new: "Describe the filter", place: .newFilterPage),
             Moved(old: "Search custom filters", new: "Search custom filters", place: .overview),
             Moved(old: "Based on Homework, 1 filters", new: "Lab report filter", place: .overview),
-            Moved(old: "Auto phrases: procedure, beaker", new: "Add an Auto word to Lab report", place: .customPage),
+            Moved(old: "Auto phrases: procedure, beaker", new: "Add when Auto picks Lab report", place: .customPage),
             Moved(old: "Use Lab report", new: "Use Lab report", place: .customPage),
-            Moved(old: "Improve Lab report with AI", new: "Improve Lab report with AI", place: .customPage),
-            Moved(old: "Edit Lab report", new: "Edit Lab report", place: .customPage),
+            Moved(old: "Improve Lab report with AI", new: "Add a rule to Lab report", place: .customPage),
+            Moved(old: "Edit Lab report", new: "More for Lab report", place: .customPage),
             Moved(old: "Delete Lab report", new: "More for Lab report", place: .customPage),
             Moved(old: "Filter name", new: "Filter name", place: .editor),
             Moved(old: "Based on", new: "Based on", place: .editor),
@@ -576,9 +611,9 @@ final class FilterHomeTests: XCTestCase {
             Moved(old: "Add File…", new: "Add File…", place: .learn),
             Moved(old: "Mode older dictations teach", new: "Mode older dictations teach", place: .learn),
             Moved(old: "Suggest Auto words from finished work", new: "Suggest Auto words from finished work", place: .learn),
-            Moved(old: "Learned preferences for", new: "Reset Lab report…", place: .customPage),
-            Moved(old: "Use learned preference: \(preference)", new: "Use learned preference: \(preference)", place: .customPage),
-            Moved(old: "Delete learned preference: \(preference)", new: "Delete learned preference: \(preference)", place: .customPage),
+            Moved(old: "Learned preferences for", new: "More for Lab report", place: .customPage),
+            Moved(old: "Use learned preference: \(preference)", new: "Learned from your writing (1)", place: .customPage),
+            Moved(old: "Delete learned preference: \(preference)", new: "Learned from your writing (1)", place: .customPage),
             Moved(old: "Don’t suggest ", new: "Don’t suggest ", place: .customPage, prefix: true),
             Moved(old: "Add titration to Lab report", new: "Add titration to Lab report", place: .customPage),
         ]
@@ -670,7 +705,7 @@ final class FilterHomeTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
             return withExtendedLifetime(host) {
                 AccessibilityTree.labels(in: host.host, roles: [
-                    .button, .checkBox, .popUpButton, .menuButton, .radioGroup, .textField, .textArea, .link, .comboBox,
+                    .button, .checkBox, .popUpButton, .menuButton, .radioGroup, .textField, .textArea, .link, .comboBox, .disclosureTriangle,
                 ])
             }
         }
@@ -679,7 +714,7 @@ final class FilterHomeTests: XCTestCase {
             return names(FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
                                     learningSession: learning, finishedFolder: finished,
                                     training: trainingSession(chat: Drafter(reply: "")),
-                                    onOpen: { _ in }, onOpenDictation: { _ in }, defaults: defaults))
+                                    onOpen: { _ in }, defaults: defaults))
         }
         let sheet = CGSize(width: 720, height: 1_600)
         switch place {
@@ -687,8 +722,7 @@ final class FilterHomeTests: XCTestCase {
         case .settingsAI: return names(SettingsView(selection: .constant(.ai), credentials: credentials, size: sheet), size: sheet)
         case .settingsStorage: return names(SettingsView(selection: .constant(.storage), credentials: credentials, size: sheet), size: sheet)
         case .overview:
-            return names(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(),
-                                             onOpen: { _ in }, onCreate: { _, _ in }))
+            return names(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }))
         case .builtInPage: return filterPage(.builtIn(.technical))
         case .customPage: return filterPage(.custom(Self.lab.id))
         case .autoPage: return names(AutoFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in }))

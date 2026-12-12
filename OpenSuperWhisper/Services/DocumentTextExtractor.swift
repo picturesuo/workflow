@@ -75,6 +75,30 @@ enum DocumentTextExtractor {
         return text
     }
 
+    /// The document's first `characters` characters, for a style sample. A
+    /// longer document is cut there, never refused for its length; a PDF
+    /// stops reading pages once it has enough.
+    static func leadingText(from url: URL, characters: Int, maximumBytes: Int = maximumFileBytes) throws -> String {
+        let name = url.lastPathComponent
+        guard let type = contentType(of: url), supportedTypes.contains(where: { type.conforms(to: $0) }) else {
+            throw ExtractionError.unsupported(name)
+        }
+        let size = (try? url.resourceValues(forKeys: [.totalFileSizeKey, .fileSizeKey])).flatMap { $0.totalFileSize ?? $0.fileSize }
+        if let size, size > maximumBytes { throw ExtractionError.tooLarge(name) }
+
+        let raw: String
+        if type.conforms(to: .pdf) {
+            raw = try pdfText(url, name: name, stoppingAfter: characters)
+        } else if type.conforms(to: .plainText) {
+            raw = try plainText(url, name: name)
+        } else {
+            raw = try richText(url, type: type, name: name)
+        }
+        let text = normalized(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw ExtractionError.noText(name) }
+        return String(text.prefix(characters)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private static func contentType(of url: URL) -> UTType? {
         (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType
             ?? UTType(filenameExtension: url.pathExtension)
@@ -111,11 +135,22 @@ enum DocumentTextExtractor {
     // MARK: - PDF
 
     private static func pdfText(_ url: URL, name: String, maximumCharacters: Int) throws -> String {
+        try pdfText(url, name: name, maximumCharacters: maximumCharacters, stoppingAfter: nil)
+    }
+
+    /// Reads pages until there is twice `characters` of text, and at least
+    /// three pages, so running headers and footers are still recognized.
+    private static func pdfText(_ url: URL, name: String, stoppingAfter characters: Int) throws -> String {
+        try pdfText(url, name: name, maximumCharacters: .max, stoppingAfter: characters)
+    }
+
+    private static func pdfText(_ url: URL, name: String, maximumCharacters: Int, stoppingAfter enough: Int?) throws -> String {
         guard let document = PDFDocument(url: url) else { throw ExtractionError.unreadable(name) }
         if document.isLocked, !document.unlock(withPassword: "") { throw ExtractionError.locked(name) }
         var pages: [[String]] = []
         var characters = 0
         for index in 0..<document.pageCount {
+            if let enough, characters >= 2 * enough, pages.count >= 3 { break }
             let page = document.page(at: index)?.string ?? ""
             characters += page.count
             guard characters <= maximumCharacters else { throw ExtractionError.tooLong(name, limit: maximumCharacters) }

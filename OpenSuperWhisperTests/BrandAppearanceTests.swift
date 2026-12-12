@@ -262,7 +262,7 @@ final class BrandLayoutTests: XCTestCase {
                     .background(ThemePalette.windowBackground(scheme))), name: "brand-onboarding-header", width: 440, scheme: scheme),
                 try render(AnyView(HistoryEmptyState(isSearching: false).background(ThemePalette.windowBackground(scheme))),
                            name: "brand-empty-history", width: 440, scheme: scheme),
-                try render(AnyView(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), facts: FilterFacts(), onOpen: { _ in }, onCreate: { _, _ in }).frame(height: 900)
+                try render(AnyView(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }).frame(height: 900)
                     .padding().background(Color(.windowBackgroundColor))), name: "brand-settings-filters", width: 560, scheme: scheme),
                 try render(AnyView(VStack(alignment: .leading, spacing: 12) {
                     Toggle("Hold to record", isOn: .constant(true)).toggleStyle(SwitchToggleStyle(tint: ThemePalette.controlTint))

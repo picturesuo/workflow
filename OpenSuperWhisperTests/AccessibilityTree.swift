@@ -17,6 +17,14 @@ enum AccessibilityTree {
         strings("accessibilityLabel", in: element, roles: roles)
     }
 
+    /// The text VoiceOver reads on the page, in tree order: a SwiftUI Text
+    /// carries it as its label or, on some systems, as its value.
+    static func texts(in element: Any) -> [String] {
+        let roles: Set<NSAccessibility.Role> = [.staticText]
+        return zip(labels(in: element, roles: roles), strings("accessibilityValue", in: element, roles: roles))
+            .map { $0.isEmpty ? $1 : $0 }
+    }
+
     /// The hints VoiceOver reads for elements with these roles, in tree order.
     static func hints(in element: Any, roles: Set<NSAccessibility.Role>) -> [String] {
         strings("accessibilityHelp", in: element, roles: roles)

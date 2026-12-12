@@ -2,11 +2,10 @@ import GRDB
 import XCTest
 @testable import OpenSuperWhisper
 
-/// A filter's page shows what the filter demands and how heavy it is: the
-/// What it asks for card lists every instruction cleanup sends for it, each
-/// with its source, and How much it changes measures the share of words
-/// that differ between Heard and Written over its newest 20 dictations,
-/// which the Filters overview's cards repeat.
+/// A filter's page lists what the filter demands: its Rules card reads
+/// every instruction cleanup sends for it, each with its source. History
+/// still measures the share of words a filter changes over its newest 20
+/// dictations.
 @MainActor
 final class FilterInsightTests: XCTestCase {
     private var suiteName = ""
@@ -99,12 +98,6 @@ final class FilterInsightTests: XCTestCase {
         // words, the learned rules and Vocabulary.
         XCTAssertEqual(card.filter { $0.source == .safety }.count, 13)
         XCTAssertEqual(sources("Return only the final rewritten text."), [.safety])
-
-        XCTAssertEqual(CleanupInstruction.Source.written.tag, "You wrote it")
-        XCTAssertEqual(CleanupInstruction.Source.digitsSetting.tag, "Filter setting: digits")
-        XCTAssertEqual(CleanupInstruction.Source.learned(files: []).tag, "Learned from your edits")
-        XCTAssertEqual(CleanupInstruction.Source.learned(files: ["Problem set 4.docx"]).tag, "Learned from Problem set 4.docx")
-        XCTAssertEqual(FilterRequestCard.summary(card), "2 yours · 2 learned · 5 built in · 13 safety")
     }
 
     /// A built-in filter has nothing the person wrote: its own lines, what
@@ -175,7 +168,7 @@ final class FilterInsightTests: XCTestCase {
         ))
     }
 
-    func testTheShareCountsTheNewestTwentyRewrittenDictationsAndTheOverviewRepeatsIt() async throws {
+    func testTheShareCountsTheNewestTwentyRewrittenDictations() async throws {
         let store = try makeStore()
         let calculus = CleanupFilterSnapshot(filter: Self.calculus)
         // Five old dictations that change every word: outside the newest 20.
@@ -206,12 +199,8 @@ final class FilterInsightTests: XCTestCase {
         // 10 × 1 + 10 × 2 changed of 10 × 5 + 10 × 9 words: 30 / 140.
         XCTAssertEqual(share, FilterChangeShare(dictations: 20, changedWords: 30, words: 140))
         XCTAssertEqual(share.percentText, "21%")
-
-        let facts = await FilterFacts.load(store: store, filters: [Self.calculus], defaults: defaults)
-        XCTAssertEqual(facts.change(use), share, "The overview's card reads the page's share")
-        XCTAssertEqual(FilterChangeCard.chip(facts.change(use)), "Changes 21%")
-        XCTAssertEqual(FilterChangeCard.chip(facts.change(.builtIn(.homework))), "Changes: not enough yet",
-                       "Homework's one dictation is its own, not Calculus's")
+        let homework = try await store.changeShare(by: .builtIn(.homework))
+        XCTAssertEqual(homework.dictations, 1, "Homework's one dictation is its own, not Calculus's")
     }
 
     func testFewerThanFiveDictationsShowNoShare() async throws {
@@ -222,8 +211,6 @@ final class FilterInsightTests: XCTestCase {
         let four = try await store.changeShare(by: .builtIn(.everyday))
         XCTAssertEqual(four.dictations, 4)
         XCTAssertNil(four.share)
-        XCTAssertNil(FilterChangeCard.detail(name: "Everyday", change: four))
-        XCTAssertEqual(FilterChangeCard.chip(four), "Changes: not enough yet")
 
         try await dictate(Self.integral, by: .builtIn(.everyday), at: 10, into: store)
         let five = try await store.changeShare(by: .builtIn(.everyday))

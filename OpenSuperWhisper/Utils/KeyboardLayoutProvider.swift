@@ -88,15 +88,4 @@ final class KeyboardLayoutProvider {
         guard labels.count == Self.ansiKeycodes.count else { return nil }
         return KeyboardLayoutInfo(labels: labels, physicalType: physicalType)
     }
-    
-    func labelForKeycode(_ keycode: UInt16, in info: KeyboardLayoutInfo) -> String {
-        info.labels[keycode] ?? ""
-    }
-    
-    static func inputSourceID() -> String? {
-        guard let inputSource = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
-              let idPtr = TISGetInputSourceProperty(inputSource, kTISPropertyInputSourceID)
-        else { return nil }
-        return Unmanaged<CFString>.fromOpaque(idPtr).takeUnretainedValue() as String
-    }
 }

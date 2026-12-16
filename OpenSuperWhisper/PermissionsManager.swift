@@ -146,34 +146,11 @@ class PermissionsManager: ObservableObject {
         }
     }
 
-    func checkMicrophonePermission() {
-        checkQueue.async { [weak self] in
-            let granted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-            DispatchQueue.main.async {
-                self?.isMicrophonePermissionGranted = granted
-            }
-        }
-    }
-
     func checkAccessibilityPermission() {
         checkQueue.async { [weak self] in
             let granted = AXIsProcessTrusted()
             DispatchQueue.main.async {
                 self?.isAccessibilityPermissionGranted = granted
-            }
-        }
-    }
-
-    func checkInputMonitoringPermission() {
-        checkQueue.async { [weak self] in
-            let granted = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
-            DispatchQueue.main.async {
-                guard let self else { return }
-                let wasGranted = self.isInputMonitoringPermissionGranted
-                self.isInputMonitoringPermissionGranted = granted
-                if granted && !wasGranted {
-                    NotificationCenter.default.post(name: .hotkeySettingsChanged, object: nil)
-                }
             }
         }
     }

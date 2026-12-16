@@ -60,9 +60,6 @@ class OnboardingViewModel: ObservableObject {
                 AppPreferences.shared.modifierChordHotkey = ModifierChord.none.rawValue
             }
             AppPreferences.shared.modifierOnlyHotkey = modifierKey.rawValue
-            if modifierKey != .none {
-                AppPreferences.shared.lastModifierOnlyHotkey = modifierKey.rawValue
-            }
             NotificationCenter.default.post(name: .hotkeySettingsChanged, object: nil)
         }
     }

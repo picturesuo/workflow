@@ -66,9 +66,6 @@ final class AppPreferences {
     @UserDefault(key: "fluidAudioModelVersion", defaultValue: "v3")
     var fluidAudioModelVersion: String
     
-    @UserDefault(key: "qwen3Variant", defaultValue: "f32")
-    var qwen3Variant: String
-    
     @UserDefault(key: "whisperLanguage", defaultValue: "en")
     var whisperLanguage: String
     
@@ -94,9 +91,6 @@ final class AppPreferences {
     @UserDefault(key: "beamSize", defaultValue: 5)
     var beamSize: Int
     
-    @UserDefault(key: "debugMode", defaultValue: false)
-    var debugMode: Bool
-    
     @UserDefault(key: "playSoundOnRecordStart", defaultValue: false)
     var playSoundOnRecordStart: Bool
     
@@ -121,11 +115,6 @@ final class AppPreferences {
     @UserDefault(key: "modifierOnlyHotkey", defaultValue: "fn")
     var modifierOnlyHotkey: String
     
-    /// Last non-none modifier key, used to restore the user's choice
-    /// when switching back to Single Modifier Key mode.
-    @UserDefault(key: "lastModifierOnlyHotkey", defaultValue: "fn")
-    var lastModifierOnlyHotkey: String
-
     /// Optional second modifier key that also toggles recording in Single
     /// Modifier Key mode, e.g. Fn on the built-in keyboard and Control on an
     /// external keyboard without an Fn key. "none" disables it.

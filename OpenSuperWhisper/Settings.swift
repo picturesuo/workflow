@@ -150,9 +150,6 @@ class SettingsViewModel: ObservableObject {
     @Published var modifierOnlyHotkey: ModifierKey {
         didSet {
             AppPreferences.shared.modifierOnlyHotkey = modifierOnlyHotkey.rawValue
-            if modifierOnlyHotkey != .none {
-                AppPreferences.shared.lastModifierOnlyHotkey = modifierOnlyHotkey.rawValue
-            }
             NotificationCenter.default.post(name: .hotkeySettingsChanged, object: nil)
         }
     }

@@ -48,7 +48,7 @@ Accepted limits: a host that calls `exit` without either hook is not covered; pa
 
 The original crash did not reproduce on demand (0 aborts in 45 runs before the change); the opt-in `ExitDuringNativeWorkTests` showed 10 of 10 runs draining before exit with the new design.
 
-## 2 and 3. Recorder (`RecorderCore`)
+## 2 and 3. Recorder
 
 **Today.** Ownership is one `RecordingLane` per purpose, dictation and meeting, each with its own `AudioRecordingSessionGate` (a lock), so a dictation and a meeting record at the same time in either order. The table below describes one lane. Each lane's capture, its URL and its connection timer, the level timer and the shared system-input switch live on a serial queue: the first open capture sets the system input, later ones read it as is, and the last to close restores it. A standard capture that ends on its own ends both lanes, each keeping its audio; voice processing that cannot restart ends only its dictation. A dictation that starts while a meeting records uses the microphone as is. `isRecording` and `isConnecting` (dictation) and `isMeetingRecording` and `isMeetingConnecting` are published on the main thread. Four clients (capsule, main window, meeting, filter assistant) each keep their own session id and their own idea of the phase.
 
@@ -71,7 +71,7 @@ The original crash did not reproduce on demand (0 aborts in 45 runs before the c
 
 Invariants: phase is idle exactly when nobody owns the recorder; audio is discarded only by cancel; every accepted start gets exactly one terminal answer; a capture that ends on its own notifies its owner once and keeps its audio; a stale id never changes another session; the published flags always equal the phase; every opened capture is closed.
 
-Illegal before, fixed in the current recorder (it still runs its own gate and queue; driving it from `RecorderCore` is the remaining migration step):
+Illegal before, fixed in the current recorder (it runs its own gate and queue):
 - `audioRecorderDidFinishRecording(successfully: false)` took ownership away with `take(ifMatching: nil)`, deleted the file, and notified nobody: owner state "recording", recorder state "idle, audio gone", while the voice-processed path kept the audio and sent `captureStopped`. Both paths now go through one `captureEnded`: the session stays with its owner, the published flags go idle, the owner is told once, and its usual stop returns the audio recorded until then. A standard capture that stopped on its own reports no time, so its length is read from the file, and a header the recorder never finished is completed in place the way launch recovery completes one (`StandardCapture.salvagedDuration`).
 - `MeetingSessionController` never listened for a capture that ended, so (meeting: recording, recorder: idle) persisted until the user stopped, and the stop then reported no audio. It now ends the meeting there, queues the audio it has, and says the meeting stopped early. It also shows a microphone that is still connecting, and starts the meeting's clock when audio arrives.
 - `cancelRecording` used `workQueue.sync` from the main thread: (main thread blocked, recorder still opening the microphone). Cancel now takes ownership away at once and closes the capture on the queue; a press cancelled before the queue reaches it never opens the microphone.

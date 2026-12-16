@@ -32,7 +32,7 @@ event sources            pure core                    effect runner             
 
 | State | Owner today | Target owner |
 |---|---|---|
-| Who owns the microphone, capture phase | two `RecordingLane`s (dictation and meeting), each an `AudioRecordingSessionGate` + capture + URL, plus four published flags, spread over locks, a queue and the main thread | `RecorderCore` state inside `AudioRecorder` |
+| Who owns the microphone, capture phase | two `RecordingLane`s (dictation and meeting), each an `AudioRecordingSessionGate` + capture + URL, plus four published flags, spread over locks, a queue and the main thread | unchanged: with both recorder bugs fixed, nothing measured or proven calls for a core |
 | Hotkey gesture (press, hold, double-press, chord) | six vars in `ShortcutManager`, one of them a mirror of the session | `TriggerCore` state inside `ShortcutManager`; "is a dictation capturing" is asked of the session owner, never mirrored |
 | In-flight native library calls at exit | `ProcessExitGate` (`ExitGateCore` state) | `ExitGateCore` state inside `ProcessExitGate` |
 | Dictation session phase (capturing, stopping, transcribing, refining, notice) | `IndicatorViewModel` flags and timers, duplicated in `ContentViewModel` | one `DictationSessionCore` store that the capsule and the main window's toolbar record control both render |
@@ -42,8 +42,8 @@ event sources            pure core                    effect runner             
 ## Migration order (every step ships, the app keeps working)
 
 1. **Measure**: signposts on the four flows and a repeatable benchmark (done first; `Scripts/perf/`).
-2. **Recorder**: `AudioRecorder` drives its ownership and capture lifecycle from `RecorderCore`. The two bugs this step was to fix, a capture that dies on its own deleting the audio and leaving the UI "listening", and cancel blocking the main thread, are fixed in the current recorder, which now reaches hardware only through `RecordingHardware` so tests drive it with scripted devices. Moving its gate and queue onto `RecorderCore` is still to do, and that seam is what makes it safe.
-3. **Process exit** (done): native whisper.cpp calls pass through `ProcessExitGate`, so quitting waits for them instead of aborting in a static destructor. `DictationCore` is now linked into the app target for `ExitGateCore`; `RecorderCore` and `TriggerCore` are written but not yet wired.
+2. **Recorder** (done): the two bugs this step was to fix, a capture that dies on its own deleting the audio and leaving the UI "listening", and cancel blocking the main thread, are fixed in the current recorder, which reaches hardware only through `RecordingHardware` so tests drive it with scripted devices. It keeps its own gate and queue: with no measured delay or proven bug left, a reducer core for it would be a migration for its own sake.
+3. **Process exit** (done): native whisper.cpp calls pass through `ProcessExitGate`, so quitting waits for them instead of aborting in a static destructor. `DictationCore` is now linked into the app target for `ExitGateCore`; `TriggerCore` is written but not yet wired.
 4. **Trigger**: `ShortcutManager` drives gestures from `TriggerCore` and stops mirroring the session.
 5. **Session**: `IndicatorViewModel`'s flags become one `DictationSessionCore` phase; the main window's toolbar record control renders the same store instead of its own copy. `LatestDictationGate` folds in.
 6. **Queue and engine reservation** (`TranscriptionQueue`, `TranscriptionService`): same treatment, only if they show up in a trace or a bug again.

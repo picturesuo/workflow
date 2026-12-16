@@ -16,7 +16,8 @@ event sources            pure core                    effect runner             
 ```
 
 - **Pure cores** live in the `DictationCore` Swift package (Foundation only, Swift 6 language mode, no AppKit, no clocks, no I/O). Each machine is `enum <Name>Core { State, Event, Effect, reduce }` with its transition table in the doc comment, one unit test per table row, and property tests that feed random event sequences and check the invariants after every step. `swift test --package-path DictationCore` runs in seconds, also under Thread Sanitizer.
-- **Effect runners** live in the app target. A runner owns the machine's state, applies events in arrival order, and executes the returned effects. It is isolated: `@MainActor` for UI-facing machines, a lock plus a serial queue for the recorder (hardware calls must stay off the main thread). Runners contain no decisions, only "do what the effect says".
+- **Effect runners** live in the app target. A runner owns the machine's state, applies events in arrival order, and executes the returned effects. It is isolated: `@MainActor` for UI-facing machines, its own lock for `ProcessExitGate`. Runners contain no decisions, only "do what the effect says".
+- **The recorder has no core and is not a runner.** `AudioRecorder` decides ownership itself: one lock per lane says who owns it, and a serial queue orders opening, stopping and closing, so hardware calls stay off the main thread. Its transitions are in [state-machines.md](state-machines.md).
 - **Views render state.** A view reads the owner's published state and sends events. It never keeps its own copy of "are we recording".
 
 ## Module boundaries
@@ -24,7 +25,8 @@ event sources            pure core                    effect runner             
 | Module | Holds | May import |
 |---|---|---|
 | `DictationCore` (package) | reducers, states, events, effects; pure decisions without a machine (`RecordingRecoveryCore`, `WAVLayoutCore`) | Foundation |
-| App: runners (`AudioRecorder`, `ShortcutManager`, `ProcessExitGate`, later a dictation session store) | state ownership, effect execution, hardware and OS calls | DictationCore, AVFoundation, AppKit |
+| App: runners (`ShortcutManager`, `ProcessExitGate`, later a dictation session store) | state ownership, effect execution, OS calls | DictationCore, AVFoundation, AppKit |
+| App: recorder (`AudioRecorder`) | its own ownership and capture lifecycle, hardware calls | DictationCore, AVFoundation, AppKit |
 | App: services (engines, cleanup pipeline, `RecordingStore`) | work the effects ask for | no UI |
 | App: views and view models | rendering, user intent to events | SwiftUI |
 

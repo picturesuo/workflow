@@ -132,4 +132,8 @@ The site in `site/`, the launch page and its guide pages, is plain HTML and CSS,
 
 The site uses Avenir Next from the visitor's own system, falling back to Avenir and then the system font. Don't add the font file: Apple licenses it only for use on its own devices.
 
-It answers at `https://picturesuo.github.io/workflow/`. To serve it at `workflow.picturesuo.com`, add a `CNAME` record for `workflow` pointing to `picturesuo.github.io` at the domain's DNS provider, then enter the address under Settings > Pages > Custom domain and turn on Enforce HTTPS once the certificate is issued. Set the custom domain only after the record exists, because the github.io address then redirects to it.
+The public site is `https://workflow.picturesuo.com/`. GitHub Pages redirects `https://picturesuo.github.io/workflow/` there. If restoring the custom domain, first point the `workflow` CNAME at `picturesuo.github.io`, then set the domain under Settings > Pages and enforce HTTPS once the certificate is ready. If the domain changes, update both pages' canonical and Open Graph URLs, `site/sitemap.xml`, `site/robots.txt` and `Scripts/test_site.py` together.
+
+When the README's `docs/main-window-listening.png` changes, remake `site/preview.png` from the full width of the sample render, cropping from the top to a 1200 by 630 aspect ratio and resizing to 1200 by 630 pixels. Keep all three sample dictations visible and check the image alt text on both pages.
+
+For a new guide, copy the existing guide's canonical link, Open Graph tags and Twitter card into its head. Set its own title, summary and page URLs, add its canonical URL to `site/sitemap.xml` and the URL list in `Scripts/test_site.py`, then run `python3 -I Scripts/test_site.py` to check the built site.

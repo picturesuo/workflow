@@ -629,12 +629,8 @@ struct BackgroundAudioReductionNotice: View {
 /// History retention: disk use, compression, automatic deletion, and the folder.
 struct RecordingStorageSettingsView: View {
     var store: RecordingStore = .shared
-    @ObservedObject var compaction: RecordingCompaction = .shared
-    @State private var compressNew = AppPreferences.shared.compressRecordings
-    @State private var showConvertConfirmation = false
-    /// The count the confirmation shows; Convert rewrites exactly its
-    /// recordings, even if History changes while it is open.
-    @State private var confirmedEstimate: RecordingStore.CompressionEstimate?
+    var compaction: RecordingCompaction = .shared
+    @State private var compressRecordings = AppPreferences.shared.compressRecordings
     @State private var autoDeleteEnabled = AppPreferences.shared.autoDeleteRecordingsEnabled
     @State private var retentionDays = AppPreferences.shared.autoDeleteRecordingsAfterDays
     @State private var diskUsage: Int64 = 0
@@ -660,40 +656,16 @@ struct RecordingStorageSettingsView: View {
             }
             SettingsDivider()
             SettingsToggleRow(
-                title: "Compress new recordings",
-                detail: "Keeps each recording as AAC once it is transcribed, about a fifth of the size. Transcripts are never changed.",
+                title: "Compress recordings",
+                detail: "Keeps every recording as AAC, about a fifth of the size: new ones once transcribed, older ones in the background. Transcripts are never changed.",
                 isOn: Binding(
-                    get: { compressNew },
+                    get: { compressRecordings },
                     set: { value in
-                        compressNew = value
-                        compaction.setCompressNewRecordings(value)
+                        compressRecordings = value
+                        compaction.setCompressRecordings(value)
                     }
                 )
             )
-            SettingsDivider()
-            SettingsRow(title: "Uncompressed recordings", detail: conversionDetail) {
-                if compaction.conversion.isRunning {
-                    HStack(spacing: WFSpace.sm) {
-                        ProgressView(
-                            value: Double(compaction.conversion.done),
-                            total: Double(max(compaction.conversion.total, 1))
-                        )
-                        .frame(width: 80)
-                        .accessibilityLabel("Converting recordings")
-                        .accessibilityValue("\(compaction.conversion.done) of \(compaction.conversion.total)")
-                        Button("Stop") { compaction.stopConversion() }
-                            .controlSize(.small)
-                    }
-                } else {
-                    Button("Convert…") {
-                        confirmedEstimate = compaction.confirmConversion()
-                        showConvertConfirmation = true
-                    }
-                        .controlSize(.small)
-                        .disabled((compaction.estimate?.count ?? 0) == 0)
-                        .accessibilityLabel("Convert uncompressed recordings to AAC")
-                }
-            }
             SettingsDivider()
             SettingsRow(
                 title: "Delete old recordings",
@@ -738,25 +710,10 @@ struct RecordingStorageSettingsView: View {
         }
         .onAppear {
             refreshDiskUsage()
-            refreshEstimate()
         }
-        .onChange(of: compaction.conversion.isRunning) { _, isRunning in
-            if !isRunning {
-                refreshDiskUsage()
-                refreshEstimate()
-            }
-        }
+        // Background compression shrinks the folder while this pane is open.
         .onReceive(NotificationCenter.default.publisher(for: RecordingStore.recordingsDidUpdateNotification)) { _ in
-            guard !compaction.conversion.isRunning else { return }
-            refreshEstimate()
-        }
-        .alert(convertTitle, isPresented: $showConvertConfirmation) {
-            Button("Convert") {
-                Task { await compaction.convertConfirmed() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(convertMessage)
+            refreshDiskUsage()
         }
         .alert("Delete Old Recordings?", isPresented: $showConfirmation) {
             Button("Delete", role: .destructive) {
@@ -809,53 +766,5 @@ struct RecordingStorageSettingsView: View {
     private func formattedDate(_ date: Date?) -> String {
         guard let date else { return "-" }
         return date.formatted(date: .abbreviated, time: .omitted)
-    }
-
-    private static func bytes(_ count: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
-    }
-
-    /// The count and size before converting, the progress while it runs,
-    /// and what it saved once it finishes.
-    var conversionDetail: String {
-        let progress = compaction.conversion
-        if progress.isRunning {
-            return "Converting \(progress.done) of \(progress.total)…"
-        }
-        if compaction.estimateFailed { return "WorkFlow could not count History's recordings." }
-        guard let estimate = compaction.estimate else { return "Counting…" }
-        var parts: [String] = []
-        if progress.total > 0 {
-            parts.append("Converted \(countLabel(progress.converted, singular: "recording", plural: "recordings")), saving \(Self.bytes(progress.bytesSaved)).")
-            if progress.skipped > 0 {
-                parts.append("\(countLabel(progress.skipped, singular: "recording stayed", plural: "recordings stayed")) WAV: unreadable, or AAC was not smaller.")
-            }
-            if progress.unavailable > 0 {
-                parts.append("\(countLabel(progress.unavailable, singular: "recording was", plural: "recordings were")) busy or changed and left as is.")
-            }
-        }
-        if estimate.count > 0 {
-            parts.append("\(countLabel(estimate.count, singular: "recording", plural: "recordings")), \(Self.bytes(estimate.bytes)); about \(Self.bytes(estimate.estimatedBytes)) as AAC.")
-        }
-        if estimate.keptUncompressed > 0 {
-            parts.append("\(countLabel(estimate.keptUncompressed, singular: "recording stays", plural: "recordings stay")) WAV: more than two channels, unreadable, or too short to shrink.")
-        }
-        if estimate.count == 0, estimate.keptUncompressed == 0 {
-            parts.append("No recordings to convert.")
-        }
-        return parts.joined(separator: " ")
-    }
-
-    private var convertTitle: String {
-        "Convert \(countLabel(confirmedEstimate?.count ?? 0, singular: "Recording", plural: "Recordings"))?"
-    }
-
-    private var convertMessage: String {
-        guard let estimate = confirmedEstimate else { return "" }
-        return "Their audio becomes AAC: about \(Self.bytes(estimate.estimatedBytes)) instead of \(Self.bytes(estimate.bytes)). Transcripts stay as they are. The uncompressed audio cannot be restored."
-    }
-
-    private func refreshEstimate() {
-        compaction.refreshEstimate()
     }
 }

@@ -1328,33 +1328,18 @@ class RecordingStore: ObservableObject {
 
     /// History's uncompressed recordings that compression may rewrite: settled
     /// rows (not queued or transcribing) whose WAV is in History's own folder
-    /// and whose active speech is not still being measured from it. With
-    /// `since`, only rows recorded from that date.
-    nonisolated func compressibleRecordings(since: Date? = nil) async throws -> [Recording] {
+    /// and whose active speech is not still being measured from it, oldest
+    /// first. Reads only which row and which file, never the transcripts.
+    nonisolated func compressibleFiles() async throws -> [CompressionCandidate] {
         let (rows, measuring) = try await dbQueue.read { [self] db in
-            (try compressibleRequest(since: since).fetchAll(db), try measuringIDs(db))
+            let request = Recording
+                .filter(!Self.pendingStatuses.contains(Recording.Columns.status))
+                .filter(sql: "lower(fileName) LIKE '%.wav'")
+                .order(Recording.Columns.timestamp.asc)
+                .select(Recording.Columns.id, Recording.Columns.fileName)
+            return (try Row.fetchAll(db, request).map { CompressionCandidate(id: $0[0], fileName: $0[1]) }, try measuringIDs(db))
         }
         return rows.filter { !measuring.contains($0.id) && hasHistoryWAV($0.fileName) }
-    }
-
-    /// The same recordings as `compressibleRecordings`, reading only which
-    /// row and which file, never the transcripts.
-    nonisolated func compressibleFiles(since: Date? = nil) async throws -> [CompressionCandidate] {
-        let (rows, measuring) = try await dbQueue.read { [self] db in
-            let rows = try Row.fetchAll(db, compressibleRequest(since: since).select(Recording.Columns.id, Recording.Columns.fileName))
-            return (rows.map { CompressionCandidate(id: $0[0], fileName: $0[1]) }, try measuringIDs(db))
-        }
-        return rows.filter { !measuring.contains($0.id) && hasHistoryWAV($0.fileName) }
-    }
-
-    private nonisolated func compressibleRequest(since: Date?) -> QueryInterfaceRequest<Recording> {
-        var request = Recording
-            .filter(!Self.pendingStatuses.contains(Recording.Columns.status))
-            .filter(sql: "lower(fileName) LIKE '%.wav'")
-        if let since {
-            request = request.filter(Recording.Columns.timestamp >= since)
-        }
-        return request.order(Recording.Columns.timestamp.asc)
     }
 
     /// Recordings whose speech is still being measured from their WAV.
@@ -1372,50 +1357,11 @@ class RecordingStore: ObservableObject {
         return url.path.hasPrefix(recordingsDirectory.path + "/") && FileManager.default.fileExists(atPath: url.path)
     }
 
-    /// A recording an estimate counted: which row, and the file it had.
+    /// A recording compression may rewrite: which row, and the file it had
+    /// when History was read.
     struct CompressionCandidate: Equatable {
         let id: UUID
         let fileName: String
-    }
-
-    /// What converting History's uncompressed recordings would do, for
-    /// Settings to show before it asks. `candidates` are exactly the
-    /// recordings a conversion confirmed from this estimate rewrites.
-    struct CompressionEstimate: Equatable {
-        var candidates: [CompressionCandidate] = []
-        var bytes: Int64 = 0
-        var estimatedBytes: Int64 = 0
-        /// Uncompressed recordings that stay so: more than two channels,
-        /// audio this Mac cannot read, or too short for AAC to be smaller.
-        var keptUncompressed = 0
-        var count: Int { candidates.count }
-    }
-
-    /// Runs off the main actor.
-    nonisolated func compressionEstimate() async throws -> CompressionEstimate {
-        let rows = try await compressibleFiles()
-        let directory = recordingsDirectory
-        var estimate = CompressionEstimate()
-        for recording in rows {
-            let url = directory.appendingPathComponent(recording.fileName)
-            guard let file = try? AVAudioFile(forReading: url), RecordingAudioCompressor.isCompressible(file) else {
-                estimate.keptUncompressed += 1
-                continue
-            }
-            let bytes = RecordingAudioCompressor.fileSize(url)
-            let compressed = RecordingAudioCompressor.estimatedBytes(
-                seconds: Double(file.length) / file.fileFormat.sampleRate,
-                channels: Int(file.fileFormat.channelCount)
-            )
-            guard compressed < bytes else {
-                estimate.keptUncompressed += 1
-                continue
-            }
-            estimate.candidates.append(recording)
-            estimate.bytes += bytes
-            estimate.estimatedBytes += compressed
-        }
-        return estimate
     }
 
     /// Rewrites one row's History WAV as AAC. The M4A is written and checked

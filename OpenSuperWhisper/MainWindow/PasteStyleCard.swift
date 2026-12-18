@@ -65,8 +65,11 @@ struct PasteStyleCard: View {
                 }
             }
         }
-        .onAppear(perform: loadFields)
-        .onChange(of: filter.pasteStyle) { _ in loadFields() }
+        .onAppear { loadFields(from: style) }
+        // The saved style comes in as the argument: a closure reading this
+        // view's own filter can see the one from before the save, and the
+        // boxes then show a style the next click saves back.
+        .onChange(of: filter.pasteStyle) { _, saved in loadFields(from: saved) }
     }
 
     private func controls(_ style: PasteStyle) -> some View {
@@ -149,7 +152,7 @@ struct PasteStyleCard: View {
         )
     }
 
-    private func loadFields() {
+    private func loadFields(from style: PasteStyle?) {
         fontName = style?.fontFamily ?? ""
         sizeText = style?.pointSize.map(PasteStyle.format) ?? ""
     }

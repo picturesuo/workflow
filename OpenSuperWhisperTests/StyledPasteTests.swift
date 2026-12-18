@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
 
@@ -226,5 +227,142 @@ final class StyledPasteTests: XCTestCase {
         XCTAssertNil(CustomCleanupFilterStore.load(from: defaults).first?.pasteStyle)
         try PasteStyleCard.save(classAnswers, to: filter, in: defaults)
         XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).first?.pasteStyle, classAnswers)
+    }
+
+    // MARK: Typing in the card
+
+    /// Found setting the class-answer style by hand in the running app: after
+    /// each save the Font and Size boxes showed the style from before it, so
+    /// the first Bold click lost the typed font and the second the typed size.
+    @MainActor
+    func testTypedFontAndSizeSurviveTwoBoldClicks() throws {
+        let card = try CardFixture(style: PasteStyleCard.starter)
+        defer { card.close() }
+
+        try card.type("Georgia", into: .font)
+        try card.type("12pt", into: .size)
+        try card.click("Bold")
+        XCTAssertEqual(card.savedStyle, PasteStyle(fontFamily: "Georgia", pointSize: 12, colorHex: "#8B0000", bold: false, italic: false),
+                       "Bold off keeps the typed font and size")
+        XCTAssertEqual(try card.boxes(), ["Georgia", "12"], "The boxes show the style just saved")
+
+        try card.click("Bold")
+        XCTAssertEqual(card.savedStyle, classAnswers, "Bold on again still has the font and the size")
+        XCTAssertEqual(try card.boxes(), ["Georgia", "12"])
+    }
+
+    /// A font typed without Return was lost when another sidebar page was
+    /// picked, because that takes no focus from the box.
+    @MainActor
+    func testAFontTypedWithoutReturnIsSavedOnLeavingThePage() throws {
+        let card = try CardFixture(style: classAnswers)
+        defer { card.close() }
+
+        try card.type("Garamond", into: .font)
+        card.leavePage()
+        XCTAssertEqual(card.savedStyle, PasteStyle(fontFamily: "Garamond", pointSize: 12, colorHex: "#8B0000", bold: true, italic: false))
+
+        card.comeBack()
+        XCTAssertEqual(try card.boxes(), ["Garamond", "12"], "Coming back shows what was saved")
+    }
+}
+
+/// The paste style card in an offscreen window on a filter saved in scratch
+/// preferences, driven the way a person drives it.
+@MainActor
+private final class CardFixture {
+    private let suite = "workflow-styled-paste-\(UUID().uuidString)"
+    private let defaults: UserDefaults
+    private let page = ShownPage()
+    private let host: OffscreenHost<AnyView>
+
+    init(style: PasteStyle) throws {
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let filter = CustomCleanupFilter(name: "Class answers", baseMode: .everyday, instructions: "Answer in full sentences.", pasteStyle: style)
+        try CustomCleanupFilterStore.upsert(filter, in: defaults)
+        host = OffscreenHost(
+            AnyView(CardOnItsSavedFilter(page: page, id: filter.id, defaults: defaults).defaultAppStorage(defaults)),
+            size: CGSize(width: 700, height: 420)
+        )
+        settle()
+    }
+
+    func close() {
+        host.window.close()
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    var savedStyle: PasteStyle? { CustomCleanupFilterStore.load(from: defaults).first?.pasteStyle }
+
+    enum Box: Int { case font, size }
+
+    /// What the Font and Size boxes show, in that order.
+    func boxes() throws -> [String] {
+        try [Box.font, .size].map { try field($0).stringValue }
+    }
+
+    /// Types into a box through its editor, as the keyboard does, without Return.
+    func type(_ text: String, into box: Box) throws {
+        let field = try field(box)
+        XCTAssertTrue(host.window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView, "The \(box) box takes typing")
+        editor.selectAll(nil)
+        editor.insertText(text, replacementRange: editor.selectedRange())
+        settle()
+    }
+
+    /// Presses the checkbox VoiceOver names `label`.
+    func click(_ label: String) throws {
+        let pressed = AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: host.host) {
+                HostedAction.read("accessibilityRole", of: $0) as? String == NSAccessibility.Role.checkBox.rawValue
+                    && HostedAction.spokenText(of: $0) == label
+            }?.press()
+        }
+        XCTAssertEqual(pressed, true, "The \(label) checkbox takes a press")
+        settle()
+    }
+
+    /// Takes the card off screen, as picking another sidebar page does.
+    func leavePage() {
+        page.showsFilter = false
+        settle()
+    }
+
+    func comeBack() {
+        page.showsFilter = true
+        settle()
+    }
+
+    /// The card's two boxes are its only editable fields, Font above Size.
+    private func field(_ box: Box) throws -> NSTextField {
+        let fields = host.allViews().compactMap { $0 as? NSTextField }.filter(\.isEditable)
+            .sorted { host.frameInHost($0).minY < host.frameInHost($1).minY }
+        XCTAssertEqual(fields.count, 2, "The card shows a Font box and a Size box")
+        return try XCTUnwrap(fields.indices.contains(box.rawValue) ? fields[box.rawValue] : nil, "The \(box) box")
+    }
+
+    private func settle() {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        host.host.layoutSubtreeIfNeeded()
+    }
+}
+
+private final class ShownPage: ObservableObject {
+    @Published var showsFilter = true
+}
+
+/// The card on its saved filter, which it gets the way the filter's page
+/// gets it: from the saved filters, read again whenever they change.
+private struct CardOnItsSavedFilter: View {
+    @ObservedObject var page: ShownPage
+    let writingFilter = WritingFilterPreferences()
+    let id: CustomCleanupFilter.ID
+    let defaults: UserDefaults
+
+    var body: some View {
+        if page.showsFilter, let filter = writingFilter.filters.first(where: { $0.id == id }) {
+            PasteStyleCard(filter: filter, defaults: defaults)
+        }
     }
 }

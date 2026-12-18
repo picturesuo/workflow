@@ -486,6 +486,149 @@ final class FilterHomeTests: XCTestCase {
         withExtendedLifetime(host) {}
     }
 
+    /// Learn redesign: the question must describe the writing that will actually
+    /// leave the Mac. Matching alone must not grant permission for excerpts.
+    func testLearnPasteLocksWhileAskingAndMatchOnlyReportsNoMatches() async throws {
+        let chat = Drafter(reply: #"{"rules": []}"#)
+        let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { chat }, budgetProvider: { nil },
+                                             candidateProvider: { [] }, defaults: defaults)
+        let host = learnHost(training: training, teaches: .builtIn(.writing))
+        let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? FileDropTextView }.first)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let paragraph = "When a day went badly, I moved one task, not five, and I stopped treating a missed plan as a failure."
+        board.setString(paragraph, forType: .string)
+        XCTAssertTrue(editor.readSelection(from: board, type: .string))
+        settle(host)
+        XCTAssertTrue(learnText(host).contains(Self.remote.summary))
+        XCTAssertNil(training.ask)
+        let shortcut = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: host.window.windowNumber,
+            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+        ))
+        XCTAssertTrue(host.window.performKeyEquivalent(with: shortcut))
+        settle(host)
+        XCTAssertEqual(training.ask?.works.first?.content, .text(paragraph))
+        XCTAssertFalse(editor.isEditable)
+        XCTAssertNil(editor.onFileDrop)
+        XCTAssertTrue(learnText(host).contains("matched edits"))
+        try captureLearn(host, "paste-consent")
+        XCTAssertTrue(press("Match only", in: host))
+        try await waitWhileBusy(training, in: host)
+        XCTAssertEqual(FilterTrainingStore.files(for: .mode(.writing), in: defaults).map(\.partsSent), [0])
+        let stored = try XCTUnwrap(defaults.data(forKey: FilterTrainingStore.dataKey))
+        XCTAssertNil(stored.range(of: Data(paragraph.utf8)))
+        XCTAssertTrue(chat.requests.isEmpty)
+        XCTAssertFalse(training.sendsWithoutAsking(to: Self.remote))
+        XCTAssertTrue(learnText(host).contains("No matching dictations."))
+        XCTAssertTrue(editor.isEditable)
+        try captureLearn(host, "match-only")
+    }
+
+    /// Learn redesign: returning a selection from Choose file and dropping a
+    /// file both stage it locally. The reset and global switch must still work.
+    func testLearnChooseDropResetAndTurnOff() async throws {
+        let url = try essayDocument()
+        let blank = url.deletingLastPathComponent().appendingPathComponent("Empty draft.txt")
+        try "\n".write(to: blank, atomically: true, encoding: .utf8)
+        let rule = "Use the Oxford comma in lists of three or more."
+        let chat = Drafter(reply: #"{"rules": ["Use the Oxford comma in lists of three or more."]}"#)
+        let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { chat }, budgetProvider: { nil },
+                                             candidateProvider: { [] }, defaults: defaults)
+        let folder = FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { chat })
+        var selection: URL?
+        var page = LearnPage(finishedFolder: folder, training: training, teaches: .builtIn(.writing), defaults: defaults)
+        page.chooseDocument = { $0(selection) }
+        let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: 440, height: 660))
+        settle(host)
+        let choose = "Choose a file of finished writing"
+        let suggest = "Learn from this writing for Writing"
+        XCTAssertTrue(press(choose, in: host))
+        let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? FileDropTextView }.first)
+        try XCTUnwrap(editor.onFileDrop)([blank])
+        try await waitForLearnText("has no text", in: host)
+        try captureLearn(host, "empty-file")
+        selection = url
+        XCTAssertTrue(press(choose, in: host))
+        try await waitForLearnText(url.lastPathComponent, in: host)
+        XCTAssertFalse(learnText(host).contains("has no text"))
+        XCTAssertTrue(chat.requests.isEmpty)
+        XCTAssertNil(training.ask)
+        XCTAssertTrue(press(suggest, in: host))
+        XCTAssertEqual(training.ask?.works.first?.name, url.lastPathComponent)
+        XCTAssertTrue(press("Send this writing to \(Self.remote.summary) and suggest rules", in: host))
+        try await waitWhileBusy(training, in: host)
+        XCTAssertTrue(press("Keep rule: \(rule)", in: host))
+        try captureLearn(host, "remembered")
+        XCTAssertTrue(press("Ask before sending finished writing to \(Self.remote.summary)", in: host))
+        let cleared = try XCTUnwrap(host.allViews().compactMap { $0 as? FileDropTextView }.first)
+        try XCTUnwrap(cleared.onFileDrop)([url])
+        try await waitForLearnText(url.lastPathComponent, in: host)
+        XCTAssertTrue(press(suggest, in: host))
+        XCTAssertNotNil(training.ask)
+        // The native switch can report false from AXPress even when it toggles.
+        XCTAssertTrue(training.isLearningEnabled)
+        _ = press("Learn from finished writing", in: host)
+        XCTAssertFalse(training.isLearningEnabled)
+        let send = AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Send this writing to \(Self.remote.summary) and suggest rules" }
+        }
+        XCTAssertFalse(try XCTUnwrap(send).isEnabled)
+        XCTAssertTrue(press("Don’t learn from this writing", in: host))
+        XCTAssertTrue(learnText(host).contains("aren’t used"))
+        XCTAssertEqual(FilterTrainingStore.files(for: .mode(.writing), in: defaults).flatMap(\.approvedRules).map(\.text), [rule])
+        XCTAssertEqual(chat.requests.count, 1)
+        try captureLearn(host, "off-with-file")
+    }
+
+    /// Learn redesign: a file arriving after Learn opened must be visible
+    /// without expanding the watched folder, even in the smallest column.
+    func testLearnOpensForANewFolderMatch() async throws {
+        let original = "I kept three tasks for each day, wrote them on a card, and crossed them off when I finished them."
+        let candidate = CorrectionCandidate(id: UUID(), timestamp: Date(), emitted: original, cleanupInput: original,
+                                            recognizer: original, provenance: .mode(.writing))
+        let chat = Drafter(reply: #"{"preferences": []}"#)
+        let folder = FinishedFolderSession(defaults: defaults, candidateProvider: { [candidate] }, chatResolver: { chat })
+        defer { folder.stopWatching() }
+        let target = CustomCleanupFilter(name: "Weekly planning and meeting notes", baseMode: .writing, instructions: "Use short paragraphs.")
+        CustomCleanupFilterStore.save([target], to: defaults)
+        let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { chat }, budgetProvider: { nil },
+                                             candidateProvider: { [] }, defaults: defaults)
+        let page = LearnPage(finishedFolder: folder, training: training, teaches: .custom(target.id), defaults: defaults)
+        let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: MainWindowPanes.minimum.width, height: 960))
+        let directory = try scratchFolder()
+        let name = "Planning.txt"
+        try original.replacingOccurrences(of: "day,", with: "day;").write(to: directory.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        folder.choose(directory)
+        try await waitForLearnText(name, in: host)
+        XCTAssertEqual(folder.badgeCount, 1)
+        XCTAssertTrue(learnText(host).contains(Self.remote.summary))
+        XCTAssertTrue(chat.requests.isEmpty)
+        settle(host)
+        try captureLearn(host, "waiting")
+    }
+
+    private func learnText(_ host: OffscreenHost<AnyView>) -> String {
+        AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host).joined(separator: "\n") }
+    }
+
+    private func waitForLearnText(_ text: String, in host: OffscreenHost<AnyView>) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !learnText(host).contains(text), Date() < deadline {
+            await Task.yield()
+            host.host.layoutSubtreeIfNeeded()
+        }
+        XCTAssertTrue(learnText(host).contains(text), learnText(host))
+    }
+
+    private func captureLearn(_ host: OffscreenHost<AnyView>, _ state: String) throws {
+        guard ProcessInfo.processInfo.environment["WF_RENDER_DIR"] != nil else { return }
+        let view = host.host
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        ShareReadyRenders.save(bitmap, name: "learn-\(state)", in: self)
+    }
+
     /// Two pastes in one minute keep separate names, so the second is not
     /// refused as already learned.
     func testPastesInTheSameMinuteGetTheirOwnNames() {

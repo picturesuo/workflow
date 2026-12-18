@@ -76,9 +76,13 @@ struct PasteStyle: Codable, Equatable, Hashable, Sendable {
 }
 
 /// The apps that receive a styled paste. Each reads HTML or RTF from the
-/// clipboard and keeps inline formatting; Chrome and Safari cover Google Docs
-/// and Slides. Every other app gets plain text, because many show HTML or RTF
-/// they cannot use as stray formatting or ignore the plain text entirely.
+/// clipboard; Chrome and Safari cover Google Docs and Slides. Two keep less
+/// than the whole style, by their own paste rules: PowerPoint keeps bold but
+/// uses the slide's font, size and color, and Pages gives a paste into a line
+/// that already has text that text's style. Both stay listed, because plain
+/// text would lose the bold in PowerPoint and the whole style on an empty
+/// line in Pages. Every other app gets plain text, because many show HTML or
+/// RTF they cannot use as stray formatting or ignore the plain text entirely.
 enum StyledPasteTargets {
     static let bundleIDs: Set<String> = [
         "com.google.Chrome",

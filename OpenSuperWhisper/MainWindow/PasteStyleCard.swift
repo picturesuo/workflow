@@ -18,7 +18,7 @@ struct PasteStyleCard: View {
 
     private enum Field { case font, size }
 
-    static let detail = "Google Docs and Slides in Chrome or Safari, Word, PowerPoint and Pages paste its dictations in this style. Other apps get plain text. A font or size left empty is the app’s choice."
+    static let detail = "Google Docs and Slides in Chrome or Safari and Word paste its dictations in this style. Pages does too on an empty line; PowerPoint keeps bold but uses the slide’s font, size and color. Other apps get plain text. A font or size left empty is the app’s choice."
     static let noStyleMessage = "The clipboard holds no formatted text. Copy a formatted answer in Docs or Word, then try again."
     /// Turning the style on starts bold dark red, the class-answer style,
     /// leaving font and size to the app until those are set.

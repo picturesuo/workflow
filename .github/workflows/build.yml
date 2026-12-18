@@ -19,6 +19,8 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+      - name: Test launch site link previews and crawler discovery
+        run: python3 -I Scripts/test_site.py
       - name: Test the dictation benchmark scorer
         run: python3 -I -m unittest discover -s Scripts/dictation-benchmark
       - name: Test the release packaging script

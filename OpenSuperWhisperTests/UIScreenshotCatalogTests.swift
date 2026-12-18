@@ -1191,6 +1191,69 @@ final class UIScreenshotCatalogTests: XCTestCase {
 
     // MARK: - Writing pages
 
+    /// The filter readability audit compares the same empty History, fallback and
+    /// cleanup destination on every page. The overview starts without saved filters.
+    func testFilterReadingLayouts() throws {
+        let defaults = suite!
+        resetSuite()
+        AppPreferences.shared.cleanupProviderID = CleanupProviderID.openAI.rawValue
+        AppPreferences.shared.openAIModelID = "GPT-4o"
+        defaults.set(true, forKey: FilterAutoSettings.enabledKey)
+        FilterAutoSettings.setFallback(.builtIn(.homework), in: defaults)
+        FilterAutoSettings.setSensitivity(.balanced, in: defaults)
+        let (_, store) = try CatalogWindow.makeStore()
+        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { CatalogChat() })
+        let training = FilterTrainingSession(destinationProvider: { CleanupProviderFactory.selectedDestination() },
+                                             chatResolver: { CatalogChat() }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults)
+        func capture(_ page: some View, _ state: String) throws {
+            for width in [780, Int(MainWindowPanes.minimum.width)] {
+                for scheme in schemes {
+                    try shot(page, screen: "filter-reading", state: state, scheme: scheme,
+                             size: CGSize(width: width, height: 760), background: ThemePalette.contentBackground(scheme),
+                             family: CatalogFamily.main, view: String(describing: type(of: page)), method: "Empty History, Auto on") { host in
+                        if state == "overview" {
+                            let buttons = AccessibilityTree.withSwiftUITree {
+                                AccessibilityTree.labels(in: host.hosting, roles: [.button])
+                            }
+                            XCTAssertEqual(buttons.filter { $0 == "New filter" }.count, 1, "One way to start a filter")
+                        }
+                        return true
+                    }
+                }
+            }
+        }
+        try capture(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }), "overview")
+        try capture(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in }), "new")
+        try capture(AutoFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in }), "auto")
+        let saved = [CustomCleanupFilterStore.mathStarter] + CustomCleanupFilterStore.examples
+        CustomCleanupFilterStore.save(saved, to: defaults)
+        func filter(_ selection: CleanupFilterSelection) -> FilterPage {
+            FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
+                       learningSession: Catalog.learningSession(defaults), finishedFolder: finished, training: training,
+                       onOpen: { _ in }, defaults: defaults)
+        }
+        for listing in FilterListing.all(saved) {
+            try capture(filter(listing.selection), listing.name)
+        }
+        let calculus = Catalog.threeFilters[0]
+        CustomCleanupFilterStore.save(Catalog.threeFilters, to: defaults)
+        CustomCleanupFilterStore.select(.custom(calculus.id), in: defaults)
+        for scheme in schemes {
+            try shot(filter(.custom(calculus.id)), screen: "filter-reading", state: "conditions", scheme: scheme,
+                     size: CGSize(width: 780, height: 900), background: ThemePalette.contentBackground(scheme),
+                     family: CatalogFamily.main, view: "FilterPage", method: "Expand Auto conditions") { host in
+                let opened = AccessibilityTree.withSwiftUITree {
+                    HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == "Auto conditions" }?.press()
+                }
+                host.settle()
+                XCTAssertTrue(AccessibilityTree.withSwiftUITree {
+                    HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == "Remove Auto word derivative" } != nil
+                })
+                return opened == true
+            }
+        }
+    }
+
     /// Every page the sidebar's Filters and Teach sections open, at the
     /// window's opening content width and at a window too narrow for the
     /// sidebar, light and dark.
@@ -1270,7 +1333,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 CustomCleanupFilterStore.save(withUseIn, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
             }, make: { AnyView(autoPage()) }, note: "Bio homework has Use in rules, listed under check 2"),
-            PageCase(screen: "auto-page", state: "try-use-in", view: "AutoFilterPage", sizes: [pageSize, narrow], setUp: { defaults in
+            PageCase(screen: "auto-page", state: "try-use-in", view: "AutoFilterPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
                 CustomCleanupFilterStore.save(withUseIn, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
             }, make: { AnyView(autoPage("the derivative of x squared equals two x", app: "com.google.Chrome",
@@ -1312,7 +1375,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                                                    request: "Lab notebook entries in past tense, SI units, one line per step.",
                                                    example: DroppedWriting(name: "Lab notebook.txt", text: Catalog.learningDocument),
                                                    defaults: defaults, onOpen: { _ in })) },
-                     note: "Typed request and a sample file, before Create"),
+                     note: "Typed request and a sample file, before Draft"),
             PageCase(screen: "new-filter-page", state: "fifty-filters-limit", view: "NewFilterPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(fifty, to: defaults)
             }, make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in })) }),
@@ -1384,7 +1447,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 return pressed
             }
         }
-        // New filter with Write it yourself's editor open.
+        // New filter with Write manually's editor open.
         for scheme in schemes {
             resetSuite()
             try shot(
@@ -1392,7 +1455,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 screen: "new-filter-page", state: "start-blank-editor", scheme: scheme,
                 size: CGSize(width: pageSize.width, height: 1_300), background: ThemePalette.contentBackground(scheme),
                 family: CatalogFamily.main, view: "NewFilterPage, FilterEditor",
-                method: "NewFilterPage with Write it yourself pressed the way VoiceOver presses it",
+                method: "NewFilterPage with Write manually pressed the way VoiceOver presses it",
                 note: "The blank filter's editor open", settle: 0.5
             ) { host in
                 let pressed = AccessibilityTree.withSwiftUITree {
@@ -1402,8 +1465,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 return pressed
             }
         }
-        // New filter after Create drafted and Try ran: a scripted
-        // provider drafts, and Create and Try are pressed the way VoiceOver presses them.
+        // New filter after Draft and Try, with scripted responses.
         for scheme in schemes {
             resetSuite()
             let tryOut = FilterTryOut(defaults: defaults) { _, _ in
@@ -1418,14 +1480,14 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 AnyView(page), screen: "new-filter-page", state: "draft-review-tried", scheme: scheme,
                 size: CGSize(width: pageSize.width, height: 1_500), background: ThemePalette.contentBackground(scheme),
                 family: CatalogFamily.main, view: "NewFilterPage, DraftCard",
-                method: "NewFilterPage with Create and Try pressed, a scripted provider and a stand-in Try",
+                method: "NewFilterPage with Draft and Try pressed, a scripted provider and a stand-in Try",
                 note: "The draft under review and Try's result", settle: 0.5
             ) { host in
                 @MainActor func button(_ label: String) -> HostedAction? {
                     HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == label }
                 }
                 @MainActor func tryButton() -> HostedAction? { button("Try the draft") }
-                guard AccessibilityTree.withSwiftUITree({ button("Create")?.press() }) == true else { return false }
+                guard AccessibilityTree.withSwiftUITree({ button("Draft")?.press() }) == true else { return false }
                 host.settle(0.2, timeout: 10) { AccessibilityTree.withSwiftUITree { tryButton()?.isEnabled == true } }
                 guard AccessibilityTree.withSwiftUITree({ tryButton()?.press() }) == true else { return false }
                 host.settle(0.3, timeout: 10) { tryOut.result != nil }
@@ -3030,7 +3092,7 @@ private struct CatalogNotCapturable {
             why: "Private @State set only by a real drag session."
         ),
         CatalogNotCapturable(
-            state: "File chooser for Teach it from your writing and New filter's sample file", view: "FilePicker",
+            state: "File chooser for Teach from file and New filter's sample file", view: "FilePicker",
             file: "OpenSuperWhisper/Utils/FilePicker.swift", needle: "panel.beginSheetModal(for: window",
             why: "Opens a visible open panel. Imported files are captured through importFiles(_:into:) with synthetic files."
         ),

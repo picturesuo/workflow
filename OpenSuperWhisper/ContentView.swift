@@ -666,8 +666,8 @@ struct ContentView: View {
     @State private var settingsPane = SettingsPane.dictation
     /// What the content column shows: History, or a filter or teaching page.
     @State private var page = MainWindowPage.history(.all)
-    /// What the overview's box handed to New filter, drafted on arrival.
     @State private var newFilterSeed: NewFilterSeed?
+    @State private var learnTarget: CleanupFilterSelection?
     /// Lives as long as the window, so a document loaded on Learn survives
     /// switching pages.
     @StateObject private var learningSession = CorrectionLearningSession(
@@ -1003,6 +1003,10 @@ struct ContentView: View {
                 onMakeFilter: { mode in
                     newFilterSeed = NewFilterSeed(request: "", basedOn: mode)
                     show(.newFilter)
+                },
+                onLearn: {
+                    learnTarget = selection
+                    show(.learn)
                 }
             )
             .id(selection)
@@ -1019,7 +1023,7 @@ struct ContentView: View {
         case .apps:
             AppsPage()
         case .learn:
-            LearnPage(finishedFolder: finishedFolder, training: trainingSession, onOpen: show)
+            LearnPage(finishedFolder: finishedFolder, training: trainingSession, teaches: learnTarget, onOpen: show)
         }
     }
 
@@ -1088,6 +1092,7 @@ struct ContentView: View {
         if let scope = page.historyScope, scope != viewModel.scope {
             viewModel.show(scope)
         }
+        if page != .learn { learnTarget = nil }
         self.page = page
         if page == .history(.meetings) { refreshMeetingTitle(force: false) }
     }

@@ -16,6 +16,7 @@ struct LearnPage: View {
     @State private var isDropTargeted = false
     @State private var result: String?
     @State private var learningName: String?
+    @State private var staleDestination = false
     @State private var teaches: CleanupFilterSelection
     @State private var showsFolder: Bool
     @Environment(\.colorScheme) private var colorScheme
@@ -83,6 +84,9 @@ struct LearnPage: View {
                     .accessibilityLabel("Learn from finished writing")
             }
             dropCard
+                .onChange(of: training.ask == nil) { _, ended in
+                    if ended { staleDestination = false }
+                }
                 .onChange(of: training.revision) { _, _ in clearIfLearned() }
                 .onChange(of: teaches) { _, _ in result = nil }
                 .onChange(of: pasted) { _, text in
@@ -163,7 +167,6 @@ struct LearnPage: View {
                     .pickerStyle(.menu)
                     .labelsHidden()
                     .help(listing.name)
-                    .disabled(!canEdit)
                     Spacer(minLength: 4)
                     Button("Suggest rules", action: learn)
                         .buttonStyle(.borderedProminent)
@@ -357,11 +360,21 @@ struct LearnPage: View {
 
     // MARK: Asking, progress and what leaves the Mac
 
+    private func answer(_ choice: FilterTrainingSession.Answer, for ask: FilterTrainingSession.Ask) {
+        guard training.ask == ask, training.isLearningEnabled else { return }
+        // Settings can change behind this question without invalidating the view.
+        guard training.destination == ask.destination else {
+            staleDestination = true
+            return
+        }
+        training.answer(choice)
+    }
+
     private func askPanel(_ ask: FilterTrainingSession.Ask) -> some View {
         let provider = ask.destination.summary
         let limit = (FilterTrainingPrompt.partLength * FilterTrainingPrompt.maximumParts).formatted()
         let scope = ask.destination.server == nil ? "provider" : "server"
-        let changed = training.destination != ask.destination
+        let changed = staleDestination || training.destination != ask.destination
         return VStack(alignment: .leading, spacing: 10) {
             Text("Send to \(provider) for \(ask.target.name)?")
                 .font(.system(size: 15, weight: .semibold))
@@ -373,11 +386,11 @@ struct LearnPage: View {
                 Text("WorkFlow remembers **Send** for this \(scope).")
             }
             WrappingRow(spacing: 8) {
-                Button("Send") { training.answer(.send) }
+                Button("Send") { answer(.send, for: ask) }
                     .buttonStyle(.borderedProminent)
                     .disabled(!learningEnabled || changed)
                     .accessibilityLabel("Send this writing to \(provider) and suggest rules")
-                Button("Match only") { training.answer(.matchOnly) }
+                Button("Match only") { answer(.matchOnly, for: ask) }
                     .disabled(!learningEnabled || changed)
                     .accessibilityHint("Send only matched edits with nearby words to \(provider)")
                 Button("Cancel") {

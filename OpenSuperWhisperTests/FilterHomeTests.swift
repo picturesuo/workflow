@@ -581,6 +581,49 @@ final class FilterHomeTests: XCTestCase {
         try captureLearn(host, "off-with-file")
     }
 
+    /// A settings sheet can change the destination without redrawing Learn.
+    /// Neither answer may send matched edits under the old question.
+    func testLearnRefusesBothAnswersIfTheDestinationChangedSinceDrawing() async throws {
+        let original = "Basically the walk to the station takes fifteen minutes, so we should leave before eight."
+        let candidate = CorrectionCandidate(id: UUID(), timestamp: Date(), emitted: original, cleanupInput: original,
+                                            recognizer: original, provenance: .mode(.writing))
+        let writing = "The walk to the station takes fifteen minutes, so we should leave before eight."
+        for label in ["Match only", "Send this writing to \(Self.remote.summary) and suggest rules"] {
+            var destination = Self.remote
+            let chat = Drafter(reply: #"{"preferences": []}"#)
+            let training = FilterTrainingSession(destinationProvider: { destination }, chatResolver: { chat }, budgetProvider: { nil },
+                                                 candidateProvider: { [candidate] }, defaults: defaults)
+            let host = learnHost(training: training, teaches: .builtIn(.writing), pasted: writing)
+            XCTAssertTrue(press("Learn from this writing for Writing", in: host))
+            let question = try XCTUnwrap(training.ask)
+            try AccessibilityTree.withSwiftUITree {
+                let button = try XCTUnwrap(HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == label })
+                XCTAssertTrue(button.isEnabled)
+                destination = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
+                XCTAssertTrue(button.press())
+            }
+            try await waitWhileBusy(training, in: host)
+            XCTAssertEqual(training.ask, question, label)
+            XCTAssertTrue(learnText(host).contains("Cancel and try again"), label)
+            XCTAssertTrue(chat.requests.isEmpty, label)
+            XCTAssertFalse(training.sendsWithoutAsking(to: Self.remote), label)
+            XCTAssertTrue(press("Don’t learn from this writing", in: host))
+        }
+    }
+
+    /// The Learn off state stops submission, not browsing other filters’ suggestions.
+    func testLearnOffKeepsTheReviewTargetAvailable() throws {
+        defaults.set(false, forKey: LearnedPreferenceStore.enabledKey)
+        let host = learnHost(training: trainingSession(chat: Drafter(reply: "")), teaches: .builtIn(.writing),
+                             pasted: "We should leave before eight.")
+        try AccessibilityTree.withSwiftUITree {
+            let target = try XCTUnwrap(HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Filter to teach" })
+            let suggest = try XCTUnwrap(HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Learn from this writing for Writing" })
+            XCTAssertTrue(target.isEnabled)
+            XCTAssertFalse(suggest.isEnabled)
+        }
+    }
+
     /// Learn redesign: a file arriving after Learn opened must be visible
     /// without expanding the watched folder, even in the smallest column.
     func testLearnOpensForANewFolderMatch() async throws {

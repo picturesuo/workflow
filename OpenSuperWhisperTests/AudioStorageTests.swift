@@ -3,6 +3,7 @@ import AVFoundation
 import CryptoKit
 import FluidAudio
 import GRDB
+import os
 import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
@@ -1223,9 +1224,6 @@ final class RecordingCompressionStoreTests: XCTestCase {
         XCTAssertEqual(after.unplayable(except: []), [])
     }
 
-    /// This test's audio files as each History update found them.
-    private var filesAtEachUpdate: [[String]] = []
-
     /// From this change's review: History reads its rows and totals again,
     /// and Settings measures the folder, on every update, so a pass over
     /// thousands of recordings must not post one per recording.
@@ -1239,19 +1237,22 @@ final class RecordingCompressionStoreTests: XCTestCase {
             rows.append(try await addRow("dictation \(index)", daysAgo: Double(3 - index)))
         }
         let compaction = RecordingCompaction(store: store, preferences: preferences, announceEvery: .seconds(3_600))
+        // The rows' audio files as each History update found them.
+        let filesAtEachUpdate = OSAllocatedUnfairLock(initialState: [[String]]())
+        let stems = rows.map(\.id.uuidString)
+        let path = directory.path
         let observer = NotificationCenter.default.addObserver(
             forName: RecordingStore.recordingsDidUpdateNotification, object: nil, queue: nil
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.filesAtEachUpdate.append((try? self.files()) ?? [])
-            }
+        ) { _ in
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
+            let own = names.filter { name in stems.contains { name.hasPrefix($0) } }.sorted()
+            filesAtEachUpdate.withLock { $0.append(own) }
         }
         defer { NotificationCenter.default.removeObserver(observer) }
 
         await compaction.compressRecordings()
 
-        XCTAssertEqual(filesAtEachUpdate, [rows.map { aac($0) }.sorted()], "One update, with all three already AAC")
+        XCTAssertEqual(filesAtEachUpdate.withLock { $0 }, [rows.map { aac($0) }.sorted()], "One update, with all three already AAC")
     }
 }
 

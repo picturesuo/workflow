@@ -147,7 +147,7 @@ struct FilterComposer: View {
             box
             if let readError {
                 Text(readError)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -366,6 +366,29 @@ struct WrappingRow: Layout {
     }
 }
 
+// MARK: - Filter page layout
+
+struct FilterPanel<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) { content }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .settingsSurface()
+    }
+}
+
+struct FilterPanelTitle: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title).font(.title3.weight(.semibold))
+    }
+}
+
 // MARK: - Overview
 
 /// Every filter as a card: an icon, a name and one line.
@@ -413,7 +436,7 @@ struct FiltersOverviewPage: View {
             }
             if !query.isEmpty, listings.isEmpty {
                 Text("No filter matches “\(query)”.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
             PrivacyLineText(text: FilterPrivacyLine.filters(CleanupProviderFactory.selectedDestination()), font: .body)
@@ -564,7 +587,11 @@ struct FilterPage: View {
         WritingPage(intro: "") {
             header(listing)
             if let filter, isEditing {
-                PageCard(title: "Edit \(filter.name)", detail: "Meaning, names, values, paths and identifiers always stay intact.") {
+                FilterPanel {
+                    FilterPanelTitle("Edit \(filter.name)").accessibilityAddTraits(.isHeader)
+                    Text("Meaning, names, values, paths and identifiers always stay intact.")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
                     FilterEditor(draft: filter, defaults: defaults) { _ in isEditing = false }
                 }
             }
@@ -673,7 +700,7 @@ struct FilterPage: View {
 
     private var exampleCard: some View {
         let shown: (heard: String, written: String) = latest ?? (baseMode.example.spoken, baseMode.example.written)
-        return VStack(alignment: .leading, spacing: 10) {
+        return FilterPanel {
             DisclosureGroup(isExpanded: $showsOriginal) {
                 Text("You said: \(shown.heard)")
                     .font(.body)
@@ -681,7 +708,7 @@ struct FilterPage: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } label: {
-                Text("Example").font(.title3.weight(.semibold))
+                FilterPanelTitle("Example")
                     .accessibilityHint("Shows the spoken original")
             }
             Text(shown.written)
@@ -690,9 +717,6 @@ struct FilterPage: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Written: \(shown.written)")
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .settingsSurface()
     }
 
     // MARK: Rules
@@ -727,12 +751,12 @@ struct FilterPage: View {
     }
 
     private func rulesCard(_ listing: FilterListing) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        FilterPanel {
             DisclosureGroup(isExpanded: $showsRules) {
                 ruleDetails
                     .padding(.top, 8)
             } label: {
-                Text("Rules").font(.title3.weight(.semibold))
+                FilterPanelTitle("Rules")
             }
             HStack(spacing: 6) {
                 TextField("Add a rule", text: $newRule)
@@ -751,8 +775,6 @@ struct FilterPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(16)
-        .settingsSurface()
     }
 
     private var ruleDetails: some View {
@@ -841,19 +863,39 @@ struct FilterPage: View {
     // MARK: Auto conditions
 
     private func autoPicksCard(_ filter: CustomCleanupFilter) -> some View {
-        DisclosureGroup {
-            conditionList(filter)
-                .padding(.top, 8)
-        } label: {
-            Text("Auto conditions").font(.title3.weight(.semibold))
+        let suggestions = finishedFolder.suggestions.filter { $0.filterID == filter.id }
+        return FilterPanel {
+            DisclosureGroup {
+                conditionList(filter)
+                    .padding(.top, 8)
+            } label: {
+                FilterPanelTitle("Auto conditions")
+            }
+            ForEach(suggestions) { suggestion in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("Suggested: you say “\(suggestion.word)”")
+                        .font(.body)
+                    Spacer(minLength: 4)
+                    Button("Add") { finishedFolder.add(suggestion) }
+                        .controlSize(.small)
+                        .help(FinishedFolderCard.evidence(suggestion))
+                        .accessibilityLabel("Add \(suggestion.word) to \(suggestion.filterName)")
+                    Button("Dismiss") { finishedFolder.dismiss(suggestion) }
+                        .controlSize(.small)
+                        .accessibilityLabel("Don’t suggest \(suggestion.word) again")
+                }
+            }
+            if !suggestions.isEmpty, let notice = finishedFolder.suggestionNotice {
+                Text(notice)
+                    .font(.body)
+                    .foregroundStyle(ThemePalette.caution(colorScheme))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(16)
-        .settingsSurface()
     }
 
     private func conditionList(_ filter: CustomCleanupFilter) -> some View {
-        let suggestions = finishedFolder.suggestions.filter { $0.filterID == filter.id }
-        return VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             WrappingRow(spacing: 6) {
                 ForEach(filter.triggers, id: \.self) { word in
                     ConditionChip(text: "you say “\(word)”", removeLabel: "Remove Auto word \(word)") {
@@ -873,7 +915,7 @@ struct FilterPage: View {
             }
             if filter.triggers.count < FilterTriggers.minimumDistinctHits {
                 Text("Use an app or two different words in one dictation.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
             if isAddingCondition {
@@ -882,27 +924,7 @@ struct FilterPage: View {
             }
             if let wordError {
                 Text(wordError)
-                    .font(.caption)
-                    .foregroundStyle(ThemePalette.caution(colorScheme))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(suggestions) { suggestion in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("Suggested: you say “\(suggestion.word)”")
-                        .font(.callout)
-                    Spacer(minLength: 4)
-                    Button("Add") { finishedFolder.add(suggestion) }
-                        .controlSize(.small)
-                        .help(FinishedFolderCard.evidence(suggestion))
-                        .accessibilityLabel("Add \(suggestion.word) to \(suggestion.filterName)")
-                    Button("Dismiss") { finishedFolder.dismiss(suggestion) }
-                        .controlSize(.small)
-                        .accessibilityLabel("Don’t suggest \(suggestion.word) again")
-                }
-            }
-            if !suggestions.isEmpty, let notice = finishedFolder.suggestionNotice {
-                Text(notice)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1223,24 +1245,24 @@ struct AutoFilterPage: View {
         WritingPage(intro: "") {
             AutoFilterSettingsGroup(writingFilter: writingFilter)
             tryCard(trial)
-            DisclosureGroup {
-                checks(lit: trial?.decidingCheck)
-                    .padding(.top, 12)
-            } label: {
-                Text("How Auto chooses").font(.title3.weight(.semibold))
-            }
-            .padding(16)
-            .settingsSurface()
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: 0) {
-                    RecognizeMathSettingsRows(writingFilter: writingFilter)
+            FilterPanel {
+                DisclosureGroup {
+                    checks(lit: trial?.decidingCheck)
+                        .padding(.top, 12)
+                } label: {
+                    FilterPanelTitle("How Auto chooses")
                 }
-                .padding(.top, 6)
-            } label: {
-                Text("Math settings").font(.title3.weight(.semibold))
             }
-            .padding(16)
-            .settingsSurface()
+            FilterPanel {
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 0) {
+                        RecognizeMathSettingsRows(writingFilter: writingFilter)
+                    }
+                    .padding(.top, 6)
+                } label: {
+                    FilterPanelTitle("Math settings")
+                }
+            }
             if writingFilter.isMathFilterMissing {
                 Text("Math filter deleted. Choose another in Math settings.")
                     .foregroundStyle(ThemePalette.caution(colorScheme))
@@ -1368,7 +1390,7 @@ struct AutoFilterPage: View {
     // MARK: Try a sentence
 
     private func tryCard(_ trial: AutoTrial?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        FilterPanel {
             TextField("Try a sentence", text: $sentence, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .font(.title3)
@@ -1394,8 +1416,6 @@ struct AutoFilterPage: View {
                 trialResult(trial)
             }
         }
-        .padding(16)
-        .settingsSurface()
     }
 
     private func trialResult(_ trial: AutoTrial) -> some View {
@@ -1596,7 +1616,7 @@ struct NewFilterPage: View {
             .accessibilityLabel("Start a blank filter")
             if isFull {
                 Text("You’ve saved \(CustomCleanupFilterStore.maximumFilters) filters, the most WorkFlow keeps. Delete one to add another.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
             if let session {
@@ -1608,7 +1628,8 @@ struct NewFilterPage: View {
                     tryOut.clear()
                 }
             } else if let manualDraft {
-                PageCard(title: "New filter") {
+                FilterPanel {
+                    FilterPanelTitle("New filter").accessibilityAddTraits(.isHeader)
                     FilterEditor(draft: manualDraft, defaults: defaults) { saved in
                         self.manualDraft = nil
                         if let saved { onOpen(.filter(.custom(saved.id))) }
@@ -1658,12 +1679,12 @@ private struct DraftCard: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        FilterPanel {
             if session.isGenerating {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text(session.proposal == nil ? "Writing the draft…" : "Revising the draft…")
-                        .font(.callout)
+                        .font(.body)
                     Spacer(minLength: 4)
                     Button("Stop") { session.cancelGeneration() }
                         .controlSize(.small)
@@ -1671,7 +1692,7 @@ private struct DraftCard: View {
             }
             if let message = session.errorMessage {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundColor(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1701,21 +1722,17 @@ private struct DraftCard: View {
                     .buttonStyle(.link)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .settingsSurface()
     }
 
     private func summary(_ proposal: FilterAssistantProposal) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 FilterIconTile(symbol: session.symbol ?? FilterSymbol.symbol(for: proposal.baseMode), size: 28)
-                Text(proposal.name)
-                    .font(.system(size: 14, weight: .semibold))
+                FilterPanelTitle(proposal.name)
                 Text(proposal.writesDigits
                      ? "builds on \(proposal.baseMode.displayName) · digits"
                      : "builds on \(proposal.baseMode.displayName)")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -1724,7 +1741,7 @@ private struct DraftCard: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("•").foregroundStyle(.secondary).accessibilityHidden(true)
                         Text(rule)
-                            .font(.callout)
+                            .font(.body)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -1763,13 +1780,13 @@ private struct DraftCard: View {
             }
             if let result = tryOut.result {
                 Text("Written: \(result)")
-                    .font(.callout)
+                    .font(.body)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let note = tryOut.note {
                 Text(note)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
         }

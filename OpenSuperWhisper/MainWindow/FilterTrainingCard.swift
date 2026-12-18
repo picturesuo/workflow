@@ -16,7 +16,7 @@ struct FilterTrainingCard: View {
 
     var body: some View {
         let files = session.files(for: target)
-        VStack(alignment: .leading, spacing: 10) {
+        FilterPanel {
             DisclosureGroup {
                 dropArea.padding(.top, 8)
                 if let onLearn {
@@ -25,7 +25,7 @@ struct FilterTrainingCard: View {
                         .padding(.top, 4)
                 }
             } label: {
-                Text("Teach from file").font(.title3.weight(.semibold))
+                FilterPanelTitle("Teach from file")
             }
             if !session.isLearningEnabled {
                 Text("Learning is off, so finished work can’t train \(target.name) and rules from files aren’t used. Turn it on in Learn.")
@@ -51,9 +51,6 @@ struct FilterTrainingCard: View {
             }
             disclosureRow
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .settingsSurface()
     }
 
     private func chooseFiles() {
@@ -108,8 +105,7 @@ struct FilterTrainingCard: View {
     private func askPanel(_ ask: FilterTrainingSession.Ask) -> some View {
         let provider = ask.destination.summary
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Send finished work to \(provider)?")
-                .font(.callout.weight(.semibold))
+            FilterPanelTitle("Send finished work to \(provider)?")
             Text("To propose rules, WorkFlow sends the first \((FilterTrainingPrompt.partLength * FilterTrainingPrompt.maximumParts).formatted()) characters of each file to \(provider), in parts of up to \(FilterTrainingPrompt.partLength.formatted()). Matching your dictations sends only short edits, as Learn does. WorkFlow remembers a yes for this provider.")
                 .font(.body)
                 .foregroundStyle(.secondary)
@@ -169,7 +165,7 @@ struct FilterTrainingCard: View {
                 .controlSize(.small)
             VStack(alignment: .leading, spacing: 1) {
                 Text(activity.count > 1 ? "\(activity.fileName) · \(activity.index) of \(activity.count)" : activity.fileName)
-                    .font(.callout)
+                    .font(.title3.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(activity.step)
@@ -194,7 +190,7 @@ struct FilterTrainingCard: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(file.name)
-                        .font(.callout.weight(.medium))
+                        .font(.title3.weight(.medium))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(Self.taught(file))
@@ -211,7 +207,7 @@ struct FilterTrainingCard: View {
             if !proposed.isEmpty {
                 HStack(spacing: 6) {
                     Text(proposed.count == 1 ? "1 suggested rule" : "\(proposed.count) suggested rules")
-                        .font(.caption.weight(.semibold))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 4)
                     if proposed.count > 1 {
@@ -238,7 +234,7 @@ struct FilterTrainingCard: View {
     private func ruleRow(_ rule: TrainedRule) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(rule.text)
-                .font(.callout)
+                .font(.body)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

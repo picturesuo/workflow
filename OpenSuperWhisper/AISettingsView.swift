@@ -112,7 +112,7 @@ struct AISettingsView: View {
             .alert("You’re using your ChatGPT plan", isPresented: $chatGPTPlan.showsWelcome) {
                 Button("Got it") {}
             } message: {
-                Text("Cleanup, Create with AI and Learn now draw from your ChatGPT plan’s allowance. Manage usage in ChatGPT shows what’s left.")
+                Text("Cleanup, Draft and Learn now draw from your ChatGPT plan’s allowance. Manage usage in ChatGPT shows what’s left.")
             }
     }
 
@@ -143,7 +143,7 @@ struct AISettingsView: View {
         VStack(alignment: .leading, spacing: 22) {
             SettingsPaneHeader(
                 title: "AI",
-                subtitle: "Cleanup, Create with AI and Learn use the AI you pick here. A plan you already pay for comes first."
+                subtitle: "Cleanup, Draft and Learn use the AI you pick here. A plan you already pay for comes first."
             )
             cleanupSwitch
             plansGroup
@@ -506,7 +506,7 @@ struct AISettingsView: View {
                 .disabled(!isReady)
                 .fixedSize()
                 .accessibilityLabel("Use \(provider.displayName)")
-                .help(isReady ? "Use \(provider.displayName) for cleanup, Create with AI and Learn" : "Set it up first")
+                .help(isReady ? "Use \(provider.displayName) for cleanup, Draft and Learn" : "Set it up first")
         }
     }
 

@@ -689,8 +689,39 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
         }
     }
 
+    /// Paste in Learn teaches the viewed filter without changing the one used for dictation.
+    func testPasteInLearnTargetsTheViewedFilterOnlyForThatVisit() throws {
+        CustomCleanupFilterStore.select(.builtIn(.technical))
+        let window = try MainWindowHost(recordings: [], size: CGSize(width: 1_100, height: 820),
+                                        scheme: .light, appStorage: .standard)
+        defer { window.close() }
+        func press(_ title: String) throws {
+            try AccessibilityTree.withSwiftUITree {
+                let button = try XCTUnwrap(HostedAction.first(in: window.host) {
+                    HostedAction.spokenText(of: $0) == title
+                }, title)
+                XCTAssertTrue(button.press(), title)
+            }
+            window.settle()
+        }
+        func teachingTarget() throws -> String {
+            let picker = try XCTUnwrap(window.popUps.first { $0.accessibilityLabel() == "Filter to teach" })
+            return try XCTUnwrap(picker.titleOfSelectedItem)
+        }
+
+        try press("Writing")
+        try press("Teach from file")
+        try press("Paste in Learn")
+        XCTAssertEqual(try teachingTarget(), "Writing")
+        try press("All filters")
+        try press("Learn")
+        XCTAssertEqual(try teachingTarget(), "Technical")
+        XCTAssertEqual(CustomCleanupFilterStore.currentSelection(), .builtIn(.technical))
+    }
+
     /// The simplified overview must navigate without silently changing the filter.
     func testOverviewRoutesAndAutoFallbackWorkBeforeOpeningSettings() throws {
+        CustomCleanupFilterStore.select(.builtIn(.technical))
         var opened: [MainWindowPage] = []
         let overview = OffscreenHost(
             FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { opened.append($0) }),
@@ -707,6 +738,7 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
         press("Writing filter", in: overview)
         press("Auto settings", in: overview)
         XCTAssertEqual(opened, [.newFilter, .filter(.builtIn(.writing)), .auto])
+        XCTAssertEqual(CustomCleanupFilterStore.currentSelection(), .builtIn(.technical))
         XCTAssertFalse(FilterAutoSettings.isEnabled())
         press("Use Auto", in: overview)
         XCTAssertTrue(FilterAutoSettings.isEnabled())

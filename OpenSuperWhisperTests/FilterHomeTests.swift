@@ -268,9 +268,9 @@ final class FilterHomeTests: XCTestCase {
         let finished = try await suggestingSession()
         let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: Drafter(reply: ""))
 
-        XCTAssertTrue(press("Auto conditions", in: host))
-        XCTAssertTrue(press("Add titration to Lab report", in: host))
+        XCTAssertTrue(press("Add titration to Lab report", in: host), "Pending suggestions stay visible with conditions closed")
         XCTAssertEqual(storedLab()?.triggers, ["procedure", "beaker", "titration"])
+        XCTAssertTrue(press("Auto conditions", in: host))
         XCTAssertTrue(press("Remove Auto word beaker", in: host))
         XCTAssertEqual(storedLab()?.triggers, ["procedure", "titration"])
 

@@ -23,11 +23,20 @@ final class RecordingCompaction {
     /// History posts an update for each step of a dictation; a pass starts
     /// only once they have been quiet this long.
     private let settleDelay: Duration
+    /// A pass announces what it compressed at most this often, and once
+    /// after its last recording. Each announcement makes History read its
+    /// rows and totals again and Settings measure the folder, which once per
+    /// recording of a long History is thousands of times in a row.
+    private let announceEvery: Duration
 
-    init(store: RecordingStore, preferences: AppPreferences, settleDelay: Duration = .seconds(5)) {
+    init(
+        store: RecordingStore, preferences: AppPreferences,
+        settleDelay: Duration = .seconds(5), announceEvery: Duration = .seconds(5)
+    ) {
         self.store = store
         self.preferences = preferences
         self.settleDelay = settleDelay
+        self.announceEvery = announceEvery
     }
 
     /// At launch: finishes compressions the app quit in the middle of, then
@@ -88,15 +97,27 @@ final class RecordingCompaction {
         // Only names still in History stay remembered, so the set never
         // outgrows History.
         staysUncompressed.formIntersection(files.map(\.fileName))
+        var hasUnannounced = false
+        var lastAnnounced = ContinuousClock.now
         for file in files where !staysUncompressed.contains(file.fileName) {
-            guard preferences.compressRecordings else { return }
+            guard preferences.compressRecordings else { break }
             // Each row is read when its turn comes: a pass over a long
             // History holds one transcript at a time, and a row deleted or
             // compressed since the list was read is passed over.
             guard let row = try? await store.recording(file.id), row.fileName == file.fileName else { continue }
-            if await store.compressAudio(of: row) == .skipped {
-                staysUncompressed.insert(row.fileName)
+            switch await store.compressAudio(of: row) {
+            case .compressed: hasUnannounced = true
+            case .skipped: staysUncompressed.insert(row.fileName)
+            case nil: break
             }
+            if hasUnannounced, ContinuousClock.now - lastAnnounced >= announceEvery {
+                NotificationCenter.default.post(name: RecordingStore.recordingsDidUpdateNotification, object: nil)
+                hasUnannounced = false
+                lastAnnounced = .now
+            }
+        }
+        if hasUnannounced {
+            NotificationCenter.default.post(name: RecordingStore.recordingsDidUpdateNotification, object: nil)
         }
     }
 }

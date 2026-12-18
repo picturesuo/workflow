@@ -104,10 +104,18 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
                lhs.speaking == rhs.speaking
     }
 
+    /// The test host's recordings folder: the one a run names in
+    /// `TEST_RUNNER_WF_TEST_RECORDINGS_DIR`, for a run whose audio no other
+    /// test run on this Mac may read or reconcile, else the folder all of
+    /// this Mac's test runs share.
+    private static let testRecordingsDirectory = ProcessInfo.processInfo.environment["WF_TEST_RECORDINGS_DIR"]
+        .map { URL(fileURLWithPath: $0) }
+        ?? FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowTestRecordings")
+
     static var recordingsDirectory: URL {
         // The test host is the real-identity app: its audio never goes into the user's History folder.
         if OpenSuperWhisperApp.isRunningTests {
-            return FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowTestRecordings")
+            return testRecordingsDirectory
         }
         let applicationSupport = FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask
@@ -1370,6 +1378,8 @@ class RecordingStore: ObservableObject {
     /// deleted, requeued, changed or playing meanwhile keeps its WAV and the
     /// M4A is removed. The transcript is never written. Returns nil when the
     /// row was left as it was, and `.skipped` when its audio stays WAV.
+    /// History is not told: the caller announces the update, once for the
+    /// many recordings of a pass.
     nonisolated func compressAudio(of recording: Recording) async -> RecordingAudioCompressor.Outcome? {
         let source = recordingsDirectory.appendingPathComponent(recording.fileName).standardizedFileURL
         guard source.pathExtension.lowercased() == "wav",
@@ -1458,7 +1468,6 @@ class RecordingStore: ObservableObject {
                 recordings[index].sourceFileURL = destination.path
             }
         }
-        NotificationCenter.default.post(name: Self.recordingsDidUpdateNotification, object: nil)
         return true
     }
 

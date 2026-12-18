@@ -281,8 +281,9 @@ final class AppPreferences {
     @UserDefault(key: "autoDeleteRecordingsAfterDays", defaultValue: 30)
     var autoDeleteRecordingsAfterDays: Int
 
-    /// Rewrites every History recording as AAC once it is transcribed,
-    /// recordings from before the setting was on included.
+    /// Rewrites History recordings as AAC once they are transcribed,
+    /// recordings from before the setting was on included. Those with more
+    /// than two channels, unreadable, or no smaller as AAC stay WAV.
     @UserDefault(key: "compressRecordings", defaultValue: true)
     var compressRecordings: Bool
 }

@@ -634,6 +634,7 @@ struct RecordingStorageSettingsView: View {
     @State private var autoDeleteEnabled = AppPreferences.shared.autoDeleteRecordingsEnabled
     @State private var retentionDays = AppPreferences.shared.autoDeleteRecordingsAfterDays
     @State private var diskUsage: Int64 = 0
+    @State private var diskUsageRead: Task<Void, Never>?
     @State private var showConfirmation = false
     @State private var pendingDays = 0
     @State private var pendingCount = 0
@@ -657,7 +658,7 @@ struct RecordingStorageSettingsView: View {
             SettingsDivider()
             SettingsToggleRow(
                 title: "Compress recordings",
-                detail: "Keeps every recording as AAC, about a fifth of the size: new ones once transcribed, older ones in the background. Transcripts are never changed.",
+                detail: "Keeps recordings as AAC where it can, about a fifth of the size: new ones once transcribed, older ones in the background. Transcripts are never changed.",
                 isOn: Binding(
                     get: { compressRecordings },
                     set: { value in
@@ -754,12 +755,18 @@ struct RecordingStorageSettingsView: View {
         }
     }
 
+    /// Reads the folder after any read already running, and a read asked
+    /// for again before it starts is dropped, so the total shown is always
+    /// the newest and updates in a row never scan the folder side by side.
     private func refreshDiskUsage() {
-        Task.detached {
-            let usage = RecordingStore.recordingsDiskUsage()
-            await MainActor.run {
-                diskUsage = usage
-            }
+        let earlier = diskUsageRead
+        earlier?.cancel()
+        diskUsageRead = Task { @MainActor in
+            await earlier?.value
+            guard !Task.isCancelled else { return }
+            let usage = await Task.detached { RecordingStore.recordingsDiskUsage() }.value
+            guard !Task.isCancelled else { return }
+            diskUsage = usage
         }
     }
 

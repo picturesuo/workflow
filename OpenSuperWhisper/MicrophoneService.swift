@@ -176,11 +176,6 @@ class MicrophoneService: ObservableObject {
         return currentMicrophone
     }
     
-    func isActiveMicrophoneBluetooth() -> Bool {
-        guard let device = getActiveMicrophone() else { return false }
-        return isBluetoothMicrophone(device)
-    }
-    
     func isActiveMicrophoneRequiresConnection() -> Bool {
         guard let device = getActiveMicrophone() else { return false }
         return isBluetoothMicrophone(device) || isContinuityMicrophone(device)
@@ -207,11 +202,6 @@ class MicrophoneService: ObservableObject {
         return hasBluetoothInName || hasBluetoothInID || hasMACAddress
     }
     
-    func isActiveMicrophoneContinuity() -> Bool {
-        guard let device = getActiveMicrophone() else { return false }
-        return isContinuityMicrophone(device)
-    }
-    
     func isContinuityMicrophone(_ device: AudioDevice) -> Bool {
         let name = device.name.lowercased()
         let id = device.id.lowercased()
@@ -221,11 +211,6 @@ class MicrophoneService: ObservableObject {
         let hasIPhoneName = name.contains("iphone") || id.contains("iphone")
         let hasHandoffName = name.contains("handoff") || id.contains("handoff")
         return isApple && (hasContinuityName || hasIPhoneName || hasHandoffName)
-    }
-    
-    func getAVCaptureDevice() -> AVCaptureDevice? {
-        guard let active = getActiveMicrophone() else { return nil }
-        return AVCaptureDevice(uniqueID: active.id)
     }
     
     private func saveMicrophone(_ device: AudioDevice) {
@@ -240,12 +225,6 @@ class MicrophoneService: ObservableObject {
             return
         }
         selectedMicrophone = device
-    }
-    
-    func resetToDefault() {
-        selectedMicrophone = nil
-        AppPreferences.shared.selectedMicrophoneData = nil
-        updateCurrentMicrophone()
     }
     
     #if os(macOS)
@@ -283,13 +262,6 @@ class MicrophoneService: ObservableObject {
         }
         
         return status == noErr ? audioDeviceID : nil
-    }
-    
-    func setAsSystemDefaultInput(_ device: AudioDevice) -> Bool {
-        guard let deviceID = getCoreAudioDeviceID(for: device) else {
-            return false
-        }
-        return setSystemDefaultInputDevice(deviceID)
     }
     
     func setSystemDefaultInputDevice(_ deviceID: AudioDeviceID) -> Bool {

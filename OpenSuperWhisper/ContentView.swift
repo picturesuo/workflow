@@ -417,10 +417,6 @@ class ContentViewModel: ObservableObject {
         history.loadMore()
     }
 
-    func retryLoading() {
-        history.loadMore()
-    }
-
     func search(query: String) {
         history.search(query: query)
     }

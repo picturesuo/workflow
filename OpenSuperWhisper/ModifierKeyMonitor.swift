@@ -61,17 +61,6 @@ enum ModifierKey: String, CaseIterable, Identifiable, Codable {
         }
     }
     
-    var modifierFlag: NSEvent.ModifierFlags {
-        switch self {
-        case .none: return []
-        case .leftCommand, .rightCommand: return .command
-        case .leftOption, .rightOption: return .option
-        case .leftShift, .rightShift: return .shift
-        case .leftControl, .rightControl: return .control
-        case .fn: return .function
-        }
-    }
-    
     var cgEventFlag: CGEventFlags {
         switch self {
         case .none: return []
@@ -80,15 +69,6 @@ enum ModifierKey: String, CaseIterable, Identifiable, Codable {
         case .leftShift, .rightShift: return .maskShift
         case .leftControl, .rightControl: return .maskControl
         case .fn: return .maskSecondaryFn
-        }
-    }
-    
-    var isCommandOrOption: Bool {
-        switch self {
-        case .leftCommand, .rightCommand, .leftOption, .rightOption:
-            return true
-        default:
-            return false
         }
     }
 }

@@ -524,14 +524,6 @@ class RecordingStore: ObservableObject {
         }
     }
     
-    private nonisolated func fetchAllRecordings() async throws -> [Recording] {
-        try await dbQueue.read { db in
-            try Recording
-                .order(Recording.Columns.timestamp.desc)
-                .fetchAll(db)
-        }
-    }
-    
     /// Every audio path History still points to outside its own folder:
     /// queued sources, failed queue items, and audio kept after a failed move.
     nonisolated func referencedAudioPaths() async throws -> Set<String> {
@@ -1017,32 +1009,6 @@ class RecordingStore: ObservableObject {
         }
     }
     
-    func updateRecording(_ recording: Recording) {
-        Task {
-            do {
-                try await updateRecordingInDB(recording)
-                await MainActor.run {
-                    NotificationCenter.default.post(name: Self.recordingsDidUpdateNotification, object: nil)
-                }
-            } catch {
-                print("Failed to update recording.")
-            }
-        }
-    }
-    
-    func updateRecordingSync(_ recording: Recording) async throws {
-        try await updateRecordingInDB(recording)
-        await MainActor.run {
-            NotificationCenter.default.post(name: Self.recordingsDidUpdateNotification, object: nil)
-        }
-    }
-    
-    func updateRecordingProgressOnly(_ id: UUID, transcription: String, progress: Float, status: RecordingStatus) {
-        Task {
-            await updateRecordingProgressOnlySync(id, transcription: transcription, progress: progress, status: status)
-        }
-    }
-    
     static let recordingProgressDidUpdateNotification = Notification.Name("RecordingStore.recordingProgressDidUpdate")
     
     /// Updates the in-memory copy and notifies observers without touching the database.
@@ -1216,21 +1182,6 @@ class RecordingStore: ObservableObject {
         }
     }
 
-    func updateCleanupRequested(_ id: UUID, cleanupRequested: Bool) async {
-        do {
-            _ = try await dbQueue.write { db -> Int in
-                try Recording
-                    .filter(Recording.Columns.id == id)
-                    .updateAll(db, [Recording.Columns.cleanupRequested.set(to: cleanupRequested)])
-            }
-            if let index = recordings.firstIndex(where: { $0.id == id }) {
-                recordings[index].cleanupRequested = cleanupRequested
-            }
-        } catch {
-            print("Failed to update the cleanup preference.")
-        }
-    }
-
     func updateRecordingStatusOnly(_ id: UUID, progress: Float, status: RecordingStatus, isRegeneration: Bool? = nil) async {
         do {
             _ = try await dbQueue.write { db -> Int in
@@ -1244,12 +1195,6 @@ class RecordingStore: ObservableObject {
             applyLocalProgressUpdate(id, progress: progress, status: status, isRegeneration: isRegeneration)
         } catch {
             print("Failed to update recording status.")
-        }
-    }
-
-    private nonisolated func updateRecordingInDB(_ recording: Recording) async throws {
-        try await dbQueue.write { db in
-            try recording.update(db)
         }
     }
 

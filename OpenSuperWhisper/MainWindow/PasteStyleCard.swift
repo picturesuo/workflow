@@ -45,12 +45,7 @@ struct PasteStyleCard: View {
             .accessibilityLabel("Paste \(filter.name) dictations in a style")
         } content: {
             if let style {
-                Text("Sample answer")
-                    .font(previewFont(style))
-                    .bold(style.bold)
-                    .italic(style.italic)
-                    .foregroundStyle(style.rgb.map { Color(red: Double($0.red) / 255, green: Double($0.green) / 255, blue: Double($0.blue) / 255) } ?? .primary)
-                    .accessibilityLabel("Sample in \(style.summary)")
+                sample(style)
                 controls(style)
             }
             HStack(spacing: WFSpace.sm) {
@@ -127,6 +122,28 @@ struct PasteStyleCard: View {
         .onDisappear(perform: commitTyped)
     }
 
+    /// The sample sits on white, as the answer will on a document page: a
+    /// dark color such as #8B0000 on the dark mode card reads at 1.6:1.
+    private func sample(_ style: PasteStyle) -> some View {
+        Text("Sample answer")
+            .font(previewFont(style))
+            .bold(style.bold)
+            .italic(style.italic)
+            .foregroundStyle(Self.color(style) ?? .black)
+            .padding(.horizontal, WFSpace.md)
+            .padding(.vertical, WFSpace.sm)
+            .background(.white, in: RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous)
+                    .strokeBorder(ThemePalette.cardBorder(.light))
+            )
+            .accessibilityLabel("Sample in \(style.summary)")
+    }
+
+    private static func color(_ style: PasteStyle) -> Color? {
+        style.rgb.map { Color(red: Double($0.red) / 255, green: Double($0.green) / 255, blue: Double($0.blue) / 255) }
+    }
+
     private func previewFont(_ style: PasteStyle) -> Font {
         let size = CGFloat(min(style.pointSize ?? 13, 28))
         guard let family = style.fontFamily else { return .system(size: size) }
@@ -135,9 +152,7 @@ struct PasteStyleCard: View {
 
     private func colorBinding(_ style: PasteStyle) -> Binding<Color> {
         Binding(
-            get: {
-                style.rgb.map { Color(red: Double($0.red) / 255, green: Double($0.green) / 255, blue: Double($0.blue) / 255) } ?? .black
-            },
+            get: { Self.color(style) ?? .black },
             set: { color in
                 guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
                 let hex = String(

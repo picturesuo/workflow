@@ -231,9 +231,8 @@ final class StyledPasteTests: XCTestCase {
 
     // MARK: Typing in the card
 
-    /// Found setting the class-answer style by hand in the running app: after
-    /// each save the Font and Size boxes showed the style from before it, so
-    /// the first Bold click lost the typed font and the second the typed size.
+    /// After each save the Font and Size boxes show the style just saved, so
+    /// a later click keeps the typed font and size.
     @MainActor
     func testTypedFontAndSizeSurviveTwoBoldClicks() throws {
         let card = try CardFixture(style: PasteStyleCard.starter)
@@ -251,8 +250,8 @@ final class StyledPasteTests: XCTestCase {
         XCTAssertEqual(try card.boxes(), ["Georgia", "12"])
     }
 
-    /// A font typed without Return was lost when another sidebar page was
-    /// picked, because that takes no focus from the box.
+    /// Picking another sidebar page takes no focus from a box, so leaving the
+    /// page saves a font typed without Return.
     @MainActor
     func testAFontTypedWithoutReturnIsSavedOnLeavingThePage() throws {
         let card = try CardFixture(style: classAnswers)

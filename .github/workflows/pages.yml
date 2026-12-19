@@ -67,7 +67,7 @@ jobs:
       - name: Build site
         run: Scripts/build-site.sh _site "${{ steps.release.outputs.exists }}" "${{ steps.sponsors.outputs.exists }}" "${{ steps.release.outputs.download_url }}"
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
 
       - uses: actions/upload-pages-artifact@v3
         with:

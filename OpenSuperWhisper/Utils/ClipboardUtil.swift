@@ -13,17 +13,39 @@ class ClipboardUtil {
 
     /// Copies text to clipboard without pasting or restoring
     static func copyToClipboard(_ text: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.declareTypes([.string], owner: nil)
-        pasteboard.setString(text, forType: .string)
+        copyToClipboard(.plain(text))
+    }
+
+    static func copyToClipboard(_ payload: ClipboardPayload, pasteboard: NSPasteboard = .general) {
+        write(payload, to: pasteboard)
+    }
+
+    /// Puts the plain text on the pasteboard, with the styled RTF and HTML
+    /// beside it when the payload has them. RTF is declared before HTML:
+    /// Word and Pages read the first rich type they know, and their RTF
+    /// import keeps the font exactly, while Chrome reads only HTML.
+    @discardableResult
+    static func write(_ payload: ClipboardPayload, to pasteboard: NSPasteboard) -> Bool {
+        var types: [NSPasteboard.PasteboardType] = []
+        if payload.rtf != nil { types.append(.rtf) }
+        if payload.html != nil { types.append(.html) }
+        types.append(.string)
+        pasteboard.declareTypes(types, owner: nil)
+        guard pasteboard.setString(payload.plain, forType: .string) else { return false }
+        if let rtf = payload.rtf { pasteboard.setData(rtf, forType: .rtf) }
+        if let html = payload.html { pasteboard.setString(html, forType: .html) }
+        return true
     }
 
     /// Pastes text and keeps it in clipboard (does not restore original clipboard)
     @discardableResult
     static func insertTextAndKeepInClipboard(_ text: String, targetPID: pid_t? = nil) -> Bool {
-        let pasteboard = NSPasteboard.general
-        pasteboard.declareTypes([.string], owner: nil)
-        guard pasteboard.setString(text, forType: .string) else { return false }
+        insertTextAndKeepInClipboard(.plain(text), targetPID: targetPID)
+    }
+
+    @discardableResult
+    static func insertTextAndKeepInClipboard(_ payload: ClipboardPayload, targetPID: pid_t? = nil) -> Bool {
+        guard write(payload, to: .general) else { return false }
         return simulatePaste(targetPID: targetPID)
     }
 
@@ -31,6 +53,17 @@ class ClipboardUtil {
     @discardableResult
     static func insertText(
         _ text: String,
+        targetPID: pid_t? = nil,
+        pasteboard: NSPasteboard = .general,
+        restoreDelay: TimeInterval = clipboardRestoreDelay,
+        paste: ((pid_t?) -> Bool)? = nil
+    ) -> Bool {
+        insertText(.plain(text), targetPID: targetPID, pasteboard: pasteboard, restoreDelay: restoreDelay, paste: paste)
+    }
+
+    @discardableResult
+    static func insertText(
+        _ payload: ClipboardPayload,
         targetPID: pid_t? = nil,
         pasteboard: NSPasteboard = .general,
         restoreDelay: TimeInterval = clipboardRestoreDelay,
@@ -49,9 +82,7 @@ class ClipboardUtil {
         }
         pendingRestore = nil
 
-        // Set new text to pasteboard
-        pasteboard.declareTypes([.string], owner: nil)
-        guard pasteboard.setString(text, forType: .string) else { return false }
+        guard write(payload, to: pasteboard) else { return false }
         let changeCountAfterCopy = pasteboard.changeCount
 
         // Simulate Cmd+V using layout-aware keycode resolution

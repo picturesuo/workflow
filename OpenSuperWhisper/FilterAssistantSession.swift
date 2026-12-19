@@ -269,7 +269,9 @@ final class FilterAssistantSession: ObservableObject {
             writesDigits: proposal.writesDigits,
             triggers: proposal.triggers,
             symbol: symbol,
-            useIn: useIn
+            useIn: useIn,
+            // A draft rewrites how the filter writes, not how it pastes.
+            pasteStyle: { if case .existing(let original) = target { original.pasteStyle } else { nil } }()
         )
         do {
             try CustomCleanupFilterStore.upsert(filter, in: defaults)

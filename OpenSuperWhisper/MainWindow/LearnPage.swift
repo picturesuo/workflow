@@ -96,18 +96,18 @@ struct LearnPage: View {
             suggestionsCard
             DisclosureGroup(isExpanded: $showsFolder) {
                 FinishedFolderCard(session: finishedFolder)
-                    .padding(16)
+                    .padding(14)
                     .settingsSurface()
                     .padding(.top, 8)
             } label: {
                 HStack {
-                    Text("Watched folder").font(.system(size: 15, weight: .medium))
+                    Text("Watched folder").font(.title3.weight(.medium))
                     if finishedFolder.badgeCount > 0 {
                         CountBadge(count: finishedFolder.badgeCount)
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Watch a folder instead")
+                .accessibilityLabel("Watched folder")
                 .accessibilityValue(FinishedFolderCard.waitingDescription(finishedFolder.badgeCount))
             }
             .onChange(of: finishedFolder.badgeCount) { previous, count in
@@ -173,8 +173,7 @@ struct LearnPage: View {
                         .fixedSize()
                         .disabled(!canEdit || (file == nil && pastedText.isEmpty))
                         .keyboardShortcut(.return, modifiers: .command)
-                        .accessibilityLabel("Learn from this writing for \(listing.name)")
-                        .accessibilityInputLabels(["Suggest rules"])
+                        .accessibilityLabel("Suggest rules for \(listing.name)")
                 }
                 .controlSize(.large)
                 privacyRow
@@ -189,7 +188,7 @@ struct LearnPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .settingsSurface()
     }
@@ -216,7 +215,7 @@ struct LearnPage: View {
             .overlay(alignment: .topLeading) {
                 if pasted.isEmpty {
                     Text("Paste text or drop a file")
-                        .font(.system(size: 15))
+                        .font(.title3)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 10)
@@ -227,7 +226,7 @@ struct LearnPage: View {
             .overlay(dropOutline)
             Button("Choose file…", action: chooseFile)
                 .buttonStyle(.link)
-                .font(.system(size: 14))
+                .font(.title3)
                 .disabled(!canEdit)
                 .help("PDF, Word, RTF, OpenDocument, Markdown or plain text")
                 .accessibilityLabel("Choose a file of finished writing")
@@ -242,7 +241,7 @@ struct LearnPage: View {
                 .accessibilityHidden(true)
             HStack(spacing: 4) {
                 Text(file.name)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.title3.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text("· \(Self.wordCount(file.text))")
@@ -377,7 +376,7 @@ struct LearnPage: View {
         let changed = staleDestination || training.destination != ask.destination
         return VStack(alignment: .leading, spacing: 10) {
             Text("Send to \(provider) for \(ask.target.name)?")
-                .font(.system(size: 15, weight: .semibold))
+                .font(.title3.weight(.semibold))
             if changed {
                 Text("The provider or model changed. Cancel and try again.")
                     .foregroundStyle(ThemePalette.caution(colorScheme))
@@ -397,8 +396,6 @@ struct LearnPage: View {
                     learningName = nil
                     training.answer(.cancel)
                 }
-                .accessibilityLabel("Don’t learn from this writing")
-                .accessibilityInputLabels(["Cancel"])
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -466,7 +463,7 @@ struct LearnPage: View {
     private func suggestionRow(_ rule: TrainedRule) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(rule.text)
-                .font(.system(size: 15))
+                .font(.title3)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

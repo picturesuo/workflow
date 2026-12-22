@@ -155,7 +155,7 @@ From the matched dictations WorkFlow keeps small style preferences it can check 
 
 It can only match dictations that are still in History, and History saved before WorkFlow kept the original transcript is compared by its final text only.
 
-### A Finished folder
+### A watched folder
 
 Instead of dropping each document, open **Watched folder** at the bottom of Learn, choose one folder, and save finished work there. Unlike the box above, the folder teaches every filter: each matched dictation teaches the mode or filter it was made with, and older History with no recorded mode teaches the filter in use. WorkFlow notices new or changed files while it runs and checks them on your Mac against all of History, not only the newest 5,000, then shows a count on **Learn** in the sidebar, or on **More** and its Learn item when the sidebar is hidden. Checking sends nothing. One **Learn** teaches from every waiting file; when two files hold the same dictation, the newer file's edits are the ones learned. Choose **Automatically** under **Learn from matches** to skip the click: Learn then runs once the folder has been quiet for 30 seconds. A file saved again with the same words is not offered again. For each checked file WorkFlow keeps only its name, date, size and a short digest, never its text.
 

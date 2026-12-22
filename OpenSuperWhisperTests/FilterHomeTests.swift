@@ -423,7 +423,7 @@ final class FilterHomeTests: XCTestCase {
                                              candidateProvider: { [] }, defaults: defaults)
         let host = learnHost(training: training, teaches: .builtIn(.writing), file: essay)
 
-        XCTAssertTrue(press("Learn from this writing for Writing", in: host))
+        XCTAssertTrue(press("Suggest rules for Writing", in: host))
         XCTAssertNotNil(training.ask, "Learn asks before sending")
         XCTAssertEqual(drafter.requests.count, 0, "Nothing is sent before the yes")
 
@@ -450,14 +450,14 @@ final class FilterHomeTests: XCTestCase {
         let host = learnHost(training: training, teaches: .builtIn(.writing),
                              pasted: "I kept three tasks for each day, wrote them on a card, and crossed them off.")
 
-        XCTAssertTrue(press("Learn from this writing for Writing", in: host))
-        XCTAssertTrue(press("Don’t learn from this writing", in: host))
+        XCTAssertTrue(press("Suggest rules for Writing", in: host))
+        XCTAssertTrue(press("Cancel", in: host))
         try await waitWhileBusy(training, in: host)
         XCTAssertNil(training.ask)
         XCTAssertEqual(drafter.requests.count, 0)
         XCTAssertEqual(FilterTrainingStore.load(from: defaults), [])
 
-        XCTAssertTrue(press("Learn from this writing for Writing", in: host), "The pasted text stays to try again")
+        XCTAssertTrue(press("Suggest rules for Writing", in: host), "The pasted text stays to try again")
         XCTAssertNotNil(training.ask)
         training.answer(.cancel)
         withExtendedLifetime(host) {}
@@ -473,7 +473,7 @@ final class FilterHomeTests: XCTestCase {
         let host = learnHost(training: training, teaches: .custom(notes.id),
                              pasted: "Decisions: ship the beta Friday. Actions: Sam drafts the notes, Priya books the room.")
 
-        XCTAssertTrue(press("Learn from this writing for Meeting notes", in: host))
+        XCTAssertTrue(press("Suggest rules for Meeting notes", in: host))
         try await waitWhileBusy(training, in: host)
         XCTAssertTrue(drafter.sent.contains("Priya books the room."), "The pasted text is what was read")
         let files = FilterTrainingStore.files(for: .filter(notes), in: defaults)
@@ -542,7 +542,7 @@ final class FilterHomeTests: XCTestCase {
         let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: 440, height: 660))
         settle(host)
         let choose = "Choose a file of finished writing"
-        let suggest = "Learn from this writing for Writing"
+        let suggest = "Suggest rules for Writing"
         XCTAssertTrue(press(choose, in: host))
         let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? FileDropTextView }.first)
         try XCTUnwrap(editor.onFileDrop)([blank])
@@ -574,7 +574,7 @@ final class FilterHomeTests: XCTestCase {
             HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Send this writing to \(Self.remote.summary) and suggest rules" }
         }
         XCTAssertFalse(try XCTUnwrap(send).isEnabled)
-        XCTAssertTrue(press("Don’t learn from this writing", in: host))
+        XCTAssertTrue(press("Cancel", in: host))
         XCTAssertTrue(learnText(host).contains("aren’t used"))
         XCTAssertEqual(FilterTrainingStore.files(for: .mode(.writing), in: defaults).flatMap(\.approvedRules).map(\.text), [rule])
         XCTAssertEqual(chat.requests.count, 1)
@@ -594,7 +594,7 @@ final class FilterHomeTests: XCTestCase {
             let training = FilterTrainingSession(destinationProvider: { destination }, chatResolver: { chat }, budgetProvider: { nil },
                                                  candidateProvider: { [candidate] }, defaults: defaults)
             let host = learnHost(training: training, teaches: .builtIn(.writing), pasted: writing)
-            XCTAssertTrue(press("Learn from this writing for Writing", in: host))
+            XCTAssertTrue(press("Suggest rules for Writing", in: host))
             let question = try XCTUnwrap(training.ask)
             try AccessibilityTree.withSwiftUITree {
                 let button = try XCTUnwrap(HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == label })
@@ -607,7 +607,7 @@ final class FilterHomeTests: XCTestCase {
             XCTAssertTrue(learnText(host).contains("Cancel and try again"), label)
             XCTAssertTrue(chat.requests.isEmpty, label)
             XCTAssertFalse(training.sendsWithoutAsking(to: Self.remote), label)
-            XCTAssertTrue(press("Don’t learn from this writing", in: host))
+            XCTAssertTrue(press("Cancel", in: host))
         }
     }
 
@@ -618,7 +618,7 @@ final class FilterHomeTests: XCTestCase {
                              pasted: "We should leave before eight.")
         try AccessibilityTree.withSwiftUITree {
             let target = try XCTUnwrap(HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Filter to teach" })
-            let suggest = try XCTUnwrap(HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Learn from this writing for Writing" })
+            let suggest = try XCTUnwrap(HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Suggest rules for Writing" })
             XCTAssertTrue(target.isEnabled)
             XCTAssertFalse(suggest.isEnabled)
         }
@@ -978,7 +978,7 @@ final class FilterHomeTests: XCTestCase {
             Moved(old: "Learn from finished writing", new: "Learn from finished writing", place: .learn),
             Moved(old: "Add File…", new: "Choose a file of finished writing", place: .learn),
             Moved(old: "Mode older dictations teach", new: "Filter to teach", place: .learn),
-            Moved(old: "Suggest Auto words from finished work", new: "Watch a folder instead", place: .learn, prefix: true),
+            Moved(old: "Suggest Auto words from finished work", new: "Watched folder", place: .learn, prefix: true),
             Moved(old: "Learned preferences for", new: "More for Lab report", place: .customPage),
             Moved(old: "Use learned preference: \(preference)", new: "Learned from your writing (1)", place: .customPage),
             Moved(old: "Delete learned preference: \(preference)", new: "Learned from your writing (1)", place: .customPage),

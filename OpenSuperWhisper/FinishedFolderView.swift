@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Learn's Finished folder: choose one folder, see which new or changed
+/// Learn's watched folder: choose one folder, see which new or changed
 /// files matched your dictations, and learn from all of them with one click.
 /// The Auto words it suggests wait on each filter's page.
 struct FinishedFolderCard: View {
@@ -120,7 +120,7 @@ struct FinishedFolderCard: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Finished folder")
+        .accessibilityLabel("Watched folder")
     }
 
     /// The folder with the home folder shortened to ~.

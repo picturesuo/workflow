@@ -106,7 +106,11 @@ class IndicatorViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
-        recorder.captureStopped
+        // Follows `recorder` when it is replaced, so a capture that stops
+        // on its own reaches this capsule from whichever recorder it uses.
+        $recorder
+            .map(\.captureStopped)
+            .switchToLatest()
             .receive(on: RunLoop.main)
             .sink { [weak self] sessionID in
                 guard let self, self.recorderSessionID == sessionID else { return }

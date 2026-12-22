@@ -176,6 +176,8 @@ When the microphone goes away in the middle of a recording, for example a device
 - When a dictation and a meeting record together, both end and both keep their audio.
 - Esc still discards the recording.
 
+A dictation also ends this way, with its words delivered and **Recording cut short** shown, when the Mac goes to sleep or the lid closes, and after 2 minutes in which WorkFlow hears no speech, so a stray quick tap cannot leave the microphone on. A meeting keeps recording through both.
+
 Starting a recording also stops a History recording that is playing, so the microphone doesn't record it.
 
 ## Microphones with several inputs

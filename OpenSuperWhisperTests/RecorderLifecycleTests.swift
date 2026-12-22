@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import Combine
 import CoreAudio
@@ -52,6 +53,24 @@ final class ScriptedCapture: RecordingCapture {
             try? file.write(from: buffer)
             frames += count
             held = max(0, held - seconds)
+        }
+    }
+
+    /// `samples`, 16 kHz, as a microphone would deliver them, on every
+    /// channel. Audio fed after the capture closed goes nowhere.
+    func feed(samples: [Float]) {
+        lock.withLock {
+            guard let file, !samples.isEmpty,
+                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
+            buffer.frameLength = AVAudioFrameCount(samples.count)
+            for channel in 0..<Int(file.processingFormat.channelCount) {
+                samples.withUnsafeBufferPointer { source in
+                    buffer.floatChannelData![channel].update(from: source.baseAddress!, count: samples.count)
+                }
+            }
+            try? file.write(from: buffer)
+            frames += samples.count
+            held = max(0, held - Double(samples.count) / 16_000)
         }
     }
 
@@ -298,10 +317,10 @@ final class RecorderLifecycleTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    private func makeRecorder(stopTail: TimeInterval = 0.05) {
+    private func makeRecorder(stopTail: TimeInterval = 0.05, silenceWatch: LongSilenceWatch? = nil) {
         cancellables.removeAll()
         stoppedCaptures = []
-        recorder = AudioRecorder(hardware: hardware, temporaryDirectory: directory, stopTail: stopTail)
+        recorder = AudioRecorder(hardware: hardware, temporaryDirectory: directory, stopTail: stopTail, silenceWatch: silenceWatch)
         recorder.captureStopped
             .sink { [weak self] id in self?.stoppedCaptures.append(id) }
             .store(in: &cancellables)
@@ -821,6 +840,64 @@ final class RecorderLifecycleTests: XCTestCase {
         recorder.cancelRecording(sessionID: dictation)
         recorder.cancelRecording(sessionID: meeting)
         await settle()
+    }
+
+    // MARK: Ending on its own
+
+    private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+
+    /// The repository's `jfk.wav`, 11 s of speech whose longest pause is
+    /// about 1.25 s, as 16 kHz mono.
+    private func jfk() async throws -> [Float] {
+        let samples = try await WhisperEngine().convertAudioToPCM(fileURL: Self.root.appendingPathComponent("jfk.wav"))
+        return try XCTUnwrap(samples)
+    }
+
+    /// The bug: a quick tap starts a dictation that listens until the next
+    /// press, and one stray tap kept the microphone on for 50.7 hours. A
+    /// dictation the bundled detector hears no speech in for the limit, here
+    /// shortened to 3 s, ends on its own with all its audio; speech with
+    /// pauses shorter than the limit keeps it open.
+    func testALongSilenceEndsADictationAndKeepsItsAudio() async throws {
+        let watch = LongSilenceWatch(limit: 3, checkInterval: 0.2)
+        // A cold Debug build of the detector loads slower than the checks run.
+        await watch.prepare()
+        makeRecorder(silenceWatch: watch)
+        let (id, capture) = await startLive()
+        capture.feed(samples: try await jfk())
+        // Seven checks of 11 s of speech, the last one ending in speech.
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertTrue(stoppedCaptures.isEmpty, "Speech keeps the dictation open")
+        XCTAssertTrue(recorder.isRecording)
+
+        // A quiet room, as `SpeakingEfficiencyTests` measures it, not digital silence.
+        var generator = SeededGenerator(state: 1)
+        capture.feed(samples: (0..<(4 * 16_000)).map { _ in Float.random(in: -0.01...0.01, using: &generator) })
+        await wait("the silence to end the dictation") { !stoppedCaptures.isEmpty }
+        XCTAssertEqual(stoppedCaptures, [id], "Told once, like a microphone that went away")
+        XCTAssertFalse(recorder.isRecording, "The capsule stops showing it as recording")
+
+        let stopped = await recorder.stopRecording(sessionID: id)
+        let url = try XCTUnwrap(stopped, "The owner's usual stop returns the audio")
+        XCTAssertEqual(try seconds(of: url), 15, accuracy: 0.01, "The speech and the quiet after it are kept")
+        XCTAssertEqual(capture.finishCount, 1)
+    }
+
+    /// Silence is normal in a meeting, and a meeting is started on purpose,
+    /// so neither the silence watch nor the Mac going to sleep ends one.
+    func testSleepAndALongSilenceLeaveAMeetingRecording() async throws {
+        let watch = LongSilenceWatch(limit: 1, checkInterval: 0.1)
+        await watch.prepare()
+        makeRecorder(silenceWatch: watch)
+        let (id, capture) = await startLive(purpose: .meeting)
+        capture.feed(samples: [Float](repeating: 0, count: 3 * 16_000))
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: NSWorkspace.shared)
+        try await Task.sleep(nanoseconds: 800_000_000)
+
+        XCTAssertTrue(stoppedCaptures.isEmpty, "The meeting was not ended")
+        XCTAssertTrue(recorder.isMeetingRecording)
+        let stopped = await recorder.stopRecording(sessionID: id)
+        XCTAssertEqual(try seconds(of: try XCTUnwrap(stopped)), 3, accuracy: 0.01)
     }
 
     /// Each lane takes one session: a second dictation or a second meeting

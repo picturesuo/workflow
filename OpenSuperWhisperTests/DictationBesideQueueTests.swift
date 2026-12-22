@@ -357,7 +357,7 @@ final class DictationBesideMeetingModelTests: XCTestCase {
 }
 
 @MainActor
-private enum BesideQueueFixtures {
+enum BesideQueueFixtures {
     /// A History of its own, in memory, that never measures speech.
     static func store(recordingsDirectory: URL) throws -> RecordingStore {
         try RecordingStore(

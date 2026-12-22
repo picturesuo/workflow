@@ -2,11 +2,11 @@ import SwiftUI
 
 // MARK: - AI
 
-/// Settings › AI: whether dictations are cleaned up, where cleanup, Create
-/// with AI and Learn run, and what WorkFlow estimates they cost. Plans the person already pays for come first: a ChatGPT plan
-/// through Sign in with ChatGPT, and a Claude plan's monthly API credits
-/// through a key. Pay-per-use providers follow, with the monthly
-/// estimated-cost stop and this month's usage.
+/// Settings › AI: whether dictations are cleaned up, where cleanup, Draft and
+/// Learn run, and what WorkFlow estimates they cost. Plans the person already
+/// pays for come first: a ChatGPT plan through Sign in with ChatGPT, and a
+/// Claude plan's monthly API credits through a key. Pay-per-use providers
+/// follow, with the monthly estimated-cost stop and this month's usage.
 struct AISettingsView: View {
     @ObservedObject var viewModel: SettingsViewModel
     @ObservedObject var chatGPTPlan: ChatGPTPlanSettingsModel

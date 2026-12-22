@@ -235,7 +235,7 @@ That assumes every request completes. A long piece may need more than the defaul
 
 In September 2026 the maintainer made about 260 dictations, roughly 2.8 hours of recording. 253 of them went through cleanup with Amazon Nova Micro on Bedrock: 80,712 input and 14,035 output tokens. At the prices above, that's **an estimated $0.0048** for the month, about $0.000019 a cleanup. WorkFlow's cleanup instructions have grown since, so at 100 cleanups like those a day, today's version would come to about $0.07-$0.08 a month.
 
-That's an estimate from the token counts WorkFlow recorded, not an AWS bill, and it's one person's month, not a promise. It leaves out connection tests, requests that failed without a token count, and Create with AI and Learn, which came out in October. Your cost depends on how much you talk, the language, the mode, and the provider; **Settings → AI** shows this month's estimate as you go. AWS billing is authoritative.
+That's an estimate from the token counts WorkFlow recorded, not an AWS bill, and it's one person's month, not a promise. It leaves out connection tests, requests that failed without a token count, and drafting filters and Learn, which came out in October. Your cost depends on how much you talk, the language, the mode, and the provider; **Settings → AI** shows this month's estimate as you go. AWS billing is authoritative.
 
 ### The monthly stop
 

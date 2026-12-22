@@ -835,25 +835,28 @@ class AudioRecorder: NSObject, ObservableObject {
         // One second of overlap, so speech split by the previous read is heard whole.
         let unjudged = capture.receivedSeconds() - lane.judgedUntil + 1
         let seconds = min(max(unjudged, 1), watch.limit + 1)
+        // Runs on the work queue, which owns the lane.
+        let judge = { (reading: LongSilenceWatch.Reading?) in
+            guard lane.captureSessionID == sessionID, lane.endedSessionID != sessionID else { return }
+            lane.isJudgingSilence = false
+            // Audio the watch could not judge counts as speech, so a
+            // doubt never ends a dictation.
+            guard let reading else {
+                lane.heardSpeechUntil = max(lane.heardSpeechUntil, capture.receivedSeconds())
+                return
+            }
+            lane.judgedUntil = reading.totalSeconds
+            if let end = reading.lastSpeechEnd {
+                lane.heardSpeechUntil = max(lane.heardSpeechUntil, end)
+            }
+            if reading.totalSeconds - lane.heardSpeechUntil >= watch.limit {
+                self.captureEnded(sessionID: sessionID, in: lane)
+            }
+        }
+        let workQueue = self.workQueue
         Task.detached(priority: .utility) {
             let reading = await watch.reading(of: url, lastSeconds: seconds)
-            self.workQueue.async {
-                guard lane.captureSessionID == sessionID, lane.endedSessionID != sessionID else { return }
-                lane.isJudgingSilence = false
-                // Audio the watch could not judge counts as speech, so a
-                // doubt never ends a dictation.
-                guard let reading else {
-                    lane.heardSpeechUntil = max(lane.heardSpeechUntil, capture.receivedSeconds())
-                    return
-                }
-                lane.judgedUntil = reading.totalSeconds
-                if let end = reading.lastSpeechEnd {
-                    lane.heardSpeechUntil = max(lane.heardSpeechUntil, end)
-                }
-                if reading.totalSeconds - lane.heardSpeechUntil >= watch.limit {
-                    self.captureEnded(sessionID: sessionID, in: lane)
-                }
-            }
+            workQueue.async { judge(reading) }
         }
     }
 

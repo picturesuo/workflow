@@ -1296,7 +1296,7 @@ struct AutoFilterPage: View {
                 autoWordFilters
             }
             checkRow(.whenUnsure, lit: lit, title: "Otherwise, \(fallbackName)",
-                     detail: "A tie or no clear match uses the fallback.")
+                     detail: "Used on a tie or no clear match.")
         }
     }
 

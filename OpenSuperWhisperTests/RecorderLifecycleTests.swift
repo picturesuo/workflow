@@ -831,6 +831,17 @@ final class RecorderLifecycleTests: XCTestCase {
 
     /// Voice processing would take a call out of what the microphone hears,
     /// so a dictation during a meeting records the microphone as is.
+    func testADictationDuringAMeetingRecordsTheMicrophoneAsIs() async throws {
+        UserDefaults.standard.set(true, forKey: "reduceBackgroundAudio")
+        let (meeting, _) = await startLive(purpose: .meeting)
+        let (dictation, _) = await startLive()
+        XCTAssertFalse(hardware.events.contains("makeVoiceEngine"))
+        await wait("Settings to say why") { BackgroundAudioReductionMonitor.shared.status == .offDuringMeeting }
+        recorder.cancelRecording(sessionID: dictation)
+        recorder.cancelRecording(sessionID: meeting)
+        await settle()
+    }
+
     // MARK: Ending on its own
 
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -859,21 +870,25 @@ final class RecorderLifecycleTests: XCTestCase {
         XCTAssertTrue(stoppedCaptures.isEmpty, "Speech keeps the dictation open")
         XCTAssertTrue(recorder.isRecording)
 
-        capture.feed(samples: [Float](repeating: 0, count: 4 * 16_000))
+        // A quiet room, as `SpeakingEfficiencyTests` measures it, not digital silence.
+        var generator = SeededGenerator(state: 1)
+        capture.feed(samples: (0..<(4 * 16_000)).map { _ in Float.random(in: -0.01...0.01, using: &generator) })
         await wait("the silence to end the dictation") { !stoppedCaptures.isEmpty }
         XCTAssertEqual(stoppedCaptures, [id], "Told once, like a microphone that went away")
         XCTAssertFalse(recorder.isRecording, "The capsule stops showing it as recording")
 
         let stopped = await recorder.stopRecording(sessionID: id)
         let url = try XCTUnwrap(stopped, "The owner's usual stop returns the audio")
-        XCTAssertEqual(try seconds(of: url), 15, accuracy: 0.01, "The speech and the silence after it are kept")
+        XCTAssertEqual(try seconds(of: url), 15, accuracy: 0.01, "The speech and the quiet after it are kept")
         XCTAssertEqual(capture.finishCount, 1)
     }
 
     /// Silence is normal in a meeting, and a meeting is started on purpose,
     /// so neither the silence watch nor the Mac going to sleep ends one.
     func testSleepAndALongSilenceLeaveAMeetingRecording() async throws {
-        makeRecorder(silenceWatch: LongSilenceWatch(limit: 1, checkInterval: 0.1))
+        let watch = LongSilenceWatch(limit: 1, checkInterval: 0.1)
+        await watch.prepare()
+        makeRecorder(silenceWatch: watch)
         let (id, capture) = await startLive(purpose: .meeting)
         capture.feed(samples: [Float](repeating: 0, count: 3 * 16_000))
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: NSWorkspace.shared)
@@ -883,17 +898,6 @@ final class RecorderLifecycleTests: XCTestCase {
         XCTAssertTrue(recorder.isMeetingRecording)
         let stopped = await recorder.stopRecording(sessionID: id)
         XCTAssertEqual(try seconds(of: try XCTUnwrap(stopped)), 3, accuracy: 0.01)
-    }
-
-    func testADictationDuringAMeetingRecordsTheMicrophoneAsIs() async throws {
-        UserDefaults.standard.set(true, forKey: "reduceBackgroundAudio")
-        let (meeting, _) = await startLive(purpose: .meeting)
-        let (dictation, _) = await startLive()
-        XCTAssertFalse(hardware.events.contains("makeVoiceEngine"))
-        await wait("Settings to say why") { BackgroundAudioReductionMonitor.shared.status == .offDuringMeeting }
-        recorder.cancelRecording(sessionID: dictation)
-        recorder.cancelRecording(sessionID: meeting)
-        await settle()
     }
 
     /// Each lane takes one session: a second dictation or a second meeting

@@ -47,7 +47,7 @@ final class RecordingLane {
     var capture: RecordingCapture?
     /// The session `capture` belongs to.
     var captureSessionID: UUID?
-    /// The session already told that its capture stopped on its own.
+    /// The session already told that it ended without its owner.
     var endedSessionID: UUID?
     var recordingURL: URL?
     var connectionCheckTimer: DispatchSourceTimer?
@@ -74,9 +74,11 @@ class AudioRecorder: NSObject, ObservableObject {
     @Published var isConnecting = false
     @Published var isMeetingRecording = false
     @Published var isMeetingConnecting = false
-    /// Sends, on the main queue, the session whose capture stopped on its own
-    /// before its owner stopped it. The owner ends it through its usual stop,
-    /// which keeps the audio recorded until then.
+    /// Sends, on the main queue, the session that ended before its owner
+    /// stopped it: its capture stopped on its own, the Mac is about to sleep,
+    /// or a dictation went silent too long. The owner ends it through its
+    /// usual stop, which keeps the audio recorded until then; a capture still
+    /// running keeps the microphone open until that stop.
     let captureStopped = PassthroughSubject<UUID, Never>()
     
     /// Short commands such as “yes”, “stop”, or a single name are valid
@@ -107,8 +109,6 @@ class AudioRecorder: NSObject, ObservableObject {
     private let stopTailDecider: StopTailDeciding?
     /// Ends a dictation left open in silence; nil never does.
     private let silenceWatch: LongSilenceWatch?
-    /// Where the Mac says it is about to sleep.
-    private let systemEvents: NotificationCenter
     private var sleepObserver: NSObjectProtocol?
     /// The session whose stop may end the tail early: a hotkey dictation.
     /// Meetings and voice input to the filter assistant keep the whole tail.
@@ -145,15 +145,13 @@ class AudioRecorder: NSObject, ObservableObject {
         temporaryDirectory: URL = AudioRecorder.temporaryRecordingsDirectory,
         stopTail: TimeInterval = AudioRecorder.stopTailDuration,
         stopTailDecider: StopTailDeciding? = nil,
-        silenceWatch: LongSilenceWatch? = nil,
-        systemEvents: NotificationCenter = NSWorkspace.shared.notificationCenter
+        silenceWatch: LongSilenceWatch? = nil
     ) {
         self.hardware = hardware
         self.temporaryDirectory = temporaryDirectory
         self.stopTail = stopTail
         self.stopTailDecider = stopTailDecider
         self.silenceWatch = silenceWatch
-        self.systemEvents = systemEvents
         
         super.init()
         createTemporaryDirectoryIfNeeded()
@@ -164,7 +162,7 @@ class AudioRecorder: NSObject, ObservableObject {
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
         }
-        if let sleepObserver { systemEvents.removeObserver(sleepObserver) }
+        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
     }
     
     private func setup() {
@@ -176,7 +174,7 @@ class AudioRecorder: NSObject, ObservableObject {
             })
         }
         // Closing the lid sleeps the Mac and posts this first.
-        sleepObserver = systemEvents.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [weak self] _ in
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [weak self] _ in
             self?.workQueue.async { self?.endDictationBeforeSleep() }
         }
     }
@@ -375,9 +373,11 @@ class AudioRecorder: NSObject, ObservableObject {
         }
     }
 
-    /// The open capture of `lane` stopped on its own. The session stays with
-    /// its owner, who is told once and ends it through its usual stop, which
-    /// keeps the audio recorded until then. Runs on the work queue.
+    /// The session of `lane` ended without its owner: its capture stopped on
+    /// its own, the Mac is about to sleep, or a dictation went silent too
+    /// long. The session stays with its owner, who is told once and ends it
+    /// through its usual stop, which keeps the audio recorded until then; a
+    /// capture still running records until that stop. Runs on the work queue.
     private func captureEnded(sessionID: UUID, in lane: RecordingLane) {
         guard lane.captureSessionID == sessionID, lane.capture != nil, lane.endedSessionID != sessionID,
               lane.gate.isCurrent(sessionID) else { return }

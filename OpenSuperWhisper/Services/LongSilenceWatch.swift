@@ -30,16 +30,14 @@ final class LongSilenceWatch {
     let checkInterval: TimeInterval
     /// A detector of its own, so a check never waits behind History
     /// measuring a long recording on the shared one.
-    private let detector: SileroSpeechDetector
+    private let detector = SileroSpeechDetector()
 
     init(
         limit: TimeInterval = LongSilenceWatch.standardLimit,
-        checkInterval: TimeInterval = LongSilenceWatch.standardCheckInterval,
-        detector: SileroSpeechDetector = SileroSpeechDetector()
+        checkInterval: TimeInterval = LongSilenceWatch.standardCheckInterval
     ) {
         self.limit = limit
         self.checkInterval = checkInterval
-        self.detector = detector
     }
 
     /// Loads the detector now, so the first check does not wait for it.

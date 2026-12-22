@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- End a dictation on its own when the Mac goes to sleep or the lid closes, and after 2 minutes in which the speech detector hears no speech, keeping its audio and pasting its words like a stop. A quick tap starts a dictation that listens until the next press, and one stray tap had kept the microphone on for days. Meetings keep recording.
 - Paste a saved filter's dictations in its own style, such as Georgia 12 pt bold dark red for class answers: set the font, size, color, bold and italic on the filter's page, or press Use Copied Style to read them from an answer already formatted in Docs or Word. Google Docs and Slides in Chrome or Safari and Word get the styled text, Pages gets it on an empty line, and PowerPoint keeps the bold with the slide's own font, size and color; every other app still gets plain text, and the earlier clipboard comes back with every type it held.
 - Paste a dictation while a meeting is transcribed: once a meeting has stopped and is being transcribed, or while an imported file or a regenerated row is, the dictation shortcut still records, and the dictation is transcribed and pasted right away instead of showing Processing… or waiting behind that work and going only to History.
 - Dictate while a meeting records: the dictation shortcut works for the whole meeting, a meeting can start while you dictate, and stopping one leaves the other recording. Both are saved, and the meeting's recording keeps what you dictated. If the microphone goes away, both end and keep their audio.

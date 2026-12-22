@@ -958,7 +958,7 @@ struct FilterPage: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .frame(maxWidth: 150)
+                .frame(maxWidth: 150, alignment: .leading)
                 .accessibilityLabel("App where \(filter.name) is used")
                 TextField("Title contains", text: $useInTitleWords)
                     .textFieldStyle(.roundedBorder)

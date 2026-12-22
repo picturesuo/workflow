@@ -32,7 +32,7 @@ struct AutoFilterSettingsGroup: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .frame(maxWidth: 220)
+                .frame(maxWidth: 220, alignment: .trailing)
                 .disabled(!writingFilter.isAuto)
             }
             .settingsRowPadding()
@@ -80,7 +80,7 @@ struct RecognizeMathSettingsRows: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .frame(maxWidth: 210)
+                .frame(maxWidth: 210, alignment: .trailing)
             }
             SettingsDivider()
             SettingsToggleRow(

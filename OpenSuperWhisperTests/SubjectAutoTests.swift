@@ -687,6 +687,18 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
             XCTAssertLessThanOrEqual(frame.maxX, 600 - Self.inset + 0.5, "\(type(of: control)) ends inside the pane (\(state))")
             XCTAssertGreaterThan(frame.width, 0)
         }
+        // Bug fix: a menu narrower than its frame's maximum width was centered
+        // in it and ended short of the switches.
+        func trailingEdge(_ view: NSView) -> CGFloat {
+            view.convert(view.alignmentRect(forFrame: view.bounds), to: host.host).maxX
+        }
+        let switches = host.allViews().filter { $0 is NSSwitch }
+        for menu in host.popUps {
+            let above = switches.filter { host.frameInHost($0).maxY <= host.frameInHost(menu).minY }
+                .max { host.frameInHost($0).maxY < host.frameInHost($1).maxY }
+            XCTAssertEqual(trailingEdge(menu), above.map(trailingEdge) ?? 0, accuracy: 1,
+                           "\(menu.titleOfSelectedItem ?? "") lines up with the switch above it (\(state))")
+        }
     }
 
     /// Paste in Learn teaches the viewed filter without changing the one used for dictation.

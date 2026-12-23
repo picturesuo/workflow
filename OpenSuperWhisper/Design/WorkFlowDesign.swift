@@ -527,6 +527,8 @@ extension View {
 /// Makes the hidden-title-bar window draggable by its background so the
 /// toolbar row can act as the title bar, and gives it an empty compact
 /// toolbar, which centers the traffic lights in a band that row shares.
+/// In full screen macOS draws that empty toolbar as an opaque bar over the
+/// row, so the window has it only outside full screen.
 struct WindowChromeConfigurator: NSViewRepresentable {
     final class ChromeView: NSView {
         override func viewDidMoveToWindow() {
@@ -536,6 +538,26 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.titlebarSeparatorStyle = .none
+            if !window.styleMask.contains(.fullScreen) { installToolbar() }
+
+            let center = NotificationCenter.default
+            center.addObserver(self, selector: #selector(removeToolbar),
+                               name: NSWindow.willEnterFullScreenNotification, object: window)
+            center.addObserver(self, selector: #selector(installToolbar),
+                               name: NSWindow.willExitFullScreenNotification, object: window)
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            NotificationCenter.default.removeObserver(self)
+        }
+
+        @objc private func removeToolbar() {
+            window?.toolbar = nil
+        }
+
+        @objc private func installToolbar() {
+            guard let window else { return }
             if window.toolbar == nil {
                 window.toolbar = NSToolbar(identifier: "WorkFlowMainWindow")
             }

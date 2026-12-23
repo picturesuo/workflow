@@ -85,7 +85,7 @@ class IndicatorWindowManager: IndicatorViewDelegate {
     var viewModel: IndicatorViewModel?
     /// Holds the user's chosen position; tests pass their own suite.
     private let defaults: UserDefaults
-    private let makeDictation: (PasteTarget?) -> IndicatorViewModel
+    private let makeDictation: @MainActor (PasteTarget?) -> IndicatorViewModel
     private static let centerKey = "indicatorCardCenter"
     /// True while this manager moves the panel itself, so only the user's
     /// moves are remembered.
@@ -94,7 +94,7 @@ class IndicatorWindowManager: IndicatorViewDelegate {
     
     init(
         defaults: UserDefaults,
-        makeDictation: @escaping (PasteTarget?) -> IndicatorViewModel = { IndicatorViewModel(pasteTarget: $0) }
+        makeDictation: @escaping @MainActor (PasteTarget?) -> IndicatorViewModel = { IndicatorViewModel(pasteTarget: $0) }
     ) {
         self.defaults = defaults
         self.makeDictation = makeDictation

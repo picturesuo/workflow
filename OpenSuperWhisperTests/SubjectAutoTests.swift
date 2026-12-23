@@ -627,23 +627,18 @@ class AutoPreferencesTestCase: XCTestCase {
     }
 }
 
-/// The settings controls as the Cleanup pane wires them: each binding and
+/// The Auto page’s settings: each binding and
 /// word field saves a preference that the next dictation's Auto uses.
 final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
     private func next(_ text: String) -> FilterChoice { FilterAutoSettings.currentPlan().resolve(text: text) }
 
-    /// The Cleanup pane as Settings lays it out: at most 620 points wide
-    /// with 28 points each side, in a 600-point window.
     private func pane() -> OffscreenHost<some View> {
         OffscreenHost(
-            AutoFilterSettingsGroup(writingFilter: WritingFilterPreferences())
-                .frame(maxWidth: 620, alignment: .leading)
-                .padding(.horizontal, Self.inset)
-                .frame(maxWidth: .infinity),
+            AutoFilterPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }),
             size: CGSize(width: 600, height: 1_400)
         )
     }
-    private static let inset: CGFloat = 28
+    private static let inset: CGFloat = WFSpace.xl
 
     private func settle(_ host: OffscreenHost<some View>) {
         RunLoop.main.run(until: Date().addingTimeInterval(0.15))
@@ -692,6 +687,83 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
             XCTAssertLessThanOrEqual(frame.maxX, 600 - Self.inset + 0.5, "\(type(of: control)) ends inside the pane (\(state))")
             XCTAssertGreaterThan(frame.width, 0)
         }
+        // Bug fix: a menu narrower than its frame's maximum width was centered
+        // in it and ended short of the switches.
+        func trailingEdge(_ view: NSView) -> CGFloat {
+            view.convert(view.alignmentRect(forFrame: view.bounds), to: host.host).maxX
+        }
+        let switches = host.allViews().filter { $0 is NSSwitch }
+        for menu in host.popUps {
+            let above = switches.filter { host.frameInHost($0).maxY <= host.frameInHost(menu).minY }
+                .max { host.frameInHost($0).maxY < host.frameInHost($1).maxY }
+            XCTAssertEqual(trailingEdge(menu), above.map(trailingEdge) ?? 0, accuracy: 1,
+                           "\(menu.titleOfSelectedItem ?? "") lines up with the switch above it (\(state))")
+        }
+    }
+
+    /// Paste in Learn teaches the viewed filter without changing the one used for dictation.
+    func testPasteInLearnTargetsTheViewedFilterOnlyForThatVisit() throws {
+        CustomCleanupFilterStore.select(.builtIn(.technical))
+        let window = try MainWindowHost(recordings: [], size: CGSize(width: 1_100, height: 820),
+                                        scheme: .light, appStorage: .standard)
+        defer { window.close() }
+        func press(_ title: String) throws {
+            try AccessibilityTree.withSwiftUITree {
+                let button = try XCTUnwrap(HostedAction.first(in: window.host) {
+                    HostedAction.spokenText(of: $0) == title
+                }, title)
+                XCTAssertTrue(button.press(), title)
+            }
+            window.settle()
+        }
+        func teachingTarget() throws -> String {
+            let picker = try XCTUnwrap(window.popUps.first { $0.accessibilityLabel() == "Filter to teach" })
+            return try XCTUnwrap(picker.titleOfSelectedItem)
+        }
+
+        try press("Writing")
+        try press("Teach from file")
+        try press("Paste in Learn")
+        XCTAssertEqual(try teachingTarget(), "Writing")
+        try press("All filters")
+        try press("Learn")
+        XCTAssertEqual(try teachingTarget(), "Technical")
+        XCTAssertEqual(CustomCleanupFilterStore.currentSelection(), .builtIn(.technical))
+    }
+
+    /// The simplified overview must navigate without silently changing the filter.
+    func testOverviewRoutesAndAutoFallbackWorkBeforeOpeningSettings() throws {
+        CustomCleanupFilterStore.select(.builtIn(.technical))
+        var opened: [MainWindowPage] = []
+        let overview = OffscreenHost(
+            FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { opened.append($0) }),
+            size: CGSize(width: 780, height: 760)
+        )
+        func press(_ name: String, in host: OffscreenHost<some View>) {
+            let pressed = AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == name }?.press()
+            }
+            XCTAssertEqual(pressed, true, name)
+            settle(host)
+        }
+        press("New filter", in: overview)
+        press("Writing filter", in: overview)
+        press("Auto settings", in: overview)
+        XCTAssertEqual(opened, [.newFilter, .filter(.builtIn(.writing)), .auto])
+        XCTAssertEqual(CustomCleanupFilterStore.currentSelection(), .builtIn(.technical))
+        XCTAssertFalse(FilterAutoSettings.isEnabled())
+        press("Use Auto", in: overview)
+        XCTAssertTrue(FilterAutoSettings.isEnabled())
+        let host = pane()
+        let fallback = try XCTUnwrap(host.popUps.first)
+        try pick("Homework", in: fallback, host: host)
+        XCTAssertEqual(next("Please call me on Friday.").filter.mode, .homework)
+        press("Choose a filter automatically", in: host)
+        XCTAssertFalse(fallback.isEnabled)
+        XCTAssertEqual(next("Please call me on Friday.").reason, .manual)
+        XCTAssertEqual(FilterAutoSettings.fallback(), .builtIn(.homework))
+        host.window.close()
+        overview.window.close()
     }
 
     func testEachControlReachesTheNextDictation() throws {
@@ -699,6 +771,12 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
         prefs.autoBinding.wrappedValue = true
         XCTAssertTrue(prefs.recognizesMathBinding.wrappedValue)
         let host = pane()
+        XCTAssertTrue(host.segmentedControls.isEmpty, "Math settings start folded on Auto")
+        let opened = AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Math settings" }?.press()
+        }
+        XCTAssertEqual(opened, true)
+        settle(host)
         assertControlsFit(host, "normal")
 
         let borderline = "The slope between the points one comma two and five comma ten is two."
@@ -895,7 +973,8 @@ final class SubjectSettingsRenderTests: XCTestCase {
     func testRecognizeMathRowsRenderInBothAppearances() throws {
         for scheme in [ColorScheme.light, .dark] {
             let size = try render(
-                AutoFilterSettingsGroup(writingFilter: WritingFilterPreferences()), width: 600, inset: 28, scheme: scheme,
+                SettingsGroup { RecognizeMathSettingsRows(writingFilter: WritingFilterPreferences()) },
+                width: 600, inset: 28, scheme: scheme,
                 name: "subject-auto-settings-\(scheme == .dark ? "dark" : "light")"
             )
             XCTAssertGreaterThan(size.height, 300, "The rows were drawn")

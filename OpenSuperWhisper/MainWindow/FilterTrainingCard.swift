@@ -7,20 +7,29 @@ import UniformTypeIdentifiers
 struct FilterTrainingCard: View {
     let target: FilterTrainingTarget
     @ObservedObject var session: FilterTrainingSession
+    var onLearn: (() -> Void)?
 
     @State private var isDropTargeted = false
     @Environment(\.colorScheme) private var colorScheme
-
-    static let title = "Teach it from your writing"
 
     private var canImport: Bool { session.isLearningEnabled && !session.isBusy && session.ask == nil }
 
     var body: some View {
         let files = session.files(for: target)
-        PageCard(title: Self.title) {
+        FilterPanel {
+            DisclosureGroup {
+                dropArea.padding(.top, 8)
+                if let onLearn {
+                    Button("Paste in Learn", action: onLearn)
+                        .buttonStyle(.link)
+                        .padding(.top, 4)
+                }
+            } label: {
+                FilterPanelTitle("Teach from file")
+            }
             if !session.isLearningEnabled {
                 Text("Learning is off, so finished work can’t train \(target.name) and rules from files aren’t used. Turn it on in Learn.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -33,11 +42,10 @@ struct FilterTrainingCard: View {
             elsewhereRow
             ForEach(Array((session.notices[target.key] ?? []).enumerated()), id: \.offset) { _, notice in
                 Text(notice)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            dropArea
             ForEach(files) { file in
                 fileRow(file)
             }
@@ -60,21 +68,13 @@ struct FilterTrainingCard: View {
                 .font(.system(size: 14, weight: FilterSymbol.weight))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Drop finished writing here")
-                    .font(.callout.weight(.medium))
-                HStack(spacing: 4) {
-                    Text("PDF, Word, text or Markdown ·")
-                        .foregroundStyle(.secondary)
-                    Button("Choose file…", action: chooseFiles)
-                        .buttonStyle(.link)
-                        .disabled(!canImport)
-                        .help("Choose one or more files of finished writing")
-                        .accessibilityLabel("Choose finished writing to teach \(target.name)")
-                }
-                .font(.caption)
-            }
+            Text("Drop finished writing here")
+                .font(.body)
             Spacer(minLength: 4)
+            Button("Choose file…", action: chooseFiles)
+                .disabled(!canImport)
+                .help("Choose one or more files of finished writing")
+                .accessibilityLabel("Choose finished writing to teach \(target.name)")
         }
         .padding(10)
         .frame(maxWidth: .infinity)
@@ -105,10 +105,9 @@ struct FilterTrainingCard: View {
     private func askPanel(_ ask: FilterTrainingSession.Ask) -> some View {
         let provider = ask.destination.summary
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Send finished work to \(provider)?")
-                .font(.callout.weight(.semibold))
+            FilterPanelTitle("Send finished work to \(provider)?")
             Text("To propose rules, WorkFlow sends the first \((FilterTrainingPrompt.partLength * FilterTrainingPrompt.maximumParts).formatted()) characters of each file to \(provider), in parts of up to \(FilterTrainingPrompt.partLength.formatted()). Matching your dictations sends only short edits, as Learn does. WorkFlow remembers a yes for this provider.")
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             WrappingRow(spacing: 6) {
@@ -151,7 +150,7 @@ struct FilterTrainingCard: View {
     private func elsewhere<Cancel: View>(_ text: String, @ViewBuilder cancel: () -> Cancel) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(text)
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -166,11 +165,11 @@ struct FilterTrainingCard: View {
                 .controlSize(.small)
             VStack(alignment: .leading, spacing: 1) {
                 Text(activity.count > 1 ? "\(activity.fileName) · \(activity.index) of \(activity.count)" : activity.fileName)
-                    .font(.callout)
+                    .font(.title3.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(activity.step)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
@@ -191,11 +190,11 @@ struct FilterTrainingCard: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(file.name)
-                        .font(.callout.weight(.medium))
+                        .font(.title3.weight(.medium))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(Self.taught(file))
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -208,7 +207,7 @@ struct FilterTrainingCard: View {
             if !proposed.isEmpty {
                 HStack(spacing: 6) {
                     Text(proposed.count == 1 ? "1 suggested rule" : "\(proposed.count) suggested rules")
-                        .font(.caption.weight(.semibold))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 4)
                     if proposed.count > 1 {
@@ -235,7 +234,7 @@ struct FilterTrainingCard: View {
     private func ruleRow(_ rule: TrainedRule) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(rule.text)
-                .font(.callout)
+                .font(.body)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,7 +272,9 @@ struct FilterTrainingCard: View {
         let destination = session.destination
         let remembered = !destination.isOnThisMac && session.sendsWithoutAsking(to: destination)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            PrivacyLineText(text: FilterPrivacyLine.teach(destination))
+            PrivacyLineText(text: remembered
+                            ? "Sends excerpts to \(destination.summary) without asking."
+                            : FilterPrivacyLine.teach(destination), font: .body)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if remembered {
                 Button("Ask Before Sending") { session.askBeforeSending() }

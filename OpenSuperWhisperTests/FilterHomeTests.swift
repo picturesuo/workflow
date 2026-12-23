@@ -244,9 +244,7 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(files.map(\.characters), [first.count, second.count])
     }
 
-    /// One place on a filter's page takes finished work: Teach it from
-    /// your writing's Choose file is there once on a built-in and a saved
-    /// filter's page, and New filter's box takes a sample file instead.
+    /// Finished files teach existing filters; a file on New filter is only a style sample.
     func testEachFilterPageTakesFinishedWorkOnlyInItsTrainCard() async throws {
         CustomCleanupFilterStore.save([Self.lab], to: defaults)
         let finished = try await suggestingSession()
@@ -270,8 +268,9 @@ final class FilterHomeTests: XCTestCase {
         let finished = try await suggestingSession()
         let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: Drafter(reply: ""))
 
-        XCTAssertTrue(press("Add titration to Lab report", in: host))
+        XCTAssertTrue(press("Add titration to Lab report", in: host), "Pending suggestions stay visible with conditions closed")
         XCTAssertEqual(storedLab()?.triggers, ["procedure", "beaker", "titration"])
+        XCTAssertTrue(press("Auto conditions", in: host))
         XCTAssertTrue(press("Remove Auto word beaker", in: host))
         XCTAssertEqual(storedLab()?.triggers, ["procedure", "titration"])
 
@@ -296,6 +295,7 @@ final class FilterHomeTests: XCTestCase {
 
         let finished = try await suggestingSession()
         let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: Drafter(reply: ""))
+        XCTAssertTrue(press("Auto conditions", in: host))
         XCTAssertTrue(press("Remove Google Chrome, window title has “HW”", in: host))
         XCTAssertEqual(storedLab()?.useIn, [anyWord])
         withExtendedLifetime(host) {}
@@ -361,6 +361,26 @@ final class FilterHomeTests: XCTestCase {
         CustomCleanupFilterStore.delete(id: Self.lab.id, in: defaults)
         XCTAssertEqual(TypedRuleStore.rules(for: .filter(Self.lab), in: defaults), [], "Deleting the filter takes its typed rules")
         withExtendedLifetime(host) {}
+    }
+
+    /// The simplified filter page leads with the written example, not the spoken text or instructions.
+    func testFilterStartsWithOnlyTheWrittenExampleAndExpandsToShowTheOriginalAndInstructions() throws {
+        CustomCleanupFilterStore.save([Self.lab], to: defaults)
+        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] },
+                                             chatResolver: { throw URLError(.cancelled) })
+        let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: Drafter(reply: ""))
+        let example = Self.lab.baseMode.example
+        func text() -> [String] { AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) } }
+        let initial = text()
+        XCTAssertTrue(initial.contains("Written: \(example.written)"))
+        XCTAssertFalse(initial.contains("You said: \(example.spoken)"))
+        XCTAssertFalse(initial.contains(Self.lab.instructions))
+        XCTAssertTrue(press("Example", in: host))
+        XCTAssertTrue(text().contains("You said: \(example.spoken)"))
+        XCTAssertTrue(press("Rules", in: host))
+        XCTAssertTrue(text().contains(Self.lab.instructions))
+        XCTAssertTrue(press("Rules", in: host))
+        XCTAssertFalse(text().contains(Self.lab.instructions))
     }
 
     // MARK: Learn and Words
@@ -710,7 +730,7 @@ final class FilterHomeTests: XCTestCase {
     }
 
     /// Defect reproduced on the Filters screen: Create with AI was greyed
-    /// out until something was typed, so pressing it did nothing. Create
+    /// out until something was typed, so pressing it did nothing. Draft
     /// stays pressable on an empty box and says what it needs, sending
     /// nothing; once a description is typed it drafts.
     func testCreateOnAnEmptyBoxSaysWhatItNeedsThenDrafts() async throws {
@@ -722,7 +742,7 @@ final class FilterHomeTests: XCTestCase {
         ), size: CGSize(width: 900, height: 2_000))
         settle(host)
 
-        XCTAssertTrue(press("Create", in: host), "Create can be pressed on an empty box")
+        XCTAssertTrue(press("Draft", in: host), "Draft can be pressed on an empty box")
         let shown = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
         XCTAssertTrue(shown.contains("Describe the filter or add a sample file first."), shown.description)
         XCTAssertTrue(drafter.requests.isEmpty, "Nothing is sent")
@@ -731,7 +751,7 @@ final class FilterHomeTests: XCTestCase {
         editor.string = "Lab notebook entries in past tense."
         editor.didChangeText()
         settle(host)
-        XCTAssertTrue(press("Create", in: host))
+        XCTAssertTrue(press("Draft", in: host))
         for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertTrue(drafter.sent.contains("Lab notebook entries in past tense."))
     }
@@ -755,7 +775,7 @@ final class FilterHomeTests: XCTestCase {
                 .defaultAppStorage(defaults)
         ), size: CGSize(width: 900, height: 2_000))
         settle(host)
-        XCTAssertTrue(press("Create", in: host))
+        XCTAssertTrue(press("Draft", in: host))
         for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
         settle(host)
 
@@ -779,7 +799,7 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(opened.last, .filter(.custom(saved.id)))
     }
 
-    /// New filter's Write it yourself: the typed description goes into
+    /// New filter's Write manually: the typed description goes into
     /// the editor, built on the filter New filter was opened from, and
     /// Save keeps it without the provider.
     func testAFilterWrittenByHandSavesWithoutTheProvider() throws {
@@ -806,7 +826,7 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(opened.last, .filter(.custom(saved.id)))
     }
 
-    /// Stands in for the provider Create with AI drafts with.
+    /// Stands in for the provider Draft sends to.
     private final class Drafter: CleanupChatCompleting {
         let providerID = CleanupProviderID.ollama
         let reply: String
@@ -945,7 +965,7 @@ final class FilterHomeTests: XCTestCase {
             Moved(old: "How sure before switching", new: "How sure before switching", place: .autoPage),
             Moved(old: "Filter when a dictation sounds like math", new: "Filter when a dictation sounds like math", place: .autoPage),
             Moved(old: "Technical dictation mode", new: "Use Technical", place: .builtInPage),
-            Moved(old: "New custom filter", new: "Create", place: .newFilterPage),
+            Moved(old: "New custom filter", new: "Draft", place: .newFilterPage),
             Moved(old: "Blank filter", new: "Start a blank filter", place: .newFilterPage),
             Moved(old: "Everyday with digits", new: "Describe the filter", place: .newFilterPage),
             Moved(old: "Search custom filters", new: "Search custom filters", place: .overview),
@@ -1071,6 +1091,20 @@ final class FilterHomeTests: XCTestCase {
             let host = OffscreenHost(view.defaultAppStorage(defaults), size: size)
             host.host.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            // The inventory includes controls one disclosure away, not just the first screen.
+            let sections: [String]
+            switch place {
+            case .autoPage: sections = ["Math settings"]
+            case .builtInPage: sections = ["Rules", "Teach from file"]
+            case .customPage: sections = ["Rules", "Teach from file", "Auto conditions"]
+            default: sections = []
+            }
+            for section in sections {
+                let action = HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == section }
+                XCTAssertTrue(action?.press() == true, "Open \(section) on \(place)")
+                RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+                host.host.layoutSubtreeIfNeeded()
+            }
             return withExtendedLifetime(host) {
                 AccessibilityTree.labels(in: host.host, roles: [
                     .button, .checkBox, .popUpButton, .menuButton, .radioGroup, .textField, .textArea, .link, .comboBox, .disclosureTriangle,

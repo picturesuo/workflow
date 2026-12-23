@@ -18,7 +18,7 @@ struct PasteStyleCard: View {
 
     private enum Field { case font, size }
 
-    static let detail = "Google Docs and Slides in Chrome or Safari and Word paste its dictations in this style. Pages does too on an empty line; PowerPoint keeps bold but uses the slide’s font, size and color. Other apps get plain text. A font or size left empty is the app’s choice."
+    static let limits = "Docs and Slides need Chrome or Safari. Pages styles only an empty line. PowerPoint uses the slide’s font, size and color. Other apps get plain text."
     static let noStyleMessage = "The clipboard holds no formatted text. Copy a formatted answer in Docs or Word, then try again."
     /// Turning the style on starts bold dark red, the class-answer style,
     /// leaving font and size to the app until those are set.
@@ -27,34 +27,41 @@ struct PasteStyleCard: View {
     private var style: PasteStyle? { filter.pasteStyle }
 
     var body: some View {
-        PageCard(title: "Paste style", detail: Self.detail) {
-            Toggle("Paste in this style", isOn: Binding(
-                get: { style != nil },
-                set: { on in
-                    if on {
-                        save(lastStyle ?? Self.starter)
-                    } else {
-                        lastStyle = style.map(withTyped)
-                        save(nil)
+        FilterPanel {
+            HStack {
+                FilterPanelTitle("Paste style").accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Toggle("Paste in this style", isOn: Binding(
+                    get: { style != nil },
+                    set: { on in
+                        if on {
+                            save(lastStyle ?? Self.starter)
+                        } else {
+                            lastStyle = style.map(withTyped)
+                            save(nil)
+                        }
                     }
-                }
-            ))
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .labelsHidden()
-            .accessibilityLabel("Paste \(filter.name) dictations in a style")
-        } content: {
+                ))
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .accessibilityLabel("Paste \(filter.name) dictations in a style")
+            }
+            Text("For Google Docs, Slides, Word, PowerPoint and Pages.")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(Self.limits)
+                .accessibilityHint(Self.limits)
             if let style {
                 sample(style)
                 controls(style)
             }
             HStack(spacing: WFSpace.sm) {
                 Button("Use Copied Style", action: useCopiedStyle)
-                    .controlSize(.small)
                     .help("Copy a formatted answer in Docs or Word first")
                 if let message {
                     Text(message)
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -70,7 +77,7 @@ struct PasteStyleCard: View {
     private func controls(_ style: PasteStyle) -> some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
             GridRow {
-                Text("Font").font(.caption).foregroundStyle(.secondary)
+                Text("Font").font(.body).foregroundStyle(.secondary)
                 TextField("App’s choice", text: $fontName)
                     .textFieldStyle(.roundedBorder)
                     .focused($focusedField, equals: .font)
@@ -78,7 +85,7 @@ struct PasteStyleCard: View {
                     .accessibilityLabel("Font name")
             }
             GridRow {
-                Text("Size").font(.caption).foregroundStyle(.secondary)
+                Text("Size").font(.body).foregroundStyle(.secondary)
                 HStack(spacing: 4) {
                     TextField("App’s", text: $sizeText)
                         .textFieldStyle(.roundedBorder)
@@ -86,27 +93,26 @@ struct PasteStyleCard: View {
                         .focused($focusedField, equals: .size)
                         .onSubmit(commitTyped)
                         .accessibilityLabel("Size in points")
-                    Text("pt").font(.caption).foregroundStyle(.secondary)
+                    Text("pt").font(.body).foregroundStyle(.secondary)
                 }
             }
             GridRow {
-                Text("Color").font(.caption).foregroundStyle(.secondary)
+                Text("Color").font(.body).foregroundStyle(.secondary)
                 HStack(spacing: 6) {
                     ColorPicker("Color", selection: colorBinding(style), supportsOpacity: false)
                         .labelsHidden()
                     Text(style.colorHex ?? "App’s choice")
-                        .font(.caption.monospaced())
+                        .font(.body.monospaced())
                         .foregroundStyle(.secondary)
                     if style.colorHex != nil {
                         Button("Clear") { update { $0.colorHex = nil } }
-                            .controlSize(.small)
                             .buttonStyle(.borderless)
                             .accessibilityLabel("Leave the color to the app")
                     }
                 }
             }
             GridRow {
-                Text("Style").font(.caption).foregroundStyle(.secondary)
+                Text("Style").font(.body).foregroundStyle(.secondary)
                 HStack(spacing: 12) {
                     Toggle("Bold", isOn: Binding(get: { style.bold }, set: { on in update { $0.bold = on } }))
                     Toggle("Italic", isOn: Binding(get: { style.italic }, set: { on in update { $0.italic = on } }))

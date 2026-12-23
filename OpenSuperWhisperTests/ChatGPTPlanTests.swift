@@ -859,7 +859,7 @@ final class ChatGPTPlanTransportTests: XCTestCase {
         XCTAssertTrue(ProviderFixtureProtocol.requests.isEmpty)
     }
 
-    /// Create with AI and Learn ask the selected provider for a bounded chat;
+    /// Draft and Learn ask the selected provider for a bounded chat;
     /// with the plan selected, that chat goes to the plan too.
     @MainActor
     func testCreateWithAIDraftsThroughThePlan() async throws {

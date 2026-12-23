@@ -11,28 +11,18 @@ struct FilterListing: Identifiable, Equatable {
     let selection: CleanupFilterSelection
     let name: String
     let symbol: String
-    /// "Builds on Homework" for a saved filter; empty for a built-in.
-    let base: String
     /// What it does, in one line.
     let tagline: String
-    let autoWords: [String]
     let learningTarget: LearningTarget
     let use: RecordingStore.FilterUse
 
     var id: String { selection.tag }
 
-    var isCustom: Bool {
-        if case .custom = selection { return true }
-        return false
-    }
-
     init(mode: CleanupMode) {
         selection = .builtIn(mode)
         name = mode.displayName
         symbol = FilterSymbol.symbol(for: mode)
-        base = ""
         tagline = Self.tagline(for: mode)
-        autoWords = []
         learningTarget = .mode(mode)
         use = .builtIn(mode)
     }
@@ -41,11 +31,9 @@ struct FilterListing: Identifiable, Equatable {
         selection = .custom(filter.id)
         name = filter.name
         symbol = FilterSymbol.symbol(for: filter)
-        base = filter.writesDigits
-            ? "Builds on \(filter.baseMode.displayName) · digits"
-            : "Builds on \(filter.baseMode.displayName)"
-        tagline = Self.firstLine(of: filter.instructions)
-        autoWords = filter.triggers
+        tagline = filter.writesDigits
+            ? "\(filter.baseMode.displayName) · digits"
+            : filter.baseMode.displayName
         learningTarget = .filter(filter)
         use = .custom(id: filter.id, name: filter.name)
     }
@@ -57,19 +45,11 @@ struct FilterListing: Identifiable, Equatable {
 
     static func tagline(for mode: CleanupMode) -> String {
         switch mode {
-        case .everyday: "Light cleanup in your own voice."
-        case .technical: "Exact wording for code and agents."
-        case .homework: "Full explanations, numbers as digits."
-        case .writing: "Essays and posts; only stutters go."
+        case .everyday: "Light cleanup"
+        case .technical: "Code and commands"
+        case .homework: "Full explanations"
+        case .writing: "Essays and posts"
         }
-    }
-
-    /// A saved filter's first instruction line, which the card shows alone.
-    static func firstLine(of instructions: String) -> String {
-        instructions
-            .split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty } ?? ""
     }
 }
 
@@ -80,20 +60,20 @@ struct FilterListing: Identifiable, Equatable {
 enum FilterPrivacyLine {
     static func filters(_ destination: CleanupProviderDestination) -> String {
         destination.isOnThisMac
-            ? "Audio and text stay on this Mac; \(destination.summary) runs here."
-            : "Audio stays on this Mac. Only text goes to \(destination.summary)."
+            ? "Local cleanup: \(destination.summary)"
+            : "Cleanup sends text to \(destination.summary)"
     }
 
     static func teach(_ destination: CleanupProviderDestination) -> String {
         destination.isOnThisMac
-            ? "Read on this Mac, and \(destination.summary) suggests rules here; you approve each one."
-            : "Read on this Mac. Rules are suggested by \(destination.summary); you approve each one."
+            ? "Local suggestions: \(destination.summary)"
+            : "Asks before sending excerpts to \(destination.summary)."
     }
 
     static func create(_ destination: CleanupProviderDestination) -> String {
         destination.isOnThisMac
-            ? "Create runs on this Mac with \(destination.summary). Nothing is saved until you press Save."
-            : "Create sends your description and sample to \(destination.summary). Nothing is saved until you press Save."
+            ? "Drafts locally with \(destination.summary)"
+            : "Sends description and sample to \(destination.summary)"
     }
 
     static func learn(_ destination: CleanupProviderDestination) -> String {
@@ -103,19 +83,18 @@ enum FilterPrivacyLine {
     }
 
     static func auto(_ destination: CleanupProviderDestination) -> String {
-        destination.isOnThisMac
-            ? "Auto picks on this Mac and asks no AI; cleanup runs here with \(destination.summary)."
-            : "Auto picks on this Mac and asks no AI. Cleanup sends only text to \(destination.summary)."
+        "Trial stays on this Mac. " + filters(destination)
     }
 }
 
-/// A privacy line in the screens' caption style.
+/// Keep the destination readable even when a model name wraps.
 struct PrivacyLineText: View {
     let text: String
+    var font: Font = .caption
 
     var body: some View {
         Text(text)
-            .font(.caption)
+            .font(font)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -131,15 +110,13 @@ struct DroppedWriting: Equatable {
 }
 
 /// New filter's box: describe how it should write, add a sample file or
-/// drop writing in that style, then Create.
+/// drop writing in that style, then request a draft.
 struct FilterComposer: View {
     let placeholder: String
     @Binding var text: String
     @Binding var example: DroppedWriting?
     let actionTitle: String
     var isEnabled = true
-    /// Another way to start, shown beside Add a sample file.
-    var extra: AnyView?
     let onCreate: () -> Void
 
     @State private var isTargeted = false
@@ -147,8 +124,7 @@ struct FilterComposer: View {
     @State private var readError: String?
     @Environment(\.colorScheme) private var colorScheme
 
-    /// Create stays pressable with nothing to send, and says what it needs:
-    /// a greyed-out Create read as a button that did nothing.
+    /// An empty request needs feedback, not a button that appears broken.
     private var canCreate: Bool { isEnabled && readingName == nil }
 
     private var hasRequest: Bool {
@@ -171,7 +147,7 @@ struct FilterComposer: View {
             box
             if let readError {
                 Text(readError)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -182,7 +158,7 @@ struct FilterComposer: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $text)
-                    .font(.body)
+                    .font(.title3)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 64, maxHeight: 120)
                     .scrollIndicators(.never)
@@ -192,8 +168,8 @@ struct FilterComposer: View {
                     }
                 if text.isEmpty {
                     Text(placeholder)
-                        .font(.body)
-                        .foregroundStyle(.tertiary)
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
                         .padding(.leading, 5)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -209,14 +185,13 @@ struct FilterComposer: View {
 
             HStack(spacing: 10) {
                 sampleControl
-                if let extra { extra }
                 Spacer(minLength: 4)
                 Button(actionTitle, action: create)
                     .buttonStyle(.borderedProminent)
                     .disabled(!canCreate)
                     .keyboardShortcut(.return, modifiers: .command)
             }
-            .font(.callout)
+            .font(.body)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
@@ -231,7 +206,6 @@ struct FilterComposer: View {
         .onDrop(of: [.fileURL, .plainText], isTargeted: $isTargeted, perform: receive)
     }
 
-    /// The sample's name with Remove, the file being read, or Add a sample file.
     @ViewBuilder
     private var sampleControl: some View {
         if let readingName {
@@ -256,7 +230,7 @@ struct FilterComposer: View {
                     .accessibilityLabel("Remove the sample \(example.name)")
             }
         } else {
-            Button("Add a sample file…", action: chooseFile)
+            Button("Add sample…", action: chooseFile)
                 .buttonStyle(.link)
                 .accessibilityLabel("Add a sample file of writing in this style")
         }
@@ -352,11 +326,17 @@ extension NSItemProvider {
 struct WrappingRow: Layout {
     var spacing: CGFloat = 6
 
+    private func size(of subview: LayoutSubview, within width: CGFloat) -> CGSize {
+        let ideal = subview.sizeThatFits(.unspecified)
+        guard ideal.width > width else { return ideal }
+        return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = size(of: subview, within: width)
             if x > 0, x + size.width > width {
                 y += rowHeight + spacing
                 x = 0
@@ -370,9 +350,10 @@ struct WrappingRow: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = bounds.width
         var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = size(of: subview, within: width)
             if x > bounds.minX, x + size.width > bounds.maxX {
                 y += rowHeight + spacing
                 x = bounds.minX
@@ -385,6 +366,29 @@ struct WrappingRow: Layout {
     }
 }
 
+// MARK: - Filter page layout
+
+struct FilterPanel<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) { content }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .settingsSurface()
+    }
+}
+
+struct FilterPanelTitle: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title).font(.title3.weight(.semibold))
+    }
+}
+
 // MARK: - Overview
 
 /// Every filter as a card: an icon, a name and one line.
@@ -393,26 +397,34 @@ struct FiltersOverviewPage: View {
     let onOpen: (MainWindowPage) -> Void
 
     @State private var query = ""
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         WritingPage(intro: "") {
-            HStack(alignment: .center, spacing: WFSpace.sm) {
-                Text("A filter decides how your words are written.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: WFSpace.sm)
+            HStack(spacing: WFSpace.md) {
+                Button { onOpen(.auto) } label: {
+                    HStack(spacing: 8) {
+                        FilterIconTile(symbol: FilterSymbol.auto, size: 32)
+                        Text(WritingFilterPicker.autoTitle).font(.title3.weight(.semibold))
+                        Image(systemName: "chevron.right").font(.body).foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Auto settings")
+                Toggle("Use Auto", isOn: writingFilter.autoBinding)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .accessibilityLabel("Use Auto")
+                Spacer(minLength: 0)
                 Button("New filter") { onOpen(.newFilter) }
                     .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
             }
-            autoRow
             if FilterCollection.isLarge(writingFilter.filters) {
-                TextField("Search \(writingFilter.filters.count) filters by name, phrase, or rule", text: $query)
+                TextField("Search \(writingFilter.filters.count) filters", text: $query)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Search custom filters")
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
                 ForEach(listings) { listing in
                     FilterCard(
                         symbol: listing.symbol,
@@ -421,53 +433,19 @@ struct FiltersOverviewPage: View {
                         isInUse: !writingFilter.isAuto && writingFilter.selection == listing.selection
                     ) { onOpen(.filter(listing.selection)) }
                 }
-                if query.isEmpty {
-                    NewFilterCard { onOpen(.newFilter) }
-                }
             }
             if !query.isEmpty, listings.isEmpty {
                 Text("No filter matches “\(query)”.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
-            PrivacyLineText(text: FilterPrivacyLine.filters(CleanupProviderFactory.selectedDestination()))
+            PrivacyLineText(text: FilterPrivacyLine.filters(CleanupProviderFactory.selectedDestination()), font: .body)
         }
     }
 
     private var listings: [FilterListing] {
         guard !query.isEmpty else { return FilterListing.all(writingFilter.filters) }
         return FilterCollection.search(writingFilter.filters, query: query).map(FilterListing.init(filter:))
-    }
-
-    /// Auto on one row: what it does, how it picks, and its switch.
-    private var autoRow: some View {
-        HStack(spacing: 10) {
-            FilterIconTile(symbol: FilterSymbol.auto, size: 28)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(WritingFilterPicker.autoTitle)
-                    .font(.system(size: 13, weight: .semibold))
-                Text("Picks a filter from what you say and where")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 4)
-            Button("How it picks") { onOpen(.auto) }
-                .buttonStyle(.link)
-                .font(.callout)
-            Toggle("Auto", isOn: writingFilter.autoBinding)
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .controlSize(.small)
-                .accessibilityLabel("Use Auto")
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(ThemePalette.cardBackground(colorScheme), in: RoundedRectangle(cornerRadius: WFRadius.card, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: WFRadius.card, style: .continuous)
-                .strokeBorder(ThemePalette.cardBorder(colorScheme), lineWidth: 1)
-        )
     }
 }
 
@@ -486,10 +464,10 @@ struct FilterCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    FilterIconTile(symbol: symbol, size: 26)
+                    FilterIconTile(symbol: symbol, size: 32)
                     Text(name)
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
+                        .font(.title3.weight(.semibold))
+                        .lineLimit(2)
                     Spacer(minLength: 4)
                     if isInUse {
                         Image(systemName: "checkmark.circle.fill")
@@ -499,10 +477,9 @@ struct FilterCard: View {
                     }
                 }
                 Text(line)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(12)
@@ -519,39 +496,9 @@ struct FilterCard: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name) filter")
         .accessibilityValue(isInUse ? "in use" : "")
         .accessibilityHint(line)
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
-/// The overview's last card, which opens New filter.
-struct NewFilterCard: View {
-    let action: () -> Void
-    @State private var isHovered = false
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        Button(action: action) {
-            Text("+ New filter")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .background(
-                    isHovered ? ThemePalette.panelSurface(colorScheme) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: WFRadius.card, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: WFRadius.card, style: .continuous)
-                        .strokeBorder(ThemePalette.cardBorder(colorScheme), style: StrokeStyle(lineWidth: 1, dash: [5, 3]))
-                )
-                .contentShape(RoundedRectangle(cornerRadius: WFRadius.card, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .accessibilityLabel("New filter")
     }
 }
 
@@ -570,8 +517,11 @@ struct FilterPage: View {
     let onOpen: (MainWindowPage) -> Void
     /// Opens New filter building on this filter's base.
     var onMakeFilter: (CleanupMode) -> Void = { _ in }
+    var onLearn: (() -> Void)?
     var defaults: UserDefaults = .standard
 
+    @State private var showsOriginal = false
+    @State private var showsRules = false
     @State private var isEditing = false
     @State private var pendingDeletion = false
     @State private var pendingReset = false
@@ -619,10 +569,7 @@ struct FilterPage: View {
             }
         }
         .task(id: TaskKey(selection: selection, name: listing?.name)) { await loadLatest() }
-        .onAppear {
-            loadInstructions()
-            useInApps = UseInApp.running()
-        }
+        .onChange(of: showsRules) { _, _ in loadInstructions() }
         // Saved filters, learned preferences, trained rules and Words all
         // live in preferences; any change there may change the rules.
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
@@ -640,14 +587,18 @@ struct FilterPage: View {
         WritingPage(intro: "") {
             header(listing)
             if let filter, isEditing {
-                PageCard(title: "Edit \(filter.name)", detail: "Meaning, names, values, paths and identifiers always stay intact.") {
+                FilterPanel {
+                    FilterPanelTitle("Edit \(filter.name)").accessibilityAddTraits(.isHeader)
+                    Text("Meaning, names, values, paths and identifiers always stay intact.")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
                     FilterEditor(draft: filter, defaults: defaults) { _ in isEditing = false }
                 }
             }
-            exampleCard(listing)
+            exampleCard
             rulesCard(listing)
                 .disabled(isEditing)
-            FilterTrainingCard(target: trainingTarget(listing), session: training)
+            FilterTrainingCard(target: trainingTarget(listing), session: training, onLearn: onLearn)
             if let filter {
                 autoPicksCard(filter)
                     .disabled(isEditing)
@@ -696,31 +647,27 @@ struct FilterPage: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(listing.name)
-                    .font(WFType.title)
-                    .lineLimit(1)
+                    .font(.title.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                Text(listing.isCustom ? listing.base : listing.tagline)
-                    .font(.callout)
+                Text(listing.tagline)
+                    .font(.body)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: WFSpace.sm)
             if isInUse {
                 Label("In use", systemImage: "checkmark.circle.fill")
-                    .font(.callout.weight(.medium))
+                    .font(.body.weight(.medium))
                     .foregroundStyle(Color.primary)
                     .help("New dictations use \(listing.name)")
             } else {
-                Button { writingFilter.selectionBinding.wrappedValue = selection } label: {
-                    // A narrow window keeps the name whole and shortens the button.
-                    ViewThatFits(in: .horizontal) {
-                        Text("Use for new dictations")
-                        Text("Use")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .help(writingFilter.isAuto ? "Picking a filter by hand turns Auto off" : "New dictations use \(listing.name)")
-                .accessibilityLabel("Use \(listing.name)")
+                Button("Use") { writingFilter.selectionBinding.wrappedValue = selection }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .help(writingFilter.isAuto ? "Picking a filter by hand turns Auto off" : "New dictations use \(listing.name)")
+                    .accessibilityLabel("Use \(listing.name)")
+                    .accessibilityHint(writingFilter.isAuto ? "Turns Auto off" : "For new dictations")
             }
             moreMenu(listing)
         }
@@ -751,26 +698,24 @@ struct FilterPage: View {
 
     // MARK: Example
 
-    private func exampleCard(_ listing: FilterListing) -> some View {
+    private var exampleCard: some View {
         let shown: (heard: String, written: String) = latest ?? (baseMode.example.spoken, baseMode.example.written)
-        return PageCard(title: "Example") {
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 6) {
-                GridRow {
-                    Text("You said").font(.caption).foregroundStyle(.secondary)
-                    Text(shown.heard).font(.callout).foregroundStyle(.secondary)
-                        .lineLimit(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                GridRow {
-                    Text("Written").font(.caption).foregroundStyle(.secondary)
-                    Text(shown.written).font(.callout)
-                        .lineLimit(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+        return FilterPanel {
+            DisclosureGroup(isExpanded: $showsOriginal) {
+                Text("You said: \(shown.heard)")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                FilterPanelTitle("Example")
+                    .accessibilityHint("Shows the spoken original")
             }
-            .accessibilityElement(children: .combine)
+            Text(shown.written)
+                .font(.title3)
+                .lineLimit(showsOriginal ? nil : 4)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Written: \(shown.written)")
         }
     }
 
@@ -787,7 +732,7 @@ struct FilterPage: View {
         var lines: [(String, (() -> Void)?)] = []
         for instruction in instructions {
             switch instruction.source {
-            case .builtIn:
+            case .builtIn, .digitsSetting:
                 lines.append((instruction.text, nil))
             case .written:
                 guard let filter else { continue }
@@ -798,9 +743,7 @@ struct FilterPage: View {
             case .fromFile:
                 let text = instruction.text
                 lines.append((text, { removeTrainedRule(text) }))
-            // The header's "· digits" already names the digits setting, and
-            // typed rules have their own You added list.
-            case .digitsSetting, .learned, .safety, .vocabulary, .typed:
+            case .learned, .safety, .vocabulary, .typed:
                 continue
             }
         }
@@ -808,30 +751,17 @@ struct FilterPage: View {
     }
 
     private func rulesCard(_ listing: FilterListing) -> some View {
-        let safety = instructions.filter { $0.source == .safety }
-        let vocabulary = instructions.filter { $0.source == .vocabulary }
-        let typed = instructions.filter { $0.source == .typed }.map(\.text)
-        return PageCard(title: "Rules") {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(ruleLines) { rule in
-                    ruleRow(rule.text, remove: rule.remove)
-                }
-            }
-            if !typed.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("You added")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(typed, id: \.self) { rule in
-                        ruleRow(rule, remove: { removeTypedRule(rule) })
-                    }
-                }
-                .padding(.top, 2)
+        FilterPanel {
+            DisclosureGroup(isExpanded: $showsRules) {
+                ruleDetails
+                    .padding(.top, 8)
+            } label: {
+                FilterPanelTitle("Rules")
             }
             HStack(spacing: 6) {
-                TextField("Add a rule, e.g. Never use em dashes", text: $newRule)
+                TextField("Add a rule", text: $newRule)
                     .textFieldStyle(.roundedBorder)
+                    .font(.title3)
                     .onSubmit(addRule)
                     .accessibilityLabel("Add a rule to \(listing.name)")
                 Button("Add", action: addRule)
@@ -840,28 +770,53 @@ struct FilterPage: View {
             }
             if let ruleError {
                 Text(ruleError)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var ruleDetails: some View {
+        let safety = instructions.filter { $0.source == .safety }
+        let vocabulary = instructions.filter { $0.source == .vocabulary }
+        let typed = instructions.filter { $0.source == .typed }.map(\.text)
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(ruleLines) { rule in
+                    ruleRow(rule.text, remove: rule.remove)
+                }
+            }
+            if !typed.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("You added")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(typed, id: \.self) { rule in
+                        ruleRow(rule, remove: { removeTypedRule(rule) })
+                    }
+                }
+                .padding(.top, 2)
             }
             if learnedCount > 0 {
                 DisclosureGroup("Learned from your writing (\(learnedCount))") {
                     LearnedPreferencesList(target: learningTarget, session: learningSession, defaults: defaults)
                         .padding(.top, 4)
                 }
-                .font(.caption)
+                .font(.body)
             }
             if !safety.isEmpty {
                 DisclosureGroup("Safety rules WorkFlow always adds (\(safety.count))") {
                     foldedRules(safety)
                 }
-                .font(.caption)
+                .font(.body)
             }
             if !vocabulary.isEmpty {
                 DisclosureGroup("Spellings from Words (\(vocabulary.count))") {
                     foldedRules(vocabulary)
                 }
-                .font(.caption)
+                .font(.body)
             }
         }
     }
@@ -870,7 +825,7 @@ struct FilterPage: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("•").foregroundStyle(.secondary).accessibilityHidden(true)
             Text(text)
-                .font(.callout)
+                .font(.body)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -891,7 +846,7 @@ struct FilterPage: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(rules.enumerated()), id: \.offset) { _, instruction in
                 Text(instruction.text)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -905,11 +860,42 @@ struct FilterPage: View {
         LearnedPreferenceStore.load(from: defaults).filter { $0.target == learningTarget }.count
     }
 
-    // MARK: Auto picks it when
+    // MARK: Auto conditions
 
     private func autoPicksCard(_ filter: CustomCleanupFilter) -> some View {
         let suggestions = finishedFolder.suggestions.filter { $0.filterID == filter.id }
-        return PageCard(title: "Auto picks it when") {
+        return FilterPanel {
+            DisclosureGroup {
+                conditionList(filter)
+                    .padding(.top, 8)
+            } label: {
+                FilterPanelTitle("Auto conditions")
+            }
+            ForEach(suggestions) { suggestion in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("Suggested: you say “\(suggestion.word)”")
+                        .font(.body)
+                    Spacer(minLength: 4)
+                    Button("Add") { finishedFolder.add(suggestion) }
+                        .controlSize(.small)
+                        .help(FinishedFolderCard.evidence(suggestion))
+                        .accessibilityLabel("Add \(suggestion.word) to \(suggestion.filterName)")
+                    Button("Dismiss") { finishedFolder.dismiss(suggestion) }
+                        .controlSize(.small)
+                        .accessibilityLabel("Don’t suggest \(suggestion.word) again")
+                }
+            }
+            if !suggestions.isEmpty, let notice = finishedFolder.suggestionNotice {
+                Text(notice)
+                    .font(.body)
+                    .foregroundStyle(ThemePalette.caution(colorScheme))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func conditionList(_ filter: CustomCleanupFilter) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             WrappingRow(spacing: 6) {
                 ForEach(filter.triggers, id: \.self) { word in
                     ConditionChip(text: "you say “\(word)”", removeLabel: "Remove Auto word \(word)") {
@@ -923,40 +909,22 @@ struct FilterPage: View {
                 }
                 Button(isAddingCondition ? "Done" : "Add") { isAddingCondition.toggle() }
                     .buttonStyle(.link)
-                    .font(.callout)
+                    .font(.body)
+                    .frame(minHeight: 28)
                     .accessibilityLabel(isAddingCondition ? "Done adding" : "Add when Auto picks \(filter.name)")
             }
-            if filter.triggers.count == 1 {
-                Text("Auto needs two of these words in one dictation.")
-                    .font(.caption)
+            if filter.triggers.count < FilterTriggers.minimumDistinctHits {
+                Text("Use an app or two different words in one dictation.")
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
             if isAddingCondition {
                 addConditionRows(filter)
+                    .onAppear { useInApps = UseInApp.running() }
             }
             if let wordError {
                 Text(wordError)
-                    .font(.caption)
-                    .foregroundStyle(ThemePalette.caution(colorScheme))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(suggestions) { suggestion in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("Suggested: you say “\(suggestion.word)”")
-                        .font(.callout)
-                    Spacer(minLength: 4)
-                    Button("Add") { finishedFolder.add(suggestion) }
-                        .controlSize(.small)
-                        .help(FinishedFolderCard.evidence(suggestion))
-                        .accessibilityLabel("Add \(suggestion.word) to \(suggestion.filterName)")
-                    Button("Dismiss") { finishedFolder.dismiss(suggestion) }
-                        .controlSize(.small)
-                        .accessibilityLabel("Don’t suggest \(suggestion.word) again")
-                }
-            }
-            if !suggestions.isEmpty, let notice = finishedFolder.suggestionNotice {
-                Text(notice)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -974,7 +942,7 @@ struct FilterPage: View {
         let isFull = filter.useIn.count >= FilterUseIn.maximumRules
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                TextField("A word you say, e.g. titration", text: $newWord)
+                TextField("A word you say", text: $newWord)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { addWord(to: filter) }
                     .accessibilityLabel("Add an Auto word to \(filter.name)")
@@ -990,9 +958,9 @@ struct FilterPage: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .fixedSize()
+                .frame(maxWidth: 150, alignment: .leading)
                 .accessibilityLabel("App where \(filter.name) is used")
-                TextField("Window title has (optional)", text: $useInTitleWords)
+                TextField("Title contains", text: $useInTitleWords)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { addUseIn(to: filter) }
                     .accessibilityLabel("Words the window title must have, optional")
@@ -1023,6 +991,7 @@ struct FilterPage: View {
         do {
             try TypedRuleStore.add(typed, to: learningTarget, in: defaults)
             newRule = ""
+            showsRules = true
             ruleError = nil
             NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
         } catch {
@@ -1144,6 +1113,7 @@ struct FilterPage: View {
     }
 
     private func loadInstructions() {
+        guard showsRules else { return }
         let loaded = Self.requestInstructions(for: selection, in: defaults) ?? []
         if loaded != instructions { instructions = loaded }
     }
@@ -1163,7 +1133,7 @@ struct FilterPage: View {
     }
 }
 
-/// A condition on "Auto picks it when", with a button that removes it.
+/// A saved condition can be removed without opening the filter editor.
 struct ConditionChip: View {
     let text: String
     let removeLabel: String
@@ -1173,11 +1143,13 @@ struct ConditionChip: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(text)
-                .font(.caption)
-                .lineLimit(1)
+                .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
             Button(action: onRemove) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 18, height: 20)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Remove")
@@ -1186,9 +1158,8 @@ struct ConditionChip: View {
         .foregroundStyle(ThemePalette.chipText(colorScheme))
         .padding(.leading, 8)
         .padding(.trailing, 6)
-        .frame(height: 22)
-        .background(ThemePalette.chipFill(colorScheme), in: Capsule(style: .continuous))
-        .overlay(Capsule(style: .continuous).strokeBorder(ThemePalette.panelBorder(colorScheme), lineWidth: 1))
+        .frame(minHeight: 28)
+        .background(ThemePalette.chipFill(colorScheme), in: RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .contain)
     }
 }
@@ -1270,15 +1241,33 @@ struct AutoFilterPage: View {
         return DictationContext(bundleID: app, appName: name, windowTitle: title.isEmpty ? nil : title)
     }
 
-    /// One column at every width: the settings rows need about 460 points
-    /// each to keep their labels on one line, and the page is at most
-    /// WritingPage.maximumWidth wide, so two columns would squeeze them.
     var body: some View {
-        WritingPage(intro: "Auto picks a filter for each dictation from where you dictate and the words you say.") {
-            checksCard(lit: trial?.decidingCheck)
-            tryCard(trial)
+        WritingPage(intro: "") {
             AutoFilterSettingsGroup(writingFilter: writingFilter)
-            PrivacyLineText(text: FilterPrivacyLine.auto(CleanupProviderFactory.selectedDestination()))
+            tryCard(trial)
+            FilterPanel {
+                DisclosureGroup {
+                    checks(lit: trial?.decidingCheck)
+                        .padding(.top, 12)
+                } label: {
+                    FilterPanelTitle("How Auto chooses")
+                }
+            }
+            FilterPanel {
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 0) {
+                        RecognizeMathSettingsRows(writingFilter: writingFilter)
+                    }
+                    .padding(.top, 6)
+                } label: {
+                    FilterPanelTitle("Math settings")
+                }
+            }
+            if writingFilter.isMathFilterMissing {
+                Text("Math filter deleted. Choose another in Math settings.")
+                    .foregroundStyle(ThemePalette.caution(colorScheme))
+            }
+            PrivacyLineText(text: FilterPrivacyLine.auto(CleanupProviderFactory.selectedDestination()), font: .body)
         }
         .onChange(of: sentence) { _, _ in retry() }
         .onChange(of: trialApp) { _, _ in retry() }
@@ -1293,36 +1282,25 @@ struct AutoFilterPage: View {
 
     // MARK: Auto's checks
 
-    private func checksCard(lit: AutoTrial.Check?) -> some View {
-        PageCard(title: "How Auto picks a filter", detail: "The first check that picks a filter decides.") {
-            VStack(alignment: .leading, spacing: WFSpace.md) {
-                checkRow(.handPick, lit: lit, title: "A filter you pick by hand wins", detail: handPickDetail)
-                checkRow(.useIn, lit: lit, title: "A saved filter is used where you dictate",
-                         detail: "Its Use in rule names the app in front as you start, and words its window title may need. A rule with title words beats an app-only rule; two filters equally fitting go on to the next check. The title is read on this Mac and never saved.") {
-                    useInFilters
-                }
-                checkRow(.math, lit: lit, title: mathTitle, detail: mathDetail)
-                checkRow(.autoWords, lit: lit, title: "One saved filter hears two of its Auto words",
-                         detail: "Two different Auto words of the same filter must come up, and no other filter may also reach two.") {
-                    autoWordFilters
-                }
-                checkRow(.whenUnsure, lit: lit, title: "Otherwise, \(fallbackName)",
-                         detail: "One Auto word, a tie between filters, or none uses the When unsure filter. Auto never guesses.")
+    private func checks(lit: AutoTrial.Check?) -> some View {
+        VStack(alignment: .leading, spacing: WFSpace.md) {
+            checkRow(.handPick, lit: lit, title: "Manual choice",
+                     detail: writingFilter.isAuto ? "Choosing a filter turns Auto off." : "Auto is off. Using \(writingFilter.name(of: writingFilter.selection)).")
+            checkRow(.useIn, lit: lit, title: "App and window title",
+                     detail: "Title words beat an app alone. Ties go to the next check. Window titles stay in memory. History keeps only the matching rule.") {
+                useInFilters
             }
+            checkRow(.math, lit: lit, title: "Math and science", detail: mathDetail)
+            checkRow(.autoWords, lit: lit, title: "Auto words",
+                     detail: "Exactly one filter must match at least two distinct words or phrases.") {
+                autoWordFilters
+            }
+            checkRow(.whenUnsure, lit: lit, title: "Otherwise, \(fallbackName)",
+                     detail: "Used on a tie or no clear match.")
         }
     }
 
-    private var handPickDetail: String {
-        writingFilter.isAuto
-            ? "Auto is on. Picking a filter in the Filter menu turns Auto off."
-            : "Auto is off, so every dictation uses \(writingFilter.name(of: writingFilter.selection)). Turn on Choose a filter automatically below to use the next checks."
-    }
-
     private var sensitivity: SubjectSignals.Sensitivity { writingFilter.sensitivityBinding.wrappedValue }
-
-    private var mathTitle: String {
-        "Math cues beat everyday cues by \(sensitivity.rawValue)"
-    }
 
     private var mathDetail: String {
         guard writingFilter.recognizesMathBinding.wrappedValue else {
@@ -1331,7 +1309,7 @@ struct AutoFilterPage: View {
         guard !writingFilter.isMathFilterMissing else {
             return "Skipped until you pick another math filter below."
         }
-        return "Math and science cues, such as equals, squared or subject words, must outscore everyday cues such as money, clock times, dates and errands by \(sensitivity.rawValue) or more (\(sensitivity.displayName)) to use \(writingFilter.mathFilterName)."
+        return "Use \(writingFilter.mathFilterName) when math cues lead everyday cues by at least \(sensitivity.rawValue) (\(sensitivity.displayName))."
     }
 
     private var fallbackName: String {
@@ -1341,11 +1319,6 @@ struct AutoFilterPage: View {
     @ViewBuilder
     private var useInFilters: some View {
         let used = writingFilter.filters.filter { !$0.useIn.isEmpty }
-        if used.isEmpty {
-            Text("No filter has Use in rules yet. Add them on a filter’s page.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
         ForEach(used) { filter in
             listenRow(
                 symbol: FilterSymbol.symbol(for: filter),
@@ -1358,11 +1331,6 @@ struct AutoFilterPage: View {
     @ViewBuilder
     private var autoWordFilters: some View {
         let listening = writingFilter.filters.filter { !$0.triggers.isEmpty }
-        if listening.isEmpty {
-            Text("No filter has Auto words yet. Add them on a filter’s page.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
         ForEach(listening) { filter in
             listenRow(
                 symbol: FilterSymbol.symbol(for: filter),
@@ -1394,7 +1362,7 @@ struct AutoFilterPage: View {
         let isLit = check == lit
         return HStack(alignment: .top, spacing: 10) {
             Text("\(check.rawValue)")
-                .font(.callout.weight(.semibold).monospacedDigit())
+                .font(.title3.weight(.semibold).monospacedDigit())
                 .foregroundStyle(isLit ? ThemePalette.onInk(colorScheme) : Color.primary)
                 .frame(width: 24, height: 24)
                 .background(
@@ -1405,9 +1373,9 @@ struct AutoFilterPage: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.callout.weight(.medium))
+                    Text(title).font(.title3.weight(.medium))
                     Text(detail)
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1422,27 +1390,27 @@ struct AutoFilterPage: View {
     // MARK: Try a sentence
 
     private func tryCard(_ trial: AutoTrial?) -> some View {
-        PageCard(title: "Try a sentence", detail: "See which filter Auto picks and why. Nothing is saved.") {
-            TextField("For example: the derivative of x squared equals 2x", text: $sentence, axis: .vertical)
+        FilterPanel {
+            TextField("Try a sentence", text: $sentence, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
+                .font(.title3)
                 .lineLimit(1...4)
                 .accessibilityLabel("Sentence to try")
             let apps = Self.trialApps(writingFilter.filters)
             if !apps.isEmpty {
-                HStack(spacing: 6) {
-                    Picker("Dictated into", selection: $trialApp) {
-                        Text("No Use in app").tag("")
-                        ForEach(apps) { rule in
-                            Text(rule.appName).tag(rule.bundleID)
-                        }
+                Picker("Dictated into", selection: $trialApp) {
+                    Text("No app").tag("")
+                    ForEach(apps) { rule in
+                        Text(rule.appName).tag(rule.bundleID)
                     }
-                    .pickerStyle(.menu)
-                    .fixedSize()
-                    TextField("Window title, e.g. Bio HW 4 - Google Docs", text: $trialTitle)
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(trialApp.isEmpty)
-                        .accessibilityLabel("Window title to try")
                 }
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                TextField("Window title", text: $trialTitle, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(1...4)
+                    .disabled(trialApp.isEmpty)
+                    .accessibilityLabel("Window title to try")
             }
             if let trial {
                 trialResult(trial)
@@ -1453,8 +1421,8 @@ struct AutoFilterPage: View {
     private func trialResult(_ trial: AutoTrial) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if !trial.isAutoOn {
-                Text("Auto is off, so this would use \(trial.handPicked.displayName). Turned on, Auto would pick:")
-                    .font(.caption)
+                Text("Using \(trial.handPicked.displayName). With Auto on:")
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1462,13 +1430,13 @@ struct AutoFilterPage: View {
                 FilterIconTile(symbol: symbol(for: trial.choice.filter), size: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(trial.choice.filter.displayName).font(.body.weight(.semibold))
-                    Text("Check \(AutoTrial.check(for: trial.choice.reason).rawValue) · \(trial.choice.reason.explanation)")
-                        .font(.caption)
+                    Text("Check \(AutoTrial.check(for: trial.choice.reason).rawValue) · \(trial.choice.reason.label ?? trial.choice.reason.explanation)")
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let score = trial.score, let margin = trial.requiredMargin, AutoTrial.check(for: trial.choice.reason) != .useIn {
-                        Text("Math cues \(Self.points(score.math)), everyday cues \(Self.points(score.everyday)): a lead of \(Self.points(score.margin)), and math needs \(margin).")
-                            .font(.caption.monospacedDigit())
+                        Text("Math \(Self.points(score.math)) · Everyday \(Self.points(score.everyday)) · Lead \(Self.points(score.margin)) (needs \(margin))")
+                            .font(.body.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1502,15 +1470,15 @@ struct AutoFilterPage: View {
             HStack(alignment: .top, spacing: 10) {
                 FilterIconTile(symbol: symbol, size: 24)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(name).font(.callout.weight(.medium))
+                    Text(name).font(.title3.weight(.medium))
                     Text(detail)
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
@@ -1584,7 +1552,7 @@ final class FilterTryOut: ObservableObject {
 }
 
 /// New filter: describe it or add a sample of writing in its style, press
-/// Create, then try the draft and save it.
+/// Draft, then try the draft and save it.
 struct NewFilterPage: View {
     let writingFilter: WritingFilterPreferences
     let onOpen: (MainWindowPage) -> Void
@@ -1592,8 +1560,7 @@ struct NewFilterPage: View {
 
     @State private var request: String
     @State private var example: DroppedWriting?
-    /// The built-in a filter page's Make a New Filter from It builds on;
-    /// nil lets Create choose.
+    /// Nil lets the provider choose a base instead of using the source filter’s.
     private let basedOn: CleanupMode?
     @StateObject private var watched = WatchedAssistantSession()
     @State private var manualDraft: CustomCleanupFilter?
@@ -1627,35 +1594,29 @@ struct NewFilterPage: View {
 
     var body: some View {
         WritingPage(intro: "") {
-            Text(basedOn.map { "Describe how it should differ from \($0.displayName), or add a sample of writing in that style." }
-                 ?? "Describe how it should write, or add a sample of writing in that style.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
                 FilterComposer(
                     placeholder: session?.proposal == nil
-                        ? "e.g. Lab notebook entries: past tense, SI units, one line per step."
+                        ? (basedOn.map { "How should it differ from \($0.displayName)?" } ?? "How should it write?")
                         : "What should change in the draft?",
                     text: $request,
                     example: $example,
-                    actionTitle: session?.proposal == nil ? "Create" : "Revise",
+                    actionTitle: session?.proposal == nil ? "Draft" : "Revise",
                     isEnabled: !isFull && session?.isGenerating != true,
-                    extra: AnyView(
-                        Button("Write it yourself") {
-                            startManual(CustomCleanupFilter(name: "", baseMode: basedOn ?? .everyday, instructions: request))
-                        }
-                        .buttonStyle(.link)
-                        .disabled(isFull || manualDraft != nil)
-                        .accessibilityLabel("Start a blank filter")
-                    ),
                     onCreate: draft
                 )
-                PrivacyLineText(text: FilterPrivacyLine.create(session?.destination ?? CleanupProviderFactory.selectedDestination()))
+                PrivacyLineText(text: FilterPrivacyLine.create(session?.destination ?? CleanupProviderFactory.selectedDestination()), font: .body)
             }
+            Button("Write manually") {
+                startManual(CustomCleanupFilter(name: "", baseMode: basedOn ?? .everyday, instructions: request))
+            }
+            .buttonStyle(.link)
+            .font(.title3)
+            .disabled(isFull || manualDraft != nil)
+            .accessibilityLabel("Start a blank filter")
             if isFull {
                 Text("You’ve saved \(CustomCleanupFilterStore.maximumFilters) filters, the most WorkFlow keeps. Delete one to add another.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
             if let session {
@@ -1667,7 +1628,8 @@ struct NewFilterPage: View {
                     tryOut.clear()
                 }
             } else if let manualDraft {
-                PageCard(title: "Write it yourself", detail: "Name it, say how it should write, then save.") {
+                FilterPanel {
+                    FilterPanelTitle("New filter").accessibilityAddTraits(.isHeader)
                     FilterEditor(draft: manualDraft, defaults: defaults) { saved in
                         self.manualDraft = nil
                         if let saved { onOpen(.filter(.custom(saved.id))) }
@@ -1717,12 +1679,12 @@ private struct DraftCard: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        FilterPanel {
             if session.isGenerating {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text(session.proposal == nil ? "Writing the draft…" : "Revising the draft…")
-                        .font(.callout)
+                        .font(.body)
                     Spacer(minLength: 4)
                     Button("Stop") { session.cancelGeneration() }
                         .controlSize(.small)
@@ -1730,7 +1692,7 @@ private struct DraftCard: View {
             }
             if let message = session.errorMessage {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundColor(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1760,21 +1722,17 @@ private struct DraftCard: View {
                     .buttonStyle(.link)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .settingsSurface()
     }
 
     private func summary(_ proposal: FilterAssistantProposal) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 FilterIconTile(symbol: session.symbol ?? FilterSymbol.symbol(for: proposal.baseMode), size: 28)
-                Text(proposal.name)
-                    .font(.system(size: 14, weight: .semibold))
+                FilterPanelTitle(proposal.name)
                 Text(proposal.writesDigits
                      ? "builds on \(proposal.baseMode.displayName) · digits"
                      : "builds on \(proposal.baseMode.displayName)")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -1783,7 +1741,7 @@ private struct DraftCard: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("•").foregroundStyle(.secondary).accessibilityHidden(true)
                         Text(rule)
-                            .font(.callout)
+                            .font(.body)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -1822,13 +1780,13 @@ private struct DraftCard: View {
             }
             if let result = tryOut.result {
                 Text("Written: \(result)")
-                    .font(.callout)
+                    .font(.body)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let note = tryOut.note {
                 Text(note)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
         }

@@ -4,49 +4,38 @@ import UniformTypeIdentifiers
 
 // MARK: - Auto
 
-/// Auto: off by default. On, a dictation that clearly sounds like math or
-/// science uses the math filter first; otherwise a saved filter is used when
-/// two of its phrases come up, else the fallback. It never guesses and makes no request
-/// of its own.
 struct AutoFilterSettingsGroup: View {
     let writingFilter: WritingFilterPreferences
 
     var body: some View {
-        SettingsGroup(
-            title: "Automatic choice",
-            footer: "Picking a mode or filter by hand turns Auto off."
-        ) {
-            SettingsToggleRow(
-                title: "Choose a filter automatically",
-                detail: writingFilter.isAuto
-                    ? "The Filter menu shows Auto. \(candidateSummary)"
-                    : "Off: every dictation uses the mode or filter you pick.",
-                isOn: writingFilter.autoBinding,
-                accessibilityHint: "Lets a saved filter's phrases pick it for a dictation"
-            )
+        SettingsGroup {
+            HStack {
+                Text("Choose automatically")
+                    .font(.title3.weight(.semibold))
+                    .accessibilityHidden(true)
+                Spacer(minLength: 8)
+                Toggle("Choose a filter automatically", isOn: writingFilter.autoBinding)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .accessibilityLabel("Choose a filter automatically")
+                    .accessibilityHint("Picking a filter by hand turns Auto off")
+            }
+            .settingsRowPadding()
             SettingsDivider()
-            SettingsRow(
-                title: "When unsure, use"
-            ) {
+            HStack {
+                Text("When unsure")
+                    .font(.title3)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 8)
                 Picker("Filter when Auto is unsure", selection: writingFilter.autoFallbackBinding) {
                     FilterSelectionOptions(filters: writingFilter.filters)
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .fixedSize()
+                .frame(maxWidth: 220, alignment: .trailing)
                 .disabled(!writingFilter.isAuto)
             }
-            SettingsDivider()
-            RecognizeMathSettingsRows(writingFilter: writingFilter)
-        }
-    }
-
-    private var candidateSummary: String {
-        switch writingFilter.autoCandidateCount {
-        case 0 where writingFilter.isRecognizingMath && !writingFilter.isMathFilterMissing: "Math and science use \(writingFilter.mathFilterName). Add two or more Auto words on a filter’s page so Auto can pick it too."
-        case 0: "Add two or more Auto words on a filter’s page so Auto can pick it."
-        case 1: "1 filter has enough phrases to be picked."
-        case let count: "\(count) filters have enough phrases to be picked."
+            .settingsRowPadding()
         }
     }
 }
@@ -62,7 +51,6 @@ struct RecognizeMathSettingsRows: View {
     var body: some View {
         SettingsToggleRow(
             title: "Recognize math and science",
-            detail: "Dictations that clearly sound like math or science homework use the filter below. A hand-picked filter still wins.",
             isOn: writingFilter.recognizesMathBinding,
             accessibilityHint: "Lets equations, formulas and science words pick the math filter under Auto"
         )
@@ -80,7 +68,7 @@ struct RecognizeMathSettingsRows: View {
                 .fixedSize()
             }
             SettingsDivider()
-            SettingsRow(title: "When it sounds like math, use") {
+            SettingsRow(title: "Math filter") {
                 Picker("Filter when a dictation sounds like math", selection: writingFilter.mathFilterBinding) {
                     if writingFilter.isMathFilterMissing {
                         Text("Deleted filter: pick another").tag(writingFilter.mathFilter)
@@ -92,12 +80,12 @@ struct RecognizeMathSettingsRows: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .fixedSize()
+                .frame(maxWidth: 210, alignment: .trailing)
             }
             SettingsDivider()
             SettingsToggleRow(
                 title: "Write every quantity as digits in math",
-                detail: "3x and x − 2, not three x. Homework on its own keeps zero to nine as words.",
+                detail: "3x instead of three x.",
                 isOn: writingFilter.mathDigitsBinding
             )
             SettingsDivider()
@@ -128,7 +116,7 @@ struct RecognizeMathSettingsRows: View {
             TextField(title, text: text)
                 .textFieldStyle(.roundedBorder)
                 .labelsHidden()
-                .frame(width: 220)
+                .frame(maxWidth: 200)
                 .onChange(of: text.wrappedValue) { _, value in
                     save(FilterAutoSettings.parseList(value), .standard)
                 }

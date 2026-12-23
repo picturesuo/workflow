@@ -131,11 +131,6 @@ struct WritingFilterPreferences: DynamicProperty {
         }
     }
 
-    /// How many saved filters Auto can switch to on their phrases.
-    var autoCandidateCount: Int {
-        filters.filter { $0.triggers.count >= FilterTriggers.minimumDistinctHits }.count
-    }
-
     var selectionDescription: String {
         if autoEnabled {
             let unsure = name(of: autoFallback)

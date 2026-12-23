@@ -257,7 +257,7 @@ struct FilterAssistantSheet: View {
     }
 }
 
-/// The draft Create with AI proposed, to edit before it is saved: icon,
+/// A proposed filter, to edit before it is saved: icon,
 /// name, base, digits, instructions and Auto words.
 struct FilterProposalEditor: View {
     @ObservedObject var session: FilterAssistantSession

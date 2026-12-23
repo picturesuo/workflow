@@ -86,31 +86,31 @@ final class RepeatedTakeGuardTests: XCTestCase {
     ]
 
     /// A percent or signed term said twice, and the reply that keeps it once.
-    /// The dictation keeps the recognizer's words, because a list, a sum, or
-    /// a pair of coordinates says the same words as a restart.
-    static let repeatedValues: [(source: String, cleaned: String)] = [
+    /// The dictation keeps the recognizer's words except "um" and "uh", because
+    /// a list, a sum, or a pair of coordinates says the same words as a restart.
+    static let repeatedValues: [(source: String, cleaned: String, kept: String)] = [
         // A list that repeats a value.
-        ("Growth was 5%, 5%, and 10%.", "Growth was 5% and 10%."),
-        ("Growth was 5%, uh, 5%, and 10%.", "Growth was 5% and 10%."),
-        ("Growth was five percent, five percent, and ten percent.", "Growth was five percent and ten percent."),
-        ("Growth was five percent, um, five percent, and ten percent.", "Growth was five percent and ten percent."),
+        ("Growth was 5%, 5%, and 10%.", "Growth was 5% and 10%.", "Growth was 5%, 5%, and 10%."),
+        ("Growth was 5%, uh, 5%, and 10%.", "Growth was 5% and 10%.", "Growth was 5%, 5%, and 10%."),
+        ("Growth was five percent, five percent, and ten percent.", "Growth was five percent and ten percent.", "Growth was five percent, five percent, and ten percent."),
+        ("Growth was five percent, um, five percent, and ten percent.", "Growth was five percent and ten percent.", "Growth was five percent, five percent, and ten percent."),
         // A restart of a percent, kept as said rather than guessed at.
-        ("Revenue is up 15%, uh, 15% this quarter.", "Revenue is up 15% this quarter."),
-        ("Revenue is up fifteen percent, uh, fifteen percent this quarter.", "Revenue is up fifteen percent this quarter."),
-        ("Revenue is up 15%, uh, 15%, uh, 15% this quarter.", "Revenue is up 15% this quarter."),
+        ("Revenue is up 15%, uh, 15% this quarter.", "Revenue is up 15% this quarter.", "Revenue is up 15%, 15% this quarter."),
+        ("Revenue is up fifteen percent, uh, fifteen percent this quarter.", "Revenue is up fifteen percent this quarter.", "Revenue is up fifteen percent, fifteen percent this quarter."),
+        ("Revenue is up 15%, uh, 15%, uh, 15% this quarter.", "Revenue is up 15% this quarter.", "Revenue is up 15%, 15%, 15% this quarter."),
         // Arithmetic that repeats a signed term.
-        ("ten minus two minus two", "ten minus two"),
-        ("ten minus two minus two", "10 - 2"),
-        ("ten minus two, minus two", "10 - 2"),
-        ("ten minus two, uh, minus two", "10 - 2"),
-        ("x minus 2 minus 2", "x - 2"),
-        ("x minus 2, minus 2", "x - 2"),
-        ("x minus 2, um, minus 2", "x minus 2"),
-        ("5 - 3 - 3", "5 - 3"),
-        ("5 - 3, uh, - 3", "5 - 3"),
+        ("ten minus two minus two", "ten minus two", "ten minus two minus two"),
+        ("ten minus two minus two", "10 - 2", "ten minus two minus two"),
+        ("ten minus two, minus two", "10 - 2", "ten minus two, minus two"),
+        ("ten minus two, uh, minus two", "10 - 2", "ten minus two, minus two"),
+        ("x minus 2 minus 2", "x - 2", "x minus 2 minus 2"),
+        ("x minus 2, minus 2", "x - 2", "x minus 2, minus 2"),
+        ("x minus 2, um, minus 2", "x minus 2", "x minus 2, minus 2"),
+        ("5 - 3 - 3", "5 - 3", "5 - 3 - 3"),
+        ("5 - 3, uh, - 3", "5 - 3", "5 - 3, - 3"),
         // Two coordinates, or a restart: the words alone cannot say which.
-        ("It was negative four, negative four degrees.", "It was negative four degrees."),
-        ("The point is at negative four, negative four.", "The point is at negative four."),
+        ("It was negative four, negative four degrees.", "It was negative four degrees.", "It was negative four, negative four degrees."),
+        ("The point is at negative four, negative four.", "The point is at negative four.", "The point is at negative four, negative four."),
     ]
 
     func testCleanupThatKeepsOneTakeIsAcceptedInEveryMode() {
@@ -358,7 +358,7 @@ final class RepeatedTakeDictationTests: XCTestCase {
                 failures = []
                 reply = { _ in unsafe }
                 let (pasted, row) = try await dictate(source)
-                XCTAssertEqual(pasted, source, "\(mode): \(unsafe.text)")
+                XCTAssertEqual(pasted, "I can't. I can't make it on Friday, sorry.", "\(mode): \(unsafe.text)")
                 XCTAssertEqual(row.cleanupSource, .rawFallback)
                 XCTAssertEqual(failures.compactMap { $0 }, [TranscriptCleanupPipeline.safeFailureMessage])
             }
@@ -372,8 +372,8 @@ final class RepeatedTakeDictationTests: XCTestCase {
                 failures = []
                 reply = { _ in (200, repeated.cleaned) }
                 let (pasted, row) = try await dictate(repeated.source)
-                XCTAssertEqual(pasted, repeated.source, "\(mode): \(repeated.cleaned)")
-                XCTAssertEqual(row.transcription, repeated.source)
+                XCTAssertEqual(pasted, repeated.kept, "\(mode): \(repeated.cleaned)")
+                XCTAssertEqual(row.transcription, repeated.kept)
                 XCTAssertEqual(row.cleanupSource, .rawFallback)
                 XCTAssertEqual(failures.compactMap { $0 }, [TranscriptCleanupPipeline.safeFailureMessage])
             }

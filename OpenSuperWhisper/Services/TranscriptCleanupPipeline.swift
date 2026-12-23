@@ -135,6 +135,8 @@ final class TranscriptCleanupPipeline {
     private let typedRulesProvider: (CleanupFilterSnapshot) -> [String]
     /// Auto's choices, or nil when a filter was picked by hand.
     private let autoConfigProvider: () -> FilterAutoConfig?
+    /// The dictation language's code, or "auto".
+    private let languageProvider: () -> String
     /// Records the last cleanup failure, or clears it with nil.
     private let failureRecorder: (String?) -> Void
     /// Opens the provider's connection ahead of a request. Only the shared
@@ -168,6 +170,7 @@ final class TranscriptCleanupPipeline {
         autoConfigProvider: @escaping () -> FilterAutoConfig? = {
             FilterAutoSettings.currentConfig()
         },
+        languageProvider: @escaping () -> String = { AppPreferences.shared.whisperLanguage },
         failureRecorder: @escaping (String?) -> Void = { message in
             AppPreferences.shared.bedrockLastErrorMessage = message
             AppPreferences.shared.bedrockLastErrorDate = message == nil ? nil : Date()
@@ -183,6 +186,7 @@ final class TranscriptCleanupPipeline {
         self.trainedRulesProvider = trainedRulesProvider
         self.typedRulesProvider = typedRulesProvider
         self.autoConfigProvider = autoConfigProvider
+        self.languageProvider = languageProvider
         self.failureRecorder = failureRecorder
         self.connectionWarmer = connectionWarmer
     }
@@ -296,6 +300,13 @@ final class TranscriptCleanupPipeline {
             )
         }
 
+        // Whatever ends a requested cleanup, its text holds no "um".
+        let removesHesitation = HesitationFilter.applies(toLanguage: languageProvider(), text: localTranscript)
+        func withoutHesitation(_ text: String) -> String {
+            removesHesitation ? HesitationFilter.apply(text, spoken: localTranscript) : text
+        }
+        let fallbackText = withoutHesitation(localTranscript)
+
         var inputTokens = 0
         var outputTokens = 0
         var hasInputTokens = false
@@ -311,15 +322,15 @@ final class TranscriptCleanupPipeline {
                 clearFailure()
                 print("Monthly Bedrock limit reached; using local text until next month.")
                 return TranscriptCleanupOutcome(
-                    text: localTranscript,
+                    text: fallbackText,
                     source: .budgetLimited,
                     inputTokens: nil,
                     outputTokens: nil,
                     modelID: AppPreferences.shared.bedrockModelID,
                     filter: filter,
                     rawTokenEstimate: rawTokenEstimate,
-                    finalTokenEstimate: LocalTokenEstimator.estimate(localTranscript),
-                        tokenEstimatorID: LocalTokenEstimator.identifier,
+                    finalTokenEstimate: LocalTokenEstimator.estimate(fallbackText),
+                    tokenEstimatorID: LocalTokenEstimator.identifier,
                     cleanupInput: localTranscript,
                     filterReason: choice.reason
                 )
@@ -376,7 +387,9 @@ final class TranscriptCleanupPipeline {
                 retries: retryLog.retries,
                 reason: firstFailure
             )
-            let finalText = cleanedTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+            let finalText = disposition.result == .rawFallback
+                ? fallbackText
+                : withoutHesitation(cleanedTranscript.trimmingCharacters(in: .whitespacesAndNewlines))
             switch disposition.result {
             case .cleaned:
                 clearFailure()
@@ -388,14 +401,14 @@ final class TranscriptCleanupPipeline {
                 recordFailure(Self.safeFailureMessage)
             }
             return TranscriptCleanupOutcome(
-                text: disposition.result == .rawFallback ? localTranscript : finalText,
+                text: finalText,
                 source: disposition.result == .rawFallback ? .rawFallback : provider.providerID.outcomeSource,
                 inputTokens: hasInputTokens ? inputTokens : nil,
                 outputTokens: hasOutputTokens ? outputTokens : nil,
                 modelID: modelID,
                 filter: filter,
                 rawTokenEstimate: rawTokenEstimate,
-                finalTokenEstimate: LocalTokenEstimator.estimate(disposition.result == .rawFallback ? localTranscript : finalText),
+                finalTokenEstimate: LocalTokenEstimator.estimate(finalText),
                 tokenEstimatorID: LocalTokenEstimator.identifier,
                 cleanupInput: localTranscript,
                 filterReason: choice.reason,
@@ -407,14 +420,14 @@ final class TranscriptCleanupPipeline {
             recordFailure(Self.safeFailureMessage)
             let chunkCount = TranscriptChunker.chunks(localTranscript).count
             return TranscriptCleanupOutcome(
-                text: localTranscript,
+                text: fallbackText,
                 source: .rawFallback,
                 inputTokens: nil,
                 outputTokens: nil,
                 modelID: nil,
                 filter: filter,
                 rawTokenEstimate: rawTokenEstimate,
-                finalTokenEstimate: LocalTokenEstimator.estimate(localTranscript),
+                finalTokenEstimate: LocalTokenEstimator.estimate(fallbackText),
                 tokenEstimatorID: LocalTokenEstimator.identifier,
                 cleanupInput: localTranscript,
                 filterReason: choice.reason,

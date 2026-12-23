@@ -91,7 +91,7 @@ final class AutoTrialTests: XCTestCase {
         let text = "the derivative lawsuit was dismissed and the release is next week"
         let trial = try XCTUnwrap(AutoTrial.run(text, in: defaults, vocabulary: []))
         XCTAssertEqual(trial.choice.reason, .fallback)
-        XCTAssertEqual(trial.choice.filter.displayName, CleanupMode.writing.displayName, "When unsure starts as the hand-picked filter")
+        XCTAssertEqual(trial.choice.filter.displayName, CleanupMode.everyday.displayName, "When unsure starts as Everyday, not the hand-picked filter")
         XCTAssertEqual(trial.decidingCheck, .whenUnsure)
         XCTAssertEqual(trial.choice, dictationChoice(text))
     }

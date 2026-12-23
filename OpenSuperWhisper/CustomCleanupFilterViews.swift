@@ -52,7 +52,12 @@ struct WritingFilterPreferences: DynamicProperty {
     }
 
     var autoFallback: CleanupFilterSelection {
-        FilterAutoSettings.fallback(tag: autoFallbackTag, manual: selection, filters: filters)
+        FilterAutoSettings.fallback(tag: autoFallbackTag, filters: filters)
+    }
+
+    /// Whether a dictation under Auto can reach the built-in Homework filter.
+    var autoUsesHomework: Bool {
+        autoFallback == .builtIn(.homework) || (recognizesMath && mathFilter == .filter(.builtIn(.homework)))
     }
 
     var autoFallbackBinding: Binding<CleanupFilterSelection> {

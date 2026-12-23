@@ -206,7 +206,7 @@ final class TranscriptCleanupPipelineTests: XCTestCase {
         )
         let result = await pipeline.finalize("Um, keep this exact raw transcript.")
 
-        XCTAssertEqual(result.text, "Um, keep this exact raw transcript.")
+        XCTAssertEqual(result.text, "Keep this exact raw transcript.")
         XCTAssertEqual(result.source, .rawFallback)
         XCTAssertNil(result.inputTokens)
         XCTAssertNil(result.outputTokens)

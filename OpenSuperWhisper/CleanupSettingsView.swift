@@ -23,9 +23,16 @@ struct AutoFilterSettingsGroup: View {
             .settingsRowPadding()
             SettingsDivider()
             HStack {
-                Text("When unsure")
-                    .font(.title3)
-                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("When unsure")
+                        .font(.title3)
+                        .accessibilityHidden(true)
+                    if writingFilter.isAuto, !writingFilter.autoUsesHomework {
+                        Text("Auto doesn’t pick Homework. Choose it yourself.")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 Spacer(minLength: 8)
                 Picker("Filter when Auto is unsure", selection: writingFilter.autoFallbackBinding) {
                     FilterSelectionOptions(filters: writingFilter.filters)

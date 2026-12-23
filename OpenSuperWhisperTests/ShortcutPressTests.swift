@@ -116,15 +116,15 @@ final class ShortcutPressTests: XCTestCase {
         await app.wait("the notice to go", timeout: 1.5) { self.app.capsule == nil }
     }
 
-    func testADictationCancelledAtOnceNeverShowsItsCapsule() async throws {
-        await app.press()
+    /// The cancelled dictation still says it records while its capsule fades out.
+    func testAPressRightAfterACancelStartsANewDictation() async throws {
+        await app.tap()
+        try await app.recording(1)
+        await app.wait("the capsule") { self.app.indicator.window?.isVisible == true }
         app.indicator.requestCancel()
-        var wasShown = false
-        await app.wait("the cancel") {
-            wasShown = wasShown || self.app.indicator.window?.isVisible == true
-            return self.app.capsule == nil
-        }
-        XCTAssertFalse(wasShown)
+
+        await app.tap()
+        try await app.recording(2)
     }
 }
 

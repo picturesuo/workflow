@@ -106,9 +106,8 @@ final class MainWindowLayoutTests: XCTestCase {
         }
     }
 
-    /// The user's report: "when you open it fully the top bar has nothing on
-    /// it". macOS draws the window's empty toolbar over WorkFlow's own row in
-    /// full screen; `MainWindowFullScreenTests` sees that on a real display.
+    /// Reported defect: in full screen an empty bar covered the main window's
+    /// toolbar. `MainWindowFullScreenTests` sees that on a real display.
     func testFullScreenTakesTheEmptyToolbarAwayAndLeavingBringsItBack() throws {
         let window = try host()
         defer { window.close() }

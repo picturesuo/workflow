@@ -3,8 +3,8 @@ import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
 
-/// The user's report: "when you open it fully the top bar has nothing on it".
-/// Takes the real main window into full screen and back and photographs each
+/// Reported defect: in full screen an empty bar covered the main window's
+/// toolbar. Takes the real main window into full screen and back and photographs each
 /// step, since only the window server draws the full-screen bar.
 ///
 /// It takes over the display it runs on, so it is skipped unless
@@ -33,13 +33,14 @@ final class MainWindowFullScreenTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         main.settle(timeout: 5) { window.isKeyWindow }
 
-        let before = try photograph(main, "windowed", to: out)
-        XCTAssertGreaterThan(before, 0.01, "The windowed toolbar is drawn")
+        let windowed = try photograph(main, "windowed", to: out)
+        XCTAssertGreaterThan(windowed, 0, "The windowed toolbar is drawn")
         let lights = try trafficLightCenter(window)
 
         try toggleFullScreen(main, until: NSWindow.didEnterFullScreenNotification)
         let full = try photograph(main, "full-screen", to: out)
-        XCTAssertGreaterThan(full, 0.01, "WorkFlow's toolbar is drawn in full screen, not an empty bar")
+        XCTAssertGreaterThan(full, windowed / 2, "WorkFlow's toolbar is drawn in full screen, not an empty dark bar")
+        XCTAssertLessThan(full, windowed * 2, "WorkFlow's toolbar is drawn in full screen, not an empty light bar")
 
         try toggleFullScreen(main, until: NSWindow.didExitFullScreenNotification)
         _ = try photograph(main, "windowed-again", to: out)
@@ -59,8 +60,9 @@ final class MainWindowFullScreenTests: XCTestCase {
     }
 
     /// Saves what the display shows of this app over the window, and returns
-    /// the share of light pixels in the toolbar row above History, which in
-    /// dark mode are its title, icons and labels.
+    /// the light area, in square points, of the toolbar row beside the
+    /// sidebar: in dark mode its title, icons and labels. An area, not a
+    /// share, because the row widens with the display and they do not.
     private func photograph(_ main: MainWindowHost, _ name: String, to out: URL) throws -> Double {
         let frame = main.window.frame
         let top = try XCTUnwrap(NSScreen.screens.first).frame.maxY
@@ -70,14 +72,13 @@ final class MainWindowFullScreenTests: XCTestCase {
             .write(to: out.appendingPathComponent("\(name).png"), options: .atomic)
 
         let scale = CGFloat(bitmap.pixelsWide) / frame.width
-        var light = 0, total = 0
+        var light = 0
         for y in 0..<Int(WFChrome.titleBarHeight * scale) {
             for x in Int(MainWindowPanes.sidebarWidth * scale)..<bitmap.pixelsWide {
                 guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                total += 1
                 if color.brightnessComponent > 0.6 { light += 1 }
             }
         }
-        return Double(light) / Double(max(total, 1))
+        return Double(light) / Double(scale * scale)
     }
 }

@@ -10,9 +10,10 @@ import NaturalLanguage
 final class NameLookup {
     static let shared = NameLookup()
 
-    /// Anthropic bills $10 per 1,000 searches plus tokens, so this many names
-    /// cost about as much as the default monthly cleanup stop, $0.25.
-    static let monthlyLimit = 25
+    /// A cost ceiling, not room for every name: a heavy month can hold more.
+    /// Anthropic bills $10 per 1,000 searches plus tokens, so a full month
+    /// costs at most about $1.20.
+    static let monthlyLimit = 100
 
     private let isEnabled: () -> Bool
     private let language: () -> String

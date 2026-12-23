@@ -91,6 +91,10 @@ final class NameLookupTests: XCTestCase {
         TranscriptCleanupOutcome(text: text, source: source, inputTokens: 1, outputTokens: 1, modelID: "fixture", cleanupInput: text.lowercased())
     }
 
+    private func useUp(_ lookups: Int, now: Date = Date()) {
+        for index in 0..<lookups { XCTAssertTrue(log.claim("Name\(index)", limit: lookups, now: now)) }
+    }
+
     private func savedRow(_ text: String, status: RecordingStatus = .completed) async throws -> UUID {
         let id = UUID()
         try await store.addRecordingSync(Recording(
@@ -205,21 +209,22 @@ final class NameLookupTests: XCTestCase {
     func testLookupsStopAtTheMonthlyLimitAndStartAgainNextMonth() async throws {
         ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: webSearchReply("<name>NONE</name>")) }
         let december = Date(timeIntervalSince1970: 1_797_000_000)
-        let letters = "abcdefghijklmnopqrstuvwxyz".map { "Zq\($0)x" }
-        XCTAssertEqual(letters.count, 26)
-        for name in letters { try await check("Ask about \(name).", with: lookup(now: december)) }
-        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 25, "25 names at about $0.01 is the $0.25 a month the switch promises")
+        useUp(99, now: december)
+        for name in ["Zqax", "Zqbx"] { try await check("Ask about \(name).", with: lookup(now: december)) }
+        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1, "The switch promises at most 100 names a month")
         XCTAssertTrue(log.isLimitReached(NameLookup.monthlyLimit, now: december))
 
         try await check("Ask about Zqzx.", with: lookup(now: december.addingTimeInterval(31 * 86_400)))
-        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 26)
+        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 2)
     }
 
     func testAFailedLookupSaysWhyAndIsTriedAgain() async throws {
         ProviderFixtureProtocol.handler = { _, _ in
             .http(status: 401, body: ProviderFixtureReplies.anthropicError("invalid x-api-key", type: "authentication_error"))
         }
-        for _ in 0..<30 { try await check("Ask about Versel.", with: lookup()) }
+        useUp(NameLookup.monthlyLimit - 1)
+        for _ in 0..<2 { try await check("Ask about Versel.", with: lookup()) }
+        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 2)
         XCTAssertEqual(log.problem, "Anthropic did not accept the Claude key.")
         XCTAssertFalse(log.isLimitReached(NameLookup.monthlyLimit), "Refused requests cost nothing, so they do not use up the month")
 
@@ -230,14 +235,15 @@ final class NameLookupTests: XCTestCase {
     }
 
     func testOnlyALookupThatMayHaveBeenBilledUsesUpTheMonth() async throws {
+        useUp(NameLookup.monthlyLimit - 1)
         ProviderFixtureProtocol.handler = { _, _ in .fail(.notConnectedToInternet) }
-        for _ in 0..<25 { try await check("Ask about Versel.", with: lookup()) }
-        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 25)
+        for _ in 0..<2 { try await check("Ask about Versel.", with: lookup()) }
+        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 2)
         XCTAssertFalse(log.isLimitReached(NameLookup.monthlyLimit), "Anthropic never got these")
         XCTAssertEqual(log.problem, "The last lookup could not reach Anthropic.")
 
         ProviderFixtureProtocol.handler = { _, _ in .fail(.timedOut) }
-        for _ in 0..<25 { try await check("Ask about Versel.", with: lookup()) }
+        try await check("Ask about Versel.", with: lookup())
         XCTAssertTrue(log.isLimitReached(NameLookup.monthlyLimit), "Anthropic may have searched before the time ran out")
     }
 
@@ -270,8 +276,8 @@ final class NameLookupTests: XCTestCase {
         XCTAssertNil(WordsPage.lookupNotice(isEnabled: false, hasKey: false, log: log))
         XCTAssertEqual(WordsPage.lookupNotice(isEnabled: true, hasKey: false, log: log),
                        "Needs a Claude key. Save one under Claude plan credits in Settings → AI.")
-        for index in 0..<25 { XCTAssertTrue(log.claim("Name\(index)", limit: 25, now: Date())) }
-        XCTAssertEqual(WordsPage.lookupNotice(isEnabled: true, hasKey: true, log: log), "This month’s 25 lookups are used.")
+        useUp(100)
+        XCTAssertEqual(WordsPage.lookupNotice(isEnabled: true, hasKey: true, log: log), "This month’s 100 lookups are used.")
     }
 }
 

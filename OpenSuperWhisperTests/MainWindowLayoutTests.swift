@@ -117,6 +117,9 @@ final class MainWindowLayoutTests: XCTestCase {
         XCTAssertNil(window.window.toolbar, "Nothing covers WorkFlow's toolbar in full screen")
 
         NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: window.window)
+        XCTAssertNil(window.window.toolbar, "Added while leaving, it would leave the traffic lights too high")
+
+        NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window.window)
         XCTAssertNotNil(window.window.toolbar)
         XCTAssertEqual(window.window.toolbarStyle, .unifiedCompact)
     }

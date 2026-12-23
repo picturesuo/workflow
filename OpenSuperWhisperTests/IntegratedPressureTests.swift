@@ -552,7 +552,8 @@ final class UpgradeChainPressureTests: XCTestCase {
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN activeSpeechSeconds")
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN speechDetector")
                 try db.execute(sql: "ALTER TABLE recordings DROP COLUMN cleanupDisposition")
-                try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier IN ('v11_add_dictation_timing', 'v12_add_filter_choice', 'v13_add_speech_activity', 'v14_add_filter_every_quantity_digits', 'v15_add_cleanup_disposition')")
+                try db.execute(sql: "ALTER TABLE recordings DROP COLUMN cleanupFilterPicked")
+                try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier IN ('v11_add_dictation_timing', 'v12_add_filter_choice', 'v13_add_speech_activity', 'v14_add_filter_every_quantity_digits', 'v15_add_cleanup_disposition', 'v16_add_picked_filter')")
             }
             let applied = try await database.read { try String.fetchAll($0, sql: "SELECT identifier FROM grdb_migrations ORDER BY rowid") }
             XCTAssertEqual(applied.last, "v10_add_filter_writes_digits", "The database is at v10")

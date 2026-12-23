@@ -74,14 +74,15 @@ class ShortcutManager {
         }
 
         KeyboardShortcuts.onKeyUp(for: .escape) { [weak self] in
-            Task { @MainActor in
-                guard let self,
-                      Self.escapeCancels(activeRecording: self.isCapturing, indicatorState: self.indicator.viewModel?.state)
-                else { return }
-                self.indicator.requestCancel()
-            }
+            Task { @MainActor in self?.handleEscape() }
         }
         KeyboardShortcuts.disable(.escape)
+    }
+
+    @MainActor
+    func handleEscape() {
+        guard Self.escapeCancels(activeRecording: isCapturing, indicatorState: indicator.viewModel?.state) else { return }
+        indicator.requestCancel()
     }
     
     /// Whether Esc reaches the indicator's cancel: a recording, a stopped

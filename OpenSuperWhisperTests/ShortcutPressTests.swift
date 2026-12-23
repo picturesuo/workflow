@@ -116,12 +116,28 @@ final class ShortcutPressTests: XCTestCase {
         await app.wait("the notice to go", timeout: 1.5) { self.app.capsule == nil }
     }
 
+    func testEscTakesBackANoticeAndCancelsARecording() async throws {
+        app.connectMicrophone(false)
+        await app.tap()
+        XCTAssertEqual(app.capsule, .noMicrophone)
+        app.escape()
+        // Sooner than the notice's own 2 seconds.
+        await app.wait("the notice to go", timeout: 1.5) { self.app.capsule == nil }
+
+        app.connectMicrophone(true)
+        await app.tap()
+        let capture = try await app.recording(1)
+        app.escape()
+        await app.wait("the capture to close") { capture.finishCount == 1 }
+        await app.wait("the capsule to go") { self.app.capsule == nil }
+    }
+
     /// The cancelled dictation still says it records while its capsule fades out.
     func testAPressRightAfterACancelStartsANewDictation() async throws {
         await app.tap()
         try await app.recording(1)
         await app.wait("the capsule") { self.app.indicator.window?.isVisible == true }
-        app.indicator.requestCancel()
+        app.escape()
 
         await app.tap()
         try await app.recording(2)
@@ -183,6 +199,8 @@ final class ShortcutPressFixture {
         AppPreferences.shared.holdToRecord = savedHold
         AppPreferences.shared.doublePressToTrigger = savedDoublePress
         KeyboardShortcuts.reset(.escape)
+        // Resetting also registers Esc as a system-wide hot key.
+        KeyboardShortcuts.disable(.escape)
     }
 
     /// What the capsule shows, nil once it is gone.
@@ -195,6 +213,7 @@ final class ShortcutPressFixture {
     func press() async { shortcut.handleKeyDown(); await mainQueue() }
     func release() async { shortcut.handleKeyUp(); await mainQueue() }
     func chord() async { shortcut.handleChord(); await mainQueue() }
+    func escape() { shortcut.handleEscape() }
 
     func tap() async {
         await press()

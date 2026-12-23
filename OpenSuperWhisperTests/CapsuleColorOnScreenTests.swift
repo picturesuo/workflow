@@ -164,7 +164,7 @@ final class CapsuleColorOnScreenTests: XCTestCase {
     /// CGWindowListCreateImage is unavailable to Swift in the macOS 15 and
     /// later SDKs but still exported, and unlike ScreenCaptureKit it captures
     /// the caller's own windows without the Screen Recording grant.
-    private static func captureOwnWindows(in rect: CGRect) -> CGImage? {
+    static func captureOwnWindows(in rect: CGRect) -> CGImage? {
         typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
         let create = unsafeBitCast(symbol, to: CreateImage.self)

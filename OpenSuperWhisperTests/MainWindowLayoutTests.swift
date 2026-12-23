@@ -106,6 +106,24 @@ final class MainWindowLayoutTests: XCTestCase {
         }
     }
 
+    /// Reported defect: in full screen an empty bar covered the main window's
+    /// toolbar. `MainWindowFullScreenTests` sees that on a real display.
+    func testFullScreenTakesTheEmptyToolbarAwayAndLeavingBringsItBack() throws {
+        let window = try host()
+        defer { window.close() }
+        XCTAssertNotNil(window.window.toolbar, "A window's traffic lights are centered by its toolbar")
+
+        NotificationCenter.default.post(name: NSWindow.willEnterFullScreenNotification, object: window.window)
+        XCTAssertNil(window.window.toolbar, "Nothing covers WorkFlow's toolbar in full screen")
+
+        NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: window.window)
+        XCTAssertNil(window.window.toolbar, "Added while leaving, it would leave the traffic lights too high")
+
+        NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window.window)
+        XCTAssertNotNil(window.window.toolbar)
+        XCTAssertEqual(window.window.toolbarStyle, .unifiedCompact)
+    }
+
     /// Review finding: an install keeps the 560 x 720 frame the old window
     /// saved, which would open with no sidebar or inspector. It opens once at
     /// the opening size, top edge kept, inside its screen.

@@ -240,8 +240,14 @@ final class DictationFailureRecoveryTests: XCTestCase {
         XCTAssertEqual(fixture.finish.count, 1)
     }
 
-    func testEscReachesOnlyARecordingOrAStoppedDictation() {
+    /// Esc takes back a dictation or the notice that it did not start, and is
+    /// left to the other app once a dictation has been delivered.
+    func testEscReachesARecordingAStoppedDictationOrANoticeThatItDidNotStart() {
         XCTAssertTrue(ShortcutManager.escapeCancels(activeRecording: true, indicatorState: .recording))
+        XCTAssertTrue(ShortcutManager.escapeCancels(activeRecording: false, indicatorState: .decoding))
+        for notice in [RecordingState.busy, .noMicrophone, .recordingFailed, .recordingCutShort] {
+            XCTAssertTrue(ShortcutManager.escapeCancels(activeRecording: false, indicatorState: notice), "\(notice)")
+        }
         XCTAssertFalse(ShortcutManager.escapeCancels(activeRecording: false, indicatorState: nil), "No indicator, nothing to cancel")
         XCTAssertFalse(ShortcutManager.escapeCancels(activeRecording: false, indicatorState: .pasteFailed),
                        "A delivered dictation's message is not a cancel target")

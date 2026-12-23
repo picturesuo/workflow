@@ -85,14 +85,19 @@ class IndicatorWindowManager: IndicatorViewDelegate {
     var viewModel: IndicatorViewModel?
     /// Holds the user's chosen position; tests pass their own suite.
     private let defaults: UserDefaults
+    private let makeDictation: (PasteTarget?) -> IndicatorViewModel
     private static let centerKey = "indicatorCardCenter"
     /// True while this manager moves the panel itself, so only the user's
     /// moves are remembered.
     private var isPlacing = false
     private var observers: [NSObjectProtocol] = []
     
-    init(defaults: UserDefaults) {
+    init(
+        defaults: UserDefaults,
+        makeDictation: @escaping (PasteTarget?) -> IndicatorViewModel = { IndicatorViewModel(pasteTarget: $0) }
+    ) {
         self.defaults = defaults
+        self.makeDictation = makeDictation
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -172,7 +177,7 @@ class IndicatorWindowManager: IndicatorViewDelegate {
         NotificationCenter.default.post(name: .indicatorWindowWillShow, object: nil)
         KeyboardShortcuts.enable(.escape)
         
-        let newViewModel = IndicatorViewModel(pasteTarget: pasteTarget)
+        let newViewModel = makeDictation(pasteTarget)
         newViewModel.delegate = self
         viewModel = newViewModel
         
@@ -457,12 +462,9 @@ class IndicatorWindowManager: IndicatorViewDelegate {
         hide()
     }
     
-    @discardableResult
-    func requestCancel() -> Bool {
-        guard let viewModel else { return false }
-        guard viewModel.handleCancelRequest() else { return false }
+    func requestCancel() {
+        guard viewModel?.handleCancelRequest() == true else { return }
         stopForce()
-        return true
     }
 
     func hide() {

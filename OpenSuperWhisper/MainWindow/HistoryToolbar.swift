@@ -5,6 +5,7 @@ import SwiftUI
 /// More and the inspector toggle, the way a unified macOS toolbar reads.
 struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
     let title: String
+    /// Empty on a page without a count.
     let subtitle: String
     /// Room before the title: the traffic lights when the sidebar is hidden.
     let leadingInset: CGFloat
@@ -30,7 +31,8 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
             Text(title)
                 .font(.headline)
                 .lineLimit(1)
-            if showingCount {
+            // An empty line would keep its height and push the title up.
+            if showingCount, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)

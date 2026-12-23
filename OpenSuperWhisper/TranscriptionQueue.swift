@@ -440,19 +440,14 @@ class TranscriptionQueue: ObservableObject {
                         current.cleanupMode.map {
                             let customID: UUID?
                             let learned: [LearnedPreference]
-                            switch current.cleanupFilterPicked.flatMap(CleanupFilterSelection.init(tag:)) {
-                            // Picked in Regenerate With: what it has learned
-                            // now, as a new dictation with it would send.
-                            case .custom(let id):
-                                customID = id
-                                learned = LearnedPreferenceStore.activePreferences(
-                                    for: LearningTarget(mode: $0, filterID: id, filterName: nil, filterWritesDigits: false),
-                                    in: learningDefaults
-                                )
-                            case .builtIn(let mode):
-                                customID = nil
-                                learned = LearnedPreferenceStore.activePreferences(for: mode, in: learningDefaults)
-                            case nil:
+                            if let picked = current.cleanupFilterPicked.flatMap(CleanupFilterSelection.init(tag:)) {
+                                // Picked in Regenerate With: the rules it has
+                                // now, as a new dictation with it would send,
+                                // and none once it is deleted.
+                                let now = CustomCleanupFilterStore.snapshot(for: picked, in: learningDefaults)
+                                customID = now?.customID
+                                learned = now?.learned ?? []
+                            } else {
                                 customID = captured?.customName == current.cleanupFilterName ? captured?.customID : nil
                                 let capturedLearned = captured?.mode == $0 ? captured?.learned ?? [] : []
                                 learned = isRegeneration

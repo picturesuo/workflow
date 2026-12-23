@@ -6,9 +6,10 @@ import NaturalLanguage
 /// word changes; only the punctuation, space and capital around the sound do.
 enum HesitationFilter {
     /// Sounds in a row, with the punctuation and spaces that belong to them.
-    /// Acronyms (ER, UH) and joined forms ("uh-huh", "um.txt") are words.
+    /// Acronyms (ER, UH), joined forms ("uh-huh", "um.txt") and the spaced
+    /// "uh huh" and "mm hmm" are words.
     private static let sounds: NSRegularExpression = {
-        let sound = #"(?:[Uu]+m+|[Uu]+h+m?|[Ee]r+m+|[Ee]r|[Hh]+m+)(?!['’\-/@.]?[\p{L}\p{N}_])"#
+        let sound = #"(?:[Uu]+m+|[Uu]+h+m?(?![ \t]+[Hh]uh\b)|[Ee]r+m+|[Ee]r|(?<!\b[Mm]{2,4}[ \t]{1,2})[Hh]+m+)(?!['’\-/@.]?[\p{L}\p{N}_])"#
         let gap = #"[ \t]*[,.!?…]*[ \t]*"#
         return try! NSRegularExpression(
             pattern: #"(?<![\p{L}\p{N}_]['’\-/@]?)(?<![\p{L}\p{N}_/\\@])"# + sound + "(?:" + gap + sound + ")*" + gap
@@ -52,8 +53,8 @@ enum HesitationFilter {
 
             // "trying to clear um. Then we" keeps the sentence end.
             let marks = text[range].replacingOccurrences(of: "...", with: "").last { ".!?".contains($0) }
-            if let marks, let last = result.last, last.isLetter || last.isNumber || last == "," {
-                if last == "," { result.removeLast() }
+            if let marks, needsSentenceEnd(result) {
+                if result.last == "," { result.removeLast() }
                 result.append(marks)
             }
             // "life - um - then" keeps one dash.
@@ -63,10 +64,10 @@ enum HesitationFilter {
             let next = cursor < text.endIndex ? text[cursor] : "\n"
             let nextJoins = !next.isNewline && !",.!?;:)".contains(next)
             if !nextJoins, result.last == "," { result.removeLast() }
-            let opensSentence = startsSentence(result)
+            let before = result
             if hadSpace, nextJoins, let last = result.last, !last.isNewline { result.append(" ") }
 
-            if nextJoins, let letter = recased(next, at: cursor, in: text, opensSentence: opensSentence) {
+            if nextJoins, let letter = recased(next, at: cursor, in: text, after: before) {
                 result += letter
                 cursor = text.index(after: cursor)
             }
@@ -86,21 +87,44 @@ enum HesitationFilter {
         text[range].hasPrefix("um") && text[..<range.lowerBound].last { $0 != " " }?.isNumber == true
     }
 
+    private static func needsSentenceEnd(_ before: String) -> Bool {
+        if before.last == "," { return true }
+        guard let last = before.last(where: { !closers.contains($0) }) else { return false }
+        return last.isLetter || last.isNumber || "%‰°′″+".contains(last)
+    }
+
+    private static let closers = ")]\"”’'"
+
     private static func startsSentence(_ before: String) -> Bool {
         guard let last = before.last(where: { !" \t\"“‘-•*".contains($0) }) else { return true }
         return last.isNewline || (".!?".contains(last) && !before.hasSuffix(".."))
     }
 
     /// The next word's first letter when its case must change, or nil.
-    /// "iPhone" and "The Hobbit" keep theirs.
+    /// "iPhone", "The Hobbit", a variable x and an answer A keep theirs, and
+    /// so does a word after a quote, which may or may not start a sentence.
     private static func recased(
-        _ letter: Character, at index: String.Index, in text: String, opensSentence: Bool
+        _ letter: Character, at index: String.Index, in text: String, after before: String
     ) -> String? {
         guard let match = plainWord.firstMatch(in: text, range: NSRange(index..., in: text)),
-              let word = Range(match.range(at: 1), in: text) else { return nil }
-        if opensSentence { return letter.isLowercase ? letter.uppercased() : nil }
-        guard letter.isUppercase, match.range(at: 2).length == 0,
-              sentenceOpeners.contains(text[word].lowercased()) else { return nil }
+              let range = Range(match.range(at: 1), in: text) else { return nil }
+        let word = text[range].lowercased()
+        let trimmed = before.trimmingCharacters(in: .whitespaces)
+        if startsSentence(before) {
+            let quoteEnded = trimmed.last.map { closers.contains($0) } == true
+                && trimmed.last { !closers.contains($0) }.map { ".!?".contains($0) } == true
+            guard letter.isLowercase, !quoteEnded, word.count > 1 || word == "a" || word == "i" else { return nil }
+            return letter.uppercased()
+        }
+        guard letter.isUppercase, match.range(at: 2).length == 0, sentenceOpeners.contains(word),
+              trimmed.last.map({ (closers + "“‘").contains($0) }) != true,
+              word != "a" || isArticle(before: text[range.upperBound...]) else { return nil }
         return letter.lowercased()
+    }
+
+    /// "A friend", unlike the answer in "A or B", "A is right" and "A."
+    private static func isArticle(before rest: Substring) -> Bool {
+        let next = rest.drop { $0 == " " }.prefix { $0.isLetter }
+        return rest.first == " " && next.first?.isLowercase == true && !sentenceOpeners.contains(String(next))
     }
 }

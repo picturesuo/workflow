@@ -25,10 +25,32 @@ final class HesitationFilterTests: XCTestCase {
         ])
     }
 
+    func testASentenceEndAfterASymbolOrAClosingMarkStays() {
+        assertWrites([
+            ("It grew 50% um. Then it fell.", "It grew 50%. Then it fell."),
+            ("It grew (a lot) um. Then it fell.", "It grew (a lot). Then it fell."),
+            ("He called it “done” um. Then he left.", "He called it “done”. Then he left."),
+            ("“It fell.” Um. Then it rose.", "“It fell.” Then it rose."),
+            ("He asked \"why?\" um and left.", "He asked \"why?\" and left."),
+        ])
+    }
+
+    func testAOneLetterAnswerOrVariableKeepsItsCase() {
+        assertWrites([
+            ("The answer is, um, A.", "The answer is, A."),
+            ("Pick um A or B.", "Pick A or B."),
+            ("Um, x equals two.", "x equals two."),
+            ("I met um A friend.", "I met a friend."),
+            ("Um, a friend called.", "A friend called."),
+        ])
+    }
+
     func testWordsThatOnlyLookLikeTheSoundStay() {
         let kept = "Uh-huh, mm-hmm. Take the ER exit to UH, open um.txt, and err on the side of a summer album."
         assertWrites([
             (kept + " Um", kept),
+            ("Uh huh, that works, um, well.", "Uh huh, that works, well."),
+            ("Mm hmm, that um works.", "Mm hmm, that works."),
             ("Say \"um\" less, um, okay?", "Say \"um\" less, okay?"),
             ("Open um iPhone settings and read um The Hobbit.", "Open iPhone settings and read The Hobbit."),
         ])

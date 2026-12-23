@@ -40,24 +40,21 @@ enum RecordingAudioCompressor {
             && file.length > 0
     }
 
-    /// Bytes an AAC copy of `seconds` of `channels`-channel audio takes,
-    /// for showing what a conversion will leave.
-    static func estimatedBytes(seconds: TimeInterval, channels: Int = 1) -> Int64 {
-        // The container adds about 2.5 kB per file beyond the encoded audio.
-        Int64(seconds * Double(bitRatePerChannel) * Double(channels) / 8) + 2_600
-    }
-
     /// Writes an AAC copy of `source` to `destination`, then reads it back
     /// and checks it holds as many sample frames as the source. On any
     /// failure the partial copy is removed and `source` is untouched; the
     /// caller removes `source` only after it has recorded the new file.
-    static func compress(_ source: URL, to destination: URL) throws -> Outcome {
+    /// `encode` writes the copy; tests pass one that writes a copy cut short.
+    static func compress(
+        _ source: URL, to destination: URL,
+        encode: (AVAudioFile, URL) throws -> Void = RecordingAudioCompressor.encode
+    ) throws -> Outcome {
         guard let input = try? AVAudioFile(forReading: source), isCompressible(input) else { return .skipped }
         let partial = destination.deletingLastPathComponent()
             .appendingPathComponent(destination.deletingPathExtension().lastPathComponent + partialSuffix)
         try? FileManager.default.removeItem(at: partial)
         do {
-            try encode(input, to: partial)
+            try encode(input, partial)
             guard decodesCompletely(partial, frames: input.length) else { throw VerificationFailed() }
             // The container's fixed cost outweighs the audio in a very short
             // file; keeping the WAV then saves more and loses nothing.
@@ -122,7 +119,7 @@ enum RecordingAudioCompressor {
     /// ExtAudioFile rather than AVAudioFile: only the former lets the file
     /// reserve header room for the known duration. AVAudioFile leaves about
     /// 23 kB of padding in every M4A, more than a short dictation's audio.
-    private static func encode(_ input: AVAudioFile, to url: URL) throws {
+    static func encode(_ input: AVAudioFile, to url: URL) throws {
         let processing = input.processingFormat
         var aac = AudioStreamBasicDescription(
             mSampleRate: processing.sampleRate,

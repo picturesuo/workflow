@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Learn's Finished folder: choose one folder, see which new or changed
+/// Learn's watched folder: choose one folder, see which new or changed
 /// files matched your dictations, and learn from all of them with one click.
 /// The Auto words it suggests wait on each filter's page.
 struct FinishedFolderCard: View {
@@ -11,9 +11,9 @@ struct FinishedFolderCard: View {
     @State private var isChoosingFolder = false
     @Environment(\.colorScheme) private var colorScheme
 
-    static let whenFileAppearsTitle = "When a finished file appears"
-    static let askOption = "Show a badge, learn when I click Learn"
-    static let automaticOption = "Learn on its own"
+    static let whenFileAppearsTitle = "Learn from matches"
+    static let askOption = "When I click Learn"
+    static let automaticOption = "Automatically"
 
     /// "2 finished files to learn from", or empty for none. Kept out of the
     /// views' expressions, where the nested conditionals were too slow for
@@ -32,20 +32,15 @@ struct FinishedFolderCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Finished folder")
-                    .font(.headline)
-                Text("Save finished work into one folder. WorkFlow checks new or changed files there against your whole History on this Mac, and never stores them.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text("WorkFlow checks new and changed files against History on this Mac. It never saves their text.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             folderRow
 
             if let problem = session.folderProblem {
                 Text(problem)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundColor(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -53,7 +48,7 @@ struct FinishedFolderCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
                     Text(Self.whenFileAppearsTitle)
-                        .font(.callout)
+                        .font(.body)
                         .accessibilityHidden(true)
                     Picker(Self.whenFileAppearsTitle, selection: $learnsAutomatically) {
                         Text(Self.askOption).tag(false)
@@ -65,7 +60,7 @@ struct FinishedFolderCard: View {
                     Spacer(minLength: 0)
                 }
                 Text(learningDisclosure)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -73,8 +68,8 @@ struct FinishedFolderCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Toggle("Suggest Auto words from finished work", isOn: $suggestsAutoWords)
                     .toggleStyle(.checkbox)
-                Text("Shown on each filter’s page for approval; never added on their own.")
-                    .font(.caption)
+                Text("Review them on each filter’s page.")
+                    .font(.body)
                     .foregroundColor(.secondary)
                     .padding(.leading, 20)
             }
@@ -100,7 +95,8 @@ struct FinishedFolderCard: View {
         let destination = session.destination.isOnThisMac
             ? "\(session.destination.summary), on this Mac"
             : session.destination.summary
-        return "Checking sends nothing. Learning sends only the short edits it matches, with a few words around each, to \(destination)."
+        let action = learnsAutomatically ? "Automatic learning sends" : "Learn sends"
+        return "Checking sends nothing. \(action) only matched edits with nearby words to \(destination)."
     }
 
     private var folderRow: some View {
@@ -124,7 +120,7 @@ struct FinishedFolderCard: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Finished folder")
+        .accessibilityLabel("Watched folder")
     }
 
     /// The folder with the home folder shortened to ~.
@@ -139,7 +135,7 @@ struct FinishedFolderCard: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text("Waiting to learn")
-                    .font(.subheadline.weight(.medium))
+                    .font(.headline)
                 if session.badgeCount > 0 {
                     CountBadge(count: session.badgeCount)
                         .accessibilityLabel("\(session.badgeCount) \(session.badgeCount == 1 ? "file matches" : "files match") your dictations")
@@ -147,14 +143,14 @@ struct FinishedFolderCard: View {
                 if session.isChecking {
                     ProgressView().controlSize(.small)
                     Text("Checking History…")
-                        .font(.caption)
+                        .font(.body)
                         .foregroundColor(.secondary)
                 }
                 Spacer()
             }
             if session.pending.isEmpty, !session.isChecking {
                 Text("No new or changed files.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundColor(.secondary)
             }
             ForEach(session.pending) { file in
@@ -164,11 +160,11 @@ struct FinishedFolderCard: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(file.file.relativePath)
-                            .font(.callout)
+                            .font(.body)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Text(Self.status(file))
-                            .font(.caption2)
+                            .font(.callout)
                             .foregroundColor(Self.isProblem(file) ? ThemePalette.caution(colorScheme) : .secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -186,7 +182,7 @@ struct FinishedFolderCard: View {
             }
             if session.isOverFileLimit {
                 Text("Only the \(FinishedFolderScanner.maximumFiles) most recently changed files are checked.")
-                    .font(.caption2)
+                    .font(.callout)
                     .foregroundColor(.secondary)
             }
         }
@@ -226,7 +222,7 @@ struct FinishedFolderCard: View {
             if session.isLearning {
                 ProgressView().controlSize(.small)
                 Text(session.progress ?? "Learning…")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundColor(.secondary)
                 Button("Cancel") { session.cancel() }
             } else {
@@ -242,17 +238,17 @@ struct FinishedFolderCard: View {
     private var outcome: some View {
         if let error = session.errorMessage {
             Text(error)
-                .font(.caption)
+                .font(.body)
                 .foregroundColor(ThemePalette.caution(colorScheme))
                 .fixedSize(horizontal: false, vertical: true)
         } else if let summary = session.summary {
             Text(summary)
-                .font(.caption)
+                .font(.body)
                 .fixedSize(horizontal: false, vertical: true)
         }
         if !session.learningEnabled {
             Text("Learning is off, so the folder is not checked.")
-                .font(.caption)
+                .font(.body)
                 .foregroundColor(.secondary)
         }
     }

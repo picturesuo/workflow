@@ -98,8 +98,8 @@ enum FilterPrivacyLine {
 
     static func learn(_ destination: CleanupProviderDestination) -> String {
         destination.isOnThisMac
-            ? "Read on this Mac, and \(destination.summary) suggests rules here when you press Learn."
-            : "Read on this Mac. When you press Learn, parts of it go to \(destination.summary) to suggest rules."
+            ? "On this Mac: \(destination.summary)"
+            : "Sends excerpts, rules and matched edits to \(destination.summary)"
     }
 
     static func auto(_ destination: CleanupProviderDestination) -> String {

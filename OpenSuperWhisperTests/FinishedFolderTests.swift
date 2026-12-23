@@ -555,7 +555,7 @@ final class FinishedFolderSessionTests: XCTestCase {
         try FileManager.default.removeItem(at: folder)
         session.folderDidChange()
         try await wait("the missing folder message") { session.folderProblem != nil }
-        XCTAssertEqual(session.folderProblem, "The Finished folder \(folder.lastPathComponent) is missing. Choose it again.")
+        XCTAssertEqual(session.folderProblem, "The watched folder \(folder.lastPathComponent) is missing. Choose it again.")
     }
 
     /// A folder that goes missing and comes back with the same files, such

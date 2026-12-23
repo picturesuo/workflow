@@ -82,7 +82,7 @@ final class FinishedFolderSession: ObservableObject {
     private var settleTask: Task<Void, Never>?
     private var autoLearnTask: Task<Void, Never>?
     private var learnTask: Task<Void, Never>?
-    /// A failed Learn on its own waits for the folder to change again, so a
+    /// A failed automatic Learn waits for the folder to change again, so a
     /// missing key or an exhausted budget is not retried in a loop.
     private var autoLearnBlocked = false
     private var defaultsObserver: AnyCancellable?
@@ -222,7 +222,7 @@ final class FinishedFolderSession: ObservableObject {
         let url = (try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &stale))
             ?? (try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale))
         guard let url, !url.pathComponents.contains(".Trash") else {
-            folderProblem = "WorkFlow can no longer find the Finished folder. Choose it again."
+            folderProblem = "WorkFlow can no longer find the watched folder. Choose it again."
             return nil
         }
         if stale, let fresh = try? Self.bookmark(for: url) {
@@ -301,13 +301,13 @@ final class FinishedFolderSession: ObservableObject {
         var result = ReadResult()
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            result.problem = "The Finished folder \(folder.lastPathComponent) is missing. Choose it again."
+            result.problem = "The watched folder \(folder.lastPathComponent) is missing. Choose it again."
             return result
         }
         do {
             result.files = try FinishedFolderScanner.scan(folder)
         } catch {
-            result.problem = "WorkFlow could not read the Finished folder \(folder.lastPathComponent). Choose it again."
+            result.problem = "WorkFlow could not read the watched folder \(folder.lastPathComponent). Choose it again."
             return result
         }
         result.isOverLimit = result.files.count >= FinishedFolderScanner.maximumFiles
@@ -339,10 +339,10 @@ final class FinishedFolderSession: ObservableObject {
         defer {
             refreshTask = nil
             isChecking = false
-            // Every check ends by restarting Learn on its own's quiet period,
+            // Every check ends by restarting automatic Learn's quiet period,
             // even one that finds nothing new to match: the folder event
             // behind it cancelled the timer (one save can arrive as two event
-            // batches), switching Learn on its own on checks the folder only
+            // batches), switching automatic Learn on checks the folder only
             // to start it, and a Learn the timer started mid-check was refused.
             if needsRefresh { refresh() } else { scheduleAutomaticLearn() }
         }

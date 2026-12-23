@@ -1378,7 +1378,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 note: "The question asked before any of the file is sent", settle: 0.5
             ) { host in
                 let pressed = AccessibilityTree.withSwiftUITree {
-                    HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == "Learn from this writing for Writing" }?.press() ?? false
+                    HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == "Suggest rules for Writing" }?.press() ?? false
                 }
                 host.settle(0.3)
                 return pressed

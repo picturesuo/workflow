@@ -1,14 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Learn: one place to drop or paste writing you finished, pick the filter
-/// it teaches, and press Learn. The rules it suggests come back here for
-/// Keep or Skip; watching a folder sits folded below.
 struct LearnPage: View {
     @ObservedObject var finishedFolder: FinishedFolderSession
     @ObservedObject var training: FilterTrainingSession
     var onOpen: (MainWindowPage) -> Void = { _ in }
     var defaults: UserDefaults = .standard
+    var chooseDocument: (@escaping (URL?) -> Void) -> Void = FilePicker.chooseDocument
 
     @AppStorage private var learningEnabled: Bool
     @State private var pasted = ""
@@ -16,13 +14,12 @@ struct LearnPage: View {
     @State private var readingName: String?
     @State private var readError: String?
     @State private var isDropTargeted = false
-    /// The name the writing handed to Learn is kept under, until it is.
+    @State private var result: String?
     @State private var learningName: String?
+    @State private var staleDestination = false
     @State private var teaches: CleanupFilterSelection
     @State private var showsFolder: Bool
     @Environment(\.colorScheme) private var colorScheme
-
-    static let intro = "Give WorkFlow writing you finished. It suggests rules; you keep the ones you like."
 
     @MainActor
     init(
@@ -67,62 +64,75 @@ struct LearnPage: View {
 
     private var pastedText: String { pasted.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private var canLearn: Bool {
+    // The consent question describes a snapshot. Keep its input and target
+    // fixed until the person answers, including for files dropped on a row.
+    private var canEdit: Bool {
         learningEnabled && !training.isBusy && training.ask == nil && readingName == nil
-            && (file != nil || !pastedText.isEmpty)
     }
 
     var body: some View {
         WritingPage(intro: "") {
-            HStack(alignment: .firstTextBaseline, spacing: WFSpace.sm) {
-                Text(Self.intro)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            HStack {
+                Text("Finished writing")
+                    .font(WFType.title)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
                 Toggle("Learning", isOn: $learningEnabled)
                     .toggleStyle(.switch)
-                    .controlSize(.small)
                     .fixedSize()
                     .help("Off stops learning and stops using what was learned; nothing is deleted")
                     .accessibilityLabel("Learn from finished writing")
             }
             dropCard
+                .onChange(of: training.ask == nil) { _, ended in
+                    if ended { staleDestination = false }
+                }
                 .onChange(of: training.revision) { _, _ in clearIfLearned() }
+                .onChange(of: teaches) { _, _ in result = nil }
+                .onChange(of: pasted) { _, text in
+                    if !text.isEmpty { result = nil }
+                    readError = nil
+                }
             suggestionsCard
             DisclosureGroup(isExpanded: $showsFolder) {
                 FinishedFolderCard(session: finishedFolder)
-                    .padding(16)
+                    .padding(14)
                     .settingsSurface()
                     .padding(.top, 8)
             } label: {
-                Text(finishedFolder.badgeCount > 0
-                    ? "Watch a folder instead · \(FinishedFolderCard.waitingDescription(finishedFolder.badgeCount))"
-                    : "Watch a folder instead")
-                    .font(.callout)
+                HStack {
+                    Text("Watched folder").font(.title3.weight(.medium))
+                    if finishedFolder.badgeCount > 0 {
+                        CountBadge(count: finishedFolder.badgeCount)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Watched folder")
+                .accessibilityValue(FinishedFolderCard.waitingDescription(finishedFolder.badgeCount))
+            }
+            .onChange(of: finishedFolder.badgeCount) { previous, count in
+                if previous == 0 && count > 0 { showsFolder = true }
             }
         }
     }
 
-    // MARK: Drop, pick and Learn
-
     private var dropCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if !learningEnabled {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Learning is off, so nothing is learned or used.")
-                        .font(.callout)
-                        .foregroundStyle(ThemePalette.caution(colorScheme))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Turn On") { learningEnabled = true }
-                        .controlSize(.small)
-                }
+                Text("Learning is off. Saved rules and preferences stay here but aren’t used.")
+                    .foregroundStyle(ThemePalette.caution(colorScheme))
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if let readingName {
+            if let ask = training.ask, learningName == nil {
+                // The shared session can be waiting for a previous page’s files.
+                ForEach(Array(ask.works.enumerated()), id: \.offset) { _, work in
+                    Text(work.name).font(.body.weight(.medium))
+                }
+            } else if let readingName {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Reading \(readingName)…")
-                        .font(.callout)
+                        .font(.body)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .foregroundStyle(.secondary)
@@ -138,46 +148,47 @@ struct LearnPage: View {
             }
             if let readError {
                 Text(readError)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: 8) {
-                Text("Teach")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Picker("Filter to teach", selection: $teaches) {
-                    ForEach(listings) { listing in
-                        Text(listing.name).tag(listing.selection)
-                    }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .fixedSize()
-                .disabled(training.isBusy)
-                Spacer(minLength: 4)
-                Button("Learn", action: learn)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canLearn)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .accessibilityLabel("Learn from this writing for \(listing.name)")
             }
             if let ask = training.ask {
                 askPanel(ask)
-            }
-            if let activity = training.activity {
+            } else if let activity = training.activity {
                 activityRow(activity)
+            } else {
+                HStack(spacing: 8) {
+                    Text("For").foregroundStyle(.secondary).accessibilityHidden(true)
+                    Picker("Filter to teach", selection: $teaches) {
+                        ForEach(listings) { listing in
+                            Text(listing.name).tag(listing.selection)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .help(listing.name)
+                    Spacer(minLength: 4)
+                    Button("Suggest rules", action: learn)
+                        .buttonStyle(.borderedProminent)
+                        .fixedSize()
+                        .disabled(!canEdit || (file == nil && pastedText.isEmpty))
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .accessibilityLabel("Suggest rules for \(listing.name)")
+                }
+                .controlSize(.large)
+                privacyRow
+                if let result {
+                    Text(result).foregroundStyle(.secondary)
+                }
             }
             ForEach(Array((training.notices[target.key] ?? []).enumerated()), id: \.offset) { _, notice in
                 Text(notice)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            privacyRow
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .settingsSurface()
     }
@@ -190,13 +201,12 @@ struct LearnPage: View {
             )
     }
 
-    /// Paste here, or drop a file on it; Choose file… sits below.
     private var pasteArea: some View {
         VStack(alignment: .leading, spacing: 6) {
             DocumentDropEditor(
                 label: "Finished writing",
                 text: $pasted,
-                isEditable: learningEnabled && !training.isBusy,
+                isEditable: canEdit,
                 isDropTargeted: $isDropTargeted,
                 onFileDrop: { urls in if let url = urls.first { read(url) } }
             )
@@ -204,9 +214,9 @@ struct LearnPage: View {
             .padding(6)
             .overlay(alignment: .topLeading) {
                 if pasted.isEmpty {
-                    Text("Drop a file or paste text")
-                        .font(.body)
-                        .foregroundStyle(.tertiary)
+                    Text("Paste text or drop a file")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 10)
                         .allowsHitTesting(false)
@@ -214,15 +224,12 @@ struct LearnPage: View {
                 }
             }
             .overlay(dropOutline)
-            HStack(spacing: 4) {
-                Text("PDF, Word, RTF, text or Markdown ·")
-                    .foregroundStyle(.secondary)
-                Button("Choose file…", action: chooseFile)
-                    .buttonStyle(.link)
-                    .disabled(!learningEnabled || training.isBusy)
-                    .accessibilityLabel("Choose a file of finished writing")
-            }
-            .font(.caption)
+            Button("Choose file…", action: chooseFile)
+                .buttonStyle(.link)
+                .font(.title3)
+                .disabled(!canEdit)
+                .help("PDF, Word, RTF, OpenDocument, Markdown or plain text")
+                .accessibilityLabel("Choose a file of finished writing")
         }
     }
 
@@ -234,25 +241,25 @@ struct LearnPage: View {
                 .accessibilityHidden(true)
             HStack(spacing: 4) {
                 Text(file.name)
-                    .font(.callout.weight(.medium))
+                    .font(.title3.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text("· \(Self.wordCount(file.text))")
-                    .font(.callout)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize()
             }
             Spacer(minLength: 4)
             Button("Remove") { self.file = nil }
                 .buttonStyle(.link)
-                .disabled(training.isBusy)
+                .disabled(training.isBusy || training.ask != nil)
                 .accessibilityLabel("Remove \(file.name)")
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(dropOutline)
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-            guard learningEnabled, !training.isBusy, let provider = providers.first else { return false }
+            guard canEdit, let provider = providers.first else { return false }
             Task { if let url = await provider.loadedURL() { read(url) } }
             return true
         }
@@ -265,7 +272,7 @@ struct LearnPage: View {
     }
 
     private func chooseFile() {
-        FilePicker.chooseDocument { url in
+        chooseDocument { url in
             guard let url else { return }
             read(url)
         }
@@ -274,6 +281,8 @@ struct LearnPage: View {
     /// Reads the file on this Mac off the main thread, so the page keeps
     /// answering; a long file is cut to what Learn uses, never refused.
     private func read(_ url: URL) {
+        guard canEdit else { return }
+        result = nil
         readingName = url.lastPathComponent
         readError = nil
         Task {
@@ -302,6 +311,9 @@ struct LearnPage: View {
             guard !trimmed.isEmpty else { return .failure("\(url.lastPathComponent) has no text to learn from.") }
             return .example(DroppedWriting(name: url.lastPathComponent, text: trimmed))
         case .failure(let error):
+            if case .noText(let name) = error as? DocumentTextExtractor.ExtractionError {
+                return .failure("\(name) has no text to learn from. Paste text or choose another file.")
+            }
             return .failure((error as? LocalizedError)?.errorDescription ?? "That file could not be read.")
         }
     }
@@ -314,14 +326,22 @@ struct LearnPage: View {
             let name = Self.pastedName(at: Date(), taken: Set(training.files(for: target).map(\.name)))
             work = FinishedWork(name: name, content: .text(pastedText))
         }
-        learningName = work.name
+        result = nil
+        readError = nil
+        learningName = LearnedPreference.sourceFileName(work.name)
         training.importWork([work], into: target)
     }
 
     /// Clears the box once its writing is kept, so a Cancel or a failure
     /// leaves it there to try again.
     private func clearIfLearned() {
-        guard let name = learningName, training.files(for: target).contains(where: { $0.name == name }) else { return }
+        guard let name = learningName, let learned = training.files(for: target).first(where: { $0.name == name }) else { return }
+        if learned.partsSent == 0 {
+            let count = learned.matchedDictations
+            result = count == 0 ? "No matching dictations." : "Matched \(count) \(count == 1 ? "dictation" : "dictations")."
+        } else if learned.proposedRules.isEmpty {
+            result = "No new rules suggested."
+        }
         learningName = nil
         file = nil
         pasted = ""
@@ -339,44 +359,62 @@ struct LearnPage: View {
 
     // MARK: Asking, progress and what leaves the Mac
 
+    private func answer(_ choice: FilterTrainingSession.Answer, for ask: FilterTrainingSession.Ask) {
+        guard training.ask == ask, training.isLearningEnabled else { return }
+        // Settings can change behind this question without invalidating the view.
+        guard training.destination == ask.destination else {
+            staleDestination = true
+            return
+        }
+        training.answer(choice)
+    }
+
     private func askPanel(_ ask: FilterTrainingSession.Ask) -> some View {
         let provider = ask.destination.summary
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("Send this writing to \(provider)?")
-                .font(.callout.weight(.semibold))
-            Text("To suggest rules for \(ask.target.name), WorkFlow sends its first \((FilterTrainingPrompt.partLength * FilterTrainingPrompt.maximumParts).formatted()) characters to \(provider). WorkFlow remembers a yes for this provider.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            WrappingRow(spacing: 6) {
-                Button("Send and suggest rules") { training.answer(.send) }
+        let limit = (FilterTrainingPrompt.partLength * FilterTrainingPrompt.maximumParts).formatted()
+        let scope = ask.destination.server == nil ? "provider" : "server"
+        let changed = staleDestination || training.destination != ask.destination
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Send to \(provider) for \(ask.target.name)?")
+                .font(.title3.weight(.semibold))
+            if changed {
+                Text("The provider or model changed. Cancel and try again.")
+                    .foregroundStyle(ThemePalette.caution(colorScheme))
+            } else {
+                Text("Both options send matched edits with nearby words. **Send** also includes current rules and up to the first \(limit) characters per document.")
+                Text("WorkFlow remembers **Send** for this \(scope).")
+            }
+            WrappingRow(spacing: 8) {
+                Button("Send") { answer(.send, for: ask) }
                     .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .disabled(!learningEnabled || changed)
                     .accessibilityLabel("Send this writing to \(provider) and suggest rules")
-                Button("Only match my dictations") { training.answer(.matchOnly) }
-                    .controlSize(.small)
-                    .accessibilityLabel("Only match my dictations, sending no text of this writing")
-                Button("Cancel") { training.answer(.cancel) }
-                    .controlSize(.small)
-                    .accessibilityLabel("Don’t learn from this writing")
+                Button("Match only") { answer(.matchOnly, for: ask) }
+                    .disabled(!learningEnabled || changed)
+                    .accessibilityHint("Send only matched edits with nearby words to \(provider)")
+                Button("Cancel") {
+                    learningName = nil
+                    training.answer(.cancel)
+                }
             }
         }
-        .padding(10)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ThemePalette.chipFill(colorScheme), in: RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous))
     }
 
     private func activityRow(_ activity: FilterTrainingSession.Activity) -> some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
             Text("\(activity.step) · \(activity.targetName)")
-                .font(.callout)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            Button("Cancel") { training.cancel() }
-                .controlSize(.small)
-                .accessibilityLabel("Stop learning for \(activity.targetName)")
+            Button("Cancel") {
+                learningName = nil
+                training.cancel()
+            }
+            .accessibilityLabel("Stop learning for \(activity.targetName)")
         }
         .accessibilityElement(children: .contain)
     }
@@ -385,12 +423,14 @@ struct LearnPage: View {
         let destination = training.destination
         let remembered = !destination.isOnThisMac && training.sendsWithoutAsking(to: destination)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            PrivacyLineText(text: FilterPrivacyLine.learn(destination))
+            Text(FilterPrivacyLine.learn(destination))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if remembered {
                 Button("Ask Before Sending") { training.askBeforeSending() }
                     .buttonStyle(.borderless)
-                    .controlSize(.small)
+                    .fixedSize()
                     .help("Ask again before finished writing goes to \(destination.summary)")
                     .accessibilityLabel("Ask before sending finished writing to \(destination.summary)")
             }
@@ -406,9 +446,9 @@ struct LearnPage: View {
         let files = training.files(for: target).filter { !$0.proposedRules.isEmpty }
         if !files.isEmpty {
             PageCard(title: "Suggested for \(listing.name)") {
-                Button("Open \(listing.name)") { onOpen(.filter(listing.selection)) }
+                Button("Open filter") { onOpen(.filter(listing.selection)) }
                     .buttonStyle(.link)
-                    .font(.callout)
+                    .font(.body)
                     .accessibilityLabel("Open \(listing.name)’s page to see its rules")
             } content: {
                 ForEach(files) { file in
@@ -423,17 +463,21 @@ struct LearnPage: View {
     private func suggestionRow(_ rule: TrainedRule) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(rule.text)
-                .font(.callout)
+                .font(.title3)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Keep") { training.approve(rule, in: target) }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .accessibilityLabel("Keep rule: \(rule.text)")
-            Button("Skip") { training.removeRule(rule) }
-                .controlSize(.small)
-                .accessibilityLabel("Skip rule: \(rule.text)")
+            Button("Keep") {
+                training.approve(rule, in: target)
+                result = training.notices[target.key] == nil ? "Kept for \(listing.name)." : nil
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityLabel("Keep rule: \(rule.text)")
+            Button("Skip") {
+                training.removeRule(rule)
+                result = "Suggestion skipped."
+            }
+            .accessibilityLabel("Skip rule: \(rule.text)")
         }
     }
 }

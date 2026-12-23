@@ -251,6 +251,12 @@ final class AppPreferences {
     @UserDefault(key: "vocabularyBoostingEnabled", defaultValue: false)
     var vocabularyBoostingEnabled: Bool
 
+    /// Whether a name WorkFlow does not know is looked up on the web after
+    /// the paste. Off by default: it sends the name's sentence to Anthropic
+    /// and each lookup costs money.
+    @UserDefault(key: "nameLookupEnabled", defaultValue: false)
+    var nameLookupEnabled: Bool
+
     @OptionalUserDefault(key: "targetAppRulesData")
     var targetAppRulesData: Data?
 

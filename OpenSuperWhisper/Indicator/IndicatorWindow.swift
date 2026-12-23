@@ -70,6 +70,7 @@ class IndicatorViewModel: ObservableObject {
     private var windowTitleSessionID: UUID?
     private let delivery: ((String) -> DictationDisposition)?
     private let windowTitleReader: @Sendable (pid_t) -> String?
+    private let nameLookup: NameLookup
     
     init(
         pasteTarget: PasteTarget? = nil,
@@ -78,7 +79,8 @@ class IndicatorViewModel: ObservableObject {
         recordingStore: RecordingStore? = nil,
         cleanupPipeline: TranscriptCleanupPipeline? = nil,
         delivery: ((String) -> DictationDisposition)? = nil,
-        windowTitleReader: @escaping @Sendable (pid_t) -> String? = { WindowTitleReader.focusedWindowTitle(pid: $0) }
+        windowTitleReader: @escaping @Sendable (pid_t) -> String? = { WindowTitleReader.focusedWindowTitle(pid: $0) },
+        nameLookup: NameLookup? = nil
     ) {
         self.recordingStore = recordingStore ?? .shared
         self.transcriptionService = transcriptionService ?? .shared
@@ -87,6 +89,7 @@ class IndicatorViewModel: ObservableObject {
         self.pasteTarget = pasteTarget
         self.delivery = delivery
         self.windowTitleReader = windowTitleReader
+        self.nameLookup = nameLookup ?? .shared
         
         recorder.$isConnecting
             .receive(on: RunLoop.main)
@@ -441,7 +444,7 @@ class IndicatorViewModel: ObservableObject {
                 )
                 // Saving then measures active speech in the background;
                 // delivery never waits for it.
-                await MainActor.run {
+                let saved = await MainActor.run {
                     self.recordingStore.addRecording(newRecording, source: source)
                 }
 
@@ -450,6 +453,9 @@ class IndicatorViewModel: ObservableObject {
                     self.delegate?.didFinishDecoding(self)
                     return
                 }
+
+                let (nameLookup, recordingStore) = (nameLookup, recordingStore)
+                Task { await nameLookup.check(cleanup, recordingID: recordingId, in: recordingStore, saved: saved) }
                 
                 guard disposition != .pasteFailed else {
                     let recoveryState: RecordingState =

@@ -76,10 +76,16 @@ extension PageCard where Accessory == EmptyView {
 /// Words: names and terms the recognizer gets wrong, fixed on this Mac
 /// before cleanup, and the backup that carries them with the app rules.
 struct WordsPage: View {
+    @Environment(\.colorScheme) private var colorScheme
     @State private var vocabulary = VocabularyStore.load()
     @State private var newHeard = ""
     @State private var newWritten = ""
     @ObservedObject private var boosting = VocabularyBoosting.shared
+    @State private var looksUpNames = AppPreferences.shared.nameLookupEnabled
+    @State private var hasLookupKey = true
+    /// Whether a Claude key is saved. The Keychain can wait on macOS, so it
+    /// is asked off the main thread.
+    var findLookupKey: @Sendable () -> Bool = { NameLookup.savedKey() != nil }
 
     static let intro = "Names and terms WorkFlow gets wrong. Fixed on this Mac, and AI cleanup is asked to prefer your 50 newest spellings."
 
@@ -188,12 +194,54 @@ struct WordsPage: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
             .controlSize(.small)
             .accessibilityLabel("Help Parakeet hear vocabulary words")
             .accessibilityHint(Self.boostingDetail(boosting.state, isEnabled: boosting.isEnabled))
+
+            Divider()
+            Toggle(isOn: $looksUpNames) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Look up new names")
+                    Text(Self.lookupDetail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let notice = Self.lookupNotice(isEnabled: looksUpNames, hasKey: hasLookupKey, log: NameLookupLog()) {
+                        Text(notice)
+                            .font(.caption)
+                            .foregroundStyle(ThemePalette.caution(colorScheme))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .accessibilityLabel("Look up new names")
+            .accessibilityHint(
+                [Self.lookupDetail, Self.lookupNotice(isEnabled: looksUpNames, hasKey: hasLookupKey, log: NameLookupLog())]
+                    .compactMap { $0 }.joined(separator: " ")
+            )
+            .onChange(of: looksUpNames) { _, isOn in AppPreferences.shared.nameLookupEnabled = isOn }
+            .task(id: looksUpNames) {
+                guard looksUpNames else { return }
+                let findLookupKey = findLookupKey
+                hasLookupKey = await Task.detached { findLookupKey() }.value
+            }
         }
+    }
+
+    static let lookupDetail = "After a paste, a name WorkFlow doesn’t know goes to Claude with its sentence for a web search. The spelling it finds is fixed in History and added here. About $0.01 a name, at most \(NameLookup.monthlyLimit) a month."
+
+    /// Why lookups are not running while the switch is on.
+    static func lookupNotice(isEnabled: Bool, hasKey: Bool, log: NameLookupLog) -> String? {
+        guard isEnabled else { return nil }
+        if !hasKey { return "Needs a Claude key. Save one under Claude plan credits in Settings → AI." }
+        if log.isLimitReached(NameLookup.monthlyLimit) { return "This month’s \(NameLookup.monthlyLimit) lookups are used." }
+        return log.problem
     }
 
     /// The line under the boosting switch: what it does, and its model's state while on.

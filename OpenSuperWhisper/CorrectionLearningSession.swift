@@ -187,7 +187,7 @@ final class CorrectionLearningSession: ObservableObject {
         LearnedPreferenceStore.delete(preference.id, in: defaults)
     }
 
-    private static let vocabularyFullNotice = "Vocabulary is full (\(VocabularyStore.maximumEntries) entries), so nothing was moved. Remove an entry in Vocabulary, then try again."
+    private static let vocabularyFullNotice = "Vocabulary is full (\(VocabularyStore.maximumEntries) words), so nothing was moved. Delete one on the Words page, then try again."
 
     private struct Context: Sendable {
         let fallbackMode: CleanupMode

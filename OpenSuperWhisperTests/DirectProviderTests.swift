@@ -692,7 +692,7 @@ final class DirectProviderFactoryTests: XCTestCase {
                 ProviderFixtureProtocol.handler = { _, _ in reply(provider) }
                 let (pipeline, failures) = pipeline(environment())
                 let outcome = await pipeline.finalize(spoken)
-                XCTAssertEqual(outcome.text, spoken, "\(provider) \(name)")
+                XCTAssertEqual(outcome.text, "Send the report to dana by friday", "\(provider) \(name)")
                 XCTAssertEqual(outcome.source, .rawFallback, "\(provider) \(name)")
                 XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1, "\(provider) \(name) reached the provider")
                 XCTAssertEqual(failures(), [TranscriptCleanupPipeline.safeFailureMessage], "Only the fixed safe message is recorded")

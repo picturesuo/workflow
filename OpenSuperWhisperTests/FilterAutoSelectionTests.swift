@@ -351,7 +351,8 @@ final class FilterCollectionStoreTests: XCTestCase {
         )
 
         FilterAutoSettings.setEnabled(true, in: defaults)
-        XCTAssertEqual(FilterAutoSettings.fallback(in: defaults), .custom(Fixtures.plain.id), "Turning Auto on keeps the filter in use as fallback")
+        XCTAssertEqual(FilterAutoSettings.fallback(in: defaults), .builtIn(.everyday), "Unsure means Everyday, not the hand pick")
+        FilterAutoSettings.setFallback(.custom(Fixtures.plain.id), in: defaults)
         XCTAssertEqual(defaults.string(forKey: CustomCleanupFilterStore.selectedIDKey), Fixtures.plain.id.uuidString)
         XCTAssertNotEqual(FilterAutoSettings.enabledKey, CustomCleanupFilterStore.selectedIDKey)
         XCTAssertNotEqual(FilterAutoSettings.fallbackKey, CustomCleanupFilterStore.selectedIDKey)

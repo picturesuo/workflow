@@ -788,7 +788,7 @@ final class ChatGPTPlanTransportTests: XCTestCase {
             let account = account(now: Date(timeIntervalSince1970: 1_800_000_000))
             let (pipeline, failures) = pipeline(environment(account))
             let outcome = await pipeline.finalize(spoken)
-            XCTAssertEqual(outcome.text, spoken, name)
+            XCTAssertEqual(outcome.text, "Send the report to dana by friday", name)
             XCTAssertEqual(outcome.source, .rawFallback, name)
             XCTAssertEqual(failures(), [TranscriptCleanupPipeline.safeFailureMessage], name)
             // A 503 or 500 before the stream gets one second try.

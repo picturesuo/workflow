@@ -683,7 +683,7 @@ final class CustomFilterProviderTransportTests: XCTestCase {
             }
             let result = await pipeline(provider).finalize(spoken)
             XCTAssertEqual(result.source, .rawFallback, written)
-            XCTAssertEqual(result.text, spoken)
+            XCTAssertEqual(result.text, "Call five five five one two three four five six seven.")
         }
     }
 
@@ -706,7 +706,7 @@ final class CustomFilterProviderTransportTests: XCTestCase {
         }
         let result = await pipeline(provider).finalize(spoken)
         XCTAssertEqual(result.source, .rawFallback)
-        XCTAssertEqual(result.text, spoken)
+        XCTAssertEqual(result.text, "My number is area code five five five number one two three four.")
     }
 
     func testDigitRunWithSpokenMembersKeepsProviderCleanup() async throws {
@@ -729,7 +729,7 @@ final class CustomFilterProviderTransportTests: XCTestCase {
             }
             let result = await pipeline(provider).finalize(spoken)
             XCTAssertEqual(result.source, .rawFallback, written)
-            XCTAssertEqual(result.text, spoken)
+            XCTAssertEqual(result.text, "I need two three bedroom apartments.")
         }
 
         // A code written one digit per group must keep its spoken order even
@@ -741,7 +741,7 @@ final class CustomFilterProviderTransportTests: XCTestCase {
             }
             let result = await pipeline(provider).finalize(code)
             XCTAssertEqual(result.source, .rawFallback, written)
-            XCTAssertEqual(result.text, code)
+            XCTAssertEqual(result.text, "My extension is four seven two one.")
         }
         CleanupURLProtocol.handler = { request in
             Self.response(request, #"{"choices":[{"message":{"role":"assistant","content":"My extension is 4 seven two one."}}]}"#)
@@ -827,7 +827,7 @@ final class CustomFilterProviderTransportTests: XCTestCase {
         let result = await pipeline(azure(endpoint: "https://contoso.openai.azure.com")).finalize(source)
         XCTAssertEqual(requests, 1)
         XCTAssertEqual(result.source, .rawFallback)
-        XCTAssertEqual(result.text, source)
+        XCTAssertEqual(result.text, "We need twenty five chairs.")
         XCTAssertEqual(result.customFilterName, "Everyday with digits")
     }
 

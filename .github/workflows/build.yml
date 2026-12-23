@@ -97,6 +97,7 @@ jobs:
             -only-testing:OpenSuperWhisperTests/TypedRuleTests \
             -only-testing:OpenSuperWhisperTests/FilterUseRuleTests \
             -only-testing:OpenSuperWhisperTests/FilterUseInSelectorTests \
+            -only-testing:OpenSuperWhisperTests/HesitationFilterTests \
             -only-testing:OpenSuperWhisperTests/FilterAutoQueueAndHistoryTests \
             -only-testing:OpenSuperWhisperTests/HomeworkNumberFormattingTests \
             -only-testing:OpenSuperWhisperTests/SubjectSignalsTests \

@@ -214,7 +214,7 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
     }
 
     /// The text that would be saved and, with the post-processing space,
-    /// inserted is the whole local transcript.
+    /// inserted is the whole local transcript, without its "Um".
     @MainActor
     private func assertFallsBack(
         _ result: TranscriptCleanupOutcome,
@@ -222,8 +222,8 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
         line: UInt = #line
     ) {
         XCTAssertEqual(result.source, .rawFallback, file: file, line: line)
-        XCTAssertEqual(result.text, source, file: file, line: line)
-        XCTAssertEqual(IndicatorViewModel.applyPostProcessing(result.text).hasPrefix(source), true, file: file, line: line)
+        XCTAssertEqual(result.text, complete, file: file, line: line)
+        XCTAssertEqual(IndicatorViewModel.applyPostProcessing(result.text).hasPrefix(complete), true, file: file, line: line)
     }
 
     func testBedrockReplyCutOffAtTheTokenLimitFallsBack() async {
@@ -292,7 +292,7 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
         respond(#"{"output":{"message":{"content":[{"text":"Deploy the 2 services until Friday."}]}},"stopReason":"end_turn"}"#)
         let result = await pipeline(bedrock).finalize(spoken)
         XCTAssertEqual(result.source, .rawFallback)
-        XCTAssertEqual(result.text, spoken)
+        XCTAssertEqual(result.text, "Do not deploy the 2 services until Friday.")
         XCTAssertEqual(requests, 1)
     }
 }

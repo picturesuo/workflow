@@ -490,12 +490,7 @@ enum FilterAutoSettings {
         defaults.bool(forKey: enabledKey)
     }
 
-    /// Turns Auto on or off. Turning it on the first time makes the filter
-    /// in use its fallback.
     static func setEnabled(_ enabled: Bool, in defaults: UserDefaults = .standard) {
-        if enabled, (defaults.string(forKey: fallbackKey) ?? "").isEmpty {
-            defaults.set(CustomCleanupFilterStore.currentSelection(in: defaults).tag, forKey: fallbackKey)
-        }
         defaults.set(enabled, forKey: enabledKey)
         if enabled { saveMathStarterIfUsed(in: defaults) }
     }
@@ -608,24 +603,20 @@ enum FilterAutoSettings {
         )
     }
 
-    /// Auto's fallback. A deleted saved filter falls back to Everyday.
     static func fallback(
         in defaults: UserDefaults = .standard,
         filters: [CustomCleanupFilter]? = nil
     ) -> CleanupFilterSelection {
-        let filters = filters ?? CustomCleanupFilterStore.load(from: defaults)
-        return fallback(
+        fallback(
             tag: defaults.string(forKey: fallbackKey) ?? "",
-            manual: CustomCleanupFilterStore.currentSelection(in: defaults, filters: filters),
-            filters: filters
+            filters: filters ?? CustomCleanupFilterStore.load(from: defaults)
         )
     }
 
-    /// An unset fallback is the hand-picked filter; a saved filter that was
-    /// deleted is Everyday, so a stale choice never guesses another filter.
+    /// Everyday until another is chosen, and when the chosen saved filter was
+    /// deleted, so a stale choice never guesses another filter.
     static func fallback(
         tag: String,
-        manual: CleanupFilterSelection,
         filters: [CustomCleanupFilter]
     ) -> CleanupFilterSelection {
         switch CleanupFilterSelection(tag: tag) {
@@ -633,10 +624,8 @@ enum FilterAutoSettings {
             return .custom(id)
         case .builtIn(let mode)?:
             return .builtIn(mode)
-        case .custom?:
+        case .custom?, nil:
             return .builtIn(.everyday)
-        case nil:
-            return manual
         }
     }
 

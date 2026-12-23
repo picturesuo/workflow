@@ -66,7 +66,7 @@ final class FilterInsightTests: XCTestCase {
             XCTAssertTrue(prompt.contains(instruction.text), "Sent: \(instruction.text)")
         }
         let ruleLines = prompt.split(separator: "\n").filter { $0.hasPrefix("- ") }.map { String($0.dropFirst(2)) }
-        XCTAssertEqual(ruleLines.count, 17, "9 safety, 5 Homework, 2 learned and 1 Vocabulary lines are bullets")
+        XCTAssertEqual(ruleLines.count, 18, "10 safety, 5 Homework, 2 learned and 1 Vocabulary lines are bullets")
         for line in ruleLines {
             XCTAssertTrue(card.contains { $0.text == line }, "On the card: \(line)")
         }
@@ -91,9 +91,9 @@ final class FilterInsightTests: XCTestCase {
         XCTAssertEqual(sources("semicolon rather than"), [.learned(files: ["Problem set 4.docx"])])
         XCTAssertEqual(sources("L'Hôpital"), [.vocabulary])
         XCTAssertEqual(card.filter { $0.source == .builtIn(.homework) }.count, 5)
-        // 9 safety rules, the opening, and the guards after the filter's
+        // 10 safety rules, the opening, and the guards after the filter's
         // words, the learned rules and Vocabulary.
-        XCTAssertEqual(card.filter { $0.source == .safety }.count, 13)
+        XCTAssertEqual(card.filter { $0.source == .safety }.count, 14)
         XCTAssertEqual(sources("Return only the final rewritten text."), [.safety])
     }
 
@@ -107,9 +107,9 @@ final class FilterInsightTests: XCTestCase {
         ], into: .everyday, in: defaults)
 
         let card = try XCTUnwrap(FilterPage.requestInstructions(for: .builtIn(.everyday), in: defaults))
-        // The opening and 9 safety rules, Everyday's 3 lines, the learned
+        // The opening and 10 safety rules, Everyday's 3 lines, the learned
         // rule and the guard after it.
-        XCTAssertEqual(card.map(\.source), Array(repeating: .safety, count: 10) + Array(repeating: .builtIn(.everyday), count: 3)
+        XCTAssertEqual(card.map(\.source), Array(repeating: .safety, count: 11) + Array(repeating: .builtIn(.everyday), count: 3)
             + [.learned(files: []), .safety])
         XCTAssertEqual(card.dropLast().last?.text, "Remove the filler word “um”.")
         XCTAssertNil(FilterPage.requestInstructions(for: .custom(UUID()), in: defaults), "A deleted filter asks for nothing")

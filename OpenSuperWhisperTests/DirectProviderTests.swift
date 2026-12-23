@@ -18,6 +18,8 @@ final class ProviderFixtureProtocol: URLProtocol {
     enum Reply {
         case http(status: Int, body: String, headers: [String: String] = [:])
         case hang
+        /// The connection fails before any reply.
+        case fail(URLError.Code)
         /// A 302 to another address; the session's redirect policy decides.
         case redirect(to: String)
     }
@@ -49,6 +51,8 @@ final class ProviderFixtureProtocol: URLProtocol {
         switch handler(request, body) {
         case .hang:
             return
+        case .fail(let code):
+            client?.urlProtocol(self, didFailWithError: URLError(code))
         case .redirect(let location):
             let response = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1",
                                            headerFields: ["Location": location])!

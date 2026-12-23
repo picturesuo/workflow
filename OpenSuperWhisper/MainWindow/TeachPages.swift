@@ -97,7 +97,7 @@ struct WordsPage: View {
             }
         }
         .onChange(of: vocabulary) { _, value in VocabularyStore.save(value) }
-        // Learning adds a word change only when the person chooses it.
+        // Learn and name lookups add words while this page may be open.
         .onReceive(NotificationCenter.default.publisher(for: .vocabularyDidChange)) { _ in
             vocabulary = VocabularyStore.load()
         }

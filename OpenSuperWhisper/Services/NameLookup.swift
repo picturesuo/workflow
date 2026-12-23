@@ -17,7 +17,7 @@ final class NameLookup {
     private let isEnabled: () -> Bool
     private let language: () -> String
     private let loadKey: @Sendable () -> String?
-    private let search: NameSearching
+    private let search: AnthropicNameSearch
     private let isDictionaryWord: (String) -> Bool
     private let log: NameLookupLog
     private let now: () -> Date
@@ -26,7 +26,7 @@ final class NameLookup {
         isEnabled: @escaping () -> Bool = { AppPreferences.shared.nameLookupEnabled },
         language: @escaping () -> String = { AppPreferences.shared.whisperLanguage },
         loadKey: @escaping @Sendable () -> String? = { NameLookup.savedKey() },
-        search: NameSearching = AnthropicNameSearch(),
+        search: AnthropicNameSearch = AnthropicNameSearch(),
         isDictionaryWord: @escaping (String) -> Bool = NameFinder.isDictionaryWord,
         log: NameLookupLog = NameLookupLog(),
         now: @escaping () -> Date = Date.init
@@ -51,6 +51,14 @@ final class NameLookup {
             }
         }
         return nil
+    }
+
+    /// Anthropic bills neither a request it refused nor one it never got. A
+    /// timed-out request may have been searched for and billed.
+    private static func costNothing(_ error: Error) -> Bool {
+        if case .http = error as? NameSearchError { return true }
+        guard let error = error as? URLError else { return false }
+        return error.code != .timedOut
     }
 
     /// Looks for new names in one pasted dictation. Turning cleanup off for
@@ -81,7 +89,7 @@ final class NameLookup {
                 VocabularyStore.add(entry)
             } catch {
                 let failure = error as? NameSearchError
-                log.release(name.name, refund: failure?.wasRefused == true, now: now())
+                log.release(name.name, refund: Self.costNothing(error), now: now())
                 log.setProblem(failure?.errorDescription ?? "The last lookup could not reach Anthropic.")
                 return
             }
@@ -133,8 +141,8 @@ struct NameLookupLog {
         return true
     }
 
-    /// Lets a failed lookup be tried again. `refund` when Anthropic refused
-    /// the request, which it does not bill.
+    /// Lets a failed lookup be tried again. `refund` when it cost
+    /// nothing.
     func release(_ name: String, refund: Bool, now: Date) {
         update { state in
             state.checked.removeAll { $0 == name.lowercased() }
@@ -230,21 +238,32 @@ enum NameFinder {
               answer.range(of: #"^[\p{L}\p{M}\p{N} .&'’-]+$"#, options: .regularExpression) != nil else { return nil }
         // "Karpathy" may come back as "Andrej Karpathy"; only the words that
         // were said are kept.
-        var best: (text: String, score: Double) = ("", 0)
-        for start in words.indices {
-            for end in start..<words.count {
-                let run = words[start...end].joined(separator: " ")
-                let score = similarity(run, heard)
-                if score > best.score { best = (run, score) }
+        let heardRuns = runs(of: heard.split(separator: " ").map(String.init))
+        var best = (heard: "", found: "", score: 0)
+        for heardRun in heardRuns {
+            for found in runs(of: words) {
+                let score = closeness(heardRun, found)
+                if score > best.score { best = (heardRun, found, score) }
             }
         }
-        guard best.score >= 0.5, best.text != heard else { return nil }
-        return best.text
+        // "Vercel" for "Ian Versel" fits "Versel" alone, and writing it for
+        // the whole name would lose "Ian".
+        guard best.heard == heard, best.found != heard else { return nil }
+        return best.found
     }
 
-    /// One minus the edit distance over the longer length, letters and
-    /// digits only: "Kunchan" and "Kun Chen" differ by one letter of seven.
-    static func similarity(_ first: String, _ second: String) -> Double {
+    /// Every run of neighboring words, longest first.
+    private static func runs(of words: [String]) -> [String] {
+        (1...max(1, words.count)).reversed().flatMap { length in
+            words.indices.dropLast(length - 1).map { words[$0..<($0 + length)].joined(separator: " ") }
+        }
+    }
+
+    /// The longer length minus twice the edit distance, letters and digits
+    /// only. Above zero when more than half the letters agree, and a word
+    /// with no counterpart lowers it, so the best pair of runs is the part of
+    /// the name the reply answers.
+    private static func closeness(_ first: String, _ second: String) -> Int {
         let a = Array(first.lowercased().filter { $0.isLetter || $0.isNumber })
         let b = Array(second.lowercased().filter { $0.isLetter || $0.isNumber })
         guard !a.isEmpty, !b.isEmpty else { return 0 }
@@ -258,7 +277,7 @@ enum NameFinder {
                 diagonal = above
             }
         }
-        return 1 - Double(row[b.count]) / Double(max(a.count, b.count))
+        return max(a.count, b.count) - 2 * row[b.count]
     }
 
     static func isDictionaryWord(_ word: String) -> Bool {
@@ -296,20 +315,10 @@ enum NameFinder {
     }
 }
 
-protocol NameSearching: Sendable {
-    /// The spelling a web search found, or nil when it found none it is sure of.
-    func spelling(of name: String, in sentence: String, key: String) async throws -> String?
-}
-
 enum NameSearchError: LocalizedError, Equatable {
     case http(Int)
     case searchFailed(String)
     case unreadable
-
-    var wasRefused: Bool {
-        if case .http = self { return true }
-        return false
-    }
 
     var errorDescription: String? {
         switch self {
@@ -323,7 +332,7 @@ enum NameSearchError: LocalizedError, Equatable {
 
 /// One Messages API request with Anthropic's web search tool, limited to one
 /// search.
-struct AnthropicNameSearch: NameSearching {
+struct AnthropicNameSearch: Sendable {
     static let systemPrompt = """
     Speech recognition wrote one name in a dictated sentence and may have misheard it. Search the web once to find the real person, product, company, or project it means. The heard name is spelled by sound: letters may be wrong, and two words may have been joined into one or split. Use the sentence to tell which one fits.
 
@@ -335,6 +344,7 @@ struct AnthropicNameSearch: NameSearching {
     var session: URLSession = AnthropicCleanupService.sharedSession
     var timeout: TimeInterval = 60
 
+    /// The spelling a web search found, or nil when it found none it is sure of.
     func spelling(of name: String, in sentence: String, key: String) async throws -> String? {
         var request = URLRequest(url: AnthropicCleanupService.endpoint)
         request.httpMethod = "POST"

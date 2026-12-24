@@ -662,6 +662,8 @@ final class MainWindowLayoutTests: XCTestCase {
         let cases: [(name: String, text: String, width: CGFloat, offered: Bool)] = [
             ("a few words", "Call the dentist.", 440, false),
             ("three short lines", "Milk\nEggs\nBread", 440, false),
+            ("two short lines and a line break", "Milk\nEggs\n", 440, false),
+            ("three short lines and a line break", "Milk\nEggs\nBread\n", 440, true),
             ("four short lines", "Milk\nEggs\nBread\nTea", 440, true),
             ("three full lines", sentence + "It still shapes how we vote today.", 440, false),
             ("one line more", sentence + sentence, 440, true),
@@ -674,24 +676,72 @@ final class MainWindowLayoutTests: XCTestCase {
             ("1,040 characters in a very wide window", String(repeating: sentence, count: 13), 2_600, true),
         ]
         for (name, text, width, offered) in cases {
-            let recording = Recording(id: UUID(), timestamp: Date(), fileName: "row.wav", transcription: text, duration: 2,
-                                      status: .completed, progress: 1)
-            let row = NSHostingView(rootView:
+            XCTAssertEqual(FoldedRow(text, width: width).offers("Show full text"), offered, name)
+        }
+
+        // The same row, resized after it was drawn.
+        let resized = FoldedRow(String(repeating: sentence, count: 4), width: 440)
+        XCTAssertTrue(resized.offers("Show full text"))
+        resized.setWidth(1_200)
+        XCTAssertFalse(resized.offers("Show full text"), "Widened until its words fit")
+        resized.setWidth(440)
+        XCTAssertTrue(resized.offers("Show full text"), "and narrowed again")
+
+        // One text decided by its length, one by its fourth line.
+        for text in [essay, sentence + sentence] {
+            let row = FoldedRow(text, width: 440)
+            let folded = row.height
+            XCTAssertTrue(row.press("Show full text"))
+            XCTAssertGreaterThan(row.height, folded, "The whole text is taller")
+            XCTAssertFalse(row.offers("Show full text"))
+            XCTAssertTrue(row.press("Show less"))
+            XCTAssertEqual(row.height, folded, accuracy: 0.5, "Show less folds it again")
+            XCTAssertTrue(row.offers("Show full text"))
+        }
+    }
+
+    /// One History row with no inspector beside it.
+    @MainActor
+    private final class FoldedRow {
+        private let recording: Recording
+        private let host: NSHostingView<AnyView>
+        var height: CGFloat { host.fittingSize.height }
+
+        init(_ text: String, width: CGFloat) {
+            recording = Recording(id: UUID(), timestamp: Date(), fileName: "row.wav", transcription: text, duration: 2,
+                                  status: .completed, progress: 1)
+            host = NSHostingView(rootView: AnyView(EmptyView()))
+            setWidth(width)
+        }
+
+        func setWidth(_ width: CGFloat) {
+            host.rootView = AnyView(
                 HistoryRow(recording: recording, searchQuery: "", isPlaying: false, onPlay: {}, onCopy: {}, onDelete: {}, onRegenerate: {})
                     .environment(\.historyInspectorShown, false)
                     .frame(width: width)
             )
-            func offers() -> Bool {
-                AccessibilityTree.withSwiftUITree {
-                    HostedAction.first(in: row) { HostedAction.read("accessibilityLabel", of: $0) as? String == "Show full text" } != nil
-                }
-            }
+            settle()
+        }
+
+        private func settle() {
             for _ in 0..<4 {
-                row.frame.size = row.fittingSize
-                row.layoutSubtreeIfNeeded()
+                host.frame.size = host.fittingSize
+                host.layoutSubtreeIfNeeded()
                 RunLoop.main.run(until: Date().addingTimeInterval(0.03))
             }
-            XCTAssertEqual(offers(), offered, name)
+        }
+
+        private func link<T>(_ label: String, _ body: (HostedAction) -> T) -> T? {
+            AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: host) { HostedAction.read("accessibilityLabel", of: $0) as? String == label }.map(body)
+            }
+        }
+
+        func offers(_ label: String) -> Bool { link(label) { _ in true } == true }
+
+        func press(_ label: String) -> Bool {
+            defer { settle() }
+            return link(label) { $0.press() } == true
         }
     }
 

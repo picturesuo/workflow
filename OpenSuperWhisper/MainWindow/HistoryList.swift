@@ -332,7 +332,7 @@ struct HistoryRow: View {
     @State private var isHovered = false
     @Environment(\.historyInspectorShown) private var inspectorShown
     @State private var isExpanded = false
-    @State private var shownSize = CGSize.zero
+    @State private var foldedText: FoldedText?
     @State private var fullHeight: CGFloat = 0
     private let typingWPM = SpeakingEfficiency.defaultTypingWPM
     @Environment(\.colorScheme) private var colorScheme
@@ -583,18 +583,24 @@ struct HistoryRow: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// Keeps the width rule's answer, not the width: a width in state would
+    /// redraw every row at each step of a window resize.
+    private struct FoldedText: Equatable {
+        let height: CGFloat
+        let isTooLong: Bool
+    }
+
     /// Whether `text` is cut off at `width` points whatever its words are.
     /// Body characters average over 3 points, so three lines hold fewer
     /// characters than the column is points wide.
-    static func cannotFit(_ text: String, width: CGFloat) -> Bool {
+    nonisolated static func cannotFit(_ text: String, width: CGFloat) -> Bool {
         !text.dropFirst(min(shownCharacterLimit, Int(width))).isEmpty
     }
 
     /// With no inspector beside History, the row itself is the only place
     /// to read a long dictation, so it offers its whole text, selectable.
     private var expandableTranscript: some View {
-        let isMeasured = shownSize.width > 0
-        let isTooLong = isMeasured && Self.cannotFit(displayText, width: shownSize.width)
+        let displayText = displayText
         return VStack(alignment: .leading, spacing: 4) {
             transcript(Text(Self.rowText(displayText, query: searchQuery, expanded: isExpanded)))
                 .lineLimit(isExpanded ? nil : Self.textLineLimit)
@@ -602,11 +608,13 @@ struct HistoryRow: View {
                 .textSelection(.enabled)
                 .accessibilityLabel(displayText)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGSize.self, of: \.size) { shownSize = $0 }
+                .onGeometryChange(for: FoldedText.self) {
+                    FoldedText(height: $0.size.height, isTooLong: Self.cannotFit(displayText, width: $0.size.width))
+                } action: { foldedText = $0 }
                 .background(alignment: .top) {
                     // Only a text short enough that it may fit is laid out
                     // whole and invisible, to measure against.
-                    if isMeasured, !isTooLong, !isExpanded {
+                    if let foldedText, !foldedText.isTooLong, !isExpanded {
                         transcript(Text(displayText))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .hidden()
@@ -614,7 +622,7 @@ struct HistoryRow: View {
                             .accessibilityHidden(true)
                     }
                 }
-            if isExpanded || isTooLong || fullHeight > shownSize.height + 1 {
+            if isExpanded || foldedText.map({ $0.isTooLong || fullHeight > $0.height + 1 }) == true {
                 Button { isExpanded.toggle() } label: {
                     Label(isExpanded ? "Show less" : "Show full text", systemImage: isExpanded ? "chevron.up" : "chevron.down")
                         .labelStyle(InlineLinkLabelStyle())

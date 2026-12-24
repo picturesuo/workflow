@@ -381,8 +381,10 @@ final class HistoryPerformanceBehaviorTests: XCTestCase {
     // MARK: Audio file checks
 
     /// Intent: a row asks the disk for its audio when it appears and when
-    /// that audio could have changed, never because it was redrawn, and
-    /// offers Play exactly when there is audio. The files are real.
+    /// that audio could have changed or Play is pressed, never because it was
+    /// redrawn, and offers Play and Regenerate exactly when there is audio.
+    /// The files are real, and nothing plays: Play is pressed once the file
+    /// is gone.
     func testARowAsksTheDiskForItsAudioOnlyWhenItCouldHaveChanged() throws {
         var recording = row("A few words.")
         recording.fileName = "audio-check-\(UUID().uuidString).wav"
@@ -405,20 +407,24 @@ final class HistoryPerformanceBehaviorTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
             host.layoutSubtreeIfNeeded()
         }
-        func offersPlay() -> Bool {
+        func rowActions<T>(_ read: (HostedAction) -> T) -> T? {
             AccessibilityTree.withSwiftUITree {
-                HostedAction.first(in: host) { HostedAction(node: $0).customActionNames.contains("Play") } != nil
+                HostedAction.first(in: host) { HostedAction(node: $0).customActionNames.contains("Delete Recording") }.map(read)
             }
         }
+        func audioActions() -> [String]? {
+            rowActions { $0.customActionNames.filter { ["Play Recording", "Regenerate Transcript"].contains($0) }.sorted() }
+        }
+        let withAudio = ["Play Recording", "Regenerate Transcript"]
         settle()
-        XCTAssertFalse(offersPlay(), "No audio is saved yet")
+        XCTAssertEqual(audioActions(), [], "No audio is saved yet")
         XCTAssertEqual(checks, 1, "Appearing asks once")
 
         try Data("audio".utf8).write(to: wav)
         recording.status = .completed
         host.rootView = view()
         settle()
-        XCTAssertTrue(offersPlay(), "The transcription that ended saved the audio")
+        XCTAssertEqual(audioActions(), withAudio, "The transcription that ended saved the audio")
         XCTAssertEqual(checks, 2)
 
         for redraw in 0..<20 {
@@ -432,8 +438,14 @@ final class HistoryPerformanceBehaviorTests: XCTestCase {
         recording.fileName = compressed.lastPathComponent
         host.rootView = view()
         settle()
-        XCTAssertTrue(offersPlay(), "The compressed file is found under its new name")
+        XCTAssertEqual(audioActions(), withAudio, "The compressed file is found under its new name")
         XCTAssertEqual(checks, 3)
+
+        try FileManager.default.removeItem(at: compressed)
+        XCTAssertEqual(rowActions { $0.perform(customAction: "Play Recording") }, true)
+        settle()
+        XCTAssertEqual(checks, 4, "Play asks again")
+        XCTAssertEqual(audioActions(), [], "and a row whose audio is gone stops offering it")
     }
 
     // MARK: Row formatting and word counting

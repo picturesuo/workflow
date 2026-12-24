@@ -330,9 +330,9 @@ class ProviderPressureCase: XCTestCase {
             loadBedrockKey: { PressureKeys.bedrock },
             loadCleanupKey: { account in
                 switch account {
-                case .openAI: PressureKeys.openAI
-                case .anthropic: PressureKeys.anthropic
-                case .openAICompatible: PressureKeys.compatible
+                case .openAI: SavedCleanupKey(value: PressureKeys.openAI)
+                case .anthropic: SavedCleanupKey(value: PressureKeys.anthropic)
+                case .openAICompatible: SavedCleanupKey(value: PressureKeys.compatible, server: "https://compatible.example")
                 case .azureOpenAI, .claudePlan: nil
                 }
             },

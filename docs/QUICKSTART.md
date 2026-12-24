@@ -312,6 +312,8 @@ A rate limit, server error, dropped connection or unusable reply gets one second
 3. Enter the resource endpoint, for example `https://YOUR-RESOURCE.openai.azure.com`, and the deployment name.
 4. Paste the resource key into the secure field and select **Save & Test**.
 
+The key is kept for that endpoint only. If you change to another one, WorkFlow asks for its key.
+
 Usage bills to your Azure subscription; WorkFlow reports tokens but does not estimate Azure prices.
 
 ## If your shortcut does nothing

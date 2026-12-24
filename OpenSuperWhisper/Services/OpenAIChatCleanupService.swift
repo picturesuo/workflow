@@ -236,7 +236,9 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
         let session = session
         let preparedRequest = request
         CleanupConnectionWarmer.cancelWarmUp(before: preparedRequest.url)
-        let result = try await CleanupRetry.data(for: preparedRequest, session: session, seconds: timeout)
+        let result = try await CleanupRetry.data(
+            for: preparedRequest, session: session, seconds: timeout, delegate: KeyStaysWithItsServer.shared
+        )
         guard let httpResponse = result.response as? HTTPURLResponse else {
             throw OpenAIChatCleanupError.invalidResponse
         }
@@ -313,6 +315,19 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
         }
         return url
     }
+
+    /// The scheme, host and port `providerID`'s requests go to, which is what
+    /// a saved key belongs to: a changed path is still the same server.
+    static func server(providerID: CleanupProviderID, baseURL: String) throws -> String {
+        server(of: try endpointURL(providerID: providerID, baseURL: baseURL))
+    }
+
+    fileprivate static func server(of url: URL) -> String {
+        let scheme = url.scheme?.lowercased() ?? ""
+        let host = url.host(percentEncoded: true)?.lowercased() ?? ""
+        let port = url.port == (scheme == "https" ? 443 : 80) ? nil : url.port
+        return "\(scheme)://\(host)" + (port.map { ":\($0)" } ?? "")
+    }
 }
 
 extension OpenAIChatCleanupService {
@@ -357,6 +372,22 @@ extension OpenAIChatCleanupService {
             throw OpenAIChatCleanupError.invalidConfiguration(azureEndpointHelp)
         }
         return url
+    }
+}
+
+/// URLSession drops Authorization when a reply redirects to another server but
+/// forwards Azure's `api-key` header, so this removes it.
+private final class KeyStaysWithItsServer: NSObject, URLSessionTaskDelegate {
+    static let shared = KeyStaysWithItsServer()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        var request = request
+        let original = task.originalRequest?.url.map(OpenAIChatCleanupService.server(of:))
+        if original == nil || request.url.map(OpenAIChatCleanupService.server(of:)) != original {
+            request.setValue(nil, forHTTPHeaderField: "api-key")
+        }
+        completionHandler(request)
     }
 }
 

@@ -210,8 +210,30 @@ struct AISettingsView: View {
     }
 
     private var hasKeyForSelectedProvider: Bool {
-        viewModel.hasStoredKey(for: destination.providerID)
-            || (destination.providerID == .openAICompatible && destination.isOnThisMac)
+        switch destination.providerID {
+        case .openAICompatible:
+            hasKeyForItsServer(.openAICompatible) || OpenAIChatCleanupService.isLocalBaseURL(compatibleBaseURL)
+        case .azureOpenAI:
+            hasKeyForItsServer(.azureOpenAI)
+        default:
+            viewModel.hasStoredKey(for: destination.providerID)
+        }
+    }
+
+    private func hasKeyForItsServer(_ account: CleanupCredentialAccount) -> Bool {
+        viewModel.storedCleanupKeys.contains(account) && otherServer(of: account) == nil
+    }
+
+    /// The name of the server a stored key is for when the address in the
+    /// field is another one. Reads the field, not the preference, which
+    /// changes only after this view has redrawn.
+    private func otherServer(of account: CleanupCredentialAccount) -> String? {
+        guard viewModel.storedCleanupKeys.contains(account) else { return nil }
+        let typed = account == .azureOpenAI
+            ? try? OpenAIChatCleanupService.server(providerID: .azureOpenAI, baseURL: azureEndpoint)
+            : try? OpenAIChatCleanupService.server(providerID: .openAICompatible, baseURL: compatibleBaseURL)
+        let saved = viewModel.cleanupKeyServers[account] ?? SavedCleanupKey.unknownServer
+        return saved == typed ? nil : CleanupProviderFactory.serverName(saved)
     }
 
     /// The master switch. The plans and providers sit right below it, so a
@@ -640,7 +662,8 @@ struct AISettingsView: View {
                 title: "API key",
                 prompt: "API key",
                 text: enteredKey(for: .openAICompatible),
-                isStored: viewModel.hasStoredKey(for: .openAICompatible),
+                isStored: hasKeyForItsServer(.openAICompatible),
+                otherServer: otherServer(of: .openAICompatible),
                 accessibilityLabel: "OpenAI-compatible API key",
                 link: nil
             )
@@ -670,7 +693,8 @@ struct AISettingsView: View {
                 title: "API key",
                 prompt: "Azure OpenAI API key",
                 text: enteredKey(for: .azureOpenAI),
-                isStored: viewModel.hasStoredKey(for: .azureOpenAI),
+                isStored: hasKeyForItsServer(.azureOpenAI),
+                otherServer: otherServer(of: .azureOpenAI),
                 accessibilityLabel: "Azure OpenAI API key",
                 link: nil
             )
@@ -782,6 +806,7 @@ struct AISettingsView: View {
         prompt: String,
         text: Binding<String>,
         isStored: Bool,
+        otherServer: String? = nil,
         accessibilityLabel: String,
         link: (String, URL)?
     ) -> some View {
@@ -793,12 +818,17 @@ struct AISettingsView: View {
                     Label("Stored in Keychain", systemImage: "lock.fill")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                } else if let otherServer {
+                    Label("Saved key is only for \(otherServer)", systemImage: "lock.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else if let link {
                     SettingsWebLink(link.0, destination: link.1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            SecureField(isStored ? "Enter a new key to replace it" : prompt, text: text)
+            SecureField(isStored ? "Enter a new key to replace it" : otherServer != nil ? "Enter this server’s key" : prompt, text: text)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 240)
                 .accessibilityLabel(accessibilityLabel)
@@ -1068,18 +1098,24 @@ struct AISettingsView: View {
         defer { testingProvider = nil }
         let account = provider.credentialAccount
         let enteredKey = account.map { (enteredKeys[$0] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        // The server is read before the test, so the key is saved for the one
+        // it was tested against even if the address changes meanwhile.
+        let testedKey = SavedCleanupKey(value: enteredKey, server: account.flatMap(CleanupProviderFactory.server(for:)))
         do {
             // The same factory dictation uses, offered the key being tested.
             // The fields above write their preferences as they change.
-            var environment = CleanupProviderFactory.Environment.keychain
+            var environment = CleanupProviderFactory.Environment.saved(in: viewModel.cleanupKeychain)
             if !enteredKey.isEmpty {
-                environment.loadCleanupKey = { _ in enteredKey }
+                environment.loadCleanupKey = { _ in testedKey }
             }
             let cleanupProvider: any TranscriptCleanupProviding
             do {
                 cleanupProvider = try CleanupProviderFactory.make(provider, environment: environment)
             } catch CleanupProviderError.missingCredential {
                 providerStatus = "Enter an API key first."
+                return
+            } catch let error as CleanupProviderError {
+                providerStatus = error.localizedDescription
                 return
             }
 
@@ -1090,8 +1126,8 @@ struct AISettingsView: View {
             )
             if let account, !enteredKey.isEmpty {
                 do {
-                    try CleanupCredentialStore.saveAPIKey(enteredKey, for: account)
-                    setKeyState(stored: true, for: account)
+                    try CleanupCredentialStore.saveAPIKey(testedKey, for: account, in: viewModel.cleanupKeychain)
+                    setKeyState(stored: true, server: testedKey.server, for: account)
                 } catch {
                     providerStatus = "Connected, but the key could not be saved: \(error.localizedDescription)"
                     return
@@ -1124,7 +1160,7 @@ struct AISettingsView: View {
         guard let account = provider.credentialAccount else { return }
         statusProvider = provider
         do {
-            try CleanupCredentialStore.deleteAPIKey(for: account)
+            try CleanupCredentialStore.deleteAPIKey(for: account, in: viewModel.cleanupKeychain)
             setKeyState(stored: false, for: account)
             providerStatus = "API key removed from Keychain."
         } catch {
@@ -1132,9 +1168,11 @@ struct AISettingsView: View {
         }
     }
 
-    /// Clears the entry field and records whether a key is stored.
-    private func setKeyState(stored: Bool, for account: CleanupCredentialAccount) {
+    /// Clears the entry field and records whether a key is stored, and for
+    /// which server.
+    private func setKeyState(stored: Bool, server: String? = nil, for account: CleanupCredentialAccount) {
         enteredKeys[account] = nil
+        viewModel.cleanupKeyServers[account] = server
         if stored {
             viewModel.storedCleanupKeys.insert(account)
         } else {

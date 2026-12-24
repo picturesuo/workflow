@@ -56,7 +56,11 @@ final class ProviderFixtureProtocol: URLProtocol {
         case .redirect(let location):
             let response = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1",
                                            headerFields: ["Location": location])!
-            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: URL(string: location)!), redirectResponse: response)
+            // URLSession carries the headers, but for Authorization, along.
+            var next = request
+            next.url = URL(string: location)
+            next.setValue(nil, forHTTPHeaderField: "Authorization")
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
             client?.urlProtocolDidFinishLoading(self)
         case .http(let status, let text, let headers):
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
@@ -611,7 +615,7 @@ final class DirectProviderFactoryTests: XCTestCase {
             loadBedrockKey: { XCTFail("Bedrock's key must not be read"); return nil },
             loadCleanupKey: { [unowned self] account in
                 requestedAccounts.append(account)
-                return keys[account]
+                return keys[account].map { SavedCleanupKey(value: $0, server: CleanupProviderFactory.server(for: account)) }
             },
             session: session,
             bedrockService: BedrockCleanupService(session: session)

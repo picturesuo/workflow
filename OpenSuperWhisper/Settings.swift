@@ -279,6 +279,9 @@ class SettingsViewModel: ObservableObject {
     /// Which provider keys besides Bedrock's are stored; the provider pane
     /// updates this after it saves or removes one.
     @Published var storedCleanupKeys: Set<CleanupCredentialAccount>
+    /// The server each of those keys is for, where the person types it.
+    @Published var cleanupKeyServers: [CleanupCredentialAccount: String] = [:]
+    let cleanupKeychain: CleanupKeychain
     let chatGPTPlanAccount: ChatGPTPlanAccount
     @Published private(set) var bedrockStatus = ""
     @Published private(set) var isTestingBedrock = false
@@ -338,6 +341,10 @@ class SettingsViewModel: ObservableObject {
         self.bedrockLastErrorDate = prefs.bedrockLastErrorDate
         self.storedCleanupKeys = Set(CleanupCredentialAccount.allCases.filter(credentials.cleanup))
         self.chatGPTPlanAccount = credentials.chatGPTPlan
+        self.cleanupKeychain = credentials.cleanupKeychain
+        for account in storedCleanupKeys where account.hasTypedServer {
+            cleanupKeyServers[account] = credentials.cleanupServer(account)
+        }
 
         do {
             self.hasBedrockAPIKey = try credentials.bedrock()

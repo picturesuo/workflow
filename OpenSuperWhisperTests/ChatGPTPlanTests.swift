@@ -683,7 +683,7 @@ final class ChatGPTPlanTransportTests: XCTestCase {
     private func environment(_ account: ChatGPTPlanAccount, keys: [CleanupCredentialAccount: String] = [:]) -> CleanupProviderFactory.Environment {
         CleanupProviderFactory.Environment(
             loadBedrockKey: { XCTFail("Bedrock's key must not be read"); return nil },
-            loadCleanupKey: { keys[$0] },
+            loadCleanupKey: { keys[$0].map { SavedCleanupKey(value: $0) } },
             session: session,
             bedrockService: BedrockCleanupService(session: session),
             chatGPTPlan: account
@@ -912,7 +912,7 @@ final class ChatGPTPlanTransportTests: XCTestCase {
         var read: [CleanupCredentialAccount] = []
         let env = CleanupProviderFactory.Environment(
             loadBedrockKey: { XCTFail("Bedrock's key must not be read"); return nil },
-            loadCleanupKey: { read.append($0); return $0 == .claudePlan ? planKey : "another-provider-key" },
+            loadCleanupKey: { read.append($0); return SavedCleanupKey(value: $0 == .claudePlan ? planKey : "another-provider-key") },
             session: session,
             bedrockService: BedrockCleanupService(session: session),
             chatGPTPlan: account()

@@ -828,6 +828,39 @@ final class FilterAssistantVoiceInputTests: XCTestCase {
         XCTAssertEqual(stopped, started, "A late signal stops nothing")
     }
 
+    /// The ask: a disk that fills stops the recording, keeps what was
+    /// recorded and says so. The assistant keeps the words in the request;
+    /// one cut off before any word blames the disk, not its length.
+    func testASpokenRequestOnADiskThatFillsKeepsItsWordsAndSaysWhyItEnded() async throws {
+        let hardware = ScriptedRecordingHardware()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-assistant-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let voice = FilterAssistantVoiceInput(dependencies: .recording(
+            on: AudioRecorder(hardware: hardware, temporaryDirectory: folder, stopTail: 0.05),
+            transcribing: TranscriptionService(engine: StubTranscriptionEngine(text: "Use digits."))
+        ))
+        var transcripts: [String] = []
+        voice.onTranscript = { transcripts.append($0) }
+
+        let cases: [(seconds: Double, words: [String])] = [(1.5, ["Use digits."]), (0, [])]
+        for (seconds, words) in cases {
+            hardware.setFreeDiskSpace(nil)
+            transcripts = []
+            let opened = hardware.captures.count
+            voice.start()
+            for _ in 0..<1_000 where hardware.captures.count == opened { try? await Task.sleep(nanoseconds: 5_000_000) }
+            let capture = try XCTUnwrap(hardware.captures.last)
+            capture.feed(seconds: seconds)
+            hardware.setFreeDiskSpace(0)
+            for _ in 0..<1_000 where voice.state != .idle { try? await Task.sleep(nanoseconds: 5_000_000) }
+
+            XCTAssertEqual(voice.state, .idle, "\(seconds) s: the disk ends it")
+            XCTAssertEqual(transcripts, words, "\(seconds) s")
+            XCTAssertEqual(voice.errorMessage, "This Mac’s disk is full. Free up some space, then record again.", "\(seconds) s")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: capture.url.path), "\(seconds) s: never kept for History")
+        }
+    }
+
     @MainActor
     func testMainWindowDockIgnoresTheAssistantRecording() async throws {
         let recorder = AudioRecorder.shared

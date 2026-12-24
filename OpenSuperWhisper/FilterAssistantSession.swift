@@ -307,18 +307,22 @@ final class FilterAssistantVoiceInput: ObservableObject {
         var modelLoading: AnyPublisher<Bool, Never>
         var removeFile: (URL) -> Void
         var captureStopped: AnyPublisher<UUID, Never>
+        var endedForFullDisk: (UUID) -> Bool = { _ in false }
 
-        @MainActor static var live: Dependencies {
+        @MainActor static var live: Dependencies { recording(on: .shared, transcribing: .shared) }
+
+        @MainActor static func recording(on recorder: AudioRecorder, transcribing service: TranscriptionService) -> Dependencies {
             Dependencies(
-                start: { id, completion in AudioRecorder.shared.startRecording(sessionID: id, completion: completion) },
-                stop: { id in await AudioRecorder.shared.stopRecording(sessionID: id) },
-                cancel: { id in AudioRecorder.shared.cancelRecording(sessionID: id) },
+                start: { id, completion in recorder.startRecording(sessionID: id, completion: completion) },
+                stop: { id in await recorder.stopRecording(sessionID: id) },
+                cancel: { id in recorder.cancelRecording(sessionID: id) },
                 transcribe: { url in
-                    try await TranscriptionService.shared.transcribeAudio(url: url, settings: Settings(), lane: .live)
+                    try await service.transcribeAudio(url: url, settings: Settings(), lane: .live)
                 },
-                modelLoading: TranscriptionService.shared.$isLoading.eraseToAnyPublisher(),
+                modelLoading: service.$isLoading.eraseToAnyPublisher(),
                 removeFile: { url in try? FileManager.default.removeItem(at: url) },
-                captureStopped: AudioRecorder.shared.captureStopped.eraseToAnyPublisher()
+                captureStopped: recorder.captureStopped.eraseToAnyPublisher(),
+                endedForFullDisk: recorder.endedForFullDisk
             )
         }
     }
@@ -376,6 +380,7 @@ final class FilterAssistantVoiceInput: ObservableObject {
     func stop() {
         guard state == .recording, let id = sessionID else { return }
         state = .transcribing
+        let diskIsFull = dependencies.endedForFullDisk(id)
         // The recorder is stopped and its audio removed even if this object
         // is gone by the time the task runs: a recording left running would
         // keep the microphone and leave its file in the recorder's folder.
@@ -387,6 +392,8 @@ final class FilterAssistantVoiceInput: ObservableObject {
             }
             defer {
                 if self.sessionID == id {
+                    // Whatever was heard, this is why the request ended.
+                    if diskIsFull { self.errorMessage = AudioRecorder.diskFullMessage }
                     self.sessionID = nil
                     self.state = .idle
                     self.transcriptionTask = nil

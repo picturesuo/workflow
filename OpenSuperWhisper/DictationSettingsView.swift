@@ -489,8 +489,10 @@ struct RecordingStorageSettingsView: View {
     @State private var pendingDays = 0
     @State private var pendingCount = 0
     @State private var pendingOldestDate: Date?
-    /// History could not say how many recordings the last request would delete.
-    @State private var countFailed = false
+    /// How many requests in a row History could not count the recordings for.
+    /// Each one changes it, so the pane is drawn again: a menu whose refused
+    /// choice changed nothing would go on showing that choice.
+    @State private var failedCounts = 0
 
     private let dayOptions = [1, 7, 14, 30, 90]
 
@@ -551,7 +553,7 @@ struct RecordingStorageSettingsView: View {
                             } else {
                                 autoDeleteEnabled = false
                                 AppPreferences.shared.autoDeleteRecordingsEnabled = false
-                                countFailed = false
+                                failedCounts = 0
                             }
                         }
                     ))
@@ -561,7 +563,7 @@ struct RecordingStorageSettingsView: View {
                     .accessibilityLabel("Automatically delete old recordings")
                 }
             }
-            if countFailed {
+            if failedCounts > 0 {
                 SettingsDivider()
                 SettingsNotice(
                     title: autoDeleteEnabled ? "Couldn’t change Delete old recordings" : "Couldn’t turn on Delete old recordings",
@@ -593,10 +595,10 @@ struct RecordingStorageSettingsView: View {
             // A count that failed is not a count of none: nothing may be
             // deleted without the question, so nothing changes.
             guard let result = try? await store.recordingsOlderThan(days: days) else {
-                countFailed = true
+                failedCounts += 1
                 return
             }
-            countFailed = false
+            failedCounts = 0
             if result.count > 0 {
                 pendingDays = days
                 pendingCount = result.count

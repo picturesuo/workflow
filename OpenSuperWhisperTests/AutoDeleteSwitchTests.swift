@@ -4,8 +4,12 @@ import XCTest
 @testable import OpenSuperWhisper
 
 /// The ask: a failed count of old recordings never turns automatic delete on
-/// silently. Turning it on first counts what would be deleted and asks; a
-/// count History could not give was read as nothing to delete.
+/// silently. Turning it on, or choosing another time once it is on, first
+/// counts what would be deleted and asks; a count History could not give was
+/// read as nothing to delete.
+///
+/// These work the controls of the real settings pane, offscreen. They are
+/// synchronous because they turn the run loop, which an async test may not.
 @MainActor
 final class AutoDeleteSwitchTests: XCTestCase {
     private let history = try! DatabaseQueue()
@@ -15,7 +19,7 @@ final class AutoDeleteSwitchTests: XCTestCase {
     // Async, so both run on the main actor with the rest of the class.
     override func setUp() async throws {
         saved = (preferences.autoDeleteRecordingsEnabled, preferences.autoDeleteRecordingsAfterDays)
-        preferences.autoDeleteRecordingsEnabled = false
+        preferences.autoDeleteRecordingsAfterDays = 30
     }
 
     override func tearDown() async throws {
@@ -23,62 +27,99 @@ final class AutoDeleteSwitchTests: XCTestCase {
         preferences.autoDeleteRecordingsAfterDays = saved.days
     }
 
-    /// Clicks the switch of the real settings pane, offscreen. Synchronous
-    /// because it turns the run loop, which an async test may not.
     func testTheSwitchStaysOffAndSaysWhyUntilHistoryCanCountWhatWouldBeDeleted() throws {
-        let store = try RecordingStore(
-            database: history, recordingsDirectory: Recording.recordingsDirectory,
-            cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
-        )
-        let table = Recording.databaseTableName
-        try history.write { try $0.execute(sql: "ALTER TABLE \(table) RENAME TO \(table)_away") }
-
-        // SwiftUI builds its accessibility tree for views made while a
-        // client is attached, so the pane is made and read inside it.
-        try AccessibilityTree.withSwiftUITree {
-            let pane = OffscreenHost(
-                SettingsGroup(title: "History storage") {
-                    RecordingStorageSettingsView(store: store, compaction: RecordingCompaction(store: store, preferences: preferences))
-                }
-                .frame(width: 560)
-                .padding(20),
-                size: CGSize(width: 600, height: 380)
-            )
+        preferences.autoDeleteRecordingsEnabled = false
+        try withPane { pane in
             let toggle = try XCTUnwrap(
                 pane.allViews().compactMap { $0 as? NSSwitch }.max { pane.frameInHost($0).minY < pane.frameInHost($1).minY },
                 "Delete old recordings is the pane's last switch"
             )
-            func saysWhy() -> Bool {
-                MainWindowPolishTests.spokenText(in: pane.host).contains { $0.contains("Couldn’t turn on Delete old recordings") }
-            }
-            func turn(until isDone: () -> Bool) {
-                let deadline = Date().addingTimeInterval(10)
-                repeat {
-                    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-                    pane.host.layoutSubtreeIfNeeded()
-                } while !isDone() && Date() < deadline
-            }
+            let notice = "Couldn’t turn on Delete old recordings"
 
+            try historyCanBeRead(false)
             for attempt in 1...2 {
                 toggle.performClick(nil)
-                turn { saysWhy() && toggle.state == .off }
+                turn(pane) { says(notice, pane) && toggle.state == .off }
                 XCTAssertFalse(preferences.autoDeleteRecordingsEnabled, "Click \(attempt) turned automatic delete on without asking")
-                XCTAssertTrue(saysWhy(), "Click \(attempt): the pane says so")
+                XCTAssertTrue(says(notice, pane), "Click \(attempt): the pane says so")
                 XCTAssertEqual(toggle.state, .off, "Click \(attempt): the switch shows it is still off")
             }
             for scheme in [ColorScheme.light, .dark] {
                 pane.window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-                turn { true }
+                turn(pane) { true }
                 let picture = try XCTUnwrap(pane.host.bitmapImageRepForCachingDisplay(in: pane.host.bounds))
                 pane.host.cacheDisplay(in: pane.host.bounds, to: picture)
                 ShareReadyRenders.save(picture, name: "auto-delete-count-failed-\(scheme.label)", in: self)
             }
 
-            try history.write { try $0.execute(sql: "ALTER TABLE \(table)_away RENAME TO \(table)") }
+            try historyCanBeRead(true)
             toggle.performClick(nil)
-            turn { preferences.autoDeleteRecordingsEnabled && !saysWhy() }
+            turn(pane) { preferences.autoDeleteRecordingsEnabled && !says(notice, pane) }
             XCTAssertTrue(preferences.autoDeleteRecordingsEnabled, "Counted, and nothing is old enough to ask about")
-            XCTAssertFalse(saysWhy(), "The notice goes")
+            XCTAssertFalse(says(notice, pane), "The notice goes")
         }
+    }
+
+    func testAShorterTimeIsNotTakenUntilHistoryCanCountWhatWouldBeDeleted() throws {
+        preferences.autoDeleteRecordingsEnabled = true
+        try withPane { pane in
+            pane.popUps.forEach { $0.fillSwiftUIItems() }
+            let days = try XCTUnwrap(pane.popUps.first { $0.itemTitles.contains("After 7 days") }, "The pane's menu of times")
+            let notice = "Couldn’t change Delete old recordings"
+
+            try historyCanBeRead(false)
+            for attempt in 1...2 {
+                days.menu?.performActionForItem(at: days.indexOfItem(withTitle: "After 7 days"))
+                turn(pane) { says(notice, pane) && days.titleOfSelectedItem == "After 30 days" }
+                XCTAssertEqual(preferences.autoDeleteRecordingsAfterDays, 30, "Choice \(attempt) was taken without asking")
+                XCTAssertTrue(says(notice, pane), "Choice \(attempt): the pane says so")
+                XCTAssertEqual(days.titleOfSelectedItem, "After 30 days", "Choice \(attempt): the menu shows the time still set")
+            }
+
+            try historyCanBeRead(true)
+            days.menu?.performActionForItem(at: days.indexOfItem(withTitle: "After 7 days"))
+            turn(pane) { preferences.autoDeleteRecordingsAfterDays == 7 && !says(notice, pane) }
+            XCTAssertEqual(preferences.autoDeleteRecordingsAfterDays, 7, "Counted, and nothing is old enough to ask about")
+            XCTAssertFalse(says(notice, pane), "The notice goes")
+        }
+    }
+
+    // MARK: The pane
+
+    /// SwiftUI builds its accessibility tree for views made while a client is
+    /// attached, so the pane is made and read inside it.
+    private func withPane(_ body: (OffscreenHost<AnyView>) throws -> Void) throws {
+        let store = try RecordingStore(
+            database: history, recordingsDirectory: Recording.recordingsDirectory,
+            cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
+        )
+        try AccessibilityTree.withSwiftUITree {
+            try body(OffscreenHost(
+                AnyView(SettingsGroup(title: "History storage") {
+                    RecordingStorageSettingsView(store: store, compaction: RecordingCompaction(store: store, preferences: preferences))
+                }
+                .frame(width: 560)
+                .padding(20)),
+                size: CGSize(width: 600, height: 380)
+            ))
+        }
+    }
+
+    private func historyCanBeRead(_ canBeRead: Bool) throws {
+        let table = Recording.databaseTableName
+        let (from, to) = canBeRead ? ("\(table)_away", table) : (table, "\(table)_away")
+        try history.write { try $0.execute(sql: "ALTER TABLE \(from) RENAME TO \(to)") }
+    }
+
+    private func says(_ words: String, _ pane: OffscreenHost<AnyView>) -> Bool {
+        MainWindowPolishTests.spokenText(in: pane.host).contains { $0.contains(words) }
+    }
+
+    private func turn(_ pane: OffscreenHost<AnyView>, until isDone: () -> Bool) {
+        let deadline = Date().addingTimeInterval(10)
+        repeat {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            pane.host.layoutSubtreeIfNeeded()
+        } while !isDone() && Date() < deadline
     }
 }

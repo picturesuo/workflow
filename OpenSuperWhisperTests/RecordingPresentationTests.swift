@@ -42,8 +42,8 @@ final class RecordingPresentationTests: XCTestCase {
         XCTAssertNil(model.recordingStartedAt)
     }
 
-    /// The hotkey capsule and meetings share this recorder. Their recording
-    /// must not turn the main window's dock on or let its Stop take the audio.
+    /// The hotkey capsule shares this recorder. Its dictation must not turn
+    /// the main window's dock on or let its Stop take the audio.
     func testARecordingStartedElsewhereLeavesTheMainWindowIdle() async {
         let recorder = AudioRecorder.shared
         let model = ContentViewModel()

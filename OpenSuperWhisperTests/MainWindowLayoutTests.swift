@@ -740,6 +740,26 @@ final class MainWindowLayoutTests: XCTestCase {
         legacy.close()
     }
 
+    /// Regression: the inspector said an imported file was "Recorded in
+    /// WorkFlow", as it does for a dictation recorded in the main window.
+    func testTheInspectorSaysWhereADictationWasRecordedButNotAnImport() {
+        func shown(_ origin: CaptureOrigin) -> String {
+            var row = MainWindowFixtures.queued()
+            row.status = .completed
+            row.captureOrigin = origin
+            let source = DictationSource(
+                recordingID: row.id, disposition: .notInserted, filter: .builtIn(.everyday), captureOrigin: origin
+            )
+            let host = OffscreenHost(HistoryInspector(
+                recording: row, source: source, sourceLoaded: true, isPlaying: false, regenerationFilters: [],
+                actions: HistoryItemActions(), tab: .constant(.written)
+            ), size: CGSize(width: 320, height: 600))
+            return AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host).joined(separator: "\n") }
+        }
+        XCTAssertTrue(shown(.live).contains("Recorded in WorkFlow"))
+        XCTAssertFalse(shown(.imported).contains("Recorded in WorkFlow"))
+    }
+
     // MARK: - Actions
 
     func testRowActionsFollowTheRecordingState() {

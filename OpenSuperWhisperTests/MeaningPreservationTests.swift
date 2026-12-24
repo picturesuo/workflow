@@ -74,6 +74,31 @@ final class MeaningPreservationGuardTests: XCTestCase {
         accepts("x ≠ 5", source: "x is not equal to five", mode: .homework)
     }
 
+    /// Intent: a good rewrite is not thrown away for saying a negation in
+    /// other words. The first three are shortened from real replies by
+    /// Apple's on-device model, which the guard used to refuse.
+    func testANegationSaidInOtherWordsIsKept() {
+        for mode in CleanupMode.allCases {
+            accepts("They had to prove it in a language they did not speak. Most of them were unable to do so.",
+                    source: "They had to prove it in a language they didn't speak. And most of them couldn't.", mode: mode)
+            accepts("Nothing happens for half a second, leaving you uncertain if it heard you.",
+                    source: "Nothing happens for like half a second, and you don't know if it heard you or not.", mode: mode)
+            accepts("Tell me whether it ships.", source: "Tell me whether or not it ships.", mode: mode)
+            accepts("I don't need filters, charts, or anything fancy.",
+                    source: "I don't need filters, I don't need charts, I don't need anything fancy.", mode: mode)
+            // One reworded negation stands for one, not for all of them.
+            rejects("I was unable to go, and I told her.", source: "I couldn't go, and I didn't tell her.", mode: mode)
+            rejects("I'm unable to stay. Delete the backup.", source: "I'm unable to stay. Don't delete the backup.", mode: mode)
+            rejects("I don't need filters. I need charts.", source: "I don't need filters. I don't need charts.", mode: mode)
+            rejects("I don't need filters. I don't need charts. Delete the page.", source: "I don't need filters. I don't need charts. Don't delete the page.", mode: mode)
+            rejects("I don't need charts. Delete the page.", source: "I don't need, um, I don't need charts. Don't delete the page.", mode: mode)
+            rejects("You can use tabs or tabs.", source: "You can use tabs or not tabs.", mode: mode)
+            // Kept words that negate nothing do not stand in for a lost one.
+            rejects("You do know if it heard you or not.", source: "You don't know if it heard you or not.", mode: mode)
+            rejects("No worries, delete the backup.", source: "No worries, don't delete the backup.", mode: mode)
+        }
+    }
+
     func testCorrectedOrRepeatedNegationMayBeDropped() {
         accepts("Do send it.", source: "don't, sorry, do send it")
         accepts("Don't touch that.", source: "don't don't touch that")
@@ -81,6 +106,11 @@ final class MeaningPreservationGuardTests: XCTestCase {
         accepts("Bring twelve plates.", source: "bring ten no wait twelve plates")
         accepts("Bring twelve plates.", source: "bring ten no twelve plates")
         accepts("Yeah, that's fine, I'll do it later.", source: "yeah no that's fine I'll do it later")
+        // Broken off at the negation and said again: once is enough.
+        accepts("The trip was good, but it wasn't what I expected.", source: "the trip was good, um, it just wasn't, it wasn't what I expected")
+        accepts("If that doesn't work, we can do it next week.", source: "if that doesn't work, um, no worries, we can do it next week")
+        rejects("He didn't call and she called.", source: "he didn't, she didn't call")
+        rejects("There were worries, but we shipped.", source: "there were never worries, and we shipped")
         // A correction word with no pause before it is part of the sentence.
         rejects("Wait for me.", source: "don't wait for me")
         rejects("I'm actually sure.", source: "I'm not actually sure")

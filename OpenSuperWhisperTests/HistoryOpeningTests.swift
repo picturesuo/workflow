@@ -130,7 +130,42 @@ final class HistoryOpeningTests: XCTestCase {
         XCTAssertEqual(texts.sorted(), ["buy oat milk", "call the plumber"])
     }
 
+    /// The ask: Delete All's words, "every recording", hold after Start Fresh.
+    func testDeleteAllTakesTheHistoryStartFreshSetAside() async throws {
+        try makeOlderHistory(["buy oat milk"])
+        let oldAudio = try DatabaseQueue(path: history.path).read { try String.fetchOne($0, sql: "SELECT fileName FROM recordings") }
+        try audio(XCTUnwrap(oldAudio))
+        try audio("Voice Memo.wav")
+        _ = store()
+        let copy = try copyBeforeUpgrade()
+        try Data(repeating: 0xA5, count: 4096).write(to: history)
+
+        let store = store()
+        XCTAssertNotNil(store.historyProblem)
+        try await store.deleteAllRecordingsSync()
+        XCTAssertEqual(try stored(in: copy), ["buy oat milk"], "It may be all that is left while History is out")
+        await store.reopenHistory(startingFresh: true)
+        XCTAssertTrue(store.hasSetAsideHistory)
+        let today = dictation("call the plumber")
+        try audio(today.fileName)
+        try await store.addRecordingSync(today)
+        let beingSaved = "\(UUID()).wav"
+        try audio(beingSaved)
+
+        try await store.deleteAllRecordingsSync()
+        XCTAssertFalse(store.hasSetAsideHistory)
+        XCTAssertEqual(
+            try Set(FileManager.default.contentsOfDirectory(atPath: folder.path)),
+            ["recordings.sqlite", "Voice Memo.wav", beingSaved],
+            "Audio WorkFlow did not name, or that is newer than Start Fresh, stays"
+        )
+    }
+
     // MARK: Made-up files
+
+    private func audio(_ name: String) throws {
+        try Data("made-up audio".utf8).write(to: folder.appendingPathComponent(name))
+    }
 
     private var lastID = UUID()
     private var evidence: DictationSource {

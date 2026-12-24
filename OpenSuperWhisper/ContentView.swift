@@ -240,6 +240,10 @@ class ContentViewModel: ObservableObject {
     let search: HistorySearch
     /// Whether History shows no rows, for the toolbar's Delete All.
     @Published private(set) var historyIsEmpty = true
+    /// Whether History's own file is out of use, so Delete All could not reach it.
+    @Published private(set) var historyIsOut = false
+    /// Whether Start Fresh set a History aside, which Delete All deletes too.
+    @Published private(set) var hasSetAsideHistory = false
     /// Whether a search query is applied, for the toolbar's Delete All.
     @Published private(set) var searchIsActive = false
     var recordings: [Recording] {
@@ -308,6 +312,15 @@ class ContentViewModel: ObservableObject {
                 MainActor.assumeIsolated {
                     guard let self, self.historyIsEmpty != isEmpty else { return }
                     self.historyIsEmpty = isEmpty
+                }
+            }
+            .store(in: &cancellables)
+
+        recordingStore.$historyProblem
+            .sink { [weak self] problem in
+                MainActor.assumeIsolated {
+                    self?.historyIsOut = problem != nil
+                    self?.hasSetAsideHistory = recordingStore.hasSetAsideHistory
                 }
             }
             .store(in: &cancellables)
@@ -451,6 +464,7 @@ class ContentViewModel: ObservableObject {
             } catch {
                 historyDeletionError = "History could not be deleted. Your saved audio was kept. Please try again."
             }
+            hasSetAsideHistory = recordingStore.hasSetAsideHistory
         }
     }
 
@@ -790,7 +804,9 @@ struct ContentView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This deletes every recording, including recordings outside the current search. This cannot be undone.")
+            Text(viewModel.hasSetAsideHistory
+                ? "This deletes every recording, including recordings outside the current search and the History that Start Fresh set aside. This cannot be undone."
+                : "This deletes every recording, including recordings outside the current search. This cannot be undone.")
         }
         .alert(
             meetingController.issue?.title ?? "Meeting recording failed",
@@ -1040,7 +1056,8 @@ struct ContentView: View {
             search: scope == nil ? nil : viewModel.search,
             more: MoreMenuItem.items(
                 canStartMeeting: canStartMeeting,
-                canDeleteAll: !(viewModel.historyIsEmpty && !viewModel.searchIsActive),
+                canDeleteAll: !viewModel.historyIsOut
+                    && (!viewModel.historyIsEmpty || viewModel.searchIsActive || viewModel.hasSetAsideHistory),
                 showsPages: !visibility.sidebar,
                 learnBadge: finishedFolder.badgeCount
             ),

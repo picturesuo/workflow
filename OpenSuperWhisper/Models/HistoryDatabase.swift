@@ -155,7 +155,7 @@ final class HistoryDatabase: @unchecked Sendable {
         stamp.locale = Locale(identifier: "en_US_POSIX")
         stamp.dateFormat = "yyyy-MM-dd-HHmmss"
         let history = Self.historyFile(in: folder)
-        let aside = folder.appendingPathComponent("recordings-set-aside-\(stamp.string(from: now)).sqlite")
+        let aside = folder.appendingPathComponent("\(Self.setAsidePrefix)\(stamp.string(from: now)).sqlite")
         var moved: [(from: URL, to: URL)] = []
         func putBack() {
             for file in moved {
@@ -189,10 +189,8 @@ final class HistoryDatabase: @unchecked Sendable {
 
     /// Deleted recordings leave the copies made before an upgrade too.
     func forget(_ ids: [UUID]) {
-        guard let folder else { return }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        for name in names where name.hasPrefix(Self.copyPrefix) && name.hasSuffix(".sqlite") {
-            try? DatabaseQueue(path: folder.appendingPathComponent(name).path).write { db in
+        for copy in files(Self.copyPrefix) where copy.pathExtension == "sqlite" {
+            try? DatabaseQueue(path: copy.path).write { db in
                 for id in ids {
                     try db.execute(sql: "DELETE FROM recordings WHERE id = ?", arguments: [id])
                 }
@@ -205,6 +203,20 @@ final class HistoryDatabase: @unchecked Sendable {
     static func historyFile(in folder: URL) -> URL { folder.appendingPathComponent("recordings.sqlite") }
     static func waitingFile(in folder: URL) -> URL { folder.appendingPathComponent("recordings-waiting.sqlite") }
     static let copyPrefix = "recordings-before-"
+    static let setAsidePrefix = "recordings-set-aside-"
+
+    /// Files beside History whose names start with `prefix`, journals included.
+    private func files(_ prefix: String) -> [URL] {
+        guard let folder else { return [] }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return names.filter { $0.hasPrefix(prefix) }.map(folder.appendingPathComponent)
+    }
+
+    /// Histories set aside by Start Fresh.
+    var setAside: [URL] { files(Self.setAsidePrefix) }
+    /// Copies made before an upgrade. After Start Fresh they still hold what
+    /// the set-aside History held.
+    var copies: [URL] { files(Self.copyPrefix) }
 
     private static func open(_ file: URL) throws -> DatabaseQueue {
         var configuration = Configuration()

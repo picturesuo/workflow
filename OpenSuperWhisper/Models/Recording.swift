@@ -1380,6 +1380,47 @@ class RecordingStore: ObservableObject {
     func deleteAllRecordingsSync() async throws {
         let deleted = try await deleteRecordingsFromDB(olderThan: nil)
         await finishDeleting(deleted)
+        await deleteOtherHistories()
+    }
+
+    var hasSetAsideHistory: Bool { !dbQueue.setAside.isEmpty }
+
+    /// Deletes the Histories set aside by Start Fresh with their audio, and
+    /// the copies made before an upgrade. While History itself cannot open
+    /// they may be all that is left of it, so they stay.
+    private func deleteOtherHistories() async {
+        await Task.detached(priority: .utility) { [dbQueue, recordingsDirectory] in
+            guard dbQueue.problem == nil else { return }
+            let setAside = dbQueue.setAside
+            // A damaged History cannot say which audio is its own. That is
+            // audio older than the moment it was set aside, which renaming
+            // stamps on the file, and that no row of today's History uses.
+            let moments = setAside.compactMap {
+                try? $0.resourceValues(forKeys: [.attributeModificationDateKey]).attributeModificationDate
+            }
+            if let moment = moments.max() {
+                guard let used = try? await dbQueue.read({ db in
+                    let names = try String.fetchAll(db, Recording.select(Recording.Columns.fileName))
+                    let sources = try String.fetchAll(
+                        db, Recording.select(Recording.Columns.sourceFileURL).filter(Recording.Columns.sourceFileURL != nil)
+                    )
+                    return Set(names + sources.map { URL(fileURLWithPath: $0).lastPathComponent })
+                }) else { return }
+                let audio = (try? FileManager.default.contentsOfDirectory(
+                    at: recordingsDirectory, includingPropertiesForKeys: [.contentModificationDateKey]
+                )) ?? []
+                for file in audio where ["wav", RecordingAudioCompressor.compressedExtension].contains(file.pathExtension)
+                    && UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil
+                    && !used.contains(file.lastPathComponent) {
+                    guard let saved = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                          saved < moment else { continue }
+                    try? FileManager.default.removeItem(at: file)
+                }
+            }
+            for file in setAside + dbQueue.copies {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }.value
     }
 
     /// Select and delete in one transaction, so audio cleanup only receives

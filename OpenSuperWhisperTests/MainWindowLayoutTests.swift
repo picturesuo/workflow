@@ -831,6 +831,32 @@ final class MainWindowLayoutTests: XCTestCase {
         withExtendedLifetime(toolbar) {}
     }
 
+    /// Reported defect: on Everyday's page, which has no count, the title sat
+    /// about 6 points above the middle of the filter chip and record button.
+    func testATitleWithoutACountSitsLevelWithTheRecordButton() throws {
+        let toolbar = OffscreenHost(
+            HistoryToolbar(
+                title: "Filters", subtitle: "", leadingInset: WFSpace.lg, search: nil, more: [], onMore: { _ in },
+                filterChip: { ToolbarFilterChip(onManage: {}) },
+                recordControl: { RecordControlView(status: .ready, shortcut: "⌃ / fn", onRecord: {}) }
+            ),
+            size: CGSize(width: 780, height: WFChrome.titleBarHeight)
+        )
+        let record = try XCTUnwrap(toolbar.buttons.first { $0.frame.size == CGSize(width: 30, height: 30) }, "The record button")
+        let bitmap = try XCTUnwrap(toolbar.host.bitmapImageRepForCachingDisplay(in: toolbar.host.bounds))
+        toolbar.host.cacheDisplay(in: toolbar.host.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsHigh) / toolbar.host.bounds.height
+        // Only the title is drawn in the toolbar's first 100 points.
+        let inked = (0..<bitmap.pixelsHigh).filter { y in
+            (0..<Int(100 * scale)).contains { x in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 }
+        }
+        let top = CGFloat(try XCTUnwrap(inked.first, "The title is drawn")) / scale
+        let bottom = CGFloat(try XCTUnwrap(inked.last) + 1) / scale
+        XCTAssertEqual((top + bottom) / 2, toolbar.frameInHost(record).midY, accuracy: 1.5,
+                       "The title's letters span \(top) to \(bottom)")
+        withExtendedLifetime(toolbar) {}
+    }
+
     /// The 30-point record button records or stops; its menu and its
     /// chevron choose the microphone.
     func testRecordControlRecordsAndChoosesTheMicrophone() throws {

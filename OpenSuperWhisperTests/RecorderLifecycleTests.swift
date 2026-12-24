@@ -492,7 +492,7 @@ final class RecorderLifecycleTests: XCTestCase {
         XCTAssertFalse(recorder.ownsRecordingSession(id), "Ownership ends before cancel returns")
         await wait("the capture to close") { capture.finishCount == 1 }
         await wait("the recorder to publish idle") { !recorder.isRecording }
-        XCTAssertEqual(recordingFiles(), [])
+        await wait("the cancelled audio to be deleted") { recordingFiles().isEmpty }
         XCTAssertEqual(hardware.currentDefaultInput, ScriptedRecordingHardware.originalDefaultInput)
         let stopped = await recorder.stopRecording(sessionID: id)
         XCTAssertNil(stopped)
@@ -915,7 +915,7 @@ final class RecorderLifecycleTests: XCTestCase {
         XCTAssertEqual(meetingCapture.finishCount, 0, "Cancelling the dictation leaves the meeting")
         recorder.cancelRecording(sessionID: meeting)
         await wait("the meeting to close") { meetingCapture.finishCount == 1 }
-        XCTAssertEqual(recordingFiles(), [], "Cancelled recordings leave nothing")
+        await wait("the cancelled audio to be deleted") { recordingFiles().isEmpty }
     }
 
     // MARK: Playback
@@ -1338,7 +1338,7 @@ final class MeetingLifecycleTests: XCTestCase {
         meeting.cancel()
         XCTAssertEqual(meeting.state, .idle)
         await wait("the capture to close") { hardware.captures[0].finishCount == 1 }
-        XCTAssertEqual(files(), [])
+        await wait("the cancelled audio to be deleted") { files().isEmpty }
         XCTAssertTrue(queued.isEmpty)
     }
 

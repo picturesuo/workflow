@@ -93,6 +93,7 @@ final class DictationBesideQueueTests: XCTestCase {
         let meeting = try await row(in: store) { $0.mode == .meeting }
         XCTAssertEqual(meeting.status, .completed)
         XCTAssertEqual(meeting.transcription, "we agreed to ship on friday")
+        XCTAssertEqual(meeting.title, "Standup")
     }
 
     private func row(in store: RecordingStore, where predicate: (Recording) -> Bool) async throws -> Recording {

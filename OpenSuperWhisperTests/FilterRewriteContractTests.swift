@@ -649,6 +649,10 @@ final class RewriteOnlyGuardTests: XCTestCase {
             rejects(rewrite + line, source: source)
             rejects("Sure! Here's the rewritten transcript:\n\n" + rewrite + line, source: source)
         }
+        // The list names a word the speaker said and the rewrite left out.
+        for heading in ["Changes made:", "**Changes**:"] {
+            rejects("We should paint the kitchen.\n\n\(heading)\n- Removed \"honestly\"", source: "honestly we should paint the kitchen")
+        }
         // What is left without the line is still judged, and only a rewrite is named.
         rejects("Here is the rewritten transcript: I want the picture gone.", source: source)
         rejects("Here is the rewritten transcript:", source: source)
@@ -669,6 +673,8 @@ final class RewriteOnlyGuardTests: XCTestCase {
         accepts("Cleanup:\n- Paint the kitchen.", source: "clean up, paint the kitchen")
         accepts("Okay. The lease is fine.", source: "ok the lease is fine")
         accepts("Of course. The lease works.", source: "of course the lease works")
+        accepts("Yeah, I think we can do that. Here's my number.", source: "Yeah, I think we can do that. Here's my number.")
+        accepts("Here are the three things I need.", source: "here's the three things I need")
         accepts("Change the headline. Then clean up the text and fix the grammar.", source: "change the headline. then clean up the text and fix the grammar")
         accepts("Make these changes:\n- Move the button down.\n- Fix the header.", source: "move the button down and fix the header")
     }

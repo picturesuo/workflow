@@ -260,21 +260,24 @@ enum CleanupGuard {
         pattern: #"^\W*(?:(?:sure(?: thing)?|certainly|absolutely|of course|got it|understood|no problem|ok(?:ay)?)(?:\s*[,.!:\u2013\u2014-]|$)|here(?:['’]s| is| are| you go| it is)\b|as an ai\b|i can help\b)"#,
         options: [.caseInsensitive]
     )
-    /// How far into the dictation an opening may sit and still be the
-    /// speaker's own, behind words cleanup drops: "Um, okay, so here's".
+    /// How far into the dictation the reply's first sentence may start and
+    /// still be the speaker's own, behind words cleanup drops: "Um, okay, so
+    /// here's".
     private static let openingWordCount = 8
 
     /// A reply that opens as an assistant does ("Sure thing!", "Here is") is
     /// refused unless the speaker opened with those words and, after "Here
     /// is", the next one: "Here's a summary" is not "here's what I want".
     /// Behind a "Sure!" the speaker said, or a "Done." they did not, the next
-    /// sentence is judged too.
+    /// sentence is judged too, against all they said.
     private static func opensWithChatter(_ cleaned: String, source: String) -> Bool {
         let spoken = { (text: String) in
-            words(in: text).map { $0.text == "ok" ? "okay" : $0.text }.filter { !hesitationSounds.contains($0) }
+            let text = text.replacingOccurrences(of: #"\bhere (?:is|are)\b"#, with: "here's", options: [.regularExpression, .caseInsensitive])
+            return words(in: text).map { $0.text == "ok" ? "okay" : $0.text }.filter { !hesitationSounds.contains($0) }
         }
-        let opened = spoken(source).prefix(openingWordCount), heard = contentWords(in: source)
-        for sentence in sentences(in: cleaned).prefix(introductionSentenceCount) {
+        let said = spoken(source), heard = contentWords(in: source)
+        for (index, sentence) in sentences(in: cleaned).prefix(introductionSentenceCount).enumerated() {
+            let opened = index == 0 ? said.prefix(openingWordCount) : said[...]
             var rest = sentence.text
             while let opening = matches(openingPattern, in: rest).first {
                 let isAcknowledgement = opening.upperBound == rest.endIndex || rest[opening].last?.isLetter == false
@@ -324,7 +327,7 @@ enum CleanupGuard {
     /// How a chat assistant closes: an offer to go on, a hope to have helped,
     /// or a list of its edits.
     private static let closingPattern = try! NSRegularExpression(
-        pattern: #"\b(?:let me know|feel free|hope (?:this|that|it)(?:['’]s| is)? help(?:s|ful)?|(?:happy|glad) to help|anything else|any (?:other )?questions|would you like (?:me to|any)|want (?:me to|a)\b|(?:changes|edits|corrections)(?::| (?:i )?made))"#,
+        pattern: #"\b(?:let me know|feel free|hope (?:this|that|it)(?:['’]s| is)? help(?:s|ful)?|(?:happy|glad) to help|anything else|any (?:other )?questions|would you like (?:me to|any)|want (?:me to|a)\b|(?:changes|edits|corrections)(?:[*_]*:| (?:i )?made))"#,
         options: [.caseInsensitive]
     )
     /// Words a note about the edits, or an offer of others, is made of: "I
@@ -350,8 +353,11 @@ enum CleanupGuard {
             let others = words(in: rest).map(\.text).filter { $0 != "i" && !$0.hasPrefix("i'") }
             guard content.isEmpty ? others.isEmpty || !isSpeakers(others) : content.contains(where: { !isSpeakers([$0]) })
             else { return false }
-            // "Make these changes:" above the speaker's own list.
-            return !sentence.isOpenEnded || !holdsLostWord(
+            // "Make these changes:" above the speaker's own list. Below a rewrite
+            // it heads the model's, and "Changes made:" always does.
+            let heading = sentence.text[phrase].lowercased()
+            let isEditsHeading = heading.hasSuffix("made") || heading.hasSuffix(":") && index > 0
+            return isEditsHeading || !sentence.isOpenEnded || !holdsLostWord(
                 sentences[(index + 1)...].flatMap(\.content), said: words(in: source).map(\.text),
                 kept: sentences[...index].flatMap(\.words)
             )

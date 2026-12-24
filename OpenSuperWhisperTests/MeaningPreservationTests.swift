@@ -324,14 +324,8 @@ final class RecognizerToCleanupTraceTests: XCTestCase {
     }
 
     func testRecognizedNegationSurvivesEveryUnsafeProviderReply() async throws {
-        let modelDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("FluidAudio/Models/parakeet-tdt-0.6b-v3")
+        try ParakeetFixture.skipUnlessV3IsCached()
         let audioURL = Self.repoRoot.appendingPathComponent("jfk.wav")
-        try XCTSkipUnless(
-            FileManager.default.fileExists(atPath: modelDirectory.path)
-                && FileManager.default.fileExists(atPath: audioURL.path),
-            "Cached Parakeet v3 model and reference audio are required"
-        )
         let prefs = AppPreferences.shared
         let originalVersion = prefs.fluidAudioModelVersion
         let originalLanguage = prefs.whisperLanguage

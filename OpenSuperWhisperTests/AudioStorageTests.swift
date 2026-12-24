@@ -49,6 +49,16 @@ enum ParakeetFixture {
         }
         throw XCTSkip(reason)
     }
+
+    /// For tests that load FluidAudio's shared cache through the app's engine.
+    /// A download under way or cut short already has the model's folder, and
+    /// the engine would fetch the rest, so the files themselves decide.
+    static func skipUnlessV3IsCached() throws {
+        try XCTSkipUnless(
+            AsrModels.modelsExist(at: AsrModels.defaultCacheDirectory(for: .v3), version: .v3),
+            "The complete cached Parakeet v3 model is required"
+        )
+    }
 }
 
 /// The repository's public 11 s, 16 kHz mono speech sample: 176,000 frames.

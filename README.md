@@ -70,10 +70,11 @@ The steps below build `master`. Hand this to a coding agent on your Mac:
 ```text
 Install WorkFlow from https://github.com/picturesuo/WorkFlow by following
 docs/AGENT_SETUP.md in that repository. Clone with submodules, install the
-build dependencies, run the focused tests, then run Scripts/install-local.sh
-and open /Applications/WorkFlow.app. Never ask me for an API key: I will type
-it into WorkFlow's secure settings field myself. Leave Apple signing identity,
-Microphone, Accessibility, and Input Monitoring approvals to me.
+build dependencies, check that the tests pass, then run
+Scripts/install-local.sh and open /Applications/WorkFlow.app. Never ask me for
+an API key: I will type it into WorkFlow's secure settings field myself. Leave
+Apple signing identity, Microphone, Accessibility, and Input Monitoring
+approvals to me.
 ```
 
 By hand:
@@ -94,23 +95,13 @@ Requirements: Apple Silicon, macOS 14 or newer, Xcode, Homebrew, Rust, and Git. 
 <summary>Headless test command</summary>
 
 ```bash
-WORKFLOW_TEST_BUNDLE_ID="com.picturesuo.WorkFlow.fmtest.run$$"
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
-xcodebuild test \
-  -scheme OpenSuperWhisper \
-  -derivedDataPath build \
-  -destination 'platform=macOS,arch=arm64' \
-  -only-testing:OpenSuperWhisperTests \
-  -skip-testing:OpenSuperWhisperTests/ClipboardUtilPasteIntegrationTests \
-  -skip-testing:OpenSuperWhisperTests/ClipboardUtilKeyboardLayoutTests \
-  -skip-testing:OpenSuperWhisperTests/KeyboardLayoutProviderTests \
-  -skip-testing:OpenSuperWhisperTests/IndicatorWindowGeometryTests/testWindowKeepsPanelSizeAfterPresent \
-  -skip-testing:OpenSuperWhisperTests/ClipboardRestoreTests/testMissingTargetDoesNotRedirectPasteAndKeepsTranscriptOnClipboard \
-  CODE_SIGNING_ALLOWED=NO \
-  PRODUCT_BUNDLE_IDENTIFIER="$WORKFLOW_TEST_BUNDLE_ID"
+./run.sh build
+./Scripts/test.sh
 ```
 
-The skipped suites launch TextEdit, switch the keyboard layout, or show a panel, and the skipped `ClipboardRestoreTests` case overwrites the system clipboard; run them interactively, by hand. The separate bundle identifier keeps the test host out of WorkFlow's own preferences, and the shell PID suffix gives each run its own preferences domain so concurrent runs do not overwrite each other. Pass the same `WORKFLOW_TEST_BUNDLE_ID` to `build-for-testing` and `test-without-building` when you split the steps. Releases follow [docs/RELEASING.md](docs/RELEASING.md).
+The **Build Check** workflow runs this command on GitHub for every pull request and every push to `master`. That run is the full test before shipping, so you don't need to repeat it on your Mac. To run only some tests, name their classes: `./Scripts/test.sh AutoTrialTests`.
+
+The script leaves out five suites and cases that open TextEdit, switch the keyboard layout, show the capsule, or overwrite the clipboard; it names each one. Run those by hand, by name. Each run gets its own bundle identifier, so the tests never touch WorkFlow's preferences or another run's. Releases follow [docs/RELEASING.md](docs/RELEASING.md).
 
 A build whose identifier isn't `AppIdentity.bundleIdentifier` never asks macOS for Accessibility or Input Monitoring by itself, so test copies add nothing to Privacy & Security. To allow one, press **Grant** in the app; if you add it there with **+** instead, reopen it. A fork with its own identifier should set it in both `AppIdentity.bundleIdentifier` and the target's `PRODUCT_BUNDLE_IDENTIFIER`.
 

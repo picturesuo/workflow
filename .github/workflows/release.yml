@@ -80,37 +80,10 @@ jobs:
           fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
 
-      # The real-detector indicator case (SpeakingEfficiencyStoreTests/
-      # testIndicatorDictationOfRealSpeechMeasuresItWithTheBundledDetector) is
-      # skipped here and runs only in the full local suite: on this runner the
-      # Debug build of the bundled Silero detector ran far slower than that
-      # test's 180 s wait (cause not established). The rest of
-      # SpeakingEfficiencyStoreTests still runs, including the real-detector
-      # long-idle test. SpeechActivityTests are local-only.
       - name: Test
         run: |
-          xcodebuild test -quiet \
-            -scheme OpenSuperWhisper \
-            -configuration Debug \
-            -derivedDataPath build \
-            -destination 'platform=macOS,arch=arm64' \
-            -only-testing:OpenSuperWhisperTests/BedrockCleanupServiceTests \
-            -only-testing:OpenSuperWhisperTests/TranscriptCleanupPipelineTests \
-            -only-testing:OpenSuperWhisperTests/BedrockPricingTests \
-            -only-testing:OpenSuperWhisperTests/VocabularyAndRulesTests \
-            -only-testing:OpenSuperWhisperTests/OpenAIChatCleanupServiceTests \
-            -only-testing:OpenSuperWhisperTests/ProviderPipelineTests \
-            -only-testing:OpenSuperWhisperTests/LocalTokenEstimatorTests \
-            -only-testing:OpenSuperWhisperTests/SpeakingEfficiencyTests \
-            -only-testing:OpenSuperWhisperTests/SpeakingEfficiencyStoreTests \
-            -skip-testing:OpenSuperWhisperTests/SpeakingEfficiencyStoreTests/testIndicatorDictationOfRealSpeechMeasuresItWithTheBundledDetector \
-            -only-testing:OpenSuperWhisperTests/RenamedAppMigrationTests \
-            -only-testing:OpenSuperWhisperTests/OnboardingShortcutOptionTests \
-            -only-testing:OpenSuperWhisperTests/LatestDictationGateTests \
-            -only-testing:OpenSuperWhisperTests/ClipboardRestoreTests \
-            -only-testing:OpenSuperWhisperTests/EmptyDictationDiscardTests \
-            -only-testing:OpenSuperWhisperTests/EscapeCancelConfirmationTests \
-            CODE_SIGNING_ALLOWED=NO
+          ./run.sh build
+          ./Scripts/test.sh
 
       - name: Build, sign, notarize, and assess
         run: ./Scripts/package-release.sh "${{ steps.version.outputs.value }}"

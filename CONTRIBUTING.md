@@ -13,7 +13,7 @@ Open an issue with what you did, what you expected, what happened, your macOS ve
 ## Bug-fix pull requests
 
 - Keep each one small and about one bug.
-- Run the headless test command in the README's Development section and make sure it passes. If you skipped an interactive suite, say which one.
+- Make sure **Build Check** passes on your pull request. It runs the full headless test command in the README's Development section. If your fix touches an interactive suite that command leaves out, run it by hand and say so.
 - Add or update a test that fails without your fix.
 - Say how you tested it, including whether you tried real microphone, paste, shortcut, or provider behavior by hand, since the automated suite doesn't cover them.
 - Don't commit build output, downloaded models, keys, or personal History.

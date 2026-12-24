@@ -366,10 +366,17 @@ final class MultichannelRecognitionTests: XCTestCase {
         super.tearDown()
     }
 
+    /// A download under way or cut short already has the model's folder, and
+    /// loading from it would fetch the rest, so the files themselves decide.
+    private func skipUnlessParakeetV3IsCached() throws {
+        try XCTSkipUnless(
+            AsrModels.modelsExist(at: AsrModels.defaultCacheDirectory(for: .v3), version: .v3),
+            "The cached Parakeet v3 model is required"
+        )
+    }
+
     func testCachedParakeetV3HearsAVoiceOnAnyInput() async throws {
-        let modelDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("FluidAudio/Models/parakeet-tdt-0.6b-v3")
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: modelDirectory.path), "The cached Parakeet v3 model is required")
+        try skipUnlessParakeetV3IsCached()
         let voice = try SpeechAudioReaderTests.voiceSamples()
         let silence = [Float](repeating: 0, count: voice.count)
 
@@ -404,9 +411,7 @@ final class MultichannelRecognitionTests: XCTestCase {
     /// Past the long-form limit, with the voice on the channel FluidAudio's
     /// own reader drops.
     func testCachedParakeetV3HearsAVoiceOnTheSecondInputOfALongRecording() async throws {
-        let modelDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("FluidAudio/Models/parakeet-tdt-0.6b-v3")
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: modelDirectory.path), "The cached Parakeet v3 model is required")
+        try skipUnlessParakeetV3IsCached()
         let voice = try SpeechAudioReaderTests.voiceSamples()
         let takes = Int(FluidAudioEngine.segmentedLimitSeconds * 16_000) / voice.count + 2
         let url = directory.appendingPathComponent("long.wav")

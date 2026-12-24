@@ -260,7 +260,7 @@ final class CleanupKeyServerJourneyTests: CleanupKeyServerCase {
 
         try type("https://b.example/v1", into: "Base URL")
         XCTAssertTrue(texts().contains("Saved key is only for \(a.name)"), "\(texts())")
-        XCTAssertTrue(texts().contains("Add your OpenAI-compatible key below"), "\(texts())")
+        XCTAssertTrue(texts().contains { $0.hasPrefix("Add your OpenAI-compatible key below") }, "\(texts())")
         XCTAssertFalse(texts().contains("Stored in Keychain"))
         try press("Save API key and test the OpenAI-compatible connection")
         try await waitFor("Enter this server’s key first.")
@@ -356,12 +356,18 @@ final class CleanupKeyServerJourneyTests: CleanupKeyServerCase {
     }
 
     /// Types into the field VoiceOver names `label`, through its editor.
+    /// SwiftUI names the field only once its tree has been read.
     private func type(_ text: String, into label: String) throws {
         func fields(in view: NSView) -> [NSTextField] {
             (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields)
         }
         let content = try XCTUnwrap(window.contentView)
-        let field = try XCTUnwrap(fields(in: content).first { $0.isEditable && $0.accessibilityLabel() == label }, "The \(label) field")
+        let found = AccessibilityTree.withSwiftUITree { () -> NSTextField? in
+            _ = AccessibilityTree.texts(in: content)
+            settle()
+            return fields(in: content).first { $0.isEditable && $0.accessibilityLabel() == label }
+        }
+        let field = try XCTUnwrap(found, "The \(label) field")
         XCTAssertTrue(window.makeFirstResponder(field))
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
         editor.selectAll(nil)

@@ -12,20 +12,6 @@ import ApplicationServices
 import AVFoundation
 @testable import OpenSuperWhisper
 
-final class OpenSuperWhisperTests: XCTestCase {
-
-    override func setUpWithError() throws {
-    }
-
-    override func tearDownWithError() throws {
-    }
-
-    func testPerformanceExample() throws {
-        self.measure {
-        }
-    }
-}
-
 final class FluidAudioAccuracyTests: XCTestCase {
     private static let repoRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
@@ -235,51 +221,6 @@ final class AudioRecorderTempCleanupTests: XCTestCase {
     func testMissingDirectoryDoesNotCrash() {
         let missing = directory.appendingPathComponent("does-not-exist")
         AudioRecorder.cleanupOldTemporaryFiles(in: missing, olderThan: 24 * 60 * 60)
-    }
-}
-
-final class MicrophoneInventoryTests: XCTestCase {
-    
-    func testPrintConnectedMicrophones() throws {
-        let service = MicrophoneService.shared
-        service.refreshAvailableMicrophones()
-        let available = service.availableMicrophones
-        print("Available microphones count: \(available.count)")
-        for device in available {
-            print("Microphone:")
-            print("  name: \(device.name)")
-            print("  id: \(device.id)")
-            print("  manufacturer: \(device.manufacturer ?? "nil")")
-            print("  isBuiltIn: \(device.isBuiltIn)")
-            print("  isContinuity: \(service.isContinuityMicrophone(device))")
-            print("  isBluetooth: \(service.isBluetoothMicrophone(device))")
-        }
-        
-        let deviceTypes: [AVCaptureDevice.DeviceType]
-        if #available(macOS 14.0, *) {
-            deviceTypes = [.microphone, .external]
-        } else {
-            deviceTypes = [.microphone, .external, .builtInMicrophone]
-        }
-        
-        let discoverySession = AVCaptureDevice.DiscoverySession(
-            deviceTypes: deviceTypes,
-            mediaType: .audio,
-            position: .unspecified
-        )
-        
-        print("AVCaptureDevice count: \(discoverySession.devices.count)")
-        for device in discoverySession.devices {
-            print("AVCaptureDevice:")
-            print("  localizedName: \(device.localizedName)")
-            print("  uniqueID: \(device.uniqueID)")
-            print("  manufacturer: \(device.manufacturer)")
-            print("  deviceType: \(device.deviceType.rawValue)")
-            if #available(macOS 13.0, *) {
-                print("  isConnected: \(device.isConnected)")
-            }
-            print("  transportType: \(device.transportType)")
-        }
     }
 }
 
@@ -1136,33 +1077,6 @@ final class KeyboardLayoutProviderTests: XCTestCase {
         } else {
             throw XCTSkip("This machine has ANSI keyboard, cannot test non-ANSI rejection")
         }
-    }
-    
-    // MARK: - All Available Layouts
-    
-    func testResolveLabels_allAvailableLayouts() {
-        let layouts = ClipboardUtil.getAvailableInputSources()
-        var results: [(layout: String, labelCount: Int, success: Bool)] = []
-        
-        for layout in layouts {
-            let switched = ClipboardUtil.switchToInputSource(withID: layout)
-            guard switched else {
-                results.append((layout, 0, false))
-                continue
-            }
-            
-            let labels = provider.resolveLabels()
-            let count = labels?.count ?? 0
-            let ok = count == KeyboardLayoutProvider.ansiKeycodes.count
-            results.append((layout, count, ok))
-        }
-        
-        print("\n=== Keyboard Layout Provider Results ===")
-        for r in results {
-            let status = r.success ? "OK" : "SKIP"
-            print("[\(status)] \(r.layout): \(r.labelCount) labels")
-        }
-        print("=========================================\n")
     }
 }
 

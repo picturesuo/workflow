@@ -2,6 +2,8 @@
 # Runs every app test except the ones named below. Build Check runs it on every
 # pull request and every push to master. To run only some, name each Class or
 # Class/testCase, such as ./Scripts/test.sh AutoTrialTests RecordControlTests.
+# --left-out runs only the ones named below: Build Check does, on a Mac nobody
+# is using.
 set -euo pipefail
 
 cd "${0:A:h:h}"
@@ -10,7 +12,8 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 
-# These take over the Mac they run on, so each runs only when named exactly as here.
+# These take over the Mac they run on, so each runs only when named exactly as
+# here or with --left-out.
 left_out=(
     # Opens TextEdit and types into it.
     ClipboardUtilPasteIntegrationTests
@@ -22,6 +25,10 @@ left_out=(
     # Overwrites the system clipboard.
     ClipboardRestoreTests/testMissingTargetDoesNotRedirectPasteAndKeepsTranscriptOnClipboard
 )
+
+if [[ "$*" == --left-out ]]; then
+    set -- $left_out
+fi
 
 selection=(-only-testing:OpenSuperWhisperTests)
 if (( $# )); then

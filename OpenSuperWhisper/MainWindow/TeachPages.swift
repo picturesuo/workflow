@@ -83,6 +83,9 @@ struct WordsPage: View {
     @ObservedObject private var boosting = VocabularyBoosting.shared
     @State private var looksUpNames = AppPreferences.shared.nameLookupEnabled
     @State private var hasLookupKey = true
+    /// A word's row is as tall as its fields, which differs between versions of
+    /// macOS. From 0, the first layout would fit and build far more rows.
+    @State private var fieldHeight: CGFloat = 24
     /// Whether a Claude key is saved. The Keychain can wait on macOS, so it
     /// is asked off the main thread.
     var findLookupKey: @Sendable () -> Bool = { NameLookup.savedKey() != nil }
@@ -132,6 +135,7 @@ struct WordsPage: View {
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(add)
                 .accessibilityLabel("Write as, for a new word")
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { fieldHeight = $0 }
             Button("Add", action: add)
                 .disabled(Self.adding(heard: newHeard, written: newWritten, to: vocabulary) == nil)
                 .accessibilityLabel("Add the word")
@@ -194,7 +198,7 @@ struct WordsPage: View {
                     .help("Delete this word")
                     .accessibilityLabel("Delete \(name)")
                 }
-                .modifier(BuiltNearView())
+                .modifier(BuiltNearView(height: fieldHeight))
             }
 
             Divider()
@@ -281,12 +285,13 @@ struct WordsPage: View {
 /// once an accessibility client has read the page, that gives Tab a wrong order
 /// and ends about 20 words early for VoiceOver.
 private struct BuiltNearView: ViewModifier {
+    let height: CGFloat
     @State private var isBuilt = false
 
     func body(content: Content) -> some View {
         // An overlay, or each new row would make the card align all of them again.
         Color.clear
-            .frame(height: 24)
+            .frame(height: height)
             .overlay { if isBuilt { content } }
             .onGeometryChange(for: Bool.self) { row in
                 // About six rows ahead, for VoiceOver to have a next one.

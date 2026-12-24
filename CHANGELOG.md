@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- Keep a dictation when you click or press another key while holding the dictation key: with Fn, another single modifier or Control + Fn, that deleted the text, the History row and the audio, however long you had talked. Now only a key or click in the first second of the press, as in ⌃C, cancels it.
 - Start a dictation when the shortcut is pressed while the capsule still says Processing…, No microphone or Recording failed, or after a recording that ended on its own: that press did nothing before, so it took a second one.
 - Keep test copies out of Privacy & Security: a build under any identifier but WorkFlow's own no longer adds itself to Accessibility or Input Monitoring, or opens their dialogs, when it launches, runs tests or takes a dictation. Pressing Grant in the app still asks, and the installed WorkFlow asks as before.
 - Show the main window's toolbar in full screen: the page title, search, filter, record control, More and the inspector button were hidden under an empty bar.

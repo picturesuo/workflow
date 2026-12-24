@@ -63,6 +63,9 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     var isRegeneration: Bool = false
     /// Not stored: History attaches it from the dictation's evidence when it loads.
     var speaking: SpeakingEligibility? = nil
+    /// Not stored, attached with `speaking`: whether the audio was spoken or
+    /// imported. Nil for rows from before WorkFlow kept it.
+    var captureOrigin: CaptureOrigin? = nil
     
     enum CodingKeys: String, CodingKey {
         case id, timestamp, fileName, transcription, duration, status, progress, sourceFileURL
@@ -106,7 +109,8 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
                lhs.tokenEstimatorID == rhs.tokenEstimatorID &&
                lhs.cleanupDisposition == rhs.cleanupDisposition &&
                lhs.isRegeneration == rhs.isRegeneration &&
-               lhs.speaking == rhs.speaking
+               lhs.speaking == rhs.speaking &&
+               lhs.captureOrigin == rhs.captureOrigin
     }
 
     /// The test host's recordings folder: the one a run names in
@@ -148,9 +152,20 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         status == .pending || status == .converting || status == .transcribing
     }
     
+    /// The file an imported row came from. Nil for a dictation, whose
+    /// `sourceFileURL` is only ever its own audio, stored by Regenerate or
+    /// after a failed move.
     var sourceFileName: String? {
-        guard let sourceFileURL = sourceFileURL else { return nil }
-        return URL(fileURLWithPath: sourceFileURL).lastPathComponent
+        guard captureOrigin != .live, let sourceFileURL else { return nil }
+        let source = URL(fileURLWithPath: sourceFileURL)
+        // Without an origin, a path to the row's own audio is taken for a
+        // regenerated dictation. The name alone is compared: the path can
+        // still be in an earlier app's folder, and compression changes the
+        // extension.
+        if captureOrigin == nil, source.deletingPathExtension().lastPathComponent == url.deletingPathExtension().lastPathComponent {
+            return nil
+        }
+        return source.lastPathComponent
     }
 
     static let databaseTableName = "recordings"
@@ -535,14 +550,17 @@ class RecordingStore: ObservableObject {
         try migrator.migrate(dbQueue)
     }
 
-    /// Attaches each row's speaking-versus-typing eligibility from its evidence.
-    private nonisolated static func attachSpeaking(_ recordings: [Recording], db: Database) throws -> [Recording] {
+    /// Attaches what History shows from each row's evidence: its
+    /// speaking-versus-typing eligibility and where its audio came from.
+    private nonisolated static func attachEvidence(_ recordings: [Recording], db: Database) throws -> [Recording] {
         guard !recordings.isEmpty else { return recordings }
         let sources = try DictationSource.filter(keys: recordings.map(\.id)).fetchAll(db)
         let sourcesByID = Dictionary(sources.map { ($0.recordingID, $0) }, uniquingKeysWith: { first, _ in first })
         return recordings.map { recording in
             var recording = recording
-            recording.speaking = SpeakingEfficiency.classify(recording, source: sourcesByID[recording.id])
+            let source = sourcesByID[recording.id]
+            recording.speaking = SpeakingEfficiency.classify(recording, source: source)
+            recording.captureOrigin = source?.captureOrigin
             return recording
         }
     }
@@ -566,7 +584,7 @@ class RecordingStore: ObservableObject {
     /// One page of History, newest first; only recordings of `mode` when given.
     nonisolated func fetchRecordings(limit: Int, offset: Int, mode: RecordingMode?) async throws -> [Recording] {
         try await dbQueue.read { db in
-            try Self.attachSpeaking(
+            try Self.attachEvidence(
                 Self.filtered(Recording.all(), mode: mode)
                     .order(Recording.Columns.timestamp.desc)
                     .limit(limit, offset: offset)
@@ -685,7 +703,7 @@ class RecordingStore: ObservableObject {
     /// Each row is counted once and every excluded row is counted by reason.
     nonisolated func speakingSummary(since startDate: Date) async throws -> SpeakingSummary {
         try await dbQueue.read { db in
-            let recordings = try Self.attachSpeaking(
+            let recordings = try Self.attachEvidence(
                 Recording.filter(Recording.Columns.timestamp >= startDate).fetchAll(db),
                 db: db
             )
@@ -1708,7 +1726,7 @@ class RecordingStore: ObservableObject {
     
     nonisolated func searchRecordingsAsync(query: String, limit: Int = 100, offset: Int = 0, mode: RecordingMode? = nil) async throws -> [Recording] {
         try await dbQueue.read { db in
-            try Self.attachSpeaking(
+            try Self.attachEvidence(
                 Self.filtered(Recording.all(), mode: mode)
                     .filter(sql: "transcription LIKE ? ESCAPE '!'", arguments: [Self.literalSearchPattern(query)])
                     .order(Recording.Columns.timestamp.desc)

@@ -521,17 +521,23 @@ final class QueuedAudioRetentionTests: XCTestCase {
     }
 
     /// A row that never had text has none to keep, so it says what happened,
-    /// and its audio stays for another try.
+    /// and its audio stays for another try. The audio is still in the
+    /// temporary folder, where a new dictation without words is discarded.
     func testAFailedDictationRegeneratedInSilenceKeepsItsAudio() async throws {
         let store = try makeIsolatedStore()
         let queue = makeQueue(store, ScriptedEngine(.success("")))
+        try FileManager.default.createDirectory(at: AudioRecorder.temporaryRecordingsDirectory, withIntermediateDirectories: true)
+        let recorded = AudioRecorder.temporaryRecordingsDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+        try Data("synthetic audio".utf8).write(to: recorded)
+        temporaryAudio.append(recorded)
         let row = Recording(id: UUID(), timestamp: Date(), fileName: "\(UUID().uuidString).wav",
-                            transcription: "Failed to transcribe: The speech model stopped.", duration: 4, status: .failed, progress: 0)
+                            transcription: "Failed to transcribe: The speech model stopped.", duration: 4, status: .failed, progress: 0,
+                            sourceFileURL: recorded.path)
         try await store.addRecordingSync(row)
-        try writeAudio(for: row)
 
         await queue.requeueRecording(row)
         let saved = try await settledRow(in: store, queue: queue)
+        temporaryAudio.append(row.url)
 
         XCTAssertEqual(saved.status, .failed)
         XCTAssertEqual(saved.transcription, "No speech was detected. The audio was saved for playback or retry.")

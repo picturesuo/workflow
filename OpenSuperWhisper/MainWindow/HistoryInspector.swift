@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// Which text the inspector shows.
@@ -368,6 +369,39 @@ struct HistoryItemActions {
     var delete: () -> Void = {}
 }
 
+/// The saved settings the Regenerate menus show. SwiftUI keeps a menu it has
+/// built until something the menu observes changes, so without this one opened
+/// before would still name the earlier provider, model or switch.
+@MainActor
+final class RegenerateMenuSettings: ObservableObject {
+    struct State: Equatable {
+        let destination: CleanupProviderDestination
+        let isCleanupOn: Bool
+        let appRules: [TargetAppRule]
+
+        static var saved: State {
+            State(destination: CleanupProviderFactory.selectedDestination(),
+                  isCleanupOn: AppPreferences.shared.bedrockCleanupEnabled,
+                  appRules: TargetAppRuleStore.load())
+        }
+    }
+
+    static let shared = RegenerateMenuSettings()
+
+    @Published private(set) var state = State.saved
+    private var observer: AnyCancellable?
+
+    private init() {
+        observer = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                let saved = State.saved
+                guard let self, self.state != saved else { return }
+                self.state = saved
+            }
+    }
+}
+
 /// Regenerate as the row is, or with a built-in or saved filter. A picked
 /// filter sends the text even while AI cleanup is off, so the menu names
 /// where it goes.
@@ -375,14 +409,12 @@ struct RegenerateMenuItems: View {
     let recording: Recording
     let filters: [CustomCleanupFilter]
     let actions: HistoryItemActions
-    // Read so that a menu already built follows the switch and the provider.
-    @AppStorage("bedrockCleanupEnabled") private var cleanupEnabled = true
-    @AppStorage("cleanupProviderID") private var providerID = ""
+    @ObservedObject private var settings = RegenerateMenuSettings.shared
 
     var body: some View {
         Button(TranscriptionQueue.regenerateUsesCleanup(recording) ? "Same Filter" : "Without AI Cleanup", action: actions.regenerate)
         if let regenerateWith = actions.regenerateWith, recording.mode == .dictation {
-            Text(FilterPrivacyLine.filters(CleanupProviderFactory.selectedDestination()))
+            Text(FilterPrivacyLine.filters(settings.state.destination))
             Section("Built-in") {
                 ForEach(FilterSymbol.sidebarModes) { mode in
                     Button { regenerateWith(.builtIn(mode)) } label: {

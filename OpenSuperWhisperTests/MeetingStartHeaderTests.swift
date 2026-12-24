@@ -247,7 +247,7 @@ final class RegenerateNoticeTests: XCTestCase {
     /// Asked for: with AI cleanup off, "Regenerate With may still send, and
     /// names the provider".
     func testTheRegenerateMenuNamesTheProviderAndFollowsTheSwitch() throws {
-        let keys = ["bedrockCleanupEnabled", "cleanupProviderID", "openAIModelID", "targetAppRulesData"]
+        let keys = ["bedrockCleanupEnabled", "cleanupProviderID", "openAIModelID", "ollamaBaseURL", "ollamaModelID", "targetAppRulesData"]
         let standard = UserDefaults.standard
         let saved = keys.map { standard.object(forKey: $0) }
         defer {
@@ -255,24 +255,45 @@ final class RegenerateNoticeTests: XCTestCase {
                 if let value { standard.set(value, forKey: key) } else { standard.removeObject(forKey: key) }
             }
         }
-        standard.removeObject(forKey: "targetAppRulesData")
+        for key in keys { standard.removeObject(forKey: key) }
+        standard.set(true, forKey: "bedrockCleanupEnabled")
         standard.set(CleanupProviderID.openAI.rawValue, forKey: "cleanupProviderID")
-        standard.set("gpt-fixture", forKey: "openAIModelID")
+        standard.set("gpt-first", forKey: "openAIModelID")
         let recording = try XCTUnwrap(MainWindowFixtures.history().first { $0.cleanupSource == .bedrock })
         var actions = HistoryItemActions()
         actions.regenerateWith = { _ in }
-
-        for (isOn, first) in [(true, "Same Filter"), (false, "Without AI Cleanup")] {
-            standard.set(isOn, forKey: "bedrockCleanupEnabled")
-            let host = OffscreenHost(Menu("Regenerate") {
-                RegenerateMenuItems(recording: recording, filters: [], actions: actions)
-            }, size: CGSize(width: 200, height: 40))
-            let popUp = try XCTUnwrap(host.popUps.first)
+        // One menu for every step: a menu already built must follow Settings.
+        let host = OffscreenHost(Menu("Regenerate") {
+            RegenerateMenuItems(recording: recording, filters: [], actions: actions)
+        }, size: CGSize(width: 200, height: 40))
+        let popUp = try XCTUnwrap(host.popUps.first)
+        func titles() -> [String] {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            host.host.layoutSubtreeIfNeeded()
             popUp.fillSwiftUIItems()
-            let titles = popUp.itemTitles
-            XCTAssertTrue(titles.contains(first), "\(titles)")
-            XCTAssertTrue(titles.contains { $0.hasPrefix("Cleanup sends text to OpenAI") && $0.contains("gpt-fixture") }, "\(titles)")
+            return popUp.itemTitles
         }
+        func names(_ line: String, _ model: String, in titles: [String]) -> Bool {
+            titles.contains { $0.hasPrefix(line) && $0.contains(model) }
+        }
+
+        var shown = titles()
+        XCTAssertTrue(shown.contains("Same Filter"), "\(shown)")
+        XCTAssertTrue(names("Cleanup sends text to OpenAI", "gpt-first", in: shown), "\(shown)")
+
+        standard.set(false, forKey: "bedrockCleanupEnabled")
+        shown = titles()
+        XCTAssertTrue(shown.contains("Without AI Cleanup"), "\(shown)")
+        XCTAssertFalse(shown.contains("Same Filter"), "\(shown)")
+
+        standard.set("gpt-second", forKey: "openAIModelID")
+        shown = titles()
+        XCTAssertTrue(names("Cleanup sends text to OpenAI", "gpt-second", in: shown), "\(shown)")
+
+        standard.set("local-model", forKey: "ollamaModelID")
+        standard.set(CleanupProviderID.ollama.rawValue, forKey: "cleanupProviderID")
+        shown = titles()
+        XCTAssertTrue(names("Local cleanup:", "local-model", in: shown), "\(shown)")
     }
 }
 

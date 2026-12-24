@@ -107,6 +107,9 @@ struct WordsPage: View {
             if let window = NSApp.currentEvent?.window, let field = window.firstResponder as? NSView, let page = field.enclosingScrollView?.documentView {
                 page.scrollToVisible(field.convert(field.bounds, to: page).insetBy(dx: 0, dy: -40))
                 window.layoutIfNeeded()
+                // With macOS's Keyboard navigation on, Tab also stops at the
+                // switches and buttons, which these links would pass over.
+                if !NSApp.isFullKeyboardAccessEnabled { page.linkTextFields() }
             }
             return .ignored
         }
@@ -282,8 +285,8 @@ struct WordsPage: View {
 
 /// Builds a word's controls once its row is close to the visible part of the
 /// page, because all 500 at once freeze the app for seconds. Not a LazyVStack:
-/// once an accessibility client has read the page, that gives Tab a wrong order
-/// and ends about 20 words early for VoiceOver.
+/// once an accessibility client has read the page, that ends about 20 words
+/// early for VoiceOver.
 private struct BuiltNearView: ViewModifier {
     let height: CGFloat
     @State private var isBuilt = false
@@ -297,6 +300,22 @@ private struct BuiltNearView: ViewModifier {
                 // About six rows ahead, for VoiceOver to have a next one.
                 row.bounds(of: .scrollView)?.insetBy(dx: 0, dy: -200).intersects(CGRect(origin: .zero, size: row.size)) ?? false
             } action: { if $0 { isBuilt = true } }
+    }
+}
+
+private extension NSView {
+    var textFields: [NSTextField] {
+        subviews.flatMap { view in (view as? NSTextField).map { [$0] } ?? view.textFields }
+    }
+
+    /// Makes Tab go through the text fields in here from top to bottom. The
+    /// order AppKit works out for the main window leaves some of them out.
+    func linkTextFields() {
+        // Now, or AppKit would do it at the key press and undo the links.
+        window?.recalculateKeyViewLoop()
+        let fields = textFields.map { (field: $0, place: $0.convert(CGPoint.zero, to: self)) }
+            .sorted { ($0.place.y, $0.place.x) < ($1.place.y, $1.place.x) }
+        for (one, next) in zip(fields, fields.dropFirst()) { one.field.nextKeyView = next.field }
     }
 }
 

@@ -772,18 +772,25 @@ final class FilterHomeTests: XCTestCase {
 
     /// Tab moves only between rows that are built, so without help it goes
     /// back to the top from the last of them and never reaches the older
-    /// words. The presses are queued all at once, as a held key does when the
-    /// Mac is busy.
+    /// words. In the app's main window, and not in one with only this page,
+    /// AppKit's order also leaves out some of the rows that are built. The
+    /// presses are queued all at once, as a held key does when the Mac is busy.
     func testTabReachesEveryWordHoweverFastItIsPressed() throws {
         let fields = (1...60).reversed().flatMap { ["heard \($0)", "Name \($0)"] }
         for (key, order) in [("\t", fields), ("\u{19}", fields.reversed())] {
-            let host = wordsPage(count: 60)
-            let page = try page(in: host)
+            saveWords(count: 60)
+            let main = try MainWindowHost(recordings: [], size: MainWindowPanes.opening, scheme: .light, appStorage: defaults)
+            defer { main.close() }
+            AccessibilityTree.withSwiftUITree {
+                XCTAssertEqual(HostedAction.first(in: main.host) { HostedAction.spokenText(of: $0) == "Words" }?.press(), true, "The sidebar opens Words")
+            }
+            main.settle { (try? field("heard 60", in: main)) != nil }
+            let page = try page(in: main)
             page.scroll(NSPoint(x: 0, y: key == "\t" ? 0 : page.frame.height))
-            settle(host)
-            host.window.makeFirstResponder(try field(order[0], in: host))
-            let editor = try XCTUnwrap(host.window.firstResponder as? NSTextView)
-            XCTAssertEqual(pressTogether(key, times: order.count - 1, in: host) { editor.string }, Array(order.dropFirst()))
+            main.settle()
+            main.window.makeFirstResponder(try field(order[0], in: main))
+            let editor = try XCTUnwrap(main.window.firstResponder as? NSTextView)
+            XCTAssertEqual(pressTogether(key, times: order.count - 1, in: main.window) { editor.string }, Array(order.dropFirst()))
         }
     }
 
@@ -806,37 +813,41 @@ final class FilterHomeTests: XCTestCase {
         }
     }
 
-    private func page(in host: OffscreenHost<AnyView>) throws -> NSView {
+    private func page(in host: some HostedControls) throws -> NSView {
         try XCTUnwrap(host.allViews().compactMap { ($0 as? NSScrollView)?.documentView }.max { $0.frame.height < $1.frame.height })
     }
 
-    private func field(_ text: String, in host: OffscreenHost<AnyView>) throws -> NSTextField {
+    private func field(_ text: String, in host: some HostedControls) throws -> NSTextField {
         try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextField }.first { $0.stringValue == text })
     }
 
     /// What `read` says after each press, with nothing run between them. They
     /// pass through the app's queue because the page reads its current event;
     /// the window is never key, so it is handed them directly.
-    private func pressTogether(_ key: String, times: Int, in host: OffscreenHost<AnyView>, read: () -> String) -> [String] {
+    private func pressTogether(_ key: String, times: Int, in window: NSWindow, read: () -> String) -> [String] {
         for press in 0..<times {
             NSApp.postEvent(NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: key == "\t" ? [] : .shift, timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: host.window.windowNumber, context: nil, characters: key,
+                windowNumber: window.windowNumber, context: nil, characters: key,
                 charactersIgnoringModifiers: key, isARepeat: press > 0, keyCode: 48
             )!, atStart: false)
         }
         var presses: [NSEvent] = []
         while let press = NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .default, dequeue: true) { presses.append(press) }
         return presses.map { press in
-            host.window.sendEvent(press)
+            window.sendEvent(press)
             return read()
         }
     }
 
-    /// The Words page alone, 700 points tall, with `count` made-up words,
-    /// the newest numbered highest.
-    private func wordsPage(count: Int) -> OffscreenHost<AnyView> {
+    /// Made-up words, the newest numbered highest.
+    private func saveWords(count: Int) {
         VocabularyStore.save((1...count).map { VocabularyEntry(spoken: "heard \($0)", replacement: "Name \($0)") })
+    }
+
+    /// The Words page alone, 700 points tall, with `count` words.
+    private func wordsPage(count: Int) -> OffscreenHost<AnyView> {
+        saveWords(count: count)
         let host = OffscreenHost(AnyView(WordsPage()), size: CGSize(width: 780, height: 700))
         settle(host)
         return host

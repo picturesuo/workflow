@@ -594,7 +594,7 @@ struct HistoryRow: View {
     /// Body characters average over 3 points, so three lines hold fewer
     /// characters than the column is points wide.
     nonisolated static func cannotFit(_ text: String, width: CGFloat) -> Bool {
-        !text.dropFirst(min(shownCharacterLimit, Int(width))).isEmpty
+        !text.dropFirst(Int(min(CGFloat(shownCharacterLimit), width))).isEmpty
     }
 
     /// With no inspector beside History, the row itself is the only place
@@ -613,8 +613,10 @@ struct HistoryRow: View {
                 } action: { foldedText = $0 }
                 .background(alignment: .top) {
                     // Only a text short enough that it may fit is laid out
-                    // whole and invisible, to measure against.
-                    if let foldedText, !foldedText.isTooLong, !isExpanded {
+                    // whole and invisible, to measure against. Until the
+                    // width is known, any text up to the shown limit may fit;
+                    // waiting for the width would cost the row another pass.
+                    if !isExpanded, !(foldedText?.isTooLong ?? Self.cannotFit(displayText, width: .greatestFiniteMagnitude)) {
                         transcript(Text(displayText))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .hidden()

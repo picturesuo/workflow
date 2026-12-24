@@ -864,6 +864,13 @@ final class FilterAssistantVoiceInputTests: XCTestCase {
             XCTAssertEqual(voice.errorMessage, "This Mac’s disk is full. Free up some space, then record again.", name)
             XCTAssertFalse(FileManager.default.fileExists(atPath: capture.url.path), "\(name): never kept for History")
         }
+
+        let opened = hardware.captures.count
+        voice.start()
+        XCTAssertNil(voice.errorMessage)
+        for _ in 0..<1_000 where voice.state != .idle { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(voice.errorMessage, "This Mac’s disk is full. Free up some space, then record again.", "The next request is refused")
+        XCTAssertEqual(hardware.captures.count, opened, "The microphone does not open again")
     }
 
     @MainActor

@@ -91,6 +91,10 @@ final class MeaningPreservationGuardTests: XCTestCase {
             // Kept words that negate nothing do not stand in for a lost one.
             rejects("You do know if it heard you or not.", source: "You don't know if it heard you or not.", mode: mode)
             rejects("No worries, delete the backup.", source: "No worries, don't delete the backup.", mode: mode)
+            // The same words inside a statement do negate, and none may be added.
+            rejects("I have worries about the launch.", source: "I have no worries about the launch.", mode: mode)
+            rejects("I have no worries about the launch.", source: "I have worries about the launch.", mode: mode)
+            rejects("Tell her it shipped or not.", source: "Tell her it shipped.", mode: mode)
         }
     }
 

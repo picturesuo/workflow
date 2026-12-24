@@ -754,12 +754,14 @@ enum CleanupGuard {
     /// required.
     private static func requiredNegations(in text: String) -> Int {
         let takes = repeatedTakes(in: text)
+        let empty = matches(emptyNegationPattern, in: text)
         // A restart repeats a negation only when its first take meant it, so
         // a third take repeats the second.
         var meant: [(word: String, position: String.Index)] = []
         return negations(in: text) { range, word in
             guard !isCorrected(range, in: text, pattern: pausedCorrectionPattern),
-                  !(word == "no" && isBareNo(range, in: text)) else { return false }
+                  !(word == "no" && isBareNo(range, in: text)),
+                  !empty.contains(where: { $0.contains(range.lowerBound) }) else { return false }
             let isRepeated = takes.contains { take in
                 take.second.contains(range.lowerBound)
                     && meant.contains { $0.word == word && take.first.contains($0.position) }
@@ -778,7 +780,6 @@ enum CleanupGuard {
         for match in negationPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             guard let range = Range(match.range, in: text) else { continue }
             let word = text[range].lowercased().replacingOccurrences(of: "’", with: "'")
-            guard !negatesNothing(word, range, in: text) else { continue }
             defer { previous = (word, range.upperBound) }
             if let previous, previous.word == word,
                !text[previous.end..<range.lowerBound].contains(where: { $0.isLetter || $0.isNumber }) {
@@ -789,20 +790,24 @@ enum CleanupGuard {
         return count
     }
 
-    /// "whether it shipped or not" and "whether or not it shipped" ask the
-    /// same without "or not", and "no worries" denies nothing. They count on
-    /// neither side, so keeping one never stands in for a negation the
-    /// rewrite dropped. "Tabs or not tabs" goes on, so its "not" counts.
-    private static func negatesNothing(_ word: String, _ range: Range<String.Index>, in text: String) -> Bool {
-        let after = text[range.upperBound...].drop(while: \.isWhitespace)
-        switch word {
-        case "no": return after.prefix(7).lowercased() == "worries"
-        case "not":
-            let before = words(in: String(text[..<range.lowerBound])).suffix(2).map(\.text)
-            return before.last == "or"
-                && (before.first == "whether" || after.first.map { ".,;:!?…".contains($0) } ?? true)
-        default: return false
-        }
+    /// Negations that deny nothing: "or not" after "whether" or closing a
+    /// clause, and "no worries" said alone, as in "um, no worries, we can do
+    /// it next week". "Tabs or not tabs" and "I have no worries about it" deny.
+    private static let emptyNegationPattern: NSRegularExpression = {
+        let pause = #"[.,;:!?…\u2013\u2014]"#
+        let hesitation = "(?:\(hesitationSounds.joined(separator: "|")))"
+        return try! NSRegularExpression(
+            pattern: #"(?<=\bwhether )or not\b|(?:\bor not|(?:^|\#(pause))\s*(?:\#(hesitation)\b[\s,]*)*no worries)(?=\s*(?:$|\#(pause)))"#,
+            options: [.caseInsensitive]
+        )
+    }()
+    private static let emptyNegationWords = try! NSRegularExpression(
+        pattern: #"\b(?:or not|no worries)\b"#,
+        options: [.caseInsensitive]
+    )
+
+    private static func matches(_ pattern: NSRegularExpression, in text: String) -> [Range<String.Index>] {
+        pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
     }
 
     private static func isBareNo(_ range: Range<String.Index>, in text: String) -> Bool {
@@ -828,8 +833,11 @@ enum CleanupGuard {
     /// fine.") adds nothing.
     private static func keepsEveryNegation(_ cleaned: String, source: String) -> Bool {
         let inequalities = { (text: String) in text.filter { $0 == "≠" }.count }
-        let reworded = max(0, negativeWordings(in: cleaned) - negativeWordings(in: source))
-        return negations(in: cleaned) + inequalities(cleaned) + reworded >= requiredNegations(in: source)
+        let reworded = max(0, matches(negativeWordingPattern, in: cleaned).count - matches(negativeWordingPattern, in: source).count)
+        // One that denies nothing may go. Kept, it does not stand in for a
+        // negation the rewrite lost.
+        let empty = min(matches(emptyNegationPattern, in: source).count, matches(emptyNegationWords, in: cleaned).count)
+        return negations(in: cleaned) - empty + inequalities(cleaned) + reworded >= requiredNegations(in: source)
             && clauseNegations(in: cleaned) + inequalities(cleaned) <= clauseNegations(in: source) + inequalities(source)
     }
 
@@ -840,10 +848,6 @@ enum CleanupGuard {
         pattern: #"\b(?:unable|unsure|uncertain|rather than)\b"#,
         options: [.caseInsensitive]
     )
-
-    private static func negativeWordings(in text: String) -> Int {
-        negativeWordingPattern.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
-    }
 
     private static func clauseNegations(in text: String) -> Int {
         negations(in: text) { range, word in !(word == "no" && isBareNo(range, in: text)) }

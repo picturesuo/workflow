@@ -150,7 +150,9 @@ final class NumericPreservationGuardTests: XCTestCase {
         accepts("Between 100 and 5%.", source: "between one hundred and five percent")
         rejects("Between 100% and 5.", source: "between one hundred and five percent")
 
-        for spoken in ["between um five hundred and one thousand words", "between you know five hundred and one thousand words"] {
+        for spoken in ["between um five hundred and one thousand words", "between you know five hundred and one thousand words",
+                       "between, um, five hundred and one thousand words", "between um, five hundred and one thousand words"] {
+            accepts("Between 500 and 1,000 words.", source: spoken)
             for mode in [CleanupMode.everyday, .writing] {
                 accepts("Between five hundred and one thousand words.", source: spoken, mode: mode, formatting: false)
             }
@@ -287,6 +289,10 @@ final class HomeworkNumberFormattingTests: XCTestCase {
             ("From zero to one hundred percent.", "From zero to 100%."),
             ("The angle between the lines is one hundred and twenty degrees.", "The angle between the lines is 120 degrees."),
             ("That's between us. One hundred and five people came.", "That's between us. 105 people came."),
+            ("Between us we raised two hundred and fifty dollars.", "Between us we raised 250 dollars."),
+            ("Between them they scored one hundred and twenty points.", "Between them they scored 120 points."),
+            ("Between classes, one hundred and five students came.", "Between classes, 105 students came."),
+            ("There is a gap in between. One hundred and five people came.", "There is a gap in between. 105 people came."),
         ]
         for (text, expected) in written {
             XCTAssertEqual(HomeworkNumberFormatter.format(text), expected)
@@ -308,6 +314,10 @@ final class HomeworkNumberFormattingTests: XCTestCase {
             ("The difference between one hundred and sixty five.", "The difference between one hundred and sixty five."),
             ("Between five hundred and one thousand words and three sources.", "Between five hundred and one thousand words and three sources."),
             ("Between one hundred and two point five.", "Between one hundred and two point five."),
+            ("Between, say, five hundred and one thousand words.", "Between, say, five hundred and one thousand words."),
+            ("Between, roughly speaking, five hundred and one thousand words.", "Between, roughly speaking, five hundred and one thousand words."),
+            ("Between you know, five hundred and one thousand words.", "Between you know, five hundred and one thousand words."),
+            ("Between... five hundred and one thousand words.", "Between... five hundred and one thousand words."),
             // "Between" ends at its own "and".
             ("Between you and me, one hundred and five came.", "Between you and me, 105 came."),
             // Back to back, they stay words, so no digits run together.

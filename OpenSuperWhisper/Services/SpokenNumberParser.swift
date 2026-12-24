@@ -82,6 +82,12 @@ enum SpokenNumberParser {
         "sixties": 60, "seventies": 70, "eighties": 80, "nineties": 90,
         "hundreds": 100, "thousands": 1_000
     ]
+    /// Words that show an earlier "between" is not about the next number:
+    /// "the angle between them is", "between us we raised".
+    private static let endsBetween: Set<String> = [
+        "and", "to", "or", "is", "was", "are", "were", "us", "them", "ourselves", "themselves"
+    ]
+    private static let fillers: Set<String> = ["um", "uh", "er", "erm", "say", "like", "you", "know", "well", "maybe"]
     private static let ordinals: [String: Int] = [
         "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6,
         "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10, "eleventh": 11,
@@ -244,14 +250,21 @@ enum SpokenNumberParser {
 
         /// Whether "between" comes shortly before the current number, past
         /// words such as "um", "about" or "you know". In "the angle between
-        /// the lines is one hundred and twenty" it belongs to the lines.
+        /// the lines is one hundred and twenty" it belongs to the lines, and
+        /// in "between classes, one hundred and five" to the classes. A comma
+        /// around an aside ("between, say, five hundred") ends nothing.
         func followsBetween() -> Bool {
             guard let start else { return false }
+            var phraseEnded = false
             for index in (max(0, start - 4)..<start).reversed() {
                 let word = words[index]
-                if boundaryBefore[index + 1] { return false }
-                if word == "between" { return true }
-                if ["and", "to", "or", "is", "was", "are", "were"].contains(word) || isCardinalWord(word) { return false }
+                if word == "between" {
+                    let gap = text[wordRanges[index].upperBound..<wordRanges[index + 1].lowerBound]
+                    let sentenceEnded = [".", "!", "?"].contains(gap.trimmingCharacters(in: .whitespacesAndNewlines))
+                    return boundaryBefore[index + 1] ? !sentenceEnded : !phraseEnded
+                }
+                if endsBetween.contains(word) || isCardinalWord(word) { return false }
+                if boundaryBefore[index + 1], !fillers.contains(word) { phraseEnded = true }
             }
             return false
         }

@@ -9,7 +9,8 @@ import Foundation
 /// one whose microphone went away ends, keeping its audio and words.
 ///
 /// The limit counts recorded audio, not the clock: a Mac asleep records
-/// nothing, so sleep is ended separately, before it begins.
+/// nothing, so sleep is ended separately, before it begins. A locked screen
+/// and a switch to another user end it separately too.
 final class LongSilenceWatch {
     static let standardLimit: TimeInterval = 120
     static let standardCheckInterval: TimeInterval = 10
@@ -46,11 +47,11 @@ final class LongSilenceWatch {
     }
 
     /// Reads the last `seconds` of the recording at `url` and finds where
-    /// speech in it last ends. Nil when the file is not 16 kHz mono, cannot
-    /// be read, or the detector cannot run: the recorder then counts the
-    /// audio as speech, so a doubt never ends a dictation.
+    /// speech in it last ends. Nil when the file is not 16 kHz, cannot be
+    /// read, or the detector cannot run: the recorder then counts the audio
+    /// as speech, so a doubt never ends a dictation.
     func reading(of url: URL, lastSeconds seconds: TimeInterval) async -> Reading? {
-        guard let end = try? GrowingWAVReader.trailingSamples(of: url, seconds: seconds) else { return nil }
+        guard let end = try? GrowingWAVReader.trailingMix(of: url, seconds: seconds) else { return nil }
         let input = StopTailRule.detectorInput(end.samples)
         guard !input.isEmpty else { return Reading(totalSeconds: end.totalSeconds, lastSpeechEnd: nil) }
         guard let probabilities = try? await detector.speechProbabilities(inSamples: input) else { return nil }

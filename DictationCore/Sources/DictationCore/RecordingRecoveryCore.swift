@@ -4,7 +4,7 @@ import Foundation
 ///
 /// A dictation reaches History only after transcription, cleanup and paste,
 /// so a process that dies before then leaves only its temporary audio file.
-/// At launch every file in the temporary recordings folder is offered here,
+/// At launch every file in the recorder's folders is offered here,
 /// and the ones returned become failed History rows the user can regenerate.
 /// Everything else is left exactly where it is for the 24-hour sweep.
 ///
@@ -24,7 +24,7 @@ import Foundation
 /// The result is ordered oldest first, then by path, so the rows are added
 /// to History in the order they were recorded.
 public enum RecordingRecoveryCore {
-    /// One file found in the temporary recordings folder.
+    /// One file found in the recorder's folders.
     public struct Candidate: Sendable, Hashable {
         public var url: URL
         /// When the file was last written; nil when the file system cannot say.

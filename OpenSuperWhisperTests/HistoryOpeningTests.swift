@@ -116,7 +116,10 @@ final class HistoryOpeningTests: XCTestCase {
 
     func testDictationsMadeWhileAnotherAppHeldHistoryJoinItAtTheNextLaunch() async throws {
         try await store().addRecordingSync(dictation("buy oat milk"))
-        let other = try DatabaseQueue(path: history.path)
+        var configuration = Configuration()
+        // The other app keeps its transaction open between calls.
+        configuration.allowsUnsafeTransactions = true
+        let other = try DatabaseQueue(path: history.path, configuration: configuration)
         try await other.writeWithoutTransaction { try $0.execute(sql: "BEGIN EXCLUSIVE") }
 
         let store = store()

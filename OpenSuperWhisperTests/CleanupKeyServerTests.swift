@@ -140,20 +140,28 @@ final class CleanupKeyServerTests: CleanupKeyServerCase {
         XCTAssertEqual(sentKeys, [["a.openai.azure.com", "made-up-a"]])
     }
 
-    /// URLSession forwards every header but Authorization when a reply
-    /// redirects, so an Azure server could pass its key on to another one.
-    func testARedirectToAnotherServerDropsTheAzureKey() async {
-        memory[.azureOpenAI] = SavedCleanupKey(value: "made-up-a", server: "https://a.openai.azure.com")
-        AppPreferences.shared.azureOpenAIEndpoint = "https://a.openai.azure.com"
-        for (target, key) in [("https://b.example/chat", nil), ("https://a.openai.azure.com/moved", "made-up-a")] {
-            ProviderFixtureProtocol.reset()
-            ProviderFixtureProtocol.handler = { request, _ in
-                request.url?.absoluteString == target
-                    ? .http(status: 200, body: ProviderFixtureReplies.openAI("Send the report."))
-                    : .redirect(to: target)
+    /// The stand-in carries every header along, as a redirect may, so this
+    /// shows what WorkFlow removes by itself.
+    func testARedirectToAnotherServerDropsTheKey() async {
+        let prefs = AppPreferences.shared
+        prefs.azureOpenAIEndpoint = "https://a.example"
+        prefs.openAICompatibleBaseURL = "https://a.example/v1"
+        memory[.azureOpenAI] = SavedCleanupKey(value: "made-up-a", server: "https://a.example")
+        memory[.openAICompatible] = SavedCleanupKey(value: "made-up-a", server: "https://a.example")
+        for (provider, header, sent) in [(CleanupProviderID.azureOpenAI, "api-key", "made-up-a"),
+                                         (.openAICompatible, "Authorization", "Bearer made-up-a")] {
+            prefs.cleanupProviderID = provider.rawValue
+            for (target, key) in [("https://b.example/chat", nil), ("https://a.example/moved", sent)] {
+                ProviderFixtureProtocol.reset()
+                ProviderFixtureProtocol.handler = { request, _ in
+                    request.url?.absoluteString == target
+                        ? .http(status: 200, body: ProviderFixtureReplies.openAI("Send the report."))
+                        : .redirect(to: target)
+                }
+                _ = await dictate(session: session)
+                let keys = ProviderFixtureProtocol.requests.map { [$0.request.url?.host, $0.request.value(forHTTPHeaderField: header)] }
+                XCTAssertEqual(keys, [["a.example", sent], [URL(string: target)?.host, key]])
             }
-            _ = await dictate(session: session)
-            XCTAssertEqual(sentKeys, [["a.openai.azure.com", "made-up-a"], [URL(string: target)?.host, key]])
         }
     }
 
@@ -255,7 +263,7 @@ final class CleanupKeyServerJourneyTests: CleanupKeyServerCase {
         XCTAssertTrue(texts().contains("Add your OpenAI-compatible key below"), "\(texts())")
         XCTAssertFalse(texts().contains("Stored in Keychain"))
         try press("Save API key and test the OpenAI-compatible connection")
-        try await waitFor("The saved key is only for \(a.name). Enter this server’s key in Settings › AI.")
+        try await waitFor("Enter this server’s key first.")
         picture("2-asks-for-the-new-servers-key")
 
         try type(b.address, into: "Base URL")
@@ -311,6 +319,15 @@ final class CleanupKeyServerJourneyTests: CleanupKeyServerCase {
         try type(b.address, into: "Base URL")
         _ = await dictate()
         XCTAssertEqual(b.authorizations, [nil], "The old key is not claimed by the new address")
+    }
+
+    func testARedirectBetweenTwoServersCarriesNoKey() async throws {
+        memory[.openAICompatible] = SavedCleanupKey(value: "made-up-a", server: a.server)
+        a.redirect = "\(b.address)/chat/completions"
+        let outcome = await dictate()
+        XCTAssertEqual(outcome.source, .openAICompatible, "B answered")
+        XCTAssertEqual(a.authorizations, ["Bearer made-up-a"])
+        XCTAssertEqual(b.authorizations, [nil])
     }
 
     // MARK: The pane
@@ -389,6 +406,8 @@ private final class LoopbackServer: @unchecked Sendable {
     private let lock = NSLock()
     private var heads: [[String: String]] = []
     var status = 200
+    /// Where every request is sent on to, when set.
+    var redirect: String?
 
     init() throws {
         let parameters = NWParameters.tcp
@@ -434,7 +453,8 @@ private final class LoopbackServer: @unchecked Sendable {
 
     private func answer(on connection: NWConnection) {
         let body = status == 200 ? ProviderFixtureReplies.openAI("Send the report.") : #"{"error":{"message":"Wrong key"}}"#
-        let reply = "HTTP/1.1 \(status) Fixture\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        let line = redirect.map { "307 Moved\r\nLocation: \($0)" } ?? "\(status) Fixture"
+        let reply = "HTTP/1.1 \(line)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
         connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
     }
 }

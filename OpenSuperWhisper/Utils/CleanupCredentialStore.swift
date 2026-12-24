@@ -34,8 +34,8 @@ struct SavedCleanupKey: Equatable {
     var server: String?
 }
 
-/// The generic-password calls the store makes. Tests substitute memory, so no
-/// test reads or changes a real Keychain.
+/// The generic-password calls the store makes. Tests substitute memory, but
+/// for `CleanupKeychainRunnerTests`, which run only on a GitHub Actions runner.
 struct CleanupKeychain {
     var load: (_ service: String, _ account: String) throws -> SavedCleanupKey?
     var save: (_ key: SavedCleanupKey, _ service: String, _ account: String) throws -> Void

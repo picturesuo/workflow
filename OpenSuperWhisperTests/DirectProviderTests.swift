@@ -56,10 +56,8 @@ final class ProviderFixtureProtocol: URLProtocol {
         case .redirect(let location):
             let response = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1",
                                            headerFields: ["Location": location])!
-            // URLSession carries the headers, but for Authorization, along.
             var next = request
             next.url = URL(string: location)
-            next.setValue(nil, forHTTPHeaderField: "Authorization")
             client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
             client?.urlProtocolDidFinishLoading(self)
         case .http(let status, let text, let headers):

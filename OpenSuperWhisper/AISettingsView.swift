@@ -1114,8 +1114,8 @@ struct AISettingsView: View {
             } catch CleanupProviderError.missingCredential {
                 providerStatus = "Enter an API key first."
                 return
-            } catch let error as CleanupProviderError {
-                providerStatus = error.localizedDescription
+            } catch CleanupProviderError.keyForAnotherServer {
+                providerStatus = "Enter this server’s key first."
                 return
             }
 

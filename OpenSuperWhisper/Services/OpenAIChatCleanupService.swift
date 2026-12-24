@@ -375,8 +375,8 @@ extension OpenAIChatCleanupService {
     }
 }
 
-/// URLSession drops Authorization when a reply redirects to another server but
-/// forwards Azure's `api-key` header, so this removes it.
+/// A redirect to another server carries the request's headers along, so this
+/// removes both that can hold a key, whatever URLSession drops by itself.
 private final class KeyStaysWithItsServer: NSObject, URLSessionTaskDelegate {
     static let shared = KeyStaysWithItsServer()
 
@@ -385,7 +385,7 @@ private final class KeyStaysWithItsServer: NSObject, URLSessionTaskDelegate {
         var request = request
         let original = task.originalRequest?.url.map(OpenAIChatCleanupService.server(of:))
         if original == nil || request.url.map(OpenAIChatCleanupService.server(of:)) != original {
-            request.setValue(nil, forHTTPHeaderField: "api-key")
+            for header in ["Authorization", "api-key"] { request.setValue(nil, forHTTPHeaderField: header) }
         }
         completionHandler(request)
     }

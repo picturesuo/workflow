@@ -151,16 +151,16 @@ final class NameLookupTests: XCTestCase {
             return rows
         }
 
-        try await dictate("Send the report. We moved the deploy to Versel last week. Then email Priya.")
+        try await dictate("Send the report. We moved the deploy to Versel under plan B. Then email Priya.")
         let rows = try await history { $0.first?.transcription.contains("Vercel") == true }
         defer { rows.forEach { try? FileManager.default.removeItem(at: $0.url) } }
 
-        XCTAssertEqual(pasted, ["Send the report. We moved the deploy to Versel last week. Then email Priya."], "The paste does not wait for the lookup")
+        XCTAssertEqual(pasted, ["Send the report. We moved the deploy to Versel under plan B. Then email Priya."], "The paste does not wait for the lookup")
         let row = try XCTUnwrap(rows.first)
-        XCTAssertEqual(row.transcription, "Send the report. We moved the deploy to Vercel last week. Then email Priya.")
+        XCTAssertEqual(row.transcription, "Send the report. We moved the deploy to Vercel under plan B. Then email Priya.")
         let evidence = try await store.dictationSource(for: row.id)
-        XCTAssertEqual(evidence?.emittedText, "Send the report. We moved the deploy to Versel last week. Then email Priya.", "What was pasted stays on record")
-        XCTAssertEqual(try sentMessage(), "Heard name: Versel\nSentence: We moved the deploy to Versel last week.", "Only the name and its sentence leave the Mac")
+        XCTAssertEqual(evidence?.emittedText, "Send the report. We moved the deploy to Versel under plan B. Then email Priya.", "What was pasted stays on record")
+        XCTAssertEqual(try sentMessage(), "Heard name: Versel\nSentence: We moved the deploy to Versel under plan B.", "Only the name and its sentence leave the Mac")
 
         try await dictate("Tell Priya Versel is faster.")
         let later = try await history { $0.count == 2 }
@@ -305,6 +305,19 @@ final class NameFinderTests: XCTestCase {
         XCTAssertEqual(names("Ask Guiyermo Rausch.", words: [VocabularyEntry(spoken: "", replacement: "Guillermo Rauch")]), ["Guiyermo Rausch"])
     }
 
+    /// Settings and the privacy pages promise that one sentence is sent.
+    func testOnlyTheNamesOwnSentenceIsSent() {
+        func sent(_ text: String) -> String? {
+            NameFinder.names(in: text, heard: text, vocabulary: [], isDictionaryWord: NameFinder.isDictionaryWord).first?.sentence
+        }
+        XCTAssertEqual(sent("Ask Versel about it on X. Then get lunch."), "Ask Versel about it on X.")
+        XCTAssertEqual(sent("We went with plan B. Ask Versel about it."), "Ask Versel about it.")
+        XCTAssertEqual(sent("She said \u{201C}go with plan B.\u{201D} Ask Versel. \u{201C}Get lunch.\u{201D}"), "Ask Versel.")
+        XCTAssertEqual(sent("Get lunch\nAsk Versel about it\nThen rest"), "Ask Versel about it")
+        XCTAssertEqual(sent("Is it up? Did Versel 2.0 ship?! Tell me."), "Did Versel 2.0 ship?!")
+        XCTAssertEqual(sent("Meet Versel at 5 p.m. on Friday."), "Meet Versel at 5 p.m.", "An abbreviation may send less, never more")
+    }
+
     func testAnUnpunctuatedDictationSendsOnlyTheWordsAroundTheName() throws {
         let filler = String(repeating: "then we moved the report to last week ", count: 40)
         let text = "private opening " + filler + "ask Versel about the deploy " + filler + "private ending"
@@ -330,7 +343,6 @@ final class NameFinderTests: XCTestCase {
         XCTAssertNil(NameFinder.accepted("Vercel <b>", for: "Versel"))
     }
 
-    /// The other tests use a stand-in dictionary; this one asks macOS.
     func testMacOSDictionaryTellsNamesFromWords() {
         XCTAssertTrue(NameFinder.isDictionaryWord("report"))
         XCTAssertFalse(NameFinder.isDictionaryWord("Guiyermo"))

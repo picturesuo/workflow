@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import NaturalLanguage
 
 /// Looks up a name the recognizer may have misheard, after the dictation was
 /// pasted and saved. Only the name and the one sentence around it leave the
@@ -300,9 +299,16 @@ enum NameFinder {
     }
 
     private static func sentence(around name: Range<String.Index>, in text: String) -> String {
-        let tokenizer = NLTokenizer(unit: .sentence)
-        tokenizer.string = text
-        var range = tokenizer.tokenRange(for: name)
+        // macOS's sentence splitter takes the X in "on X. Then" for an initial
+        // and runs on. Ending at every mark sends less after "p.m.", never more.
+        let end = #"[.?!…]+["”’')\]]*\s+|\R"#
+        var range = text.startIndex..<text.endIndex
+        while let mark = text.range(of: end, options: .regularExpression, range: range.lowerBound..<name.lowerBound) {
+            range = mark.upperBound..<range.upperBound
+        }
+        if let mark = text.range(of: end, options: .regularExpression, range: name.upperBound..<text.endIndex) {
+            range = range.lowerBound..<mark.upperBound
+        }
         // A dictation without punctuation is one long sentence; only the
         // words around the name are sent.
         let side = max(0, maximumSentence - text.distance(from: name.lowerBound, to: name.upperBound)) / 2

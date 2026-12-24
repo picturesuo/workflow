@@ -204,7 +204,7 @@ final class OnboardingShortcutOptionTests: XCTestCase {
         let parakeet = try XCTUnwrap(
             OnboardingUnifiedModels.availableModels.first(where: { $0.name == "Parakeet v3" })
         )
-        XCTAssertEqual(parakeet.sizeMegabytes, 483)
+        XCTAssertTrue(parakeet.sizeString.hasPrefix("483"), parakeet.sizeString)
     }
 }
 

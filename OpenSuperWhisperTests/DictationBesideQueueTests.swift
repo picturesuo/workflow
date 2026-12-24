@@ -258,9 +258,6 @@ final class DictationBesideMeetingModelTests: XCTestCase {
         Array(repeating: clipWords, count: times).joined(separator: " ")
     }
 
-    /// Parakeet v3 from its files on this Mac: a private copy named in
-    /// `TEST_RUNNER_WF_PARAKEET_DIR`, else FluidAudio's cache. The files are
-    /// only read, so a failed load changes nothing and fetches nothing.
     /// `jfk.wav` end to end `clips` times, as one saved meeting.
     private func meetingAudio(clips: Int) throws -> URL {
         let clip = try AVAudioFile(forReading: Self.root.appendingPathComponent("jfk.wav"))

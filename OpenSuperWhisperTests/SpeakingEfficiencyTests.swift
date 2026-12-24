@@ -1102,6 +1102,46 @@ final class SpeakingEfficiencyStoreTests: XCTestCase {
         XCTAssertEqual(summary.counted.spokenWords, 40)
     }
 
+    /// Regression: Regenerate stores a dictation's own audio path as its
+    /// source, and History then showed it as an imported file with that name.
+    func testRegenerationKeepsADictationsIconAndTitleAndAnImportsIcon() async throws {
+        let store = try makeStore(DatabaseQueue())
+        let queue = TranscriptionQueue(
+            transcriptionService: TranscriptionService(engine: FixedWordsEngine(words(8))),
+            recordingStore: store,
+            cleanupPipeline: localPipeline()
+        )
+        let gate = LatestDictationGate()
+        let textEdit = PasteTarget(pid: nil, bundleID: "com.apple.TextEdit", appName: "TextEdit")
+        for (target, title) in [(nil, "WorkFlow"), (textEdit, "TextEdit")] {
+            let indicator = IndicatorViewModel(
+                pasteTarget: target,
+                latestDictationGate: gate,
+                transcriptionService: TranscriptionService(engine: FixedWordsEngine(words(8))),
+                recordingStore: store,
+                cleanupPipeline: localPipeline(),
+                delivery: { _ in .pasteSent }
+            )
+            defer { indicator.cleanup() }
+            await indicator.finishDictation(audioAt: try liveAudio(seconds: 1), generation: gate.begin(), recordingStartedAt: Date())
+            let dictated = try await newestRow(store) { $0.targetBundleID == target?.bundleID }
+            XCTAssertEqual(HistoryInspector.title(for: dictated), title)
+
+            await queue.requeueRecording(dictated)
+            let regenerated = try await newestRow(store) { $0.status == .completed && !queue.isProcessing }
+            XCTAssertEqual(regenerated.sourceFileURL, regenerated.url.path, "Regenerated from its own audio")
+            XCTAssertEqual(HistoryRow.fallbackSymbol(for: regenerated), "mic")
+            XCTAssertEqual(HistoryInspector.title(for: regenerated), title)
+        }
+
+        await queue.addFileToQueue(url: Self.repoRoot.appendingPathComponent("jfk.wav"))
+        let imported = try await newestRow(store) { $0.status == .completed && !queue.isProcessing }
+        XCTAssertEqual(HistoryRow.fallbackSymbol(for: imported), "waveform")
+        await queue.requeueRecording(imported)
+        let reimported = try await newestRow(store) { $0.status == .completed && !queue.isProcessing }
+        XCTAssertEqual(HistoryRow.fallbackSymbol(for: reimported), "waveform")
+    }
+
     func testFailedDictationIsMeasuredOnceAndRegenerationKeepsIt() async throws {
         let detector = FixedSpeechDetector(intervals: [SpeechInterval(start: 0, end: 1.5)])
         let store = try makeStore(DatabaseQueue(), detector: detector)

@@ -87,17 +87,17 @@ struct HistoryInspector: View {
         }
     }
 
+    /// A meeting's title, an imported file's name, or the app a dictation went to.
+    static func title(for recording: Recording) -> String {
+        if recording.mode == .meeting { return recording.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Meeting" }
+        return recording.sourceFileName ?? AppIdentityLookup.name(for: recording.targetBundleID) ?? AppIdentity.productName
+    }
+
     private func header(_ recording: Recording) -> some View {
-        let appName = AppIdentityLookup.name(for: recording.targetBundleID)
-        let title: String = {
-            if recording.mode == .meeting { return recording.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Meeting" }
-            if let name = recording.sourceFileName { return name }
-            return appName ?? AppIdentity.productName
-        }()
-        return HStack(spacing: 10) {
+        HStack(spacing: 10) {
             AppIconView(bundleID: recording.targetBundleID, fallbackSymbol: HistoryRow.fallbackSymbol(for: recording), size: 28)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title)
+                Text(Self.title(for: recording))
                     .font(.headline)
                     .lineLimit(1)
                     .truncationMode(.middle)

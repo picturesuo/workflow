@@ -184,6 +184,49 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(other.map(\.id), [legacy.id])
     }
 
+    /// Defect found in review: a row another filter wrote last, or none did,
+    /// still showed the first filter's learned preferences and stayed on its
+    /// page. These rows never kept which filter Regenerate With was given.
+    func testOnlyTheFilterThatWroteARowLastClaimsIt() async throws {
+        let store = try RecordingStore(
+            database: DatabaseQueue(),
+            recordingsDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("FilterHomeTests"),
+            cancelQueuedRecording: { _ in },
+            stopPlayback: { _ in }
+        )
+        let lab = Self.lab
+        let notebook = CustomCleanupFilter(name: "Notebook", baseMode: .writing, instructions: "Plain sentences.")
+        let contractions = LearnedPreference(
+            mode: lab.baseMode, kind: .contractions, from: nil, to: nil, origin: .finalEdit, evidence: ["a1"],
+            fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date(), filterID: lab.id
+        )
+        func add(_ writer: CustomCleanupFilter?, status: RecordingStatus = .completed) async throws -> (id: UUID, learned: [String]?) {
+            let row = Recording(
+                id: UUID(), timestamp: Date(), fileName: "\(UUID()).m4a", transcription: "The beaker held 50 mL.", duration: 3,
+                status: status, progress: 1, sourceFileURL: nil, cleanupSource: writer == nil ? .disabled : .ollama,
+                cleanupMode: writer?.baseMode, cleanupFilterName: writer?.name
+            )
+            let source = DictationSource(
+                recordingID: row.id, disposition: .pasteSent, filter: CleanupFilterSnapshot(filter: lab, learned: [contractions])
+            )
+            try await store.addRecordingSync(row, source: source)
+            return (row.id, HistoryInspector.learned(for: row, source: source))
+        }
+
+        let written = try await add(lab)
+        XCTAssertEqual(written.learned, [contractions.instruction])
+        let regenerated = try await add(notebook)
+        XCTAssertNil(regenerated.learned, "What Notebook had learned was never kept")
+        let uncleaned = try await add(nil)
+        XCTAssertEqual(uncleaned.learned, [], "Cleanup was off, so nothing learned was used")
+        _ = try await add(lab, status: .failed)
+
+        let onLab = try await store.recentDictations(by: .custom(id: lab.id, name: lab.name), limit: 5)
+        XCTAssertEqual(onLab.map(\.id), [written.id])
+        let onNotebook = try await store.recentDictations(by: .custom(id: notebook.id, name: notebook.name), limit: 5)
+        XCTAssertEqual(onNotebook.map(\.id), [regenerated.id])
+    }
+
     // MARK: Pages with a stand-in provider
 
     /// New filter's sample: a file is named and its text, cut to the

@@ -104,12 +104,11 @@ struct WordsPage: View {
         // before the move, because presses can wait in line on a busy Mac. 40
         // points is a little more than a row, and U+0019 is what Shift-Tab types.
         .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")]) { _ in
-            if let window = NSApp.currentEvent?.window, let field = window.firstResponder as? NSView, let page = field.enclosingScrollView?.documentView {
-                page.scrollToVisible(field.convert(field.bounds, to: page).insetBy(dx: 0, dy: -40))
+            if let window = NSApp.currentEvent?.window, let control = window.firstResponder as? NSView, let list = control.enclosingScrollView, let page = list.documentView {
+                page.scrollToVisible(control.convert(control.bounds, to: page).insetBy(dx: 0, dy: -40))
                 window.layoutIfNeeded()
-                // With macOS's Keyboard navigation on, Tab also stops at the
-                // switches and buttons, which these links would pass over.
-                if !NSApp.isFullKeyboardAccessEnabled { page.linkTextFields() }
+                // Not the page: SwiftUI puts its buttons' stops beside it.
+                list.contentView.linkKeyViews()
             }
             return .ignored
         }
@@ -304,18 +303,23 @@ private struct BuiltNearView: ViewModifier {
 }
 
 private extension NSView {
-    var textFields: [NSTextField] {
-        subviews.flatMap { view in (view as? NSTextField).map { [$0] } ?? view.textFields }
+    var keyViews: [NSView] {
+        subviews.flatMap { $0.canBecomeKeyView ? [$0] : $0.keyViews }
     }
 
-    /// Makes Tab go through the text fields in here from top to bottom. The
-    /// order AppKit works out for the main window leaves some of them out.
-    func linkTextFields() {
+    /// Makes Tab stop at everything in here that can take the focus, row by
+    /// row. That is the text fields, and with macOS's Keyboard navigation on
+    /// also the switches and buttons. The order AppKit works out for the main
+    /// window leaves some of them out.
+    func linkKeyViews() {
         // Now, or AppKit would do it at the key press and undo the links.
         window?.recalculateKeyViewLoop()
-        let fields = textFields.map { (field: $0, place: $0.convert(CGPoint.zero, to: self)) }
-            .sorted { ($0.place.y, $0.place.x) < ($1.place.y, $1.place.x) }
-        for (one, next) in zip(fields, fields.dropFirst()) { one.field.nextKeyView = next.field }
+        let stops = keyViews.map { (view: $0, place: $0.convert($0.bounds, to: self)) }.sorted { one, other in
+            // A row's controls differ in height but share their middle.
+            let down = one.place.midY - other.place.midY
+            return abs(down) < 8 ? one.place.minX < other.place.minX : down < 0
+        }
+        for (stop, next) in zip(stops, stops.dropFirst()) { stop.view.nextKeyView = next.view }
     }
 }
 

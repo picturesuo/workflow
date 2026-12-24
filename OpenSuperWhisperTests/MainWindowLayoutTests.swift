@@ -658,6 +658,7 @@ final class MainWindowLayoutTests: XCTestCase {
     /// answer is read off the lines the text needs at that width.
     func testShowFullTextIsOfferedExactlyWhereTextIsCutOff() {
         let sentence = "The French Revolution began in 1789 and changed how people thought about power. "
+        let threeLines = sentence + "It still shapes how we vote today."
         let essay = MainWindowFixtures.longEssay
         let cases: [(name: String, text: String, width: CGFloat, offered: Bool)] = [
             ("a few words", "Call the dentist.", 440, false),
@@ -665,7 +666,7 @@ final class MainWindowLayoutTests: XCTestCase {
             ("two short lines and a line break", "Milk\nEggs\n", 440, false),
             ("three short lines and a line break", "Milk\nEggs\nBread\n", 440, true),
             ("four short lines", "Milk\nEggs\nBread\nTea", 440, true),
-            ("three full lines", sentence + "It still shapes how we vote today.", 440, false),
+            ("three full lines", threeLines, 440, false),
             ("one line more", sentence + sentence, 440, true),
             ("four sentences in a narrow window", String(repeating: sentence, count: 4), 440, true),
             ("the same four in a wide window", String(repeating: sentence, count: 4), 1_200, false),
@@ -679,13 +680,23 @@ final class MainWindowLayoutTests: XCTestCase {
             XCTAssertEqual(FoldedRow(text, width: width).offers("Show full text"), offered, name)
         }
 
-        // The same row, resized after it was drawn.
-        let resized = FoldedRow(String(repeating: sentence, count: 4), width: 440)
+        // The same row, resized after it was drawn. Its 400 characters are
+        // more than the column is points wide at 440, however wide the time is.
+        let resized = FoldedRow(String(repeating: sentence, count: 5), width: 440)
         XCTAssertTrue(resized.offers("Show full text"))
         resized.setWidth(1_200)
         XCTAssertFalse(resized.offers("Show full text"), "Widened until its words fit")
         resized.setWidth(440)
         XCTAssertTrue(resized.offers("Show full text"), "and narrowed again")
+
+        // The same row, its text replaced by one that draws at the same
+        // size, as Regenerate can.
+        let replaced = FoldedRow(essay, width: 440)
+        XCTAssertTrue(replaced.offers("Show full text"))
+        replaced.setText(threeLines)
+        XCTAssertFalse(replaced.offers("Show full text"), "The new text is shown whole")
+        replaced.setText(essay)
+        XCTAssertTrue(replaced.offers("Show full text"), "and the essay is cut off again")
 
         // One text decided by its length, one by its fourth line.
         for text in [essay, sentence + sentence] {
@@ -703,18 +714,30 @@ final class MainWindowLayoutTests: XCTestCase {
     /// One History row with no inspector beside it.
     @MainActor
     private final class FoldedRow {
-        private let recording: Recording
+        private var recording: Recording
+        private var width: CGFloat
         private let host: NSHostingView<AnyView>
         var height: CGFloat { host.fittingSize.height }
 
         init(_ text: String, width: CGFloat) {
             recording = Recording(id: UUID(), timestamp: Date(), fileName: "row.wav", transcription: text, duration: 2,
                                   status: .completed, progress: 1)
+            self.width = width
             host = NSHostingView(rootView: AnyView(EmptyView()))
-            setWidth(width)
+            draw()
         }
 
         func setWidth(_ width: CGFloat) {
+            self.width = width
+            draw()
+        }
+
+        func setText(_ text: String) {
+            recording.transcription = text
+            draw()
+        }
+
+        private func draw() {
             host.rootView = AnyView(
                 HistoryRow(recording: recording, searchQuery: "", isPlaying: false, onPlay: {}, onCopy: {}, onDelete: {}, onRegenerate: {})
                     .environment(\.historyInspectorShown, false)

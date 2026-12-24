@@ -66,7 +66,6 @@ seed_defaults() {
     defaults write "$BUNDLE_ID" playSoundOnRecordStart -bool false
     defaults write "$BUNDLE_ID" bedrockCleanupEnabled -bool false
     defaults write "$BUNDLE_ID" didMigratePreferencesToWorkFlow -bool true
-    defaults write "$BUNDLE_ID" selectedEngine -string fluidaudio
     defaults write "$BUNDLE_ID" fluidAudioModelVersion -string v3
 }
 

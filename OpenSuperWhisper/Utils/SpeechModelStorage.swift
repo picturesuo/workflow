@@ -162,7 +162,10 @@ enum SpeechModelStorage {
 
     /// The model a made engine loads, or nil for another kind of engine.
     static func choice(of engine: any TranscriptionEngine) -> SpeechModelChoice? {
-        (engine as? FluidAudioEngine).map { .parakeet(version: $0.modelVersion) }
+        // Written with `Optional.map`, this function crashes Swift 6.3's
+        // optimizer in a Release build made for testing.
+        guard let parakeet = engine as? FluidAudioEngine else { return nil }
+        return .parakeet(version: parakeet.modelVersion)
     }
 
     /// The model the saved engine preference names. Every Settings window

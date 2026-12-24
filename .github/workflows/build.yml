@@ -142,6 +142,7 @@ jobs:
             -only-testing:OpenSuperWhisperTests/DictationBesideQueueTests \
             -only-testing:OpenSuperWhisperTests/DictationEndsOnItsOwnTests \
             -only-testing:OpenSuperWhisperTests/ShortcutPressTests \
+            -only-testing:OpenSuperWhisperTests/ModifierKeyMonitorChordBoundaryTests \
             -only-testing:OpenSuperWhisperTests/DictationBesideMeetingModelTests \
             -only-testing:OpenSuperWhisperTests/MeetingStartHeaderTests \
             -only-testing:OpenSuperWhisperTests/RecordControlTests \

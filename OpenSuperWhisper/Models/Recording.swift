@@ -168,20 +168,6 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
 
     static let databaseTableName = "recordings"
 
-    init(row: Row) throws {
-        self = try UnknownValues.decode(Self.self, from: row, [
-            // Finished, so a row this version cannot read is never queued.
-            "status": .init(RecordingStatus.self, else: RecordingStatus.completed.rawValue),
-            "mode": .init(RecordingMode.self, else: RecordingMode.dictation.rawValue),
-            "cleanupSource": .init(TranscriptCleanupOutcome.Source.self),
-            "cleanupMode": .init(CleanupMode.self),
-            "cleanupFilterReason": .init(json: FilterChoiceReason.self),
-            "cleanupFilterAuto": .init(json: FilterAutoConfig.self),
-            "cleanupDisposition": .init(json: CleanupDisposition.self),
-            "cleanupLearned": .init(json: [String].self),
-        ])
-    }
-
     enum Columns {
         static let id = Column(CodingKeys.id)
         static let timestamp = Column(CodingKeys.timestamp)
@@ -212,6 +198,23 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         static let finalTokenEstimate = Column(CodingKeys.finalTokenEstimate)
         static let tokenEstimatorID = Column(CodingKeys.tokenEstimatorID)
         static let cleanupDisposition = Column(CodingKeys.cleanupDisposition)
+    }
+}
+
+// In an extension, so the struct keeps its memberwise initializer.
+extension Recording {
+    init(row: Row) throws {
+        self = try UnknownValues.decode(Self.self, from: row, [
+            // Finished, so a row this version cannot read is never queued.
+            "status": .init(RecordingStatus.self, else: RecordingStatus.completed.rawValue),
+            "mode": .init(RecordingMode.self, else: RecordingMode.dictation.rawValue),
+            "cleanupSource": .init(TranscriptCleanupOutcome.Source.self),
+            "cleanupMode": .init(CleanupMode.self),
+            "cleanupFilterReason": .init(json: FilterChoiceReason.self),
+            "cleanupFilterAuto": .init(json: FilterAutoConfig.self),
+            "cleanupDisposition": .init(json: CleanupDisposition.self),
+            "cleanupLearned": .init(json: [String].self),
+        ])
     }
 }
 
@@ -314,7 +317,6 @@ class RecordingStore: ObservableObject {
         beforeCompressionSwap: (@Sendable () async -> Void)? = nil
     ) {
         self.dbQueue = history
-        self.historyProblem = history.problem
         self.recordingsDirectory = recordingsDirectory.standardizedFileURL
         self.temporaryRecordingsDirectory = temporaryRecordingsDirectory.standardizedFileURL
         self.cancelQueuedRecording = cancelQueuedRecording
@@ -322,6 +324,7 @@ class RecordingStore: ObservableObject {
         self.isPlaying = isPlaying
         self.speechDetector = speechDetector
         self.beforeCompressionSwap = beforeCompressionSwap
+        historyProblem = history.problem
     }
 
     /// Opens History's file again, or first sets it aside and starts a new

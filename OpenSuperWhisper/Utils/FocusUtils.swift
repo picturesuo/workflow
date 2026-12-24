@@ -25,6 +25,7 @@ class FocusUtils {
     private static let axCallTimeoutSeconds: Float = 0.25
     
     private static func getFocusedElement() -> AXUIElement? {
+        guard PrivacyAccess.allowsReadingOtherApps() else { return nil }
         let systemElement = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemElement, axCallTimeoutSeconds)
         
@@ -226,6 +227,7 @@ class FocusUtils {
     }
     
     static func getFocusedWindowScreen() -> NSScreen? {
+        guard PrivacyAccess.allowsReadingOtherApps() else { return NSScreen.main }
         // Called on the main thread from presentWindow: without a timeout an
         // unresponsive app would freeze the UI for up to 6 seconds per call.
         let systemWideElement = AXUIElementCreateSystemWide()

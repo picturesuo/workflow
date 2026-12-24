@@ -21,7 +21,7 @@ This runbook lets a local coding agent install and verify WorkFlow without recei
    brew install cmake libomp rust
    ```
 
-3. Run the focused deterministic tests before installation. The test host runs under its own per-run bundle identifier, so the tests never read or change WorkFlow's preferences and concurrent runs never share one preferences domain:
+3. Run the focused deterministic tests before installation. The test host runs under its own per-run bundle identifier, so the tests never read or change WorkFlow's preferences, concurrent runs never share one preferences domain, and no run adds a row to Accessibility or Input Monitoring:
 
    ```bash
    WORKFLOW_TEST_BUNDLE_ID="com.picturesuo.WorkFlow.fmtest.run$$"
@@ -49,6 +49,7 @@ This runbook lets a local coding agent install and verify WorkFlow without recei
      -only-testing:OpenSuperWhisperTests/ModifierChordTriggerStateTests \
      -only-testing:OpenSuperWhisperTests/ModifierKeyMonitorChordBoundaryTests \
      -only-testing:OpenSuperWhisperTests/RecordingTriggerConfigurationTests \
+     -only-testing:OpenSuperWhisperTests/PrivacyAccessTests \
      -only-testing:OpenSuperWhisperTests/EscapeCancelConfirmationTests \
      -only-testing:OpenSuperWhisperTests/StopTailRecorderTests \
      -only-testing:OpenSuperWhisperTests/StopTailRuleTests \

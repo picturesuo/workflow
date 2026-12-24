@@ -13,6 +13,7 @@ enum WindowTitleReader {
     /// Nil when Accessibility is not granted, the app has no focused window,
     /// or it did not answer in time.
     static func focusedWindowTitle(pid: pid_t) -> String? {
+        guard PrivacyAccess.allowsReadingOtherApps() else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, timeoutSeconds)
         var window: CFTypeRef?

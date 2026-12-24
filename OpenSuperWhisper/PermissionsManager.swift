@@ -128,7 +128,7 @@ class PermissionsManager: ObservableObject {
 
         checkQueue.async { [weak self] in
             let microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-            let accessibility = AXIsProcessTrusted()
+            let accessibility = PrivacyAccess.hasAccessibility()
             let inputMonitoring = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
 
             DispatchQueue.main.async {
@@ -148,15 +148,18 @@ class PermissionsManager: ObservableObject {
 
     func checkAccessibilityPermission() {
         checkQueue.async { [weak self] in
-            let granted = AXIsProcessTrusted()
+            let granted = PrivacyAccess.hasAccessibility()
             DispatchQueue.main.async {
                 self?.isAccessibilityPermissionGranted = granted
             }
         }
     }
 
+    /// Adds the row under every identifier: the person pressed a grant button,
+    /// and System Settings needs a row for them to switch on.
     func requestAccessibilityPermissionOrOpenSystemPreferences() {
-        if AXIsProcessTrusted() {
+        PrivacyAccess.grantPressed = true
+        if PrivacyAccess.hasAccessibility() {
             isAccessibilityPermissionGranted = true
         } else {
             openSystemPreferences(for: .accessibility)
@@ -166,6 +169,7 @@ class PermissionsManager: ObservableObject {
     /// Shows the system Input Monitoring prompt if it hasn't been decided yet,
     /// otherwise opens System Settings so the user can grant it manually.
     func requestInputMonitoringPermissionOrOpenSystemPreferences() {
+        PrivacyAccess.grantPressed = true
         switch IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) {
         case kIOHIDAccessTypeGranted:
             if !isInputMonitoringPermissionGranted {

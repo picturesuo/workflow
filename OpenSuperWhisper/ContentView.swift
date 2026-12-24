@@ -1407,7 +1407,7 @@ struct PermissionsView: View {
                     isGranted: permissionsManager.isAccessibilityPermissionGranted,
                     title: "Accessibility Access",
                     description: "Required to paste transcriptions into other apps",
-                    action: { permissionsManager.openSystemPreferences(for: .accessibility) }
+                    action: { permissionsManager.requestAccessibilityPermissionOrOpenSystemPreferences() }
                 )
             }
             .frame(maxWidth: 480)

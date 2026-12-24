@@ -705,7 +705,7 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
     
     override class func setUp() {
         super.setUp()
-        guard AXIsProcessTrusted() else { return }
+        guard PrivacyAccess.hasAccessibility() else { return }
         print("[TEST] ========== CLASS SETUP ==========")
         originalInputSourceID = ClipboardUtil.getCurrentInputSourceID()
         print("[TEST] Original layout: \(originalInputSourceID ?? "nil")")
@@ -718,7 +718,7 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
     }
     
     override class func tearDown() {
-        guard AXIsProcessTrusted() else {
+        guard PrivacyAccess.hasAccessibility() else {
             super.tearDown()
             return
         }
@@ -734,7 +734,7 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
     
     override func setUpWithError() throws {
         try XCTSkipUnless(
-            AXIsProcessTrusted(),
+            PrivacyAccess.hasAccessibility(),
             "Paste integration requires Accessibility permission for the XCTest host"
         )
         Self.testCounter += 1

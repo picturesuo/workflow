@@ -158,6 +158,77 @@ final class CleanupRetryTransportTests: ProviderPressureCase {
             XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 1, failedChunks: 1, retries: 1, reason: .rateLimited), "\(provider)")
         }
     }
+
+    // Intent of the next four: a dictation is not pasted raw because its
+    // first reply was unusable, "with no retry"; it is asked for again once.
+    private let refusable = "do not move the launch to tuesday"
+    private let negationLost = "Move the launch to Tuesday."
+    private let negationKept = "Do not move the launch to Tuesday."
+
+    /// The replies in order, then a 500 for any request beyond them.
+    private func answer(_ provider: CleanupProviderID, _ replies: [PressureProviderProtocol.Reply]) {
+        PressureProviderProtocol.reset()
+        choose(provider)
+        PressureProviderProtocol.handler = { _ in
+            let index = PressureProviderProtocol.sent.count - 1
+            return index < replies.count ? replies[index] : .http(status: 500, body: "{}")
+        }
+    }
+
+    func testAnUnusableReplyIsAskedForAgainInOtherWords() async {
+        for provider in providers {
+            answer(provider, [
+                .http(status: 200, body: RetryReplies.cleaned(provider, negationLost)),
+                .http(status: 200, body: RetryReplies.cleaned(provider, negationKept)),
+            ])
+            let outcome = await makePipeline().finalize(refusable)
+            XCTAssertEqual(outcome.text, negationKept, "\(provider)")
+            XCTAssertEqual(outcome.source, provider.outcomeSource, "\(provider)")
+            XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 1, failedChunks: 0, retries: 1, reason: nil), "\(provider)")
+            let sent = PressureProviderProtocol.sent
+            XCTAssertEqual(sent.map(\.transcript), [refusable, refusable], "\(provider)")
+            XCTAssertEqual(sent.map { $0.text.contains("first rewrite of this transcript was refused") }, [false, true], "\(provider)")
+        }
+    }
+
+    func testASecondUnusableReplyKeepsTheWordsAsSpoken() async {
+        for provider in providers {
+            answer(provider, Array(repeating: .http(status: 200, body: RetryReplies.cleaned(provider, negationLost)), count: 3))
+            let outcome = await makePipeline().finalize(refusable)
+            XCTAssertEqual(outcome.text, refusable, "\(provider)")
+            XCTAssertEqual(PressureProviderProtocol.sent.count, 2, "\(provider)")
+            XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 1, failedChunks: 1, retries: 1, reason: .unusableReply), "\(provider)")
+        }
+    }
+
+    /// One second try per part, whichever failure spends it.
+    func testAPartNeverGetsAThirdTry() async {
+        for provider in providers {
+            let busy = PressureProviderProtocol.Reply.http(status: 429, body: RetryReplies.failure(provider, status: 429))
+            let unusable = PressureProviderProtocol.Reply.http(status: 200, body: RetryReplies.cleaned(provider, negationLost))
+            let good = PressureProviderProtocol.Reply.http(status: 200, body: RetryReplies.cleaned(provider, negationKept))
+            for (name, replies) in [("busy first", [busy, unusable, good]), ("unusable first", [unusable, busy, good])] {
+                answer(provider, replies)
+                let outcome = await makePipeline().finalize(refusable)
+                XCTAssertEqual(outcome.text, refusable, "\(provider) \(name)")
+                XCTAssertEqual(PressureProviderProtocol.sent.count, 2, "\(provider) \(name)")
+                XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 1, failedChunks: 1, retries: 1, reason: .unusableReply), "\(provider) \(name)")
+            }
+        }
+    }
+
+    /// A stalled second try ends at the provider's own timeout, 2 s here,
+    /// and still reads as an unusable reply rather than a timeout.
+    func testAStalledSecondTryEndsAtTheProvidersTimeout() async {
+        answer(.bedrock, [.http(status: 200, body: RetryReplies.cleaned(.bedrock, negationLost)), .hang])
+        select(.bedrock, timeout: 2)
+        let started = Date()
+        let outcome = await makePipeline().finalize(refusable)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2.6)
+        XCTAssertEqual(PressureProviderProtocol.sent.count, 2)
+        XCTAssertEqual(outcome.text, refusable)
+        XCTAssertEqual(outcome.disposition?.reason, .unusableReply)
+    }
 }
 
 /// The ChatGPT plan streams its reply and reports a failed status as an

@@ -1,7 +1,8 @@
 import Foundation
 
 /// One more try for a cleanup request that failed in a way that often
-/// passes a moment later: HTTP 429, a 5xx or a dropped connection. The
+/// passes a moment later (HTTP 429, a 5xx or a dropped connection) or whose
+/// reply could not be used, which is asked for again in other words. The
 /// second try runs only inside the same deadline the first one had, so a
 /// retry never makes a dictation wait longer than the provider's timeout
 /// setting already allowed. A timed-out request has spent that whole
@@ -37,6 +38,44 @@ enum CleanupRetry {
 
     @TaskLocal static var log: Log?
 
+    /// Set while a part's second try runs, so a 429 there is not tried a
+    /// third time.
+    @TaskLocal static var isSecondTry = false
+
+    /// Cleans one part, and once more with `correctedPrompt` when the reply
+    /// could not be used. Providers answer the same request the same way, so
+    /// only a changed request is worth sending. Both tries share the one
+    /// timeout, and a part that already spent its second try gets no other.
+    static func clean(
+        _ transcript: String,
+        with provider: any TranscriptCleanupProviding,
+        systemPrompt: String,
+        correctedPrompt: String,
+        filter: CleanupFilterSnapshot
+    ) async throws -> CleanupProviderResult {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(provider.timeout))
+        let retriesBefore = log?.retries
+        do {
+            return try await provider.clean(transcript: transcript, systemPrompt: systemPrompt, filter: filter)
+        } catch {
+            let left = clock.now.duration(to: deadline).seconds
+            guard CleanupFailureReason(error) == .unusableReply, !Task.isCancelled,
+                  log?.retries == retriesBefore, left >= minimumAttempt else { throw error }
+            log?.recordRetry()
+            let second = try? await $isSecondTry.withValue(true) {
+                try await CleanupDeadline.run(seconds: left) {
+                    try await provider.clean(transcript: transcript, systemPrompt: correctedPrompt, filter: filter)
+                }
+            }
+            // The first reply is why this part failed: a second try that ran
+            // out of time must not read as a timeout, which would keep the
+            // parts after it as spoken too.
+            guard let second else { throw error }
+            return second
+        }
+    }
+
     /// Runs `operation` under a deadline of `seconds`, and once more if
     /// `decide` asks for it and enough of that same deadline is left.
     static func run<Value: Sendable>(
@@ -56,7 +95,7 @@ enum CleanupRetry {
                 if error is CancellationError || Task.isCancelled { throw error }
                 outcome = .failure(error)
             }
-            guard !retried, case .retry(let serverWait) = decide(outcome) else {
+            guard !retried, !isSecondTry, case .retry(let serverWait) = decide(outcome) else {
                 return try outcome.get()
             }
             let wait = serverWait ?? Double.random(in: Self.wait)

@@ -363,9 +363,11 @@ final class TranscriptCleanupPipeline {
                 }
                 do {
                     let result = try await CleanupRetry.$log.withValue(retryLog) {
-                        try await provider.clean(
-                            transcript: chunk.text,
+                        try await CleanupRetry.clean(
+                            chunk.text,
+                            with: provider,
                             systemPrompt: systemPrompt,
+                            correctedPrompt: CleanupPromptBuilder.correctedPrompt(systemPrompt),
                             filter: filter
                         )
                     }

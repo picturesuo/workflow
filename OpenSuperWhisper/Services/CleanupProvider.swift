@@ -98,11 +98,18 @@ protocol CleanupChatCompleting {
 
 protocol TranscriptCleanupProviding {
     var providerID: CleanupProviderID { get }
+    /// The longest one part may take, in seconds, second try included.
+    var timeout: TimeInterval { get }
     func clean(
         transcript: String,
         systemPrompt: String,
         filter: CleanupFilterSnapshot
     ) async throws -> CleanupProviderResult
+}
+
+extension TranscriptCleanupProviding {
+    /// For a provider without a timeout setting of its own.
+    var timeout: TimeInterval { BedrockCleanupConfiguration.defaultTimeout }
 }
 
 enum CleanupProviderError: LocalizedError, Equatable {
@@ -124,6 +131,7 @@ struct BedrockCleanupProvider: TranscriptCleanupProviding, CleanupChatCompleting
     let service: BedrockCleanupService
     let apiKey: String
     let configuration: BedrockCleanupConfiguration
+    var timeout: TimeInterval { configuration.timeout }
 
     func clean(
         transcript: String,

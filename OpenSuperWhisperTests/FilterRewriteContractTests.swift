@@ -553,6 +553,20 @@ final class RewriteOnlyGuardTests: XCTestCase {
         rejects("No, keep the release on Monday.", source: "is the release still on Friday")
     }
 
+    /// Intent: a good rewrite is not thrown away because the speaker's own
+    /// first words are ones an assistant also opens with.
+    func testAnOpeningTheSpeakerSaidIsKept() {
+        accepts("Here's what I want you to do. Check every file.", source: "Um, okay, so here's what I want you to do. Check every file.")
+        accepts("Here’s the plan for Friday.", source: "here's the plan for friday")
+        accepts("Here is the lease you asked for.", source: "here is the lease you asked for")
+        accepts("Sure, that works for me.", source: "sure that works for me")
+        accepts("I can help you move on Saturday.", source: "I can help you move on Saturday")
+        // The same words later in the dictation are not its opening.
+        rejects("Sure, here's the rewritten transcript: I'm not sure the lease works.",
+                source: "I read the whole lease twice and I'm not sure the lease works")
+        rejects("Here's the lease, and I signed it.", source: "I signed the lease")
+    }
+
     func testRewritesThatKeepTheQuestionOrRequestAreKept() {
         for (spoken, rewrites) in SpokenRequests.rewritten {
             for rewrite in rewrites {

@@ -378,7 +378,7 @@ final class FilterAssistantVoiceInput: ObservableObject {
         state = .transcribing
         // The recorder is stopped and its audio removed even if this object
         // is gone by the time the task runs: a recording left running would
-        // keep the microphone and leave its file in the temporary folder.
+        // keep the microphone and leave its file in the recorder's folder.
         transcriptionTask = Task { [weak self, dependencies] in
             let url = await dependencies.stop(id)
             guard let self, self.sessionID == id else {

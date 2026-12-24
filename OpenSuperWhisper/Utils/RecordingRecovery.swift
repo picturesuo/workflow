@@ -4,7 +4,7 @@ import DictationCore
 import Foundation
 
 /// Runs `RecordingRecoveryCore` at launch: recordings a WorkFlow left in the
-/// temporary folder when it quit, crashed or was force-quit before they
+/// recorder's folder when it quit, crashed or was force-quit before they
 /// reached History become failed History rows that keep their audio and
 /// offer Regenerate. Nothing is transcribed, pasted or copied here. The
 /// 24-hour sweep runs after this pass and only when it ran, and leaves every
@@ -310,7 +310,7 @@ enum RecordingRecovery {
     }
 
     /// Whether a running application is another WorkFlow that shares the
-    /// temporary recordings folder: any process but this one whose bundle
+    /// recorder's folders: any process but this one whose bundle
     /// identifier is this build's, WorkFlow's, or an earlier identity's.
     nonisolated static func isAnotherWorkFlow(
         bundleIdentifier: String?,

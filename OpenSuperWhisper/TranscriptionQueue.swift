@@ -562,7 +562,7 @@ class TranscriptionQueue: ObservableObject {
                 _ = await discardCancelledOutput(recording)
             } catch {
                 if await discardCancelledOutput(recording) { return }
-                // Our own recordings leave the temporary folder, which is swept
+                // Our own recordings leave the recorder's folder, which is swept
                 // after a day, so Regenerate can still find them later.
                 if AudioRecorder.isTemporaryRecording(sourceURL),
                    let kept = AudioRecorder.shared.keepTemporaryRecording(sourceURL, at: recording.url),

@@ -754,7 +754,7 @@ final class FilterAssistantVoiceInputTests: XCTestCase {
 
     /// The composer can go away in the same turn Stop was pressed. The
     /// recorder must still be stopped and its audio removed: left recording,
-    /// the file would stay in the temporary folder and launch recovery would
+    /// the file would stay in the recorder's folder and launch recovery would
     /// bring back a spoken request that was never meant for History.
     func testReleasingTheComposerRightAfterStopStillStopsTheRecorderAndRemovesTheAudio() async throws {
         var voice: FilterAssistantVoiceInput? = makeVoice(

@@ -881,9 +881,11 @@ final class RecorderLifecycleTests: XCTestCase {
 
     // The ask: WorkFlow records into its own folder instead of macOS's
     // temporary one, which a restart empties.
-    func testRecordingsWaitInWorkFlowsOwnFolderBesideHistory() {
+    func testRecordingsWaitInWorkFlowsOwnFolderBesideHistory() throws {
+        // Test hosts can be built under an identifier of their own.
+        let identifier = try XCTUnwrap(Bundle.main.bundleIdentifier)
         let applicationSupport = FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Application Support/"
-        XCTAssertEqual(AudioRecorder.installedRecordingsDirectory.path, applicationSupport + "com.picturesuo.WorkFlow/temp_recordings")
+        XCTAssertEqual(AudioRecorder.installedRecordingsDirectory.path, applicationSupport + identifier + "/temp_recordings")
         XCTAssertFalse(
             AudioRecorder.temporaryRecordingsDirectory.path.hasPrefix(applicationSupport),
             "A test run never writes into a person's own folder"

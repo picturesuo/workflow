@@ -156,7 +156,7 @@ Invariants (tested in `RecordingRecoveryTests`, `RecordingRecoveryCoreTests` and
 - If History cannot say what it references, or cannot save the row, nothing is adopted: a failed save puts the audio back where it was found, for the next launch.
 - Only a file last modified after the stored "recovery active since" date is adopted; a file modified exactly at that date is not. The launch that stores the date adopts nothing, later launches do not move it, and a missing or unreadable date is stored again without adopting anything (`testTheFirstLaunchAdoptsNothingAndLaterLaunchesAdoptOnlyNewerRecordings`, `testAMissingOrUnreadableDateIsSetAgainAndNothingIsAdopted`, `testOnlyFilesLastModifiedAfterRecoveryBecameActiveAreAdopted`).
 - A second pass adopts nothing: adopted audio has left the folder, or is referenced by its row when it could not move.
-- Deleting a History row also deletes its audio that is still in the temporary folder (a queued row, or audio kept there after a failed move), so launch recovery never brings back a recording the user deleted (`testDeletingARowDeletesItsTemporaryAudioSoItIsNeverRecovered`).
+- Deleting a History row also deletes its audio that is still in the recorder's folder (a queued row, or audio kept there after a failed move), so launch recovery never brings back a recording the user deleted (`testDeletingARowDeletesItsTemporaryAudioSoItIsNeverRecovered`).
 
 Queued imports were already recovered and still are, because they get a pending row through `TranscriptionQueue.addFileToQueue`. A dictation stopped while the queue is transcribing no longer takes a pending row: it is recognized beside the queue and saved by `finishDictation`, so until then launch recovery covers it like any other dictation.
 

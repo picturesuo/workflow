@@ -1540,7 +1540,7 @@ class RecordingStore: ObservableObject {
         let historyAudio = (deleted.map { recordingsDirectory.appendingPathComponent($0.fileName) }
             + counterparts.filter { !stillUsed.contains($0.lastPathComponent) })
             .map(\.standardizedFileURL).filter { $0.path.hasPrefix(directoryPath + "/") }
-        // Audio still in a temporary folder (a queued row's, or audio kept
+        // Audio still in a recorder's folder (a queued row's, or audio kept
         // there after a failed move) goes with its row. Left behind, the next
         // launch would recover a recording the user deleted. A source
         // anywhere else is the user's own file and is never touched.

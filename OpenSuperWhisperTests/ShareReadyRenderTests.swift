@@ -115,8 +115,8 @@ final class ShareReadyRenderTests: XCTestCase {
     }
 
     /// Every message the floating indicator can show, drawn over a light and
-    /// a dark document. Where the capsule is charcoal this is how it reads
-    /// beside a caret; on macOS 26 its Liquid Glass is drawn only on screen,
+    /// a dark document. Where the capsule is charcoal this is how it
+    /// reads; on macOS 26 its Liquid Glass is drawn only on screen,
     /// so these show the words and bars without the glass.
     func testIndicatorStates() throws {
         let viewModel = IndicatorViewModel(

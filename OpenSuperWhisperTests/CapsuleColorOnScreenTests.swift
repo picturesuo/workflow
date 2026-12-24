@@ -79,7 +79,7 @@ final class CapsuleColorOnScreenTests: XCTestCase {
                 session.state = .recording
                 for (half, fraction) in [("white", 0.25), ("dark", 0.75)] {
                     let center = CGPoint(x: backdrop.frame.minX + backdropSize.width * fraction, y: backdrop.frame.midY)
-                    manager.presentWindow(for: session, nearPoint: center)
+                    manager.presentWindow(for: session)
                     panel.setFrameOrigin(IndicatorPlacement.windowOrigin(forCardCenter: center, windowSize: panel.frame.size))
                     spin(1.2)
                     XCTAssertTrue(panel.isVisible, "\(name) \(target) over \(half): the capsule is on screen")

@@ -59,7 +59,6 @@ class IndicatorViewModel: ObservableObject {
     /// stopped, cancelled, fails to start or ends on its own.
     var recorderSessionID: UUID?
     var isCapturing: Bool { recorderSessionID != nil }
-    var isShowingNotice: Bool { hideTimer != nil }
     /// The dictation's recognition while it is recorded, if the engine can.
     private var liveTranscription: LiveTranscription?
     private let pasteTarget: PasteTarget?
@@ -848,7 +847,7 @@ struct CapsuleInk: Equatable {
     }
 }
 
-/// The small capsule beside the caret. On macOS 26 and later it is Liquid
+/// The small floating capsule. On macOS 26 and later it is Liquid
 /// Glass; otherwise, and with Reduce Transparency or Increase Contrast, it
 /// is a quiet solid pill with ivory type that reads the same over any
 /// document: charcoal, or a deep tone of the picked color when the capsule

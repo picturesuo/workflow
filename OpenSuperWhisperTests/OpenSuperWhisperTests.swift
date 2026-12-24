@@ -1409,69 +1409,14 @@ final class AddSpaceAfterSentenceTests: XCTestCase {
     }
 }
 
-final class FocusUtilsCaretPositionTests: XCTestCase {
+final class FocusUtilsScreenTests: XCTestCase {
 
     // Primary screen 1440x900 with a larger secondary display to the right,
     // shifted 100 pt up (typical multi-monitor setup).
-    private let primaryMaxY: CGFloat = 900
     private let screens = [
         CGRect(x: 0, y: 0, width: 1440, height: 900),
         CGRect(x: 1440, y: 100, width: 1920, height: 1080)
     ]
-
-    // Bug: apps returning an all-zero caret rect pinned the indicator to a screen corner.
-    func testZeroCaretRectIsRejected() {
-        XCTAssertNil(FocusUtils.validatedCaretPoint(
-            fromAXRect: .zero, primaryScreenMaxY: primaryMaxY, screenFrames: screens
-        ))
-        XCTAssertFalse(FocusUtils.isValidCaretRect(.zero))
-    }
-
-    func testValidCaretRectIsConvertedToCocoa() {
-        let rect = CGRect(x: 100, y: 200, width: 1, height: 16)
-        let point = FocusUtils.validatedCaretPoint(
-            fromAXRect: rect, primaryScreenMaxY: primaryMaxY, screenFrames: screens
-        )
-        XCTAssertEqual(point, NSPoint(x: 100, y: 700))
-    }
-
-    // Bug: Terminal.app reports .success with x:0 y:<screen height> w:0 h:0 —
-    // that point maps exactly to the bottom-left corner of the screen.
-    func testZeroSizeCaretRectIsRejected() {
-        let terminalRect = CGRect(x: 0, y: primaryMaxY, width: 0, height: 0)
-        XCTAssertNil(FocusUtils.validatedCaretPoint(
-            fromAXRect: terminalRect, primaryScreenMaxY: primaryMaxY, screenFrames: screens
-        ))
-
-        // Zero size at any position means the app doesn't know the real bounds.
-        XCTAssertFalse(FocusUtils.isValidCaretRect(CGRect(x: 300, y: 300, width: 0, height: 0)))
-    }
-
-    func testZeroWidthCaretWithLineHeightIsAccepted() {
-        // A collapsed caret legitimately has zero width but always a line height.
-        let rect = CGRect(x: 300, y: 300, width: 0, height: 16)
-        let point = FocusUtils.validatedCaretPoint(
-            fromAXRect: rect, primaryScreenMaxY: primaryMaxY, screenFrames: screens
-        )
-        XCTAssertEqual(point, NSPoint(x: 300, y: 600))
-    }
-
-    func testCaretPointOutsideAllScreensIsRejected() {
-        // AX y=5000 converts to Cocoa y=-4100, below every screen.
-        let rect = CGRect(x: 100, y: 5000, width: 1, height: 16)
-        XCTAssertNil(FocusUtils.validatedCaretPoint(
-            fromAXRect: rect, primaryScreenMaxY: primaryMaxY, screenFrames: screens
-        ))
-    }
-
-    func testCaretOnSecondScreenIsAccepted() {
-        // Cocoa target (2000, 500) on the secondary display: AX y = 900 - 500 = 400.
-        let rect = CGRect(x: 2000, y: 400, width: 1, height: 16)
-        let point = FocusUtils.validatedCaretPoint(
-            fromAXRect: rect, primaryScreenMaxY: primaryMaxY, screenFrames: screens
-        )
-        XCTAssertEqual(point, NSPoint(x: 2000, y: 500))
-    }
 
     func testConvertAXPointToCocoaFlipsY() {
         let point = FocusUtils.convertAXPointToCocoa(CGPoint(x: 10, y: 40), primaryScreenMaxY: 900)
@@ -1490,34 +1435,23 @@ final class FocusUtilsCaretPositionTests: XCTestCase {
         XCTAssertNil(FocusUtils.frameIndex(containing: NSPoint(x: 1500, y: 50), frames: screens))
     }
 
-    // MARK: Focused element anchor (fallback when caret bounds are unavailable)
-
-    func testElementAnchorPointIsTopCenterOfFrame() {
-        // AX frame: input field at x:200 y:100, 400x30 → top center AX (400, 100)
-        // → Cocoa (400, 800).
-        let frame = CGRect(x: 200, y: 100, width: 400, height: 30)
-        let point = FocusUtils.validatedElementAnchorPoint(
-            forAXFrame: frame, primaryScreenMaxY: primaryMaxY, screenFrames: screens
-        )
-        XCTAssertEqual(point, NSPoint(x: 400, y: 800))
-    }
-
-    func testDegenerateElementFrameIsRejected() {
-        XCTAssertNil(FocusUtils.validatedElementAnchorPoint(
-            forAXFrame: .zero, primaryScreenMaxY: primaryMaxY, screenFrames: screens
-        ))
-        XCTAssertNil(FocusUtils.validatedElementAnchorPoint(
-            forAXFrame: CGRect(x: 100, y: 100, width: 0, height: 30),
-            primaryScreenMaxY: primaryMaxY, screenFrames: screens
-        ))
-    }
-
-    func testOffScreenElementFrameIsRejected() {
-        // Top center converts to Cocoa y = 900 - 5000 = -4100, below every screen.
-        let frame = CGRect(x: 100, y: 5000, width: 400, height: 30)
-        XCTAssertNil(FocusUtils.validatedElementAnchorPoint(
-            forAXFrame: frame, primaryScreenMaxY: primaryMaxY, screenFrames: screens
-        ))
+    /// The capsule opens on the screen with the focused window. A window's
+    /// top-left coordinates read as Cocoa ones land on the wrong screen when
+    /// screens differ in height or offset.
+    func testWindowIsFoundOnItsOwnScreen() {
+        // Cocoa y 700...1100, on the external display above the laptop's top.
+        XCTAssertEqual(FocusUtils.screenIndex(
+            forAXFrame: CGRect(x: 1600, y: -200, width: 800, height: 400), screenFrames: screens), 1)
+        XCTAssertEqual(FocusUtils.screenIndex(
+            forAXFrame: CGRect(x: 100, y: 60, width: 800, height: 600), screenFrames: screens), 0)
+        // Reaches into the laptop but lies mostly on the external display.
+        XCTAssertEqual(FocusUtils.screenIndex(
+            forAXFrame: CGRect(x: 1340, y: 100, width: 800, height: 400), screenFrames: screens), 1)
+        // Pushed down until its center is below the external display.
+        XCTAssertEqual(FocusUtils.screenIndex(
+            forAXFrame: CGRect(x: 2000, y: 750, width: 800, height: 600), screenFrames: screens), 1)
+        XCTAssertNil(FocusUtils.screenIndex(
+            forAXFrame: CGRect(x: 9000, y: 100, width: 800, height: 600), screenFrames: screens))
     }
 }
 
@@ -1576,7 +1510,7 @@ final class IndicatorWindowGeometryTests: XCTestCase {
     func testWindowKeepsPanelSizeAfterPresent() async throws {
         let manager = IndicatorWindowManager.shared
         let vm = manager.prepare()
-        manager.presentWindow(for: vm, nearPoint: NSPoint(x: 700, y: 500))
+        manager.presentWindow(for: vm)
 
         // Give AppKit a runloop turn to apply any pending autosizing.
         try await Task.sleep(nanoseconds: 300_000_000)

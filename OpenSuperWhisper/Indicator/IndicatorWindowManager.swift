@@ -3,9 +3,15 @@ import KeyboardShortcuts
 import QuartzCore
 import SwiftUI
 
-/// Where the floating capsule sits once the user has moved it. Pure geometry
-/// in global screen coordinates, so it is testable without a display.
+/// Where the floating capsule sits. Pure geometry in global screen
+/// coordinates, so it is testable without a display.
 enum IndicatorPlacement {
+    /// Where the capsule opens until the user drags it: centered, its top
+    /// edge 100 points below the top of the screen.
+    static func defaultCenter(cardHeight: CGFloat, on screen: CGRect) -> CGPoint {
+        CGPoint(x: screen.midX, y: screen.maxY - 100 - cardHeight / 2)
+    }
+
     /// Keeps the whole card inside `bounds`. A bounds smaller than the card
     /// centers it.
     static func clampedCenter(_ center: CGPoint, cardSize: CGSize, in bounds: CGRect) -> CGPoint {
@@ -21,13 +27,16 @@ enum IndicatorPlacement {
     /// The saved center, kept on the screen that holds it and fully visible
     /// there. When that screen is gone (a display was unplugged or rearranged),
     /// the card moves onto `fallback`, the screen the dictation is on.
-    /// - Parameter screens: each screen's full frame and its visible frame
-    ///   (without the menu bar and Dock).
+    /// - Parameters:
+    ///   - screens: each screen's full frame and its visible frame (without
+    ///     the menu bar and Dock).
+    ///   - fallback: read only when needed, since finding that screen asks
+    ///     another app.
     static func restoredCenter(
         _ saved: CGPoint, cardSize: CGSize,
-        screens: [(frame: CGRect, visible: CGRect)], fallback: CGRect
+        screens: [(frame: CGRect, visible: CGRect)], fallback: @autoclosure () -> CGRect
     ) -> CGPoint {
-        let bounds = screens.first { $0.frame.contains(saved) }?.visible ?? fallback
+        let bounds = screens.first { $0.frame.contains(saved) }?.visible ?? fallback()
         return clampedCenter(saved, cardSize: cardSize, in: bounds)
     }
 
@@ -46,7 +55,7 @@ enum IndicatorPlacement {
 /// Hosts the capsule and lets the user drag it by the visible pill. The
 /// panel never becomes key and never activates WorkFlow, so dragging leaves
 /// the target app focused and the recording running. A double-click returns
-/// the capsule to following the caret.
+/// the capsule to its fixed place.
 final class IndicatorHostingView: NSHostingView<IndicatorWindow> {
     var onDoubleClick: (() -> Void)?
 
@@ -135,13 +144,14 @@ class IndicatorWindowManager: IndicatorViewDelegate {
     }
 
     /// Remembers where the user dropped the capsule. Moves made by the manager
-    /// itself (appearing beside the caret, keeping it on screen) are ignored.
+    /// itself (appearing, keeping it on screen) are ignored.
     func windowDidMove(byUser: Bool) {
         guard byUser, !isPlacing, let frame = window?.frame else { return }
         defaults.set([Double(frame.midX), Double(frame.midY)], forKey: Self.centerKey)
     }
 
-    /// Forgets the dragged position: the next dictation appears beside the caret.
+    /// Forgets the dragged position: the next dictation appears at the
+    /// fixed place.
     func resetPosition() {
         defaults.removeObject(forKey: Self.centerKey)
     }
@@ -172,7 +182,7 @@ class IndicatorWindowManager: IndicatorViewDelegate {
     }
     
     /// Creates the view model without presenting the window, so recording can
-    /// start immediately while the caret position is being resolved.
+    /// start before the window is placed.
     func prepare(pasteTarget: PasteTarget? = nil) -> IndicatorViewModel {
         NotificationCenter.default.post(name: .indicatorWindowWillShow, object: nil)
         KeyboardShortcuts.enable(.escape)
@@ -181,33 +191,17 @@ class IndicatorWindowManager: IndicatorViewDelegate {
         newViewModel.delegate = self
         viewModel = newViewModel
         
-        // Build the panel and the SwiftUI hierarchy now, while the caret
-        // position is being resolved in the background: materializing the
+        // Build the panel and the SwiftUI hierarchy now: materializing the
         // backing store, blur material and first layout during the appear
         // animation drops its first frames.
         ensureWindowContent(for: newViewModel)
         return newViewModel
     }
     
-    func presentWindow(for presentedViewModel: IndicatorViewModel, nearPoint point: NSPoint?) {
-        // The recording may already be cancelled/hidden by the time the caret
-        // position is resolved.
-        guard viewModel === presentedViewModel else {
-            PerfSignpost.end(.triggerToIndicatorVisible, outcome: "not_presented")
-            return
-        }
-        
-        // Prefer the screen containing the point, then the screen of the window
-        // with input focus (NSScreen.main is useless for a background app — it
-        // degenerates to the primary screen). A point outside every screen
-        // cannot be trusted for positioning and is ignored.
-        let pointScreen = point.flatMap { FocusUtils.screenContaining(point: $0) }
-        let targetScreen = pointScreen ?? FocusUtils.getFocusedWindowScreen() ?? NSScreen.screens.first
-        let anchorPoint = pointScreen != nil ? point : nil
-        
-        // Never show the window without positioning it: an unpositioned panel
-        // appears at its default origin (0,0) — the bottom-left corner.
-        guard let screen = targetScreen else {
+    func presentWindow(for presentedViewModel: IndicatorViewModel) {
+        // Without a screen there is nowhere to put the panel, and unplaced it
+        // would appear in the bottom-left corner.
+        guard viewModel === presentedViewModel, let primaryScreen = NSScreen.screens.first else {
             PerfSignpost.end(.triggerToIndicatorVisible, outcome: "not_presented")
             return
         }
@@ -221,42 +215,13 @@ class IndicatorWindowManager: IndicatorViewDelegate {
             return
         }
         
-        let windowFrame = window.frame
-        let screenFrame = screen.frame
-        
-        // A position the user dragged the capsule to wins over the caret,
-        // kept fully on a screen that still exists.
-        if let saved = savedCardCenter {
-            let center = IndicatorPlacement.restoredCenter(
-                saved, cardSize: cardSize, screens: Self.screenFrames(), fallback: screen.visibleFrame
+        var focusedScreen: NSScreen { FocusUtils.getFocusedWindowScreen() ?? primaryScreen }
+        let center = savedCardCenter.map {
+            IndicatorPlacement.restoredCenter(
+                $0, cardSize: cardSize, screens: Self.screenFrames(), fallback: focusedScreen.visibleFrame
             )
-            place(at: IndicatorPlacement.windowOrigin(forCardCenter: center, windowSize: windowFrame.size))
-            orderFrontAndAppear(window, for: presentedViewModel)
-            return
-        }
-
-        // The card is centered inside a larger panel (margins for the appear
-        // offset and shadow), so position the visible card, not the window.
-        let cardBottomInset = (windowFrame.height - IndicatorWindow.cardSize.height) / 2
-        
-        var x: CGFloat
-        var y: CGFloat
-        
-        if let point = anchorPoint {
-            // Card bottom 20 points above cursor
-            x = point.x - windowFrame.width / 2
-            y = point.y + 20 - cardBottomInset
-        } else {
-            // Default: card top 100 points from the top center of screen
-            x = screenFrame.midX - windowFrame.width / 2
-            y = screenFrame.maxY - 100 - windowFrame.height + cardBottomInset
-        }
-        
-        // Adjust if out of screen bounds
-        x = max(screenFrame.minX, min(x, screenFrame.maxX - windowFrame.width))
-        y = max(screenFrame.minY, min(y, screenFrame.maxY - windowFrame.height))
-        
-        place(at: NSPoint(x: x, y: y))
+        } ?? IndicatorPlacement.defaultCenter(cardHeight: cardSize.height, on: focusedScreen.frame)
+        place(at: IndicatorPlacement.windowOrigin(forCardCenter: center, windowSize: window.frame.size))
         orderFrontAndAppear(window, for: presentedViewModel)
     }
 
@@ -305,9 +270,9 @@ class IndicatorWindowManager: IndicatorViewDelegate {
         return spring
     }
     
-    /// Scaled down around the card center and pushed down towards the caret,
-    /// so the appear animation rises bottom-up — the same start/end state the
-    /// SwiftUI animation used. The layer transform works in Core Animation
+    /// Scaled down around the card center and pushed down, so the appear
+    /// animation rises bottom-up — the same start/end state the SwiftUI
+    /// animation used. The layer transform works in Core Animation
     /// coordinates, which on macOS have +y pointing up regardless of the
     /// view's flippedness, so "down" is a negative y translation.
     static func hiddenTransform(for view: NSView) -> CATransform3D {

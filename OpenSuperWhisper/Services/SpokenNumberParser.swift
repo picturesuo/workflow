@@ -23,7 +23,7 @@ struct SpokenNumberOccurrence: Equatable {
     let value: String
     /// The two numbers these words may say instead, or empty: after
     /// "between", "one hundred and fifty thousand" is 150,000 or 100 and
-    /// 50,000, and nothing nearby tells which.
+    /// 50,000, and "two hundred and second" may be 200 and a second item.
     var ends: [String] = []
 
     /// Whether `numbers` hold this number in either reading.
@@ -78,7 +78,7 @@ enum SpokenNumberParser {
     ]
     /// Plurals that can end a decade's or century's name ("nineteen nineties").
     private static let plurals: [String: Int] = [
-        "twenties": 20, "thirties": 30, "forties": 40, "fifties": 50,
+        "tens": 10, "twenties": 20, "thirties": 30, "forties": 40, "fifties": 50,
         "sixties": 60, "seventies": 70, "eighties": 80, "nineties": 90,
         "hundreds": 100, "thousands": 1_000
     ]
@@ -113,6 +113,8 @@ enum SpokenNumberParser {
     /// twenties" are banknotes and "three hundreds" is place value.
     private static func decade(_ value: Int, _ plural: Int) -> String? {
         switch plural {
+        // "Twelve tens" is place value; only these two are said as decades.
+        case 10 where value == 19 || value == 20: return "\(value * 100 + plural)s"
         case 20...90 where (11...20).contains(value): return "\(value * 100 + plural)s"
         case 100 where (11...19).contains(value): return "\(value * 100)s"
         case 1_000 where value == 2: return "2000s"
@@ -241,12 +243,15 @@ enum SpokenNumberParser {
         }
 
         /// Whether "between" comes shortly before the current number, past
-        /// words such as "um", "about" or "you know".
+        /// words such as "um", "about" or "you know". In "the angle between
+        /// the lines is one hundred and twenty" it belongs to the lines.
         func followsBetween() -> Bool {
             guard let start else { return false }
-            for word in words[max(0, start - 4)..<start].reversed() {
+            for index in (max(0, start - 4)..<start).reversed() {
+                let word = words[index]
+                if boundaryBefore[index + 1] { return false }
                 if word == "between" { return true }
-                if ["and", "to", "or"].contains(word) || isCardinalWord(word) { return false }
+                if ["and", "to", "or", "is", "was", "are", "were"].contains(word) || isCardinalWord(word) { return false }
             }
             return false
         }
@@ -322,7 +327,8 @@ enum SpokenNumberParser {
                       !boundaryBefore[index + 1],
                       !beginsNumber(at: index + 1, afterAnd: true) {
                 // "two hundred and five" and "one hundred and fifth" stay one number.
-                if rangeAnd == nil, followsBetween() { rangeAnd = (index, total + current) }
+                // An ordinal may also open the next item: "two hundred and second we lost ten".
+                if rangeAnd == nil, ordinals[next] != nil || followsBetween() { rangeAnd = (index, total + current) }
             } else if word == "point", inNumber, let next, units[next] != nil {
                 let whole = total + current
                 var digits = ""

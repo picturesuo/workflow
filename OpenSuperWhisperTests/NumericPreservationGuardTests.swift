@@ -107,6 +107,14 @@ final class NumericPreservationGuardTests: XCTestCase {
         accepts("It was -5 degrees.", source: "it was negative four, sorry, negative five degrees")
     }
 
+    /// "Two hundred and second" may be 202nd or a number and the next item.
+    func testAnOrdinalAfterAndAcceptsEitherReading() {
+        accepts("First, we sold two hundred, and second, we lost ten.", source: "first we sold two hundred and second we lost ten",
+                mode: .everyday, formatting: false)
+        accepts("The 105th anniversary.", source: "the one hundred and fifth anniversary")
+        rejects("The fifth anniversary.", source: "the one hundred and fifth anniversary")
+    }
+
     func testLiteralIdentifiersAndSourceDigitsSurvive() {
         accepts("Read ES30 and CE11 by 5:30.", source: "read ES30 and CE11 by five thirty")
         rejects("Read ES and CE11 by 5:30.", source: "read ES30 and CE11 by five thirty")
@@ -160,6 +168,7 @@ final class NumericPreservationGuardTests: XCTestCase {
         rejects("Music in the 19 nineties was better.", source: music)
         accepts("The best film of the 1990's.", source: "the best film of the nineteen ninety's")
         accepts("Trade grew in the 1340s.", source: "trade grew in the thirteen forties")
+        accepts("The 2010s and the 1910s.", source: "the twenty tens and the nineteen tens")
         accepts("Prices rose in the 1900s and 2000s.", source: "prices rose in the nineteen hundreds and two thousands")
     }
 
@@ -275,6 +284,9 @@ final class HomeworkNumberFormattingTests: XCTestCase {
             ("We finish in twenty thirty.", "We finish in 2030."),
             ("The twenty thirty deadline is January twenty thirty.", "The 2030 deadline is January 2030."),
             ("There were fifty twenties.", "There were 50 twenties."),
+            ("From zero to one hundred percent.", "From zero to 100%."),
+            ("The angle between the lines is one hundred and twenty degrees.", "The angle between the lines is 120 degrees."),
+            ("That's between us. One hundred and five people came.", "That's between us. 105 people came."),
         ]
         for (text, expected) in written {
             XCTAssertEqual(HomeworkNumberFormatter.format(text), expected)
@@ -291,6 +303,8 @@ final class HomeworkNumberFormattingTests: XCTestCase {
             // After "between", one number or two: words, since either digits could be wrong.
             ("Between one hundred and one thousand people came.", "Between one hundred and one thousand people came."),
             ("Between two hundred and fifty thousand and a million dollars.", "Between two hundred and fifty thousand and a million dollars."),
+            ("Between one hundred and fifty thousand and two hundred thousand people.",
+             "Between one hundred and fifty thousand and two hundred thousand people."),
             ("The difference between one hundred and sixty five.", "The difference between one hundred and sixty five."),
             ("Between five hundred and one thousand words and three sources.", "Between five hundred and one thousand words and three sources."),
             ("Between one hundred and two point five.", "Between one hundred and two point five."),
@@ -302,6 +316,8 @@ final class HomeworkNumberFormattingTests: XCTestCase {
             ("There were twenty thirty people there.", "There were twenty thirty people there."),
             ("Back in twenty thirty minutes.", "Back in twenty thirty minutes."),
             ("About twenty twenty five people.", "About twenty twenty five people."),
+            ("A twenty thirty minute drive.", "A twenty thirty minute drive."),
+            ("A twenty thirty second clip.", "A twenty thirty second clip."),
             ("Up by twenty thirty percent.", "Up by twenty thirty percent."),
             // One "thousand" may belong to both numbers.
             ("It costs one hundred to two hundred thousand dollars.", "It costs one hundred to two hundred thousand dollars."),
@@ -337,6 +353,7 @@ final class HomeworkNumberFormattingTests: XCTestCase {
             "Music in the nineteen nineties was better.",
             "The nineteen hundreds changed that.",
             "Trade grew in the thirteen forties.",
+            "The twenty tens and the nineteen tens.",
             "The one hundred and fifth anniversary.",
         ]
         for text in kept {

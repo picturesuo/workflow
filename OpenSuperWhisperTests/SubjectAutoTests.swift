@@ -302,6 +302,7 @@ final class MathDigitsTests: XCTestCase {
         // Place value is a count, not a decade such as "the nineteen hundreds".
         XCTAssertEqual(HomeworkNumberFormatter.format("Use three hundreds, four tens and two ones.", everyQuantity: true),
                        "Use 3 hundreds, 4 tens and 2 ones.")
+        XCTAssertEqual(HomeworkNumberFormatter.format("Count from zero to one hundred.", everyQuantity: true), "Count from 0 to 100.")
         XCTAssertEqual(HomeworkNumberFormatter.format("Two moles of hydrogen react with one mole of oxygen.", everyQuantity: true),
                        "2 moles of hydrogen react with 1 mole of oxygen.")
     }

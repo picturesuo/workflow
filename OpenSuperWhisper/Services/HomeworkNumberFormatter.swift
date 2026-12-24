@@ -110,6 +110,7 @@ enum HomeworkNumberFormatter {
         let year = String(format: "%d%02d", high, low)
         guard (1900...2099).contains(high * 100 + low),
               first.values.contains(year), second.values.contains(year),
+              !second.words.contains(where: SpokenNumberParser.isOrdinalWord),
               !hasPercent(after: second.range, in: text),
               !countedWords.contains(neighbors(of: second.range, in: text).next) else { return nil }
         return year
@@ -121,6 +122,10 @@ enum HomeworkNumberFormatter {
         "dollars", "bucks", "cents", "euros", "pounds", "grams", "kilograms", "kilos", "ounces", "tons", "liters", "gallons",
         "inches", "feet", "yards", "miles", "millimeters", "centimeters", "meters", "kilometers", "degrees",
         "pages", "words", "lines", "questions", "problems", "points", "items", "things", "pieces", "copies", "steps",
+        // Singular before a noun: "a twenty thirty minute drive".
+        "minute", "hour", "day", "week", "month", "year", "dollar", "cent", "euro", "pound", "gram", "kilogram", "ounce",
+        "ton", "liter", "gallon", "inch", "foot", "yard", "mile", "meter", "kilometer", "degree",
+        "page", "word", "line", "question", "point", "item", "piece", "step", "person", "student",
     ]
 
     private static let sharedScaleGap = try! NSRegularExpression(
@@ -131,7 +136,9 @@ enum HomeworkNumberFormatter {
     /// Groups whose first number may borrow the "hundred", "thousand" or
     /// "million" said once after the second: "ten to twenty thousand" is
     /// usually 10,000 to 20,000, so "10 to 20,000" would be a wrong number.
-    /// It can borrow only when smaller than the count before that word.
+    /// It can borrow only when above zero and smaller than the count before
+    /// that word. A second end also stays words beside a first that may be two
+    /// numbers, so one range is not half words and half digits.
     private static func sharingScale(_ groups: [[SpokenNumberOccurrence]], in text: String) -> Set<Int> {
         let scales = [("billion", 1e9), ("million", 1e6), ("thousand", 1e3), ("hundred", 1e2)]
         var shared: Set<Int> = []
@@ -143,12 +150,16 @@ enum HomeworkNumberFormatter {
                     limit = groups[index].count == 1 ? count(groups[index][0]) : nil
                 }
             }
-            guard index + 1 < groups.count, let limit, groups[index].count == 1 else { continue }
+            guard index + 1 < groups.count, groups[index].count == 1 else { continue }
             let first = groups[index][0]
             let gap = String(text[first.range.upperBound..<groups[index + 1][0].range.lowerBound])
-            guard let value = Double(first.value), value < limit, !first.words.contains(where: SpokenNumberParser.isOrdinalWord),
-                  sharedScaleGap.firstMatch(in: gap, range: NSRange(gap.startIndex..., in: gap)) != nil else { continue }
-            shared.formUnion([index, index + 1])
+            guard sharedScaleGap.firstMatch(in: gap, range: NSRange(gap.startIndex..., in: gap)) != nil,
+                  !first.words.contains(where: SpokenNumberParser.isOrdinalWord) else { continue }
+            if !first.ends.isEmpty {
+                shared.insert(index + 1)
+            } else if let limit, let value = Double(first.value), value > 0, value < limit {
+                shared.formUnion([index, index + 1])
+            }
         }
         func count(_ number: SpokenNumberOccurrence) -> Double? {
             guard let scale = scales.first(where: { number.words.contains($0.0) }), let value = Double(number.value)

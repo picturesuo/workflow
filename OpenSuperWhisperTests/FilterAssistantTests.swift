@@ -25,16 +25,12 @@ private func replyJSON(
 // MARK: - Reply validation and prompt delimiting
 
 final class FilterAssistantPromptTests: XCTestCase {
-    func testParsesStrictProposalAndQuestion() throws {
+    func testParsesStrictProposal() throws {
         let reply = try FilterAssistantPrompt.parse(replyJSON())
         XCTAssertEqual(
             reply.proposal,
             FilterAssistantProposal(name: "Math 21a notation", baseMode: .homework, instructions: mathInstructions, writesDigits: true)
         )
-
-        let question = try FilterAssistantPrompt.parse(#"{"message":"Should × or x mark multiplication?","filter":null}"#)
-        XCTAssertNil(question.proposal)
-        XCTAssertEqual(question.message, "Should × or x mark multiplication?")
     }
 
     func testRejectsMalformedOrInvalidReplies() {
@@ -44,14 +40,16 @@ final class FilterAssistantPromptTests: XCTestCase {
             "```json\n\(replyJSON())\n```",
             "```\n\(replyJSON())\n```",
             #"{"message":"ok"} trailing"#,
-            #"{"message":"","filter":null}"#,
-            #"{"filter":null}"#,
-            #"{"message":"ok","filter":null,"extra":1}"#,
+            #"{"message":"Should × or x mark multiplication?","filter":null}"#,
+            #"{"message":"Should × or x mark multiplication?"}"#,
+            #"{"message":"","filter":{"name":"A","base_mode":"everyday","instructions":"x"}}"#,
+            #"{"filter":{"name":"A","base_mode":"everyday","instructions":"x"}}"#,
+            #"{"message":"ok","filter":{"name":"A","base_mode":"everyday","instructions":"x"},"extra":1}"#,
             #"{"message":"ok","filter":{"name":"A","base_mode":"everyday"}}"#,
             #"{"message":"ok","filter":{"name":"A","base_mode":"everyday","instructions":"x","solve":true}}"#,
             #"{"message":"ok","filter":{"name":5,"base_mode":"everyday","instructions":"x"}}"#,
             #"{"message":"ok","filter":"Use digits"}"#,
-            "{\"message\":\"\(String(repeating: "a", count: 601))\",\"filter\":null}"
+            replyJSON(message: String(repeating: "a", count: 601))
         ]
         for raw in malformed {
             XCTAssertThrowsError(try FilterAssistantPrompt.parse(raw), raw) { error in
@@ -464,6 +462,7 @@ final class FilterAssistantSessionTests: XCTestCase {
             (.failure(URLError(.timedOut)), "did not answer in time"),
             (.success("   "), "not a usable filter"),
             (.success("I think you should use digits."), "not a usable filter"),
+            (.success(#"{"message":"Should × or x mark multiplication?","filter":null}"#), "not a usable filter"),
             (.success(replyJSON(instructions: String(repeating: "x", count: 600))), "unusable filter")
         ]
         for (reply, expected) in failures {

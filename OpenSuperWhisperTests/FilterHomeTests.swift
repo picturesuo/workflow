@@ -763,11 +763,15 @@ final class FilterHomeTests: XCTestCase {
     }
 
     private func captureLearn(_ host: OffscreenHost<AnyView>, _ state: String) throws {
+        try capture(host, "learn-\(state)")
+    }
+
+    private func capture(_ host: OffscreenHost<AnyView>, _ name: String) throws {
         guard ProcessInfo.processInfo.environment["WF_RENDER_DIR"] != nil else { return }
         let view = host.host
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
-        ShareReadyRenders.save(bitmap, name: "learn-\(state)", in: self)
+        ShareReadyRenders.save(bitmap, name: name, in: self)
     }
 
     /// Two pastes in one minute keep separate names, so the second is not
@@ -968,6 +972,28 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(saved.name, "Lab notebook")
         XCTAssertEqual(saved.instructions, "Past tense, SI units, one line per step.")
         XCTAssertEqual(opened.last, .filter(.custom(saved.id)))
+    }
+
+    /// Defect found in the file-by-file review: a provider that answered
+    /// Draft with a question instead of a filter left the draft box empty.
+    func testAReplyWithoutAFilterShowsAnErrorInsteadOfAnEmptyBox() async throws {
+        let drafter = Drafter(reply: #"{"message":"Which class is this for?","filter":null}"#)
+        let host = OffscreenHost(AnyView(
+            NewFilterPage(writingFilter: WritingFilterPreferences(), request: "Make it fit my class.", defaults: defaults,
+                          chatResolver: { drafter }) { _ in }
+                .defaultAppStorage(defaults)
+                .background(Color(.windowBackgroundColor))
+        ), size: CGSize(width: 780, height: 460))
+        settle(host)
+        XCTAssertTrue(press("Draft", in: host))
+        for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        settle(host)
+        try capture(host, "new-filter-question-reply")
+
+        let shown = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
+        XCTAssertTrue(shown.contains { $0.contains("not a usable filter") }, shown.description)
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [], "Nothing is saved")
+        XCTAssertTrue(press("Start over", in: host), "The box can be cleared")
     }
 
     /// New filter's Write manually: the typed description goes into

@@ -394,7 +394,7 @@ final class RecordingRecoveryTests: XCTestCase {
 
     func testARecordingOverFourGigabytesIsRecoveredWithTheAudioAHeaderCanDeclare() async throws {
         let store = try makeStore()
-        let orphan = try makeRecordingOverFourGigabytes(modified: launchedAt.addingTimeInterval(-3 * 86_400))
+        _ = try makeRecordingOverFourGigabytes(modified: launchedAt.addingTimeInterval(-3 * 86_400))
 
         await launch(into: store)
 

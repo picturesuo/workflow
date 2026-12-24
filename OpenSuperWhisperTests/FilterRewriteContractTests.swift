@@ -551,6 +551,45 @@ final class RewriteOnlyGuardTests: XCTestCase {
         rejects("That is why GitHub charged you twice.", source: "why did GitHub charge me twice")
         rejects("Here is how: run git branch -m.", source: "how do I rename a branch")
         rejects("No, keep the release on Monday.", source: "is the release still on Friday")
+        rejects("The new tests pass.", source: "okay do these new tests pass")
+    }
+
+    /// Intent: a good rewrite is not thrown away because the speaker's own
+    /// first words are ones an assistant also opens with.
+    func testAnOpeningTheSpeakerSaidIsKept() {
+        accepts("Here's what I want you to do. Check every file.", source: "Um, okay, so here's what I want you to do. Check every file.")
+        accepts("Here’s the plan for Friday.", source: "here's, um, the plan for friday")
+        accepts("Here's, um, the plan for Friday.", source: "here's, um, the plan for friday")
+        accepts("Here is the lease you asked for.", source: "here is the lease you asked for")
+        accepts("Sure, that works for me.", source: "sure that works for me")
+        accepts("I can help you move on Saturday.", source: "I can help you move on Saturday")
+        // An assistant's line above the speaker's own "here's".
+        rejects("Here's a summary: here's what I want you to do. Check every file.", source: "Here's what I want you to do. Check every file.")
+        // The same words later in the dictation are not its opening.
+        rejects("Sure, I'm not certain the lease works.",
+                source: "I read the whole lease twice and I'm not certain the lease works, but sure")
+        rejects("Here's the lease, and I signed it.", source: "I signed the lease")
+    }
+
+    /// Intent: a good rewrite is not thrown away because the model put a line
+    /// of its own above it, and that line is never pasted. The first reply is
+    /// a real one, shortened, from Apple's on-device model given Everyday's
+    /// prompt.
+    func testAModelsLineAboveAGoodRewriteIsDropped() {
+        let source = "Okay so I looked at the signup page again and, um, I think the button is too far down. I don't want the picture gone, I just want it smaller."
+        let rewrite = "Okay, so I looked at the signup page again and think the button is too far down. I don't want the picture gone, I just want it smaller."
+        for line in ["Sure, here's the rewritten transcript:\n\n", "Here is the cleaned-up version: ", "Certainly, here’s the transcript:\n"] {
+            for (mode, formatting) in Self.filters {
+                XCTAssertEqual(
+                    try? CleanupGuard.postprocess(line + rewrite, source: source, mode: mode, allowsNumberFormatting: formatting),
+                    rewrite, "“\(line)” in \(mode)"
+                )
+            }
+        }
+        // What follows the line is still judged, and only a rewrite is named.
+        rejects("Here is the rewritten transcript: I want the picture gone.", source: source)
+        rejects("Here is the rewritten transcript:", source: source)
+        rejects("Here's a summary: the button is too far down and I don't want the picture gone.", source: source)
     }
 
     func testRewritesThatKeepTheQuestionOrRequestAreKept() {
@@ -563,6 +602,7 @@ final class RewriteOnlyGuardTests: XCTestCase {
         accepts("How do I rename a branch", source: "um so how do I rename a branch?")
         accepts("What's the plan for the migration", source: "what is the plan for the migration")
         accepts("How long does the build take", source: "how long does the build take")
+        accepts("So the question is, why didn't anybody say anything?", source: "so the question is, why didn't anybody say anything")
         // Corrected questions, repeated words, and questions inside prose.
         accepts("What's the command to rebase?", source: "how do I, sorry, what's the command to rebase")
         accepts("How do I undo the merge?", source: "how how do I undo the merge")
@@ -572,6 +612,8 @@ final class RewriteOnlyGuardTests: XCTestCase {
         accepts("She likes the new design, and I do too.", source: "she likes the new design and so do I")
         accepts("When the build finishes, deploy to staging.", source: "when the build finishes deploy to staging")
         accepts("Do the migration first.", source: "do the migration first")
+        accepts("If everything matches, do the real migration at night. Have someone watch it.",
+                source: "and then if everything matches you do the real migration, but do it at night, and have someone watch it")
         // Requests and hedges may become plain instructions.
         accepts("Please send me the logs.", source: "could you please send me the logs")
         accepts("Refactor the parser.", source: "so what I want is for you to refactor the parser", modes: [.technical, .everyday])

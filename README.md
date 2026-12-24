@@ -34,7 +34,7 @@ The math, one real month, and plan terms are in the [quickstart](docs/QUICKSTART
 - **Learn from finished writing.** Drop a file or paste text you finished on **Learn**, pick a filter next to **For**, and press **Suggest rules**: it suggests style rules for you to keep or skip, and keeps small style preferences it can check against your edits, each one reversible. A watched folder teaches every filter, and words a filter's finished work keeps using are offered as Auto words for you to approve. On a filter's page, **Teach from file** reads many files at once, and a rule you type is used every time that filter cleans up.
 - **Your plan or your own key.** Sign in with ChatGPT to use your ChatGPT plan, or use a Claude plan's monthly API credits. Pay-per-use Amazon Bedrock, OpenAI, and Anthropic are built in, plus Azure OpenAI, local Ollama, or any OpenAI-compatible API.
 
-Cleanup rewrites what you said and never answers it, a rate limit, server error or dropped connection gets one second try, and a failed or unsafe rewrite gives you your original transcript; in a long dictation sent in parts, only the failed part keeps its original words. How each feature works is in the [quickstart](docs/QUICKSTART.md).
+Cleanup rewrites what you said and never answers it, a rate limit, server error, dropped connection or unusable reply gets one second try, and a failed or unsafe rewrite gives you your original transcript; in a long dictation sent in parts, only the failed part keeps its original words. How each feature works is in the [quickstart](docs/QUICKSTART.md).
 
 ## Make it yours
 

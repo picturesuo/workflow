@@ -74,6 +74,30 @@ final class MeaningPreservationGuardTests: XCTestCase {
         accepts("x ≠ 5", source: "x is not equal to five", mode: .homework)
     }
 
+    /// Intent: a good rewrite is not thrown away for saying a negation in
+    /// other words. The first three are shortened from real replies by
+    /// Apple's on-device model, which the guard used to refuse.
+    func testANegationSaidInOtherWordsIsKept() {
+        for mode in CleanupMode.allCases {
+            accepts("They had to prove it in a language they did not speak. Most of them were unable to do so.",
+                    source: "They had to prove it in a language they didn't speak. And most of them couldn't.", mode: mode)
+            accepts("Nothing happens for half a second, leaving you uncertain if it heard you.",
+                    source: "Nothing happens for like half a second, and you don't know if it heard you or not.", mode: mode)
+            accepts("Tell me whether it ships.", source: "Tell me whether or not it ships.", mode: mode)
+            // One reworded negation stands for one, not for all of them.
+            rejects("I was unable to go, and I told her.", source: "I couldn't go, and I didn't tell her.", mode: mode)
+            rejects("I'm unable to stay. Delete the backup.", source: "I'm unable to stay. Don't delete the backup.", mode: mode)
+            rejects("You can use tabs or tabs.", source: "You can use tabs or not tabs.", mode: mode)
+            // Kept words that negate nothing do not stand in for a lost one.
+            rejects("You do know if it heard you or not.", source: "You don't know if it heard you or not.", mode: mode)
+            rejects("No worries, delete the backup.", source: "No worries, don't delete the backup.", mode: mode)
+            // The same words inside a statement do negate, and none may be added.
+            rejects("I have worries about the launch.", source: "I have no worries about the launch.", mode: mode)
+            rejects("I have no worries about the launch.", source: "I have worries about the launch.", mode: mode)
+            rejects("Tell her it shipped or not.", source: "Tell her it shipped.", mode: mode)
+        }
+    }
+
     func testCorrectedOrRepeatedNegationMayBeDropped() {
         accepts("Do send it.", source: "don't, sorry, do send it")
         accepts("Don't touch that.", source: "don't don't touch that")
@@ -81,6 +105,8 @@ final class MeaningPreservationGuardTests: XCTestCase {
         accepts("Bring twelve plates.", source: "bring ten no wait twelve plates")
         accepts("Bring twelve plates.", source: "bring ten no twelve plates")
         accepts("Yeah, that's fine, I'll do it later.", source: "yeah no that's fine I'll do it later")
+        accepts("If that doesn't work, we can do it next week.", source: "if that doesn't work, um, no worries, we can do it next week")
+        rejects("There were worries, but we shipped.", source: "there were never worries, and we shipped")
         // A correction word with no pause before it is part of the sentence.
         rejects("Wait for me.", source: "don't wait for me")
         rejects("I'm actually sure.", source: "I'm not actually sure")
@@ -231,7 +257,7 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
             respond(#"{"output":{"message":{"content":[{"text":"\#(truncated)"}]}},"stopReason":"\#(reason)","usage":{"inputTokens":40,"outputTokens":12}}"#)
             await assertFallsBack(await pipeline(bedrock).finalize(source))
         }
-        XCTAssertEqual(requests, 3)
+        XCTAssertEqual(requests, 6, "Each unusable reply is asked for once more")
         XCTAssertEqual(failures, Array(repeating: TranscriptCleanupPipeline.safeFailureMessage, count: 3))
     }
 
@@ -254,7 +280,7 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
             let kept = await pipeline(compatible(id)).finalize(source)
             XCTAssertEqual(kept.text, complete, "\(id)")
         }
-        XCTAssertEqual(requests, 6)
+        XCTAssertEqual(requests, 10, "Four unusable replies asked for twice, two good ones once")
         XCTAssertEqual(failures.compactMap { $0 }.count, 4)
     }
 
@@ -265,7 +291,7 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
         let kept = await pipeline(compatible(.ollama)).finalize(source)
         XCTAssertEqual(kept.source, .ollama)
         XCTAssertEqual(kept.text, complete)
-        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(requests, 3, "The unusable reply is asked for twice, the good one once")
     }
 
     func testRepliesWithoutAStopReasonAreStillAccepted() async {
@@ -283,7 +309,7 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
         let filler = await pipeline(compatible(.openAICompatible)).finalize("Um, uh.")
         XCTAssertEqual(filler.source, .openAICompatible)
         XCTAssertEqual(filler.text, "")
-        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(requests, 3, "EMPTY for real speech is asked for twice, EMPTY for filler alone is an answer")
         XCTAssertEqual(failures, [TranscriptCleanupPipeline.safeFailureMessage, nil])
     }
 
@@ -293,7 +319,7 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
         let result = await pipeline(bedrock).finalize(spoken)
         XCTAssertEqual(result.source, .rawFallback)
         XCTAssertEqual(result.text, "Do not deploy the 2 services until Friday.")
-        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(requests, 2, "The refused reply is asked for once more")
     }
 }
 
@@ -381,7 +407,7 @@ final class RecognizerToCleanupTraceTests: XCTestCase {
             XCTAssertEqual(result.text, local, content)
             XCTAssertNotNil(result.text.range(of: #"\bnot\b"#, options: [.regularExpression, .caseInsensitive]))
         }
-        XCTAssertEqual(requests, 4)
+        XCTAssertEqual(requests, 7, "Three unsafe replies asked for twice, the faithful one once")
         XCTAssertEqual(failures.compactMap { $0 }.count, 3)
         let trace = XCTAttachment(
             string: "Recognized: \(recognized)\nInverted reply rejected: \(inverted)\nTruncated reply rejected: \(truncated)"

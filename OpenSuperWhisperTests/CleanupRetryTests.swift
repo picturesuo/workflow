@@ -158,6 +158,103 @@ final class CleanupRetryTransportTests: ProviderPressureCase {
             XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 1, failedChunks: 1, retries: 1, reason: .rateLimited), "\(provider)")
         }
     }
+
+    // Intent of the next four: a dictation is not pasted raw because its
+    // first reply was unusable, "with no retry"; it is asked for again once.
+    private let refusable = "do not move the launch to tuesday"
+    private let negationLost = "Move the launch to Tuesday."
+    private let negationKept = "Do not move the launch to Tuesday."
+
+    /// The replies in order, then a 500 for any request beyond them.
+    private func answer(_ provider: CleanupProviderID, _ replies: [PressureProviderProtocol.Reply]) {
+        PressureProviderProtocol.reset()
+        choose(provider)
+        PressureProviderProtocol.handler = { _ in
+            let index = PressureProviderProtocol.sent.count - 1
+            return index < replies.count ? replies[index] : .http(status: 500, body: "{}")
+        }
+    }
+
+    func testAnUnusableReplyIsAskedForAgainInOtherWords() async {
+        for provider in providers {
+            answer(provider, [
+                .http(status: 200, body: RetryReplies.cleaned(provider, negationLost)),
+                .http(status: 200, body: RetryReplies.cleaned(provider, negationKept)),
+            ])
+            let outcome = await makePipeline().finalize(refusable)
+            XCTAssertEqual(outcome.text, negationKept, "\(provider)")
+            XCTAssertEqual(outcome.source, provider.outcomeSource, "\(provider)")
+            XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 1, failedChunks: 0, retries: 1, reason: nil), "\(provider)")
+            let sent = PressureProviderProtocol.sent
+            XCTAssertEqual(sent.map(\.transcript), [refusable, refusable], "\(provider)")
+            XCTAssertEqual(sent.map { $0.text.contains("first rewrite of this transcript was refused") }, [false, true], "\(provider)")
+        }
+    }
+
+    func testASecondUnusableReplyKeepsTheWordsAsSpoken() async {
+        for provider in providers {
+            answer(provider, Array(repeating: .http(status: 200, body: RetryReplies.cleaned(provider, negationLost)), count: 3))
+            let outcome = await makePipeline().finalize(refusable)
+            XCTAssertEqual(outcome.text, refusable, "\(provider)")
+            XCTAssertEqual(PressureProviderProtocol.sent.count, 2, "\(provider)")
+            XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 1, failedChunks: 1, retries: 1, reason: .unusableReply), "\(provider)")
+        }
+    }
+
+    /// One second try per part, whichever failure spends it.
+    func testAPartNeverGetsAThirdTry() async {
+        for provider in providers {
+            let busy = PressureProviderProtocol.Reply.http(status: 429, body: RetryReplies.failure(provider, status: 429))
+            let unusable = PressureProviderProtocol.Reply.http(status: 200, body: RetryReplies.cleaned(provider, negationLost))
+            let good = PressureProviderProtocol.Reply.http(status: 200, body: RetryReplies.cleaned(provider, negationKept))
+            for (name, replies) in [("busy first", [busy, unusable, good]), ("unusable first", [unusable, busy, good])] {
+                answer(provider, replies)
+                let outcome = await makePipeline().finalize(refusable)
+                XCTAssertEqual(outcome.text, refusable, "\(provider) \(name)")
+                XCTAssertEqual(PressureProviderProtocol.sent.count, 2, "\(provider) \(name)")
+                XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 1, failedChunks: 1, retries: 1, reason: .unusableReply), "\(provider) \(name)")
+            }
+        }
+    }
+
+    /// The first reply takes 1 s of the provider's 3 s timeout, and the
+    /// second try stalls. It ends at that same timeout, where one with a
+    /// timeout of its own would end after about 4 s, and it still reads as
+    /// an unusable reply rather than a timeout.
+    func testAStalledSecondTryEndsAtTheProvidersTimeout() async {
+        answerLate(after: 1, timeout: 3, then: .hang)
+        let started = Date()
+        let outcome = await makePipeline().finalize(refusable)
+        let elapsed = Date().timeIntervalSince(started)
+        XCTAssertEqual(PressureProviderProtocol.sent.count, 2)
+        XCTAssertGreaterThan(elapsed, 2.9)
+        XCTAssertLessThan(elapsed, 3.6)
+        XCTAssertEqual(outcome.text, refusable)
+        XCTAssertEqual(outcome.disposition?.reason, .unusableReply)
+    }
+
+    /// An unusable reply that arrives with under 0.5 s of the timeout left
+    /// is not asked for again.
+    func testALateUnusableReplyIsNotAskedForAgain() async {
+        answerLate(after: 1.6, timeout: 2, then: .http(status: 200, body: RetryReplies.cleaned(.bedrock, negationKept)))
+        let outcome = await makePipeline().finalize(refusable)
+        XCTAssertEqual(PressureProviderProtocol.sent.count, 1)
+        XCTAssertEqual(outcome.text, refusable)
+        XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 1, failedChunks: 1, retries: 0, reason: .unusableReply))
+    }
+
+    /// Holds an unusable first reply for `delay`, then gives `second`.
+    private func answerLate(after delay: TimeInterval, timeout: TimeInterval, then second: PressureProviderProtocol.Reply) {
+        PressureProviderProtocol.reset()
+        choose(.bedrock)
+        select(.bedrock, timeout: timeout)
+        let first = RetryReplies.cleaned(.bedrock, negationLost)
+        PressureProviderProtocol.handler = { _ in
+            guard PressureProviderProtocol.sent.count == 1 else { return second }
+            Thread.sleep(forTimeInterval: delay)
+            return .http(status: 200, body: first)
+        }
+    }
 }
 
 /// The ChatGPT plan streams its reply and reports a failed status as an
@@ -231,6 +328,20 @@ final class ChatGPTPlanRetryTests: XCTestCase {
             XCTAssertEqual(ProviderFixtureProtocol.requests.count, 2, name)
             XCTAssertEqual(outcome.disposition?.retries, 1, name)
         }
+    }
+
+    /// Its first reply lost the "not", so it is asked for again.
+    func testAnUnusableReplyIsAskedForAgain() async {
+        let written = "Do not move the launch to Tuesday."
+        ProviderFixtureProtocol.handler = { _, _ in
+            let reply = ProviderFixtureProtocol.requests.count == 1 ? "Move the launch to Tuesday." : written
+            return .http(status: 200, body: ChatGPTPlanTransportTests.stream(reply), headers: ["Content-Type": "text/event-stream"])
+        }
+        let outcome = await pipeline().finalize("do not move the launch to tuesday")
+        XCTAssertEqual(outcome.text, written)
+        XCTAssertEqual(outcome.source, .chatGPTPlan)
+        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 2)
+        XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 1, failedChunks: 0, retries: 1, reason: nil))
     }
 
     /// The plan's own used-up code arrives with 429 but is not retried.

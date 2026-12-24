@@ -854,8 +854,7 @@ final class FilterHomeTests: XCTestCase {
         ), size: CGSize(width: 900, height: 2_000))
         settle(host)
         XCTAssertTrue(press("Draft", in: host))
-        for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
-        settle(host)
+        await waitForControl("Try the draft", in: host)
 
         XCTAssertTrue(drafter.sent.contains("Lab notebook entries in past tense."))
         XCTAssertTrue(drafter.sent.contains(notes.text), "The sample file goes as the style example")
@@ -980,6 +979,23 @@ final class FilterHomeTests: XCTestCase {
         field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
         settle(host)
         return true
+    }
+
+    /// Waits until the page shows the control VoiceOver names `label`. The
+    /// stand-in provider records a request before its reply reaches the page,
+    /// so a recorded request does not mean the reply is on screen.
+    private func waitForControl(_ label: String, in host: OffscreenHost<AnyView>) async {
+        func isShown() -> Bool {
+            AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == label } != nil
+            }
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while !isShown(), Date() < deadline {
+            await Task.yield()
+            host.host.layoutSubtreeIfNeeded()
+        }
+        XCTAssertTrue(isShown(), "\(label) is on the page")
     }
 
     /// Presses the control VoiceOver names `label`, as VoiceOver would.

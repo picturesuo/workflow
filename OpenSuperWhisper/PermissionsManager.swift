@@ -155,10 +155,11 @@ class PermissionsManager: ObservableObject {
         }
     }
 
-    /// Asks with AXIsProcessTrusted() under every identifier: the person pressed
-    /// a grant button, and System Settings needs a row for them to switch on.
+    /// Adds the row under every identifier: the person pressed a grant button,
+    /// and System Settings needs a row for them to switch on.
     func requestAccessibilityPermissionOrOpenSystemPreferences() {
-        if AXIsProcessTrusted() {
+        PrivacyAccess.grantPressed = true
+        if PrivacyAccess.hasAccessibility() {
             isAccessibilityPermissionGranted = true
         } else {
             openSystemPreferences(for: .accessibility)
@@ -168,6 +169,7 @@ class PermissionsManager: ObservableObject {
     /// Shows the system Input Monitoring prompt if it hasn't been decided yet,
     /// otherwise opens System Settings so the user can grant it manually.
     func requestInputMonitoringPermissionOrOpenSystemPreferences() {
+        PrivacyAccess.grantPressed = true
         switch IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) {
         case kIOHIDAccessTypeGranted:
             if !isInputMonitoringPermissionGranted {

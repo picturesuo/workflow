@@ -8,9 +8,9 @@ import XCTest
 final class PrivacyAccessTests: XCTestCase {
     private let copies: [String?] = ["com.picturesuo.WorkFlow.fmtest.run4821", "com.picturesuo.WorkFlow.lab197", "com.example.MyFork", nil]
 
-    private func calls(identifier: String?) -> [String] {
+    private func calls(identifier: String?, grantPressed: Bool = false) -> [String] {
         var calls: [String] = []
-        _ = PrivacyAccess.hasAccessibility(identifier: identifier,
+        _ = PrivacyAccess.hasAccessibility(identifier: identifier, grantPressed: grantPressed,
                                            readAndAddRow: { calls.append("adds a row"); return false },
                                            readOnly: { calls.append("reads only"); return false })
         return calls
@@ -29,7 +29,7 @@ final class PrivacyAccessTests: XCTestCase {
     func testACopyMakesOnlyTheEventTapsItIsAllowed() {
         for copy in copies {
             func allows(_ options: CGEventTapOptions, listen: Bool, post: Bool) -> Bool {
-                PrivacyAccess.allowsEventTap(options, identifier: copy, canListen: { listen }, canPost: { post })
+                PrivacyAccess.allowsEventTap(options, identifier: copy, grantPressed: false, canListen: { listen }, canPost: { post })
             }
             XCTAssertFalse(allows(.listenOnly, listen: false, post: false))
             XCTAssertFalse(allows(.defaultTap, listen: false, post: false))
@@ -41,9 +41,21 @@ final class PrivacyAccessTests: XCTestCase {
 
     func testTheInstalledAppAlwaysTriesItsEventTap() {
         for options in [CGEventTapOptions.listenOnly, .defaultTap] {
-            XCTAssertTrue(PrivacyAccess.allowsEventTap(options, identifier: "com.picturesuo.WorkFlow",
+            XCTAssertTrue(PrivacyAccess.allowsEventTap(options, identifier: "com.picturesuo.WorkFlow", grantPressed: false,
                                                        canListen: { false }, canPost: { false }),
                           "The refused tap is what puts WorkFlow in Input Monitoring")
+        }
+    }
+
+    /// The read-only calls keep their first answer until the copy quits, so
+    /// after Grant it has to ask the way that sees the switch change.
+    func testACopyAsksLikeTheInstalledAppOnceAPersonPressesGrant() {
+        for copy in copies {
+            XCTAssertEqual(calls(identifier: copy, grantPressed: true), ["adds a row"], copy ?? "no identifier")
+            for options in [CGEventTapOptions.listenOnly, .defaultTap] {
+                XCTAssertTrue(PrivacyAccess.allowsEventTap(options, identifier: copy, grantPressed: true,
+                                                           canListen: { false }, canPost: { false }))
+            }
         }
     }
 }

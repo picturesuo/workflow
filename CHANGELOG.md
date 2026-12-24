@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- Open the recording capsule near the top center of the screen you're typing on, instead of beside the text cursor, with no wait to look the cursor up. A capsule you dragged still opens where you dropped it.
 - Start a dictation when the shortcut is pressed while the capsule still says Processing…, No microphone or Recording failed, or after a recording that ended on its own: that press did nothing before, so it took a second one.
 - Keep test copies out of Privacy & Security: a build under any identifier but WorkFlow's own no longer adds itself to Accessibility or Input Monitoring, or opens their dialogs, when it launches, runs tests or takes a dictation. Pressing Grant in the app still asks, and the installed WorkFlow asks as before.
 - Show the main window's toolbar in full screen: the page title, search, filter, record control, More and the inspector button were hidden under an empty bar.

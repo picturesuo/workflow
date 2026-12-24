@@ -282,9 +282,11 @@ If the plan's allowance runs out, WorkFlow says so in Settings, keeps your origi
 2. In that organization, create a key in the [Claude Console](https://platform.claude.com/settings/keys).
 3. Open WorkFlow → Settings → **AI**, paste the key into the **Claude plan credits** field, and select **Save & Test**. The key is saved to Keychain only after the test succeeds, apart from any pay-per-use Anthropic key.
 
-Credits pay API prices, so a small model such as `claude-haiku-5-5` lasts longest.
+Keep `claude-haiku-5-5`, WorkFlow's recommended cleanup model. Credits pay API prices, so a small model also lasts longest.
 
 ## Optional Bedrock cleanup
+
+Nova Micro on Bedrock costs least and has a monthly stop. WorkFlow recommends Claude Haiku 5.5 instead, through [Claude plan credits](#use-claude-plan-credits) or [an Anthropic key](#optional-openai-or-anthropic-cleanup). On the same dictations it joined more of the sentences a pause had split. It costs roughly three to four times as much per token, is slower on long dictations, and was more often stopped by WorkFlow's check for changed meaning, which keeps the original transcript.
 
 1. Create a scoped key in the [Bedrock API keys console](https://console.aws.amazon.com/bedrock/home#/api-keys).
 2. Open WorkFlow → Settings → **AI**.

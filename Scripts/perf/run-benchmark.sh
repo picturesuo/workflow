@@ -57,7 +57,14 @@ if [[ $bundle_id != com.picturesuo.WorkFlow.fmtest.perf* ]]; then
     print -u2 "Refusing to run a build whose bundle id is $bundle_id"
     exit 1
 fi
-trap '"$ROOT/Scripts/remove-test-copy.sh" "$bundle_id"' EXIT
+suite_pid=
+clean_up() {
+    # Ctrl-C does not reach the traced suite, which runs in the background, and
+    # xcodebuild starts its test host again if only the host is stopped.
+    [[ -z $suite_pid ]] || { kill $suite_pid && wait $suite_pid } 2>/dev/null || true
+    "$ROOT/Scripts/remove-test-copy.sh" "$bundle_id"
+}
+trap clean_up EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -86,10 +93,12 @@ env = {
 json.dump(env, open(path, "w"), indent=2, sort_keys=True)
 PY
 
+# Becomes xcodebuild, so call it in a subshell or the background. zsh skips the
+# EXIT trap when a signal ends the script inside a function.
 run_suite() {
     local flows=$1 log=$2
     shift 2
-    env TEST_RUNNER_WF_PERF_OUT="$flows" TEST_RUNNER_WF_PERF_ITERATIONS="$iterations" "$@" \
+    exec env TEST_RUNNER_WF_PERF_OUT="$flows" TEST_RUNNER_WF_PERF_ITERATIONS="$iterations" "$@" \
         xcodebuild test-without-building -jobs 3 -enableCodeCoverage NO "${common[@]}" PRODUCT_BUNDLE_IDENTIFIER="$bundle_id" \
         -only-testing:OpenSuperWhisperTests/PerfFlowBenchmarkTests > "$log" 2>&1
 }
@@ -97,7 +106,7 @@ run_suite() {
 print "Running PerfFlowBenchmarkTests ($iterations iterations) ..."
 rm -f "$out/flows.jsonl"
 suite_status=0
-run_suite "$out/flows.jsonl" "$out/test.log" || suite_status=$?
+(run_suite "$out/flows.jsonl" "$out/test.log") || suite_status=$?
 grep -E "^Test Case .*(passed|failed|skipped)|error:|Skipped|skipped" "$out/test.log" | sed -n '1,60p' || true
 
 rm -f "$out/cold_launch.jsonl"
@@ -127,6 +136,7 @@ if $trace; then
         sleep 15
         touch "$trace_flows.go"
         wait $suite_pid || print -u2 "The traced suite exited with $?"
+        suite_pid=
         kill -INT $trace_pid 2>/dev/null || true
         wait $trace_pid || print -u2 "xctrace exited with $?; see $out/xctrace.log"
     else

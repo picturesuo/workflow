@@ -2131,8 +2131,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         (traffic lights, segmented controls, pop-up buttons, switches) keep their inactive look because no window is ever \
         ordered in or made key. Hover, pressed, and focus-ring states are not drawn (see `not-capturable.md`).
 
-        Run it again with `TEST_RUNNER_WF_UI_SHOTS_OUT=<folder>` and the xcodebuild test command for \
-        `-only-testing:OpenSuperWhisperTests/UIScreenshotCatalogTests`; file names stay the same, so two folders can be compared file by file. \
+        Run it again with `TEST_RUNNER_WF_UI_SHOTS_OUT=<folder> ./Scripts/test.sh UIScreenshotCatalogTests`; file names stay the same, so two folders can be compared file by file. \
         Rows marked animated draw one frame of a wall-clock animation, so they differ between runs and are compared by eye.
 
         """

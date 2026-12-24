@@ -76,12 +76,12 @@ if defaults read "$BUNDLE_ID" >/dev/null 2>&1 || [[ -e "$HOME/Library/Applicatio
     exit 2
 fi
 trap '"$SCRIPT_DIR/../remove-test-copy.sh" "$BUNDLE_ID"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/workflow-cold-launch.XXXXXX")
 visible_windows="$scratch/visible-windows"
 xcrun swiftc -O -o "$visible_windows" "$SCRIPT_DIR/visible-windows.swift"
-
-seed_defaults
 
 # One launch: prints a JSON line with the three timings.
 launch_once() {
@@ -138,8 +138,13 @@ print(json.dumps(row, sort_keys=True))
 PY
 }
 
-launch_once 0 1
-for run in $(seq 1 "$RUNS"); do
-    launch_once "$run" 0
-done
+# In a subshell because zsh skips the EXIT trap when a failure or a signal ends the
+# script inside a function.
+(
+    seed_defaults
+    launch_once 0 1
+    for run in $(seq 1 "$RUNS"); do
+        launch_once "$run" 0
+    done
+)
 rm -rf -- "$scratch"

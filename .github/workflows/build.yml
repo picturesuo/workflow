@@ -50,9 +50,12 @@ jobs:
             "INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version)
              VALUES ('kTCCServiceAccessibility', '$WF_TEST_HOST', 0, 2, 4, 1);"
           ./Scripts/test.sh --left-out
-      # A test that names its settings file without testSuiteName(_:) fails here.
+      # Finds what a run left under its own identifier, and any settings file whose
+      # name ends in a UUID, as a test's does when it is named by hand.
       - name: Check that the tests left nothing behind
         run: |
+          # macOS writes a settings file that was only deleted again within 12 seconds.
+          sleep 15
           shopt -s nullglob
           left=()
           for folder in ~/Library/{Preferences,Caches,'Application Support'} \
@@ -60,7 +63,7 @@ jobs:
             left+=("$folder"/com.picturesuo.WorkFlow.fmtest* "$folder"/*-????-????-????-????????????.plist)
           done
           if (( ${#left[@]} )); then
-            printf 'Left behind: %s\n' "${left[@]}" >&2
+            printf 'Left behind: %s\n' "${left[@]}" | sort -u >&2
             exit 1
           fi
 

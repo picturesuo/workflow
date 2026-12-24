@@ -31,6 +31,13 @@ final class MeetingSessionController: ObservableObject {
             message: "The microphone stopped during this meeting. The audio recorded until then is saved in History and is being transcribed.",
             menuTitle: "Meeting stopped early — open \(AppIdentity.productName) for details"
         )
+
+        /// The disk filled partway and the audio until then was kept.
+        static let diskFull = Issue(
+            title: stoppedEarly.title,
+            message: "This Mac’s disk is full, so the meeting stopped recording. The audio recorded until then is saved in History and is being transcribed.",
+            menuTitle: stoppedEarly.menuTitle
+        )
     }
 
     static let shared = MeetingSessionController()
@@ -79,12 +86,14 @@ final class MeetingSessionController: ObservableObject {
             .store(in: &cancellables)
 
         // The capture stopped on its own, for example when the microphone
-        // was unplugged: the meeting ends there and keeps its audio.
+        // was unplugged or the disk filled: the meeting ends there and keeps
+        // its audio.
         recorder.captureStopped
             .receive(on: RunLoop.main)
             .sink { [weak self] sessionID in
                 guard let self, self.activeSessionID == sessionID else { return }
-                Task { await self.stop(stoppedEarly: true) }
+                let early: Issue = self.recorder.endedForFullDisk(sessionID) ? .diskFull : .stoppedEarly
+                Task { await self.stop(stoppedEarly: early) }
             }
             .store(in: &cancellables)
     }
@@ -130,7 +139,9 @@ final class MeetingSessionController: ObservableObject {
             guard let startError else { return }
             Task { @MainActor in
                 guard self?.activeSessionID == sessionID else { return }
-                self?.fail("The microphone could not start recording: \(startError)")
+                self?.fail(startError == AudioRecorder.diskFullMessage
+                    ? startError
+                    : "The microphone could not start recording: \(startError)")
             }
         })
         guard accepted else {
@@ -149,12 +160,12 @@ final class MeetingSessionController: ObservableObject {
     }
 
     func stop(cleanupRequested: Bool? = nil) async {
-        await stop(cleanupRequested: cleanupRequested, stoppedEarly: false)
+        await stop(cleanupRequested: cleanupRequested, stoppedEarly: nil)
     }
 
-    /// `stoppedEarly` says the capture ended on its own, so the saved meeting
-    /// is shorter than the person meant it to be.
-    private func stop(cleanupRequested: Bool? = nil, stoppedEarly: Bool) async {
+    /// `stoppedEarly` says why the capture ended on its own, so the saved
+    /// meeting is shorter than the person meant it to be.
+    private func stop(cleanupRequested: Bool? = nil, stoppedEarly: Issue?) async {
         guard case .recording(let title) = state, let sessionID = activeSessionID else { return }
         activeSessionID = nil
         startedAt = nil
@@ -162,16 +173,21 @@ final class MeetingSessionController: ObservableObject {
         state = .saving(title: title)
 
         guard let url = await recorder.stopRecording(sessionID: sessionID) else {
-            fail(stoppedEarly
-                ? "The microphone stopped before any usable audio was captured."
-                : "No usable audio was captured. The recording may have been too short, or the microphone could not start.")
+            let message = if stoppedEarly == Issue.diskFull {
+                "This Mac’s disk is full, so the meeting could not be saved. Free up some space, then record again."
+            } else if stoppedEarly != nil {
+                "The microphone stopped before any usable audio was captured."
+            } else {
+                "No usable audio was captured. The recording may have been too short, or the microphone could not start."
+            }
+            fail(message)
             return
         }
 
         await enqueue(url, title, cleanupRequested ?? self.cleanupRequested)
         self.cleanupRequested = false
-        if stoppedEarly {
-            issue = .stoppedEarly
+        if let stoppedEarly {
+            issue = stoppedEarly
         }
         state = .idle
     }

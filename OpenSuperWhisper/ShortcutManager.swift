@@ -103,11 +103,11 @@ class ShortcutManager {
     }
     
     /// Whether Esc reaches the indicator's cancel: a recording, a stopped
-    /// dictation still transcribing, or a notice that no words were recorded
-    /// or that the recording ended early.
+    /// dictation still transcribing, or a notice that no words were recorded,
+    /// that the recording ended early or that the disk is full.
     static func escapeCancels(activeRecording: Bool, indicatorState: RecordingState?) -> Bool {
         switch indicatorState {
-        case .decoding, .busy, .noMicrophone, .recordingFailed, .recordingCutShort: true
+        case .decoding, .busy, .noMicrophone, .recordingFailed, .recordingCutShort, .diskFull: true
         default: activeRecording
         }
     }

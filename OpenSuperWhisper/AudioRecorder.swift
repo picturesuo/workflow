@@ -49,6 +49,8 @@ final class RecordingLane {
     var captureSessionID: UUID?
     /// The session already told that it ended without its owner.
     var endedSessionID: UUID?
+    /// `endedSessionID` ended because the disk filled.
+    var endedForFullDisk = false
     var recordingURL: URL?
     var connectionCheckTimer: DispatchSourceTimer?
     /// Asks the long-silence watch while a dictation records.
@@ -269,8 +271,8 @@ class AudioRecorder: NSObject, ObservableObject {
         cleanupOldTemporaryFiles(in: directory, olderThan: maxAge, keeping: referencedPaths)
     }
 
-    /// Runs the sweep on the recorder's queue once History has said which
-    /// temporary recordings it still uses.
+    /// Runs the sweep on the recorder's queue once the launch pass has said
+    /// which temporary recordings to keep.
     func sweepTemporaryRecordings(keeping referencedPaths: Set<String>) {
         workQueue.async { [temporaryDirectory] in
             Self.sweepTemporaryRecordings(in: temporaryDirectory, olderThan: Self.temporaryFileMaxAge, keeping: referencedPaths)
@@ -430,14 +432,13 @@ class AudioRecorder: NSObject, ObservableObject {
         if lane.purpose == .dictation { startSilenceWatch(lane, sessionID: sessionID) }
     }
 
-    /// A standard capture stopped on its own: the device went away or the
-    /// recorder failed. Both lanes read that one microphone, so every open
-    /// recording ends here, each keeping its audio.
+    /// A standard capture stopped on its own: the device went away, the
+    /// recorder failed, or the disk took no more audio. Both lanes read that
+    /// one microphone and write to that one disk, so every open recording
+    /// ends here, each keeping its audio.
     private func microphoneEnded(sessionID: UUID) {
         guard lanes.contains(where: { $0.captureSessionID == sessionID }) else { return }
-        for lane in lanes {
-            if let open = lane.captureSessionID { captureEnded(sessionID: open, in: lane) }
-        }
+        endOpenRecordings(diskIsFull: !hasRoomToRecord)
     }
 
     /// The session of `lane` ended without its owner: its capture stopped on
@@ -449,6 +450,7 @@ class AudioRecorder: NSObject, ObservableObject {
         guard lane.captureSessionID == sessionID, lane.capture != nil, lane.endedSessionID != sessionID,
               lane.gate.isCurrent(sessionID) else { return }
         lane.endedSessionID = sessionID
+        lane.endedForFullDisk = diskIsFull
         stopConnectionMonitoring(lane)
         stopSilenceWatch(lane)
         updateRecordingState(of: lane, isRecording: false, isConnecting: false)
@@ -469,11 +471,9 @@ class AudioRecorder: NSObject, ObservableObject {
         hardware.hasFreeDiskSpace(minimumFreeSpace, at: temporaryDirectory)
     }
 
-    /// Every recording writes to the one volume, so all of them end here,
-    /// each keeping its audio.
-    private func diskFilled() {
+    private func endOpenRecordings(diskIsFull: Bool) {
         for lane in lanes {
-            if let open = lane.captureSessionID { captureEnded(sessionID: open, in: lane, diskIsFull: true) }
+            if let open = lane.captureSessionID { captureEnded(sessionID: open, in: lane, diskIsFull: diskIsFull) }
         }
     }
 
@@ -499,7 +499,7 @@ class AudioRecorder: NSObject, ObservableObject {
                 if self.hasRoomToRecord {
                     self.captureEnded(sessionID: sessionID, in: lane)
                 } else {
-                    self.diskFilled()
+                    self.endOpenRecordings(diskIsFull: true)
                 }
             }
             try voiceCapture.start()
@@ -558,6 +558,7 @@ class AudioRecorder: NSObject, ObservableObject {
                 return
             }
 
+            let diskFilled = lane.endedSessionID == sessionID && lane.endedForFullDisk
             // Detach the session immediately (UI state, connection monitoring),
             // then keep capturing a short tail before actually stopping, so the
             // end of the last word released together with the hotkey survives.
@@ -585,7 +586,11 @@ class AudioRecorder: NSObject, ObservableObject {
                 if decider != nil {
                     PerfSignpost.event("stop_tail_\(outcome) unwritten_ms=\(unwrittenMs)")
                 }
-                let recordedDuration = capture.finish()
+                var recordedDuration = capture.finish()
+                // A full disk can leave less in the file than the capture
+                // counted, behind a header it could not finish: the file
+                // says what was kept.
+                if diskFilled { recordedDuration = StandardCapture.salvagedDuration(of: url) }
                 // A new recording may have started during the tail window,
                 // a meeting may still record, or another recording may be
                 // finishing its own tail; the system input goes back once
@@ -1002,7 +1007,7 @@ class AudioRecorder: NSObject, ObservableObject {
             guard let self, let capture = self.meteredCapture else { return }
             ticks += 1
             if ticks % 20 == 0, !self.hasRoomToRecord {
-                self.diskFilled()
+                self.endOpenRecordings(diskIsFull: true)
                 return
             }
             let level = capture.currentLevel()

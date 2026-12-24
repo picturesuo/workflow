@@ -745,6 +745,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CatalogIndicatorCase("no-microphone", .noMicrophone),
             CatalogIndicatorCase("recording-failed", .recordingFailed),
             CatalogIndicatorCase("recording-cut-short", .recordingCutShort),
+            CatalogIndicatorCase("disk-full", .diskFull),
             CatalogIndicatorCase("transcription-failed", .transcriptionFailed),
             CatalogIndicatorCase("paste-failed", .pasteFailed),
             CatalogIndicatorCase("clipboard-failed", .clipboardFailed),

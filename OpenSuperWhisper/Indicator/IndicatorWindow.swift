@@ -11,6 +11,7 @@ enum RecordingState {
     case noMicrophone
     case recordingFailed
     case recordingCutShort
+    case diskFull
     case transcriptionFailed
     case pasteFailed
     case clipboardFailed
@@ -55,6 +56,8 @@ class IndicatorViewModel: ObservableObject {
     private var isDeliveryCancelled = false
     /// The capture stopped on its own; the audio until then is still delivered.
     private var isCaptureCutShort = false
+    /// It stopped because the disk filled.
+    private var isDiskFull = false
     /// Set while this dictation holds the recorder: cleared once it is
     /// stopped, cancelled, fails to start or ends on its own.
     var recorderSessionID: UUID?
@@ -121,6 +124,7 @@ class IndicatorViewModel: ObservableObject {
             .sink { [weak self] sessionID in
                 guard let self, self.recorderSessionID == sessionID else { return }
                 self.isCaptureCutShort = true
+                self.isDiskFull = self.recorder.endedForFullDisk(sessionID)
                 self.startDecoding()
             }
             .store(in: &cancellables)
@@ -171,12 +175,12 @@ class IndicatorViewModel: ObservableObject {
         // into .connecting/.recording.
         let sessionID = UUID()
         guard recorder.startRecording(sessionID: sessionID, adaptiveStopTail: true, completion: { [weak self] startError in
-            guard startError != nil else { return }
+            guard let startError else { return }
             PerfSignpost.end(.triggerToMicLive, outcome: "failed")
             Task { @MainActor in
                 guard let self, self.recorderSessionID == sessionID else { return }
                 self.recorderSessionID = nil
-                self.showAutoDismissingMessage(.recordingFailed)
+                self.showAutoDismissingMessage(startError == AudioRecorder.diskFullMessage ? .diskFull : .recordingFailed)
             }
         }, started: { [weak self] recordingURL in
             MainActor.assumeIsolated {
@@ -195,6 +199,7 @@ class IndicatorViewModel: ObservableObject {
         // transcription/cleanup result, even before this recording is stopped.
         recorderSessionID = sessionID
         isCaptureCutShort = false
+        isDiskFull = false
         dictationGeneration = latestDictationGate.begin()
         state = .recording
         recordingStartedAt = Date()
@@ -518,7 +523,7 @@ class IndicatorViewModel: ObservableObject {
     /// on its own and this dictation still owns the indicator.
     private func finishDecoding() {
         if isCaptureCutShort, !isDeliveryCancelled {
-            showAutoDismissingMessage(.recordingCutShort)
+            showAutoDismissingMessage(isDiskFull ? .diskFull : .recordingCutShort)
         } else {
             delegate?.didFinishDecoding(self)
         }
@@ -937,6 +942,7 @@ struct IndicatorWindow: View {
         case .noMicrophone: ("mic.slash", "No microphone")
         case .recordingFailed: ("exclamationmark.triangle", "Recording failed")
         case .recordingCutShort: ("exclamationmark.triangle", "Recording cut short")
+        case .diskFull: ("internaldrive", "Disk full")
         case .transcriptionFailed: ("exclamationmark.triangle", "Transcription failed")
         case .pasteFailed: ("doc.on.clipboard", "Copied, not pasted")
         case .clipboardFailed: ("tray.full", "Not pasted, in History")

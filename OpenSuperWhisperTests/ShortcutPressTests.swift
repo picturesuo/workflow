@@ -79,6 +79,32 @@ final class ShortcutPressTests: XCTestCase {
         try await app.recording(2)
     }
 
+    // The ask: a disk that fills stops the recording, keeps what was
+    // recorded and says so.
+
+    func testAPressOnAFullDiskSaysSoAndStartsOnceThereIsRoom() async throws {
+        app.hardware.setFreeDiskSpace(0)
+        await app.tap()
+        await app.wait("the notice") { self.app.capsule == .diskFull }
+        XCTAssertEqual(IndicatorWindow.message(for: .diskFull)?.text, "Disk full")
+        XCTAssertTrue(app.hardware.captures.isEmpty)
+
+        app.hardware.setFreeDiskSpace(nil)
+        await app.tap()
+        try await app.recording(1)
+    }
+
+    func testADictationOnADiskThatFillsPastesItsWordsAndSaysWhyItEnded() async throws {
+        await app.tap()
+        try await app.recording(1).feed(seconds: 1)
+        app.hardware.setFreeDiskSpace(0)
+        await app.wait("recognition") { !self.app.engine.enteredURLs.isEmpty }
+        app.engine.finish(try XCTUnwrap(app.engine.enteredURLs.first), text: "the words before the disk filled")
+
+        await app.wait("the notice") { self.app.capsule == .diskFull }
+        XCTAssertEqual(app.pasted, ["the words before the disk filled"])
+    }
+
     func testHoldingDuringANoticeRecordsUntilTheRelease() async throws {
         app.connectMicrophone(false)
         await app.tap()

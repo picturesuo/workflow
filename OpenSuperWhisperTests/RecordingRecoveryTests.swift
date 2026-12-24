@@ -8,12 +8,12 @@ import XCTest
 /// a failed History row that keeps its audio and offers Regenerate; nothing
 /// is transcribed or pasted until the user asks. Every recording here is a
 /// synthetic tone written by the test into a private folder that stands in
-/// for the temporary recordings folder, History is a private in-memory
+/// for the recorder's own folder, History is a private in-memory
 /// database, and the recognizer is scripted: no microphone, model, provider,
 /// pasteboard or real History is used.
 @MainActor
 final class RecordingRecoveryTests: XCTestCase {
-    /// Stands in for the temporary recordings folder.
+    /// Stands in for the folder the recorder writes into.
     private var directory: URL!
     /// Audio that moved into the test History folder.
     private var historyAudio: [URL] = []
@@ -48,12 +48,8 @@ final class RecordingRecoveryTests: XCTestCase {
         let recordedAt = try modificationDate(of: orphan)
         let audio = try Data(contentsOf: orphan)
 
-        let adopted = await adopt(into: store)
-        // Launch sweeps the folder next, keeping what History references.
-        let referenced = try await store.referencedAudioPaths()
-        AudioRecorder.sweepTemporaryRecordings(in: directory, olderThan: AudioRecorder.temporaryFileMaxAge, keeping: referenced)
+        await launch(into: store)
 
-        XCTAssertEqual(adopted, 1)
         let rows = try await rows(in: store)
         XCTAssertEqual(rows.count, 1, "Before the fix History stayed empty and the sweep deleted the audio")
         let row = try XCTUnwrap(rows.first)
@@ -339,17 +335,31 @@ final class RecordingRecoveryTests: XCTestCase {
         let database = try DatabaseQueue()
         let store = try makeStore(database)
         try await refuseRows(in: database)
-        let orphan = try makeRecording(seconds: 1, modified: launchedAt.addingTimeInterval(-3 * 86_400))
+        let old = launchedAt.addingTimeInterval(-3 * 86_400)
+        let orphan = try makeRecording(seconds: 1, modified: old)
+        let leftover = try makeRecording(seconds: 0.2, modified: old)
         let audio = try Data(contentsOf: orphan)
 
-        try await launch(into: store)
+        await launch(into: store)
 
         XCTAssertEqual(try? Data(contentsOf: orphan), audio, "History could not save it, so it is the only copy")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path), "Too short to use: the cleanup still deletes it")
 
         try await database.write { db in try db.execute(sql: "DROP TRIGGER refuse_rows") }
-        try await launch(into: store)
+        await launch(into: store)
         let saved = try await onlyRow(in: store)
         XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(saved.playableAudioURL)), audio, "The next launch saves it")
+    }
+
+    func testTheLaunchCleanupKeepsEveryRecordingWhenTheLaunchTimeIsUnknown() async throws {
+        let store = try makeStore()
+        let orphan = try makeRecording(seconds: 1, modified: launchedAt.addingTimeInterval(-3 * 86_400))
+
+        await launch(into: store, launchTimeIsKnown: false)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: orphan.path), "Recovery did not run, so it saved nothing")
+        await launch(into: store)
+        _ = try await onlyRow(in: store)
     }
 
     func testTheLaunchCleanupKeepsEveryRecordingWhileAnotherWorkFlowIsOpen() async throws {
@@ -357,11 +367,11 @@ final class RecordingRecoveryTests: XCTestCase {
         let orphan = try makeRecording(seconds: 1, modified: launchedAt.addingTimeInterval(-3 * 86_400))
         let audio = try Data(contentsOf: orphan)
 
-        try await launch(into: store, anotherWorkFlowIsRunning: true)
+        await launch(into: store, anotherWorkFlowIsRunning: true)
 
         XCTAssertEqual(try? Data(contentsOf: orphan), audio, "Recovery did not run, so nothing says this file is not a lost recording")
 
-        try await launch(into: store)
+        await launch(into: store)
         let saved = try await onlyRow(in: store)
         XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(saved.playableAudioURL)), audio, "The next launch on its own saves it")
     }
@@ -372,12 +382,12 @@ final class RecordingRecoveryTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: orphan.path)
         let audio = try Data(contentsOf: orphan)
 
-        try await launch(into: store)
+        await launch(into: store)
 
         XCTAssertEqual(try? Data(contentsOf: orphan), audio, "Every sample is still on disk behind the unfinished header")
 
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: orphan.path)
-        try await launch(into: store)
+        await launch(into: store)
         let saved = try await onlyRow(in: store)
         XCTAssertEqual(saved.duration, 1, accuracy: 0.001, "The next launch that can finish the header saves it")
     }
@@ -386,7 +396,7 @@ final class RecordingRecoveryTests: XCTestCase {
         let store = try makeStore()
         let orphan = try makeRecordingOverFourGigabytes(modified: launchedAt.addingTimeInterval(-3 * 86_400))
 
-        try await launch(into: store)
+        await launch(into: store)
 
         let rows = try await rows(in: store)
         XCTAssertEqual(rows.count, 1, "It is adopted, not left for the cleanup to delete")
@@ -399,13 +409,33 @@ final class RecordingRecoveryTests: XCTestCase {
         // mono frames it can declare is (4,294,967,295 - 4,096) / 2.
         XCTAssertEqual(try AVAudioFile(forReading: playable).length, 2_147_481_599, "Regenerate can read up to the 4 GB mark")
         XCTAssertEqual(saved.duration, 2_147_481_599 / 16_000, accuracy: 0.001)
+        XCTAssertEqual(
+            HistoryRow.failureDetail(saved.transcription),
+            "Recovered recording - WorkFlow closed before this was transcribed. It was too long to read in full, so its end is missing. Select Regenerate to transcribe it."
+        )
+    }
+
+    /// Builds before WorkFlow's own folder recorded into macOS's temporary
+    /// one, so the first launch after the update finds their orphans there.
+    func testARecordingAnEarlierBuildLeftInTheTemporaryFolderIsRecovered() async throws {
+        let store = try makeStore()
+        let earlier = directory.appendingPathComponent("earlier")
+        try FileManager.default.createDirectory(at: earlier, withIntermediateDirectories: true)
+        let orphan = try makeRecording(seconds: 1, name: "earlier/" + AudioRecorder.recordingFileName())
+        let audio = try Data(contentsOf: orphan)
+
+        await launch(into: store, in: [directory, earlier])
+
+        let saved = try await onlyRow(in: store)
+        XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(saved.playableAudioURL)), audio)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path), "It moved into History")
     }
 
     func testAutomaticDeleteLeavesARecoveredRecordingUntilItHasBeenShownForTheChosenTime() async throws {
         let store = try makeStore()
         try makeRecording(seconds: 1, modified: launchedAt.addingTimeInterval(-3 * 86_400))
-        try await launch(into: store)
-        _ = try await onlyRow(in: store)
+        await launch(into: store)
+        let saved = try await onlyRow(in: store)
 
         // Delete after 1 day, as the same launch runs it.
         let offered = try await store.recordingsOlderThan(days: 1)
@@ -414,6 +444,15 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertEqual(offered.count, 0, "Settings does not count it among the recordings that will go")
         let kept = try await onlyRow(in: store)
         XCTAssertNotNil(kept.playableAudioURL, "Recorded three days ago, shown in History for a moment: it stays")
+
+        let twoDaysLater = launchedAt.addingTimeInterval(2 * 86_400)
+        let due = try await store.recordingsOlderThan(days: 1, now: twoDaysLater)
+        try await store.deleteRecordings(olderThanDays: 1, now: twoDaysLater)
+
+        XCTAssertEqual(due.count, 1)
+        let left = try await rows(in: store)
+        XCTAssertEqual(left.count, 0, "Shown for longer than the chosen day, it goes like any other recording")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saved.url.path))
     }
 
     // MARK: - Once only
@@ -602,22 +641,36 @@ final class RecordingRecoveryTests: XCTestCase {
         keepAudio: ((URL, URL) -> URL?)? = nil
     ) async -> Int {
         await RecordingRecovery.adoptOrphans(
-            in: directory,
+            in: [directory],
             launchedAt: launchedAt ?? self.launchedAt,
             defaults: defaults,
             store: store,
             cleanupPipeline: makeLocalPipeline(),
             anotherWorkFlowIsRunning: { anotherWorkFlowIsRunning },
             keepAudio: keepAudio ?? AudioRecorder.shared.keepTemporaryRecording
-        )
+        )?.adopted ?? 0
     }
 
-    /// The launch as the app runs it: recovery, then the cleanup of temporary
-    /// recordings older than 24 hours.
-    private func launch(into store: RecordingStore, anotherWorkFlowIsRunning: Bool = false) async throws {
-        await adopt(into: store, anotherWorkFlowIsRunning: anotherWorkFlowIsRunning)
-        let referenced = try await store.referencedAudioPaths()
-        AudioRecorder.sweepTemporaryRecordings(in: directory, olderThan: AudioRecorder.temporaryFileMaxAge, keeping: referenced)
+    /// The launch as the app runs it: recovery, then the cleanup of the
+    /// recorder's own folder.
+    private func launch(
+        into store: RecordingStore,
+        in directories: [URL]? = nil,
+        launchTimeIsKnown: Bool = true,
+        anotherWorkFlowIsRunning: Bool = false
+    ) async {
+        await RecordingRecovery.recoverThenSweep(
+            in: directories ?? [directory],
+            launchedAt: launchTimeIsKnown ? launchedAt : nil,
+            defaults: defaults,
+            store: store,
+            cleanupPipeline: makeLocalPipeline(),
+            anotherWorkFlowIsRunning: { anotherWorkFlowIsRunning },
+            keepAudio: AudioRecorder.shared.keepTemporaryRecording,
+            sweep: { [directory] in
+                AudioRecorder.sweepTemporaryRecordings(in: directory!, olderThan: AudioRecorder.temporaryFileMaxAge, keeping: $0)
+            }
+        )
     }
 
     private static let overFourGigabytes = 4_600_004_096

@@ -205,6 +205,49 @@ final class DictationFailureRecoveryTests: XCTestCase {
         XCTAssertEqual(rows.first?.status, .completed)
     }
 
+    // The ask: a disk that fills stops the recording, keeps what was
+    // recorded and says so. The window's own record button, on the real
+    // recorder with a scripted microphone and disk.
+    func testMainWindowRecordingOnADiskThatFillsIsTranscribedAndSaysWhyItStopped() async throws {
+        let hardware = ScriptedRecordingHardware()
+        let store = try makeIsolatedStore()
+        let model = ContentViewModel(
+            transcriptionService: TranscriptionService(engine: ScriptedEngine(.success("The words before the disk filled"))),
+            recordingStore: store,
+            recorder: AudioRecorder(hardware: hardware, temporaryDirectory: directory, stopTail: 0.05)
+        )
+        model.cleanupPipeline = makeLocalPipeline()
+        let savedMicrophone = MicrophoneService.shared.currentMicrophone
+        MicrophoneService.shared.currentMicrophone = MainWindowFixtures.microphone
+        defer { MicrophoneService.shared.currentMicrophone = savedMicrophone }
+
+        hardware.setFreeDiskSpace(0)
+        model.startRecording()
+        await wait("the refusal") { model.recordingError != nil }
+        XCTAssertEqual(model.recordingErrorTitle, "Recording failed")
+        XCTAssertEqual(model.recordingError, "This Mac’s disk is full. Free up some space, then record again.")
+        XCTAssertEqual(model.state, .idle)
+        model.recordingError = nil
+
+        hardware.setFreeDiskSpace(nil)
+        model.startRecording()
+        await wait("the microphone to open") { model.isRecording && hardware.captures.count == 1 }
+        hardware.captures[0].feed(seconds: 2)
+        hardware.setFreeDiskSpace(0)
+        await wait("the recording to be transcribed") { model.recordingError != nil && model.state == .idle }
+
+        XCTAssertEqual(model.recordingErrorTitle, "Recording stopped early")
+        XCTAssertEqual(
+            model.recordingError,
+            "This Mac’s disk is full, so the recording stopped. The audio recorded until then is being transcribed."
+        )
+        let rows = try await store.fetchRecordings(limit: 10, offset: 0)
+        let row = try XCTUnwrap(rows.first)
+        defer { try? FileManager.default.removeItem(at: row.url) }
+        XCTAssertEqual(row.transcription, "The words before the disk filled")
+        XCTAssertEqual(rows.count, 1)
+    }
+
     // Esc cancels a dictation that is still transcribing (the indicator's
     // contract, see EscapeCancelConfirmationTests): nothing is pasted, and the
     // words are kept in History.
@@ -241,17 +284,23 @@ final class DictationFailureRecoveryTests: XCTestCase {
     }
 
     /// Esc cancels a dictation, or takes back a notice that no words were
-    /// recorded or that the recording ended early. It does nothing to the
-    /// message of a dictation already delivered.
+    /// recorded, that the recording ended early or that the disk is full. It
+    /// does nothing to the message of a dictation already delivered.
     func testWhatEscReaches() {
         XCTAssertTrue(ShortcutManager.escapeCancels(activeRecording: true, indicatorState: .recording))
         XCTAssertTrue(ShortcutManager.escapeCancels(activeRecording: false, indicatorState: .decoding))
-        for notice in [RecordingState.busy, .noMicrophone, .recordingFailed, .recordingCutShort] {
+        for notice in [RecordingState.busy, .noMicrophone, .recordingFailed, .recordingCutShort, .diskFull] {
             XCTAssertTrue(ShortcutManager.escapeCancels(activeRecording: false, indicatorState: notice), "\(notice)")
         }
         XCTAssertFalse(ShortcutManager.escapeCancels(activeRecording: false, indicatorState: nil), "No indicator, nothing to cancel")
         XCTAssertFalse(ShortcutManager.escapeCancels(activeRecording: false, indicatorState: .pasteFailed),
                        "A delivered dictation's message is not a cancel target")
+    }
+
+    private func wait(_ what: String, _ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition(), Date() < deadline { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertTrue(condition(), "Timed out waiting for \(what)", file: file, line: line)
     }
 
     private func makeAudio() throws -> URL {

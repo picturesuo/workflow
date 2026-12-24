@@ -228,6 +228,7 @@ final class ScriptedRecordingHardware: RecordingHardware {
     private var defaultInput: AudioDeviceID? = ScriptedRecordingHardware.originalDefaultInput
     private var captureFailure: Error?
     private var openSeconds: TimeInterval = 0
+    private var freeDiskSpace: Int64?
 
     // MARK: What a test sets
 
@@ -240,6 +241,8 @@ final class ScriptedRecordingHardware: RecordingHardware {
     func provide(_ engine: ScriptedVoiceEngine) { lock.withLock { pendingVoiceEngines.append(engine) } }
     /// Someone else changed the Mac's default input.
     func userChoseDefaultInput(_ deviceID: AudioDeviceID) { lock.withLock { defaultInput = deviceID } }
+    /// Bytes the disk has free; nil reads the folder's real volume.
+    func setFreeDiskSpace(_ bytes: Int64?) { lock.withLock { freeDiskSpace = bytes } }
 
     // MARK: What a test reads
 
@@ -301,6 +304,13 @@ final class ScriptedRecordingHardware: RecordingHardware {
             log.append("startPlayback \(url.lastPathComponent)")
         }
         return playback
+    }
+
+    func hasFreeDiskSpace(_ bytes: Int64, at folder: URL) -> Bool {
+        guard let free = lock.withLock({ freeDiskSpace }) else {
+            return LiveRecordingHardware.volumeHasFreeSpace(bytes, at: folder)
+        }
+        return free >= bytes
     }
 }
 
@@ -418,13 +428,14 @@ final class RecorderLifecycleTests: XCTestCase {
     private func makeRecorder(
         stopTail: TimeInterval = 0.05,
         silenceWatch: LongSilenceWatch? = nil,
+        minimumFreeSpace: Int64 = AudioRecorder.minimumFreeDiskSpace,
         screenLock: Notification.Name = AudioRecorder.screenIsLockedNotification
     ) {
         cancellables.removeAll()
         stoppedCaptures = []
         recorder = AudioRecorder(
             hardware: hardware, temporaryDirectory: directory, stopTail: stopTail,
-            silenceWatch: silenceWatch, screenLockNotification: screenLock
+            silenceWatch: silenceWatch, minimumFreeSpace: minimumFreeSpace, screenLockNotification: screenLock
         )
         recorder.captureStopped
             .sink { [weak self] id in self?.stoppedCaptures.append(id) }
@@ -669,6 +680,7 @@ final class RecorderLifecycleTests: XCTestCase {
         await settle()
 
         XCTAssertEqual(stoppedCaptures, [id], "Told once")
+        XCTAssertFalse(recorder.endedForFullDisk(id), "The disk has room, so it is not blamed")
         XCTAssertFalse(recorder.isRecording, "Never shows recording while nothing is captured")
         XCTAssertTrue(recorder.ownsRecordingSession(id), "The session stays with its owner until the owner ends it")
         XCTAssertEqual(recordingFiles(), [capture.url.lastPathComponent], "The audio recorded until then is kept")
@@ -708,13 +720,14 @@ final class RecorderLifecycleTests: XCTestCase {
     // The ask: a disk that fills stops the recording, keeps what was
     // recorded and says so.
 
-    /// Moves the recorder onto a small real volume the test can fill.
-    private func recordOntoAScratchVolume() throws -> ScratchVolume {
+    /// Moves the recorder onto a small real volume the test can fill. The
+    /// volume is smaller than the app's own margin, so the test names its.
+    private func recordOntoAScratchVolume(minimumFreeSpace: Int64) throws -> ScratchVolume {
         let volume = try ScratchVolume()
         self.volume = volume
         try? FileManager.default.removeItem(at: directory)
         directory = volume.root.appendingPathComponent("recordings")
-        makeRecorder()
+        makeRecorder(minimumFreeSpace: minimumFreeSpace)
         return volume
     }
 
@@ -727,14 +740,59 @@ final class RecorderLifecycleTests: XCTestCase {
         return "\(size), reads as \(readable), \(unfinished)"
     }
 
+    func testNoRecordingStartsOnAFullDiskAndTheStartSaysWhy() async {
+        hardware.setFreeDiskSpace(AudioRecorder.minimumFreeDiskSpace - 1)
+        for purpose in [RecordingPurpose.dictation, .meeting] {
+            let id = UUID()
+            var completions: [String?] = []
+            XCTAssertTrue(recorder.startRecording(sessionID: id, purpose: purpose, completion: { completions.append($0) }))
+            await wait("the start to report") { !completions.isEmpty }
+            XCTAssertEqual(completions, ["This Mac’s disk is full. Free up some space, then record again."])
+            XCTAssertFalse(recorder.ownsRecordingSession(id), "The next press is not turned away by this one")
+        }
+        XCTAssertTrue(hardware.captures.isEmpty, "The microphone never opens")
+        XCTAssertEqual(recordingFiles(), [])
+
+        hardware.setFreeDiskSpace(AudioRecorder.minimumFreeDiskSpace)
+        let (next, _) = await startLive()
+        recorder.cancelRecording(sessionID: next)
+        await settle()
+    }
+
+    /// A dictation and a meeting write to the same disk, so both end.
+    func testADiskThatFillsEndsEveryRecordingWithItsAudioAndSaysWhy() async throws {
+        let (meeting, meetingCapture) = await startLive(purpose: .meeting)
+        let (dictation, dictationCapture) = await startLive()
+        meetingCapture.feed(seconds: 3)
+        dictationCapture.feed(seconds: 1.5)
+
+        hardware.setFreeDiskSpace(AudioRecorder.minimumFreeDiskSpace - 1)
+        await wait("both owners to be told") { stoppedCaptures.count == 2 }
+
+        XCTAssertEqual(Set(stoppedCaptures), [meeting, dictation])
+        XCTAssertTrue(recorder.endedForFullDisk(meeting))
+        XCTAssertTrue(recorder.endedForFullDisk(dictation))
+        XCTAssertFalse(recorder.isRecording)
+        XCTAssertFalse(recorder.isMeetingRecording)
+
+        let dictationAudio = await recorder.stopRecording(sessionID: dictation)
+        let meetingAudio = await recorder.stopRecording(sessionID: meeting)
+        XCTAssertEqual(try seconds(of: try XCTUnwrap(dictationAudio)), 1.5, accuracy: 0.01)
+        XCTAssertEqual(try seconds(of: try XCTUnwrap(meetingAudio)), 3, accuracy: 0.01)
+        await settle()
+        XCTAssertEqual(stoppedCaptures.count, 2, "Each owner is told once")
+    }
+
     /// A standard recording stops on its own when the disk is full, and on a
     /// full disk its header cannot be finished afterwards.
     func testARecordingWhoseHeaderCannotBeFinishedStaysOnDisk() async throws {
         let (id, capture) = await startLive()
         capture.feed(seconds: 1.5)
 
+        hardware.setFreeDiskSpace(0)
         try capture.dieWithAnUnfinishedHeader()
         await wait("the owner to be told") { !stoppedCaptures.isEmpty }
+        XCTAssertTrue(recorder.endedForFullDisk(id), "A capture that dies with no room left is the full disk's doing")
         let stopped = await recorder.stopRecording(sessionID: id)
 
         XCTAssertNil(stopped, "It cannot be read yet, so there is nothing to transcribe")
@@ -744,9 +802,8 @@ final class RecorderLifecycleTests: XCTestCase {
     }
 
     /// Reduce background audio is on, so the dictation is written by
-    /// WorkFlow's own writer, to a real volume that fills while it records.
-    func testADictationOnADiskThatFillsEndsAndKeepsWhatWasRecorded() async throws {
-        let volume = try recordOntoAScratchVolume()
+    /// WorkFlow's own writer. Starts one on the scratch volume with 2 s in it.
+    private func startVoiceProcessedDictation() async throws -> (id: UUID, engine: ScriptedVoiceEngine, file: URL) {
         UserDefaults.standard.set(true, forKey: "reduceBackgroundAudio")
         let engine = ScriptedVoiceEngine()
         hardware.provide(engine)
@@ -754,30 +811,62 @@ final class RecorderLifecycleTests: XCTestCase {
         XCTAssertTrue(recorder.startRecording(sessionID: id))
         await wait("the recorder to publish recording") { recorder.isRecording }
         engine.deliver(seconds: 2)
-        let file = directory.appendingPathComponent(try XCTUnwrap(recordingFiles().first))
+        return (id, engine, directory.appendingPathComponent(try XCTUnwrap(recordingFiles().first)))
+    }
 
+    /// Fills the volume under an open dictation, keeps the microphone
+    /// delivering until the recorder ends it, stops it, and returns how much
+    /// of it reads once there is room again.
+    private func fillTheDisk(_ volume: ScratchVolume, under dictation: (id: UUID, engine: ScriptedVoiceEngine, file: URL)) async throws -> TimeInterval {
         let filler = try volume.fill()
         print("FULL-DISK-FACT free bytes once full: \(volume.freeBytes)")
         for _ in 0..<120 where stoppedCaptures.isEmpty {
-            engine.deliver(seconds: 0.5)
+            dictation.engine.deliver(seconds: 0.5)
             await settle()
         }
-        print("FULL-DISK-FACT while still open: \(describe(file))")
-
-        XCTAssertEqual(stoppedCaptures, [id], "The dictation ends instead of listening to audio it cannot write")
+        print("FULL-DISK-FACT while still open: \(describe(dictation.file))")
+        XCTAssertEqual(stoppedCaptures, [dictation.id], "The dictation ends instead of listening to audio it cannot write")
         XCTAssertFalse(recorder.isRecording)
-        let stopped = await recorder.stopRecording(sessionID: id)
-        print("FULL-DISK-FACT after the stop: returned \(stopped?.lastPathComponent ?? "nothing"), \(describe(file))")
-        XCTAssertEqual(recordingFiles(), [file.lastPathComponent], "The file is kept")
+
+        let stopped = await recorder.stopRecording(sessionID: dictation.id)
+        print("FULL-DISK-FACT after the stop: returned \(stopped?.lastPathComponent ?? "nothing"), \(describe(dictation.file))")
+        XCTAssertEqual(recordingFiles(), [dictation.file.lastPathComponent], "The file is kept")
 
         try FileManager.default.removeItem(at: filler)
-        let kept = StandardCapture.salvagedDuration(of: file)
-        print("FULL-DISK-FACT once there is room again: \(describe(file))")
+        let kept = StandardCapture.salvagedDuration(of: dictation.file)
+        print("FULL-DISK-FACT once there is room again: \(describe(dictation.file))")
+        return kept
+    }
+
+    /// A real volume fills while a dictation records onto it, and the
+    /// recorder reads that volume's own free space.
+    func testADictationOnADiskThatFillsEndsSaysWhyAndKeepsWhatWasRecorded() async throws {
+        let volume = try recordOntoAScratchVolume(minimumFreeSpace: 4 * 1024 * 1024)
+        let dictation = try await startVoiceProcessedDictation()
+
+        let kept = try await fillTheDisk(volume, under: dictation)
+
+        XCTAssertTrue(recorder.endedForFullDisk(dictation.id))
         XCTAssertGreaterThanOrEqual(kept, 2, "What was recorded before the disk filled can be read")
     }
 
-    func testARecordingIsRefusedOnAFullDiskAndSaysWhy() async throws {
-        let volume = try recordOntoAScratchVolume()
+    /// No margin is asked for, so only the volume refusing the audio itself
+    /// can end the dictation.
+    func testAWriteTheDiskRefusesEndsTheDictationAndKeepsWhatWasRecorded() async throws {
+        let volume = try recordOntoAScratchVolume(minimumFreeSpace: 0)
+        let dictation = try await startVoiceProcessedDictation()
+
+        let kept = try await fillTheDisk(volume, under: dictation)
+
+        XCTAssertGreaterThanOrEqual(kept, 2, "What was recorded before the disk filled can be read")
+    }
+
+    func testARealVolumeTakesARecordingUntilItIsFull() async throws {
+        let volume = try recordOntoAScratchVolume(minimumFreeSpace: 4 * 1024 * 1024)
+        let (first, _) = await startLive()
+        recorder.cancelRecording(sessionID: first)
+        await wait("the cancelled audio to be deleted") { recordingFiles().isEmpty }
+
         try volume.fill()
         let id = UUID()
         var completions: [String?] = []
@@ -786,11 +875,19 @@ final class RecorderLifecycleTests: XCTestCase {
         print("FULL-DISK-FACT a start on a full disk answered: \(String(describing: completions.first)), files \(recordingFiles())")
 
         XCTAssertEqual(completions, ["This Mac’s disk is full. Free up some space, then record again."])
-        XCTAssertFalse(recorder.ownsRecordingSession(id))
-        XCTAssertFalse(recorder.isRecording)
+        XCTAssertEqual(hardware.captures.count, 1, "The microphone does not open again")
         XCTAssertEqual(recordingFiles(), [])
-        recorder.cancelRecording(sessionID: id)
-        await settle()
+    }
+
+    // The ask: WorkFlow records into its own folder instead of macOS's
+    // temporary one, which a restart empties.
+    func testRecordingsWaitInWorkFlowsOwnFolderBesideHistory() {
+        let applicationSupport = FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Application Support/"
+        XCTAssertEqual(AudioRecorder.installedRecordingsDirectory.path, applicationSupport + "com.picturesuo.WorkFlow/temp_recordings")
+        XCTAssertFalse(
+            AudioRecorder.temporaryRecordingsDirectory.path.hasPrefix(applicationSupport),
+            "A test run never writes into a person's own folder"
+        )
     }
 
     // MARK: Voice processing through the recorder
@@ -1394,6 +1491,47 @@ final class MeetingLifecycleTests: XCTestCase {
         XCTAssertEqual(meeting.issue, .failed("The microphone stopped before any usable audio was captured."))
         XCTAssertTrue(queued.isEmpty)
         XCTAssertEqual(files(), [])
+    }
+
+    /// The ask: a disk that fills stops the recording, keeps what was
+    /// recorded and says so.
+    func testAMeetingOnADiskThatFillsIsSavedWithItsAudioAndSaysSo() async throws {
+        XCTAssertTrue(meeting.start(title: "Weekly sync"))
+        await wait("the meeting's clock to start") { meeting.startedAt != nil }
+        hardware.captures[0].feed(seconds: 3)
+
+        hardware.setFreeDiskSpace(0)
+        await wait("the meeting to be saved") { meeting.state == .idle && !queued.isEmpty }
+
+        XCTAssertEqual(queued.count, 1, "Saved once")
+        let file = try AVAudioFile(forReading: try XCTUnwrap(queued.first).url)
+        XCTAssertEqual(Double(file.length) / file.fileFormat.sampleRate, 3, accuracy: 0.01, "With the audio recorded until then")
+        XCTAssertEqual(meeting.issue?.title, "Meeting recording stopped early")
+        XCTAssertEqual(
+            meeting.issue?.message,
+            "This Mac’s disk is full, so the meeting stopped recording. The audio recorded until then is saved in History and is being transcribed."
+        )
+    }
+
+    /// The same ask: neither notice blames the microphone.
+    func testAMeetingWithNothingToSaveOnAFullDiskSaysWhyItFailed() async throws {
+        hardware.setFreeDiskSpace(0)
+        XCTAssertTrue(meeting.start(title: "Refused"))
+        await wait("the refusal") { meeting.state == .idle && meeting.issue != nil }
+        XCTAssertEqual(meeting.issue, .failed("This Mac’s disk is full. Free up some space, then record again."))
+        XCTAssertTrue(hardware.captures.isEmpty)
+
+        hardware.setFreeDiskSpace(nil)
+        meeting.clearError()
+        XCTAssertTrue(meeting.start(title: "Cut off at once"))
+        await wait("the meeting's clock to start") { meeting.startedAt != nil }
+        hardware.setFreeDiskSpace(0)
+        await wait("the meeting to end") { meeting.state == .idle && meeting.issue != nil }
+        XCTAssertEqual(
+            meeting.issue,
+            .failed("This Mac’s disk is full, so the meeting could not be saved. Free up some space, then record again.")
+        )
+        XCTAssertTrue(queued.isEmpty)
     }
 
     func testAMeetingOnAConnectingMicrophoneShowsConnectingAndStartsItsClockWithTheAudio() async {

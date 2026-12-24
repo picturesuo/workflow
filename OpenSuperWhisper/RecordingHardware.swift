@@ -32,6 +32,14 @@ protocol RecordingHardware: AnyObject {
     func hasFreeDiskSpace(_ bytes: Int64, at folder: URL) -> Bool
 }
 
+extension RecordingHardware {
+    /// The folder's real volume, which scripted hardware reads too unless a
+    /// test scripts the answer.
+    func hasFreeDiskSpace(_ bytes: Int64, at folder: URL) -> Bool {
+        LiveRecordingHardware.volumeHasFreeSpace(bytes, at: folder)
+    }
+}
+
 /// A saved recording that is playing.
 protocol RecordingPlayback: AnyObject {
     func stop()
@@ -114,14 +122,10 @@ final class LiveRecordingHardware: RecordingHardware {
         try LivePlayback(url: url, onFinished: onFinished)
     }
 
-    func hasFreeDiskSpace(_ bytes: Int64, at folder: URL) -> Bool {
-        Self.volumeHasFreeSpace(bytes, at: folder)
-    }
-
     /// Reads what is free right now, which costs one system call and is
     /// asked once a second while recording. Only when that is short does it
     /// ask what macOS could clear for the user's own data, a slower reading:
-    /// on the startup volume that was 163 GB more than what was free, and on
+    /// on a startup volume that was 163 GB more than what was free, and on
     /// a volume with nothing to clear it reads 0.
     static func volumeHasFreeSpace(_ bytes: Int64, at folder: URL) -> Bool {
         guard let free = (try? FileManager.default.attributesOfFileSystem(forPath: folder.path))?[.systemFreeSize] as? NSNumber

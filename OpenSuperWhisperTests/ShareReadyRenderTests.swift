@@ -338,7 +338,7 @@ final class RecordControlTests: XCTestCase {
         viewModel.recordingStartedAt = Date().addingTimeInterval(-3_599)
         let states: [RecordingState] = [
             .connecting, .recording, .decoding, .busy, .noMicrophone, .recordingFailed, .recordingCutShort,
-            .transcriptionFailed, .pasteFailed, .clipboardFailed,
+            .diskFull, .transcriptionFailed, .pasteFailed, .clipboardFailed,
         ]
         var widths: [RecordingState: CGFloat] = [:]
         for state in states {

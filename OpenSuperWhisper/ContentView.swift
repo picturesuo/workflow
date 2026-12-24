@@ -256,6 +256,12 @@ class ContentViewModel: ObservableObject {
     @Published private(set) var recordingStartedAt: Date?
     @Published var microphoneService = MicrophoneService.shared
     @Published var recordingError: String?
+    /// What `recordingError` says when the disk filled while recording.
+    static let diskFilledMessage = "This Mac’s disk is full, so the recording stopped. The audio recorded until then is being transcribed."
+    /// The title `recordingError` is shown under.
+    var recordingErrorTitle: String {
+        recordingError == Self.diskFilledMessage ? "Recording stopped early" : "Recording failed"
+    }
     @Published var historyDeletionError: String?
     /// This month's speaking-versus-typing totals for the main window's summary.
     @Published private(set) var speakingSummary = SpeakingSummary.empty
@@ -276,12 +282,13 @@ class ContentViewModel: ObservableObject {
     /// The recording's recognition while it is recorded, if the engine can.
     private var liveTranscription: LiveTranscription?
 
-    /// Nil uses the shared service. History pages always come from
-    /// `recordingStore` as it was at init.
+    /// Nil uses the shared service and recorder. History pages always come
+    /// from `recordingStore` as it was at init.
     init(
         transcriptionService: TranscriptionService? = nil,
         transcriptionQueue: TranscriptionQueue? = nil,
-        recordingStore: RecordingStore? = nil
+        recordingStore: RecordingStore? = nil,
+        recorder: AudioRecorder? = nil
     ) {
         let recordingStore = recordingStore ?? .shared
         self.transcriptionService = transcriptionService ?? .shared
@@ -338,6 +345,8 @@ class ContentViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        if let recorder { self.recorder = recorder }
+        let recorder = self.recorder
         recorder.$isRecording.combineLatest(recorder.$isConnecting)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -527,17 +536,20 @@ class ContentViewModel: ObservableObject {
         let stoppedAt = ContinuousClock.now
         
         IndicatorWindowManager.shared.hide()
+        let diskIsFull = recorder.endedForFullDisk(sessionID)
 
         Task { [weak self] in
             guard let self = self else { return }
             
             if let tempURL = await self.recorder.stopRecording(sessionID: sessionID) {
+                if diskIsFull { self.recordingError = Self.diskFilledMessage }
                 await self.finishRecording(audioAt: tempURL, stoppedAt: stoppedAt, live: live)
             } else {
                 if let live { await live.cancel() }
                 await MainActor.run {
                     self.state = .idle
                     self.live.set(nil)
+                    if diskIsFull { self.recordingError = AudioRecorder.diskFullMessage }
                 }
             }
         }
@@ -820,7 +832,7 @@ struct ContentView: View {
             Text(meetingController.errorMessage ?? "The recording could not be saved.")
         }
         .alert(
-            "Recording failed",
+            viewModel.recordingErrorTitle,
             isPresented: Binding(
                 get: { viewModel.recordingError != nil },
                 set: { if !$0 { viewModel.recordingError = nil } }

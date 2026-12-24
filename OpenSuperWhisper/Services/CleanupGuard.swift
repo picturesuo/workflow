@@ -273,8 +273,9 @@ enum CleanupGuard {
     private static func opensWithChatter(_ cleaned: String, source: String) -> Bool {
         let lower = cleaned.lowercased().replacingOccurrences(of: "’", with: "'")
         guard let opening = chatterOpenings.first(where: lower.hasPrefix) else { return false }
-        let chatter = words(in: cleaned).prefix(words(in: opening).count + 1).map(\.text)
-        let said = words(in: source).map(\.text).filter { !hesitationSounds.contains($0) }.prefix(openingWordCount)
+        let spoken = { (text: String) in words(in: text).map(\.text).filter { !hesitationSounds.contains($0) } }
+        let chatter = spoken(cleaned).prefix(words(in: opening).count + 1)
+        let said = spoken(source).prefix(openingWordCount)
         return !said.indices.contains { said[$0...].starts(with: chatter) }
     }
 
@@ -602,7 +603,9 @@ enum CleanupGuard {
         for (index, word) in words.enumerated() {
             let question = base(word.text)
             if questionWords.contains(question) {
-                if index == 0 || !statingWords.contains(words[index - 1].text) { kept[question, default: 0] += 1 }
+                // "the question is, why" pauses before it asks, as it does in the source.
+                if startsClause(index, in: words, text: cleaned, afterComma: true)
+                    || !statingWords.contains(words[index - 1].text) { kept[question, default: 0] += 1 }
             } else if word.text == "whether" || opensYesNoQuestion(index, in: words, text: cleaned) {
                 openings += 1
             }
@@ -826,8 +829,7 @@ enum CleanupGuard {
     private static func keepsEveryNegation(_ cleaned: String, source: String) -> Bool {
         let inequalities = { (text: String) in text.filter { $0 == "≠" }.count }
         let reworded = max(0, negativeWordings(in: cleaned) - negativeWordings(in: source))
-        return negations(in: cleaned) + inequalities(cleaned) + reworded
-                >= requiredNegations(in: source) - mergedNegations(cleaned, source: source)
+        return negations(in: cleaned) + inequalities(cleaned) + reworded >= requiredNegations(in: source)
             && clauseNegations(in: cleaned) + inequalities(cleaned) <= clauseNegations(in: source) + inequalities(source)
     }
 
@@ -835,34 +837,12 @@ enum CleanupGuard {
     /// if", and "and not the date" is "rather than the date". One the speaker
     /// said too replaces nothing.
     private static let negativeWordingPattern = try! NSRegularExpression(
-        pattern: #"\b(?:unable|unsure|uncertain|unclear|disagrees?|lacks?|rather than|instead of|fail(?:s|ed)? to)\b"#,
+        pattern: #"\b(?:unable|unsure|uncertain|rather than)\b"#,
         options: [.caseInsensitive]
     )
 
     private static func negativeWordings(in text: String) -> Int {
         negativeWordingPattern.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
-    }
-
-    /// "I don't need filters, I don't need charts" may be written "I don't
-    /// need filters or charts", so a "don't need" or "don't want" said again
-    /// may go. In "I don't need filters. I need charts." the verb stayed and
-    /// only its negation went. One said again in a restart is already not
-    /// required, so it is not counted here as well.
-    private static func mergedNegations(_ cleaned: String, source: String) -> Int {
-        func count(_ verb: String, in text: String) -> (negated: Int, plain: Int) {
-            let words = words(in: text)
-            let takes = repeatedTakes(in: text)
-            let uses = words.indices.filter { index in
-                words[index].text == verb && !takes.contains { $0.second.contains(words[index].range.lowerBound) }
-            }
-            let negated = uses.filter { $0 > 0 && (words[$0 - 1].text.hasSuffix("n't") || words[$0 - 1].text == "not") }.count
-            return (negated, uses.count - negated)
-        }
-        return ["need", "want"].reduce(0) { merged, verb in
-            let said = count(verb, in: source), written = count(verb, in: cleaned)
-            guard written.plain <= said.plain else { return merged }
-            return merged + max(0, min(said.negated - 1, said.negated - written.negated))
-        }
     }
 
     private static func clauseNegations(in text: String) -> Int {

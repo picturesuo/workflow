@@ -559,6 +559,7 @@ final class RewriteOnlyGuardTests: XCTestCase {
     func testAnOpeningTheSpeakerSaidIsKept() {
         accepts("Here's what I want you to do. Check every file.", source: "Um, okay, so here's what I want you to do. Check every file.")
         accepts("Here’s the plan for Friday.", source: "here's, um, the plan for friday")
+        accepts("Here's, um, the plan for Friday.", source: "here's, um, the plan for friday")
         accepts("Here is the lease you asked for.", source: "here is the lease you asked for")
         accepts("Sure, that works for me.", source: "sure that works for me")
         accepts("I can help you move on Saturday.", source: "I can help you move on Saturday")
@@ -601,6 +602,7 @@ final class RewriteOnlyGuardTests: XCTestCase {
         accepts("How do I rename a branch", source: "um so how do I rename a branch?")
         accepts("What's the plan for the migration", source: "what is the plan for the migration")
         accepts("How long does the build take", source: "how long does the build take")
+        accepts("So the question is, why didn't anybody say anything?", source: "so the question is, why didn't anybody say anything")
         // Corrected questions, repeated words, and questions inside prose.
         accepts("What's the command to rebase?", source: "how do I, sorry, what's the command to rebase")
         accepts("How do I undo the merge?", source: "how how do I undo the merge")

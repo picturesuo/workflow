@@ -84,14 +84,9 @@ final class MeaningPreservationGuardTests: XCTestCase {
             accepts("Nothing happens for half a second, leaving you uncertain if it heard you.",
                     source: "Nothing happens for like half a second, and you don't know if it heard you or not.", mode: mode)
             accepts("Tell me whether it ships.", source: "Tell me whether or not it ships.", mode: mode)
-            accepts("I don't need filters, charts, or anything fancy.",
-                    source: "I don't need filters, I don't need charts, I don't need anything fancy.", mode: mode)
             // One reworded negation stands for one, not for all of them.
             rejects("I was unable to go, and I told her.", source: "I couldn't go, and I didn't tell her.", mode: mode)
             rejects("I'm unable to stay. Delete the backup.", source: "I'm unable to stay. Don't delete the backup.", mode: mode)
-            rejects("I don't need filters. I need charts.", source: "I don't need filters. I don't need charts.", mode: mode)
-            rejects("I don't need filters. I don't need charts. Delete the page.", source: "I don't need filters. I don't need charts. Don't delete the page.", mode: mode)
-            rejects("I don't need charts. Delete the page.", source: "I don't need, um, I don't need charts. Don't delete the page.", mode: mode)
             rejects("You can use tabs or tabs.", source: "You can use tabs or not tabs.", mode: mode)
             // Kept words that negate nothing do not stand in for a lost one.
             rejects("You do know if it heard you or not.", source: "You don't know if it heard you or not.", mode: mode)

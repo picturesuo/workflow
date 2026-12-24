@@ -21,6 +21,15 @@ struct SpokenNumberOccurrence: Equatable {
     /// The number these words say on their own, such as "26" for "twenty six"
     /// in "twenty twenty six", "4721" for a digit run, or "2.5".
     let value: String
+    /// The two numbers these words may say instead, or empty: after
+    /// "between", "one hundred and fifty thousand" is 150,000 or 100 and
+    /// 50,000, and nothing nearby tells which.
+    var ends: [String] = []
+
+    /// Whether `numbers` hold this number in either reading.
+    func isWritten(in numbers: Set<String>) -> Bool {
+        !values.isDisjoint(with: numbers) || (!ends.isEmpty && ends.allSatisfy(numbers.contains))
+    }
 }
 
 /// Finds the numbers that English number words in a transcript spell out.
@@ -44,6 +53,7 @@ enum SpokenNumberParser {
         /// The whole decade or century a plural names: "nineteen nineties" →
         /// "1990s". Never the plain year, which is a different claim.
         let decade: String?
+        let ends: [String]
 
         var text: String { decade ?? String(value) }
         var isTwoDigit: Bool { smallOnly && (10...99).contains(value) }
@@ -66,15 +76,12 @@ enum SpokenNumberParser {
     private static let scales: [String: Int] = [
         "thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000
     ]
-    /// Plurals that make the number before them part of a name or a count
-    /// ("nineteen nineties", "five twenties"), so its digits never stand alone.
+    /// Plurals that can end a decade's or century's name ("nineteen nineties").
     private static let plurals: [String: Int] = [
-        "tens": 10, "twenties": 20, "thirties": 30, "forties": 40, "fifties": 50,
+        "twenties": 20, "thirties": 30, "forties": 40, "fifties": 50,
         "sixties": 60, "seventies": 70, "eighties": 80, "nineties": 90,
-        "hundreds": 100, "thousands": 1_000, "millions": 1_000_000, "billions": 1_000_000_000
+        "hundreds": 100, "thousands": 1_000
     ]
-    /// Words that may stand between "between" and its first number.
-    private static let rangeQualifiers: Set<String> = ["a", "about", "around", "roughly", "approximately", "maybe", "like", "say"]
     private static let ordinals: [String: Int] = [
         "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6,
         "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10, "eleventh": 11,
@@ -101,17 +108,13 @@ enum SpokenNumberParser {
             || scales[word] != nil || word == "hundred"
     }
 
-    static func isPluralNumberWord(_ word: String) -> Bool {
-        plurals[word.lowercased()] != nil
-    }
-
     /// "nineteen" + "nineties" → "1990s", "eighteen" + "hundreds" → "1800s",
-    /// "two" + "thousands" → "2000s". Only centuries people name: "five
-    /// twenties" are banknotes.
+    /// "two" + "thousands" → "2000s". Anything else is a count: "five
+    /// twenties" are banknotes and "three hundreds" is place value.
     private static func decade(_ value: Int, _ plural: Int) -> String? {
         switch plural {
-        case 10...90 where (15...20).contains(value): return "\(value * 100 + plural)s"
-        case 100 where (10...19).contains(value): return "\(value * 100)s"
+        case 20...90 where (11...20).contains(value): return "\(value * 100 + plural)s"
+        case 100 where (11...19).contains(value): return "\(value * 100)s"
         case 1_000 where value == 2: return "2000s"
         default: return nil
         }
@@ -163,7 +166,7 @@ enum SpokenNumberParser {
 
         var numbers = SpokenNumbers()
         var segments: [Segment] = []
-        var decimals: [(start: Int, end: Int, value: String)] = []
+        var decimals: [(start: Int, end: Int, value: String, ends: [String])] = []
         var start: Int?
         var total = 0
         var current = 0
@@ -171,16 +174,25 @@ enum SpokenNumberParser {
         var inNumber = false
         var smallOnly = true
         var lastScale: Int?
+        var rangeAnd: (index: Int, first: Int)?
 
-        func flush(at index: Int, plural: Int? = nil) {
+        /// Both ends of a number ending at `index` that may be a range.
+        func ends(at index: Int) -> [String] {
+            guard let rangeAnd else { return [] }
+            let second = analyze(words[(rangeAnd.index + 1)..<index].joined(separator: " ")).occurrences
+            return second.count == 1 ? [String(rangeAnd.first), second[0].value] : []
+        }
+
+        func flush(at index: Int, decade: String? = nil) {
             guard inNumber else { return }
             segments.append(Segment(
                 value: total + current,
-                smallOnly: smallOnly && plural == nil,
+                smallOnly: smallOnly && decade == nil,
                 start: start ?? index,
                 end: index,
                 firstWord: start ?? max(0, index - 1),
-                decade: plural.flatMap { smallOnly ? decade(total + current, $0) : nil }
+                decade: decade,
+                ends: ends(at: index)
             ))
             start = nil
             total = 0
@@ -189,6 +201,7 @@ enum SpokenNumberParser {
             inNumber = false
             smallOnly = true
             lastScale = nil
+            rangeAnd = nil
         }
 
         /// The group of up to 999 that starts here, and the scale after it:
@@ -217,45 +230,25 @@ enum SpokenNumberParser {
         }
 
         /// Whether the number words here are too large to go on the number
-        /// before them, which ended in a hundred or in `scale`: "one
-        /// thousand" then "two thousand" or "fifteen hundred" are two
-        /// numbers, "one hundred" then "five thousand" is 105,000.
-        func beginsNumber(at first: Int, afterHundred: Bool, scale: Int?, afterAnd: Bool) -> Bool {
+        /// before them: "one thousand" then "two thousand" or "fifteen
+        /// hundred" are two numbers, "one hundred" then "five thousand" is
+        /// 105,000, and "fifteen hundred" never takes a thousand.
+        func beginsNumber(at first: Int, afterAnd: Bool) -> Bool {
             let next = group(at: first, joiningAnd: afterAnd)
-            if afterHundred {
-                return next.value >= 100 || (next.scale.map { next.value * $0 >= scale ?? .max } ?? false)
-            }
-            return next.value * (next.scale ?? 1) >= scale ?? .max
+            let limit = lastScale ?? .max
+            guard kind == .hundred else { return next.value * (next.scale ?? 1) >= limit }
+            return next.value >= 100 || (next.scale.map { current >= 1_000 || next.value * $0 >= limit } ?? false)
         }
 
-        /// "between one hundred and one thousand" could be read as 101,000,
-        /// but "between" needs two ends, the second larger. Another "and",
-        /// "to" or "or" before a number means this "and" is inside the first
-        /// end: "between one hundred and fifty thousand and two hundred
-        /// thousand".
-        func separatesRange(and index: Int) -> Bool {
-            guard var before = start.map({ $0 - 1 }) else { return false }
-            while before > 0, rangeQualifiers.contains(words[before]) { before -= 1 }
-            guard before >= 0, words[before] == "between" else { return false }
-            let end = group(at: index + 1, joiningAnd: true)
-            guard end.value * (end.scale ?? 1) > total + current else { return false }
-
-            var others = 0
-            var cursor = index + 1
-            while cursor + 1 < words.count, !boundaryBefore[cursor], others <= 3 {
-                let word = words[cursor]
-                let startsNumber = boundaryBefore[cursor + 1] || words[cursor + 1] == "a" || isCardinalWord(words[cursor + 1])
-                if ["and", "to", "or"].contains(word), startsNumber {
-                    let previous = words[cursor - 1]
-                    let continues = word == "and" && (previous == "hundred" || scales[previous] != nil)
-                        && !beginsNumber(at: cursor + 1, afterHundred: previous == "hundred", scale: scales[previous], afterAnd: true)
-                    if !continues { return false }
-                } else if !isCardinalWord(word), word != "point" {
-                    others += 1
-                }
-                cursor += 1
+        /// Whether "between" comes shortly before the current number, past
+        /// words such as "um", "about" or "you know".
+        func followsBetween() -> Bool {
+            guard let start else { return false }
+            for word in words[max(0, start - 4)..<start].reversed() {
+                if word == "between" { return true }
+                if ["and", "to", "or"].contains(word) || isCardinalWord(word) { return false }
             }
-            return true
+            return false
         }
 
         var index = 0
@@ -264,7 +257,7 @@ enum SpokenNumberParser {
             let word = words[index]
             let next = index + 1 < words.count ? words[index + 1] : nil
             if kind == .hundred || kind == .scale, units[word] != nil || teens[word] != nil || tens[word] != nil,
-               beginsNumber(at: index, afterHundred: kind == .hundred, scale: lastScale, afterAnd: false) {
+               beginsNumber(at: index, afterAnd: false) {
                 flush(at: index)
             }
 
@@ -325,11 +318,11 @@ enum SpokenNumberParser {
                 inNumber = true
                 flush(at: index + 1)
             } else if word == "and", inNumber, kind == .hundred || kind == .scale,
-                      let next, units[next] != nil || teens[next] != nil || tens[next] != nil,
+                      let next, units[next] != nil || teens[next] != nil || tens[next] != nil || ordinals[next] != nil,
                       !boundaryBefore[index + 1],
-                      !beginsNumber(at: index + 1, afterHundred: kind == .hundred, scale: lastScale, afterAnd: true),
-                      !separatesRange(and: index) {
-                // "two hundred and five" stays one number.
+                      !beginsNumber(at: index + 1, afterAnd: true) {
+                // "two hundred and five" and "one hundred and fifth" stay one number.
+                if rangeAnd == nil, followsBetween() { rangeAnd = (index, total + current) }
             } else if word == "point", inNumber, let next, units[next] != nil {
                 let whole = total + current
                 var digits = ""
@@ -339,18 +332,19 @@ enum SpokenNumberParser {
                     cursor += 1
                 }
                 numbers.values.insert("\(whole).\(digits)")
-                decimals.append((start: start ?? index, end: cursor, value: "\(whole).\(digits)"))
+                decimals.append((start: start ?? index, end: cursor, value: "\(whole).\(digits)", ends: ends(at: cursor)))
                 total = 0
                 current = 0
                 kind = .none
                 inNumber = false
                 smallOnly = true
                 lastScale = nil
+                rangeAnd = nil
                 start = nil
                 index = cursor
                 continue
-            } else if let plural = plurals[word], inNumber {
-                flush(at: index + 1, plural: plural)
+            } else if inNumber, smallOnly, let decade = plurals[word].flatMap({ decade(total + current, $0) }) {
+                flush(at: index + 1, decade: decade)
             } else {
                 flush(at: index)
             }
@@ -385,7 +379,9 @@ enum SpokenNumberParser {
 
         for (offset, segment) in segments.enumerated() where !runMembers.contains(offset) {
             numbers.values.insert(segment.text)
+            numbers.values.formUnion(segment.ends)
         }
+        for decimal in decimals { numbers.values.formUnion(decimal.ends) }
 
         func addForm(_ value: String, to members: [Int]) {
             numbers.values.insert(value)
@@ -426,16 +422,19 @@ enum SpokenNumberParser {
             }
         }
 
-        func occurrence(_ start: Int, _ end: Int, _ values: Set<String>, value: String) -> SpokenNumberOccurrence {
+        func occurrence(
+            _ start: Int, _ end: Int, _ values: Set<String>, value: String, ends: [String] = []
+        ) -> SpokenNumberOccurrence {
             SpokenNumberOccurrence(
                 range: wordRanges[start].lowerBound..<wordRanges[end - 1].upperBound,
                 words: Array(words[start..<end]),
                 values: values,
-                value: value
+                value: value,
+                ends: ends
             )
         }
         var occurrences = segments.indices.filter { !runMembers.contains($0) }.map {
-            occurrence(segments[$0].firstWord, segments[$0].end, forms[$0], value: segments[$0].text)
+            occurrence(segments[$0].firstWord, segments[$0].end, forms[$0], value: segments[$0].text, ends: segments[$0].ends)
         }
         for run in runs {
             // A run also counts as written in a combined form, such as "five
@@ -449,7 +448,7 @@ enum SpokenNumberParser {
             occurrences.append(occurrence(first.firstWord, last.end, values, value: run.value))
         }
         for decimal in decimals {
-            occurrences.append(occurrence(decimal.start, decimal.end, [decimal.value], value: decimal.value))
+            occurrences.append(occurrence(decimal.start, decimal.end, [decimal.value], value: decimal.value, ends: decimal.ends))
         }
         occurrences.sort { $0.range.lowerBound < $1.range.lowerBound }
         return (numbers, occurrences)

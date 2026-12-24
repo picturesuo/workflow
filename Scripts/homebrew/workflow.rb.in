@@ -28,8 +28,12 @@ cask "workflow" do
         must_succeed: false
   end
 
+  # Chat and GlowScribe are WorkFlow's old names. FluidAudio's speech models
+  # are left out because other apps may use the same folder.
   zap trash: [
-    "~/Library/Application Support/com.picturesuo.WorkFlow",
-    "~/Library/Preferences/com.picturesuo.WorkFlow.plist",
+    "~/Library/Application Support/com.picturesuo.{Chat,GlowScribe,WorkFlow}",
+    "~/Library/Caches/com.picturesuo.{Chat,GlowScribe,WorkFlow}",
+    "~/Library/HTTPStorages/com.picturesuo.{Chat,GlowScribe,WorkFlow}",
+    "~/Library/Preferences/com.picturesuo.{Chat,GlowScribe,WorkFlow}.plist",
   ]
 end

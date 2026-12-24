@@ -13,7 +13,7 @@ struct StorageSettingsView: View {
         VStack(alignment: .leading, spacing: 22) {
             SettingsPaneHeader(
                 title: "Storage",
-                subtitle: "Recordings and speech models stay on this Mac. Nothing here leaves it."
+                subtitle: "Audio and speech models stay on this Mac. With cleanup on, transcript text goes to the provider you pick."
             )
             SettingsGroup(title: "History storage") {
                 RecordingStorageSettingsView()

@@ -145,7 +145,7 @@ struct DictationFacts {
             let output = recording.cleanupOutputTokens.map(String.init) ?? "unknown"
             return "Transcript cleaned by Bedrock (\(input) input / \(output) output tokens). Audio stayed on this Mac."
         case .ollama:
-            return "Transcript cleaned locally by Ollama. No transcript or audio left this Mac."
+            return "Transcript cleaned by Ollama. Audio stayed on this Mac."
         case .openAICompatible:
             return "Transcript cleaned by the configured OpenAI-compatible API. Audio stayed on this Mac."
         case .azureOpenAI:

@@ -14,6 +14,8 @@ Intents under test:
   licenses of WorkFlow and the code it bundles require.
 - Each release writes a Homebrew cask for picturesuo/homebrew-tap that points
   at that release's archive.
+- That cask's full removal (zap) also takes the data of WorkFlow's old names,
+  Chat and GlowScribe, and never FluidAudio's folder, which other apps may use.
 """
 
 import hashlib
@@ -114,6 +116,24 @@ FAKE_RUN_SH = textwrap.dedent(
     for notice_file in ${=FAKE_BUNDLED_NOTICES-LICENSE NOTICE}; do
         cp "$notice_file" "$app/Contents/Resources/$notice_file"
     done
+    """
+)
+
+
+# Reads a cask's zap list and prints the paths it matches under HOME, without
+# removing them. Homebrew also expands "~" and then globs each path.
+ZAPPED_PATHS = textwrap.dedent(
+    """\
+    class CaskStandIn < BasicObject
+      def zap(trash:)
+        trash.each { |path| ::Kernel.puts ::Dir.glob(path.sub("~", ::Dir.home)) }
+      end
+      def method_missing(*); end
+    end
+    def cask(_token, &block)
+      CaskStandIn.new.instance_eval(&block)
+    end
+    load ARGV[0]
     """
 )
 
@@ -281,6 +301,31 @@ class SelfSignedReleaseTests(PackageReleaseHarness):
         if ruby:
             syntax = subprocess.run([ruby, "-c", str(self.cask)], capture_output=True, text=True)
             self.assertEqual(syntax.returncode, 0, syntax.stderr)
+
+    def test_the_full_removal_covers_old_names_and_leaves_shared_speech_models(self):
+        ruby = shutil.which("ruby")
+        if not ruby:
+            self.skipTest("Homebrew reads the cask with Ruby")
+        fingerprint = pinned_fingerprint()
+        self.keychain([(fingerprint, WORKFLOW_CERTIFICATE)])
+        self.requirement(fingerprint)
+        result = self.run_script(WORKFLOW_RELEASE_MODE="self-signed")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        library = self.root / "home" / "Library"
+        ours = [
+            f"{folder}/com.picturesuo.{name}{suffix}"
+            for folder, suffix in [("Application Support", ""), ("Caches", ""), ("HTTPStorages", ""), ("Preferences", ".plist")]
+            for name in ["Chat", "GlowScribe", "WorkFlow"]
+        ]
+        others = ["Application Support/FluidAudio", "Application Support/com.picturesuo.Other"]
+        for path in ours + others:
+            (library / path).mkdir(parents=True)
+
+        found = subprocess.run([ruby, "-e", ZAPPED_PATHS, str(self.cask)], capture_output=True, text=True,
+                               env={**os.environ, "HOME": str(library.parent)})
+        self.assertEqual(found.returncode, 0, found.stderr)
+        self.assertEqual(sorted(found.stdout.splitlines()), sorted(str(library / path) for path in ours))
 
     def test_refuses_a_version_that_does_not_match_the_app(self):
         fingerprint = pinned_fingerprint()

@@ -750,7 +750,7 @@ final class RecorderLifecycleTests: XCTestCase {
             XCTAssertEqual(completions, ["This Mac’s disk is full. Free up some space, then record again."])
             XCTAssertFalse(recorder.ownsRecordingSession(id), "The next press is not turned away by this one")
         }
-        XCTAssertTrue(hardware.captures.isEmpty, "The microphone never opens")
+        guard hardware.captures.isEmpty else { return XCTFail("The microphone never opens") }
         XCTAssertEqual(recordingFiles(), [])
 
         hardware.setFreeDiskSpace(AudioRecorder.minimumFreeDiskSpace)

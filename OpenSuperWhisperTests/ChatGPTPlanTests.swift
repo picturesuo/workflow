@@ -685,7 +685,6 @@ final class ChatGPTPlanTransportTests: XCTestCase {
             loadBedrockKey: { XCTFail("Bedrock's key must not be read"); return nil },
             loadCleanupKey: { keys[$0].map { SavedCleanupKey(value: $0) } },
             session: session,
-            bedrockService: BedrockCleanupService(session: session),
             chatGPTPlan: account
         )
     }
@@ -914,7 +913,6 @@ final class ChatGPTPlanTransportTests: XCTestCase {
             loadBedrockKey: { XCTFail("Bedrock's key must not be read"); return nil },
             loadCleanupKey: { read.append($0); return SavedCleanupKey(value: $0 == .claudePlan ? planKey : "another-provider-key") },
             session: session,
-            bedrockService: BedrockCleanupService(session: session),
             chatGPTPlan: account()
         )
         ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: ProviderFixtureReplies.anthropicText("Send the report.")) }

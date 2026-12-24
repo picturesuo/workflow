@@ -126,7 +126,7 @@ func run(cases path: String, results: String) async throws {
             inputUSDPerMillion: BedrockPricing.novaMicroInputUSDPerMillionTokens,
             outputUSDPerMillion: BedrockPricing.novaMicroOutputUSDPerMillionTokens,
             timeout: configuration.timeout,
-            provider: BedrockCleanupProvider(service: .shared, apiKey: amazon, configuration: configuration)
+            provider: BedrockCleanupService(apiKey: amazon, configuration: configuration)
         ),
         Model(
             name: AnthropicCleanupService.recommendedModelID, inputUSDPerMillion: 0.10, outputUSDPerMillion: 0.50,
@@ -146,7 +146,7 @@ func run(cases path: String, results: String) async throws {
             // The app opens the connection as a dictation starts.
             if let origin = CleanupConnectionWarmer.origin(for: model.provider.providerID, preferences: .shared) {
                 await withCheckedContinuation { done in
-                    CleanupConnectionWarmer.warm(origin, on: CleanupConnectionWarmer.session(for: model.provider.providerID)) {
+                    CleanupConnectionWarmer.warm(origin, on: .cleanup) {
                         done.resume()
                     }
                 }

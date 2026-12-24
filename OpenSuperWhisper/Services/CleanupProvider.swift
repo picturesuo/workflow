@@ -130,53 +130,14 @@ enum CleanupProviderError: LocalizedError, Equatable {
     }
 }
 
-struct BedrockCleanupProvider: TranscriptCleanupProviding, CleanupChatCompleting {
-    let providerID: CleanupProviderID = .bedrock
-    let service: BedrockCleanupService
-    let apiKey: String
-    let configuration: BedrockCleanupConfiguration
-    var timeout: TimeInterval { configuration.timeout }
-
-    func clean(
-        transcript: String,
-        systemPrompt: String,
-        filter: CleanupFilterSnapshot
-    ) async throws -> CleanupProviderResult {
-        let response = try await service.clean(
-            transcript: transcript,
-            apiKey: apiKey,
-            configuration: configuration,
-            systemPrompt: systemPrompt,
-            filter: filter
-        )
-        return CleanupProviderResult(
-            text: response.text,
-            inputTokens: response.inputTokens,
-            outputTokens: response.outputTokens,
-            modelID: configuration.modelID
-        )
-    }
-
-    func complete(_ request: ProviderChatRequest) async throws -> CleanupProviderResult {
-        let response = try await service.complete(request, apiKey: apiKey, configuration: configuration)
-        return CleanupProviderResult(
-            text: response.text,
-            inputTokens: response.inputTokens,
-            outputTokens: response.outputTokens,
-            modelID: configuration.modelID
-        )
-    }
-}
-
 enum CleanupProviderFactory {
     /// What the factory reads besides preferences. Production loads keys from
-    /// Keychain and uses each service's own session; tests substitute
-    /// synthetic keys and a fixture session so no real key or network is used.
+    /// Keychain; tests substitute synthetic keys and a fixture session so no
+    /// real key or network is used.
     struct Environment {
         var loadBedrockKey: () throws -> String?
         var loadCleanupKey: (CleanupCredentialAccount) throws -> SavedCleanupKey?
-        var session: URLSession?
-        var bedrockService: BedrockCleanupService
+        var session: URLSession = .cleanup
         var chatGPTPlan: ChatGPTPlanAccount = .shared
 
         static let keychain = saved(in: .system)
@@ -184,10 +145,7 @@ enum CleanupProviderFactory {
         static func saved(in keychain: CleanupKeychain) -> Environment {
             Environment(
                 loadBedrockKey: { try BedrockCredentialStore.loadAPIKey() },
-                loadCleanupKey: { try CleanupCredentialStore.loadAPIKey(for: $0, in: keychain) },
-                session: nil,
-                bedrockService: .shared,
-                chatGPTPlan: .shared
+                loadCleanupKey: { try CleanupCredentialStore.loadAPIKey(for: $0, in: keychain) }
             )
         }
     }
@@ -253,14 +211,14 @@ enum CleanupProviderFactory {
             guard let apiKey = try environment.loadBedrockKey(), !apiKey.isEmpty else {
                 throw CleanupProviderError.missingCredential("Bedrock")
             }
-            return BedrockCleanupProvider(
-                service: environment.bedrockService,
+            return BedrockCleanupService(
                 apiKey: apiKey,
                 configuration: BedrockCleanupConfiguration(
                     region: prefs.bedrockRegion,
                     modelID: prefs.bedrockModelID,
                     timeout: prefs.bedrockTimeoutSeconds
-                )
+                ),
+                session: environment.session
             )
         case .ollama:
             return OpenAIChatCleanupService(

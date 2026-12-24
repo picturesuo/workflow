@@ -348,7 +348,7 @@ struct AnthropicNameSearch: Sendable {
     End your reply with the usual spelling inside name tags, such as <name>Vercel</name> when "Versel" was heard. Write only the part of the name that was heard: do not add a first or last name. If the search shows no clear match that sounds like the heard name and fits the sentence, or you are unsure, end with <name>NONE</name>.
     """
 
-    var session: URLSession = AnthropicCleanupService.sharedSession
+    var session: URLSession = .cleanup
     var timeout: TimeInterval = 60
 
     /// The spelling a web search found, or nil when it found none it is sure of.

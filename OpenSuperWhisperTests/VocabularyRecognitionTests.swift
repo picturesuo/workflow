@@ -171,9 +171,10 @@ final class VocabularyCleanupTransportTests: XCTestCase {
     }
 
     func testBedrock() async throws {
-        let provider = BedrockCleanupProvider(
-            service: BedrockCleanupService(session: session), apiKey: "bedrock-test",
-            configuration: BedrockCleanupConfiguration()
+        let provider = BedrockCleanupService(
+            apiKey: "bedrock-test",
+            configuration: BedrockCleanupConfiguration(),
+            session: session
         )
         let (outcome, json) = try await finalize(
             provider, reply: #"{"output":{"message":{"content":[{"text":"Send the report to Dana."}]}},"usage":{"inputTokens":40,"outputTokens":6}}"#

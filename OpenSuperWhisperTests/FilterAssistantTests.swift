@@ -137,10 +137,10 @@ final class FilterAssistantTransportTests: XCTestCase {
             ])
             return Self.response(request, body)
         }
-        let provider = BedrockCleanupProvider(
-            service: BedrockCleanupService(session: session),
+        let provider = BedrockCleanupService(
             apiKey: "bedrock-test",
-            configuration: BedrockCleanupConfiguration()
+            configuration: BedrockCleanupConfiguration(),
+            session: session
         )
         let result = try await provider.complete(chat)
         XCTAssertEqual(result.text, replyJSON())

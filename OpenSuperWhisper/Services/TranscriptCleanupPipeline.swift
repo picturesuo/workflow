@@ -196,39 +196,6 @@ final class TranscriptCleanupPipeline {
         self.connectionWarmer = connectionWarmer
     }
 
-    convenience init(
-        service: BedrockCleanupService,
-        isEnabled: @escaping () -> Bool = { AppPreferences.shared.bedrockCleanupEnabled },
-        credentialProvider: @escaping () throws -> String? = { try BedrockCredentialStore.loadAPIKey() },
-        configurationProvider: @escaping () -> BedrockCleanupConfiguration = {
-            let prefs = AppPreferences.shared
-            return BedrockCleanupConfiguration(
-                region: prefs.bedrockRegion,
-                modelID: prefs.bedrockModelID,
-                timeout: prefs.bedrockTimeoutSeconds
-            )
-        }
-    ) {
-        self.init(
-            isEnabled: isEnabled,
-            providerResolver: {
-                guard let token = try credentialProvider(), !token.isEmpty else {
-                    throw CleanupProviderError.missingCredential("Bedrock")
-                }
-                return BedrockCleanupProvider(
-                    service: service,
-                    apiKey: token,
-                    configuration: configurationProvider()
-                )
-            },
-            vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
-            bedrockBudgetProvider: { nil },
-            trainedRulesProvider: { _ in [] },
-            typedRulesProvider: { _ in [] }
-        )
-    }
-
     /// The filter a dictation stopped now would use, captured once per
     /// dictation. Under Auto it is the fallback until the words are known.
     func selectedFilter() -> CleanupFilterSnapshot {

@@ -566,7 +566,7 @@ final class CleanupConnectionWarmerTests: XCTestCase {
                                                apiKey: "placeholder", timeout: 15)
 
         CleanupConnectionWarmer.warm(try XCTUnwrap(URL(string: "https://127.0.0.1:\(server.port)/")),
-                                     on: OpenAIChatCleanupService.sharedSession)
+                                     on: .cleanup)
         try await server.waitForConnections(1)
         let started = ContinuousClock.now
         _ = try? await service.clean(transcript: "A stand-in dictation.", systemPrompt: "Return the text.")

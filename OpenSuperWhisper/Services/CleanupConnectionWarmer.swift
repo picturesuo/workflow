@@ -49,22 +49,11 @@ enum CleanupConnectionWarmer {
         return components.url
     }
 
-    /// The session the provider's cleanup requests use; the warmed
-    /// connection is kept only there.
-    static func session(for providerID: CleanupProviderID) -> URLSession {
-        switch providerID {
-        case .bedrock: BedrockCleanupService.shared.session
-        case .anthropic, .claudePlan: AnthropicCleanupService.sharedSession
-        case .chatGPTPlan: ChatGPTPlanCleanupService.sharedSession
-        case .openAI, .openAICompatible, .azureOpenAI, .ollama: OpenAIChatCleanupService.sharedSession
-        }
-    }
-
     /// Warms `providerID` if it is still the selected provider.
     static func warmIfSelected(_ providerID: CleanupProviderID) {
         guard CleanupProviderFactory.selectedProviderID() == providerID,
               let origin = origin(for: providerID, preferences: .shared) else { return }
-        warm(origin, on: session(for: providerID))
+        warm(origin, on: .cleanup)
     }
 
     /// Sends one warm request to `origin`, unless one is already on its way,

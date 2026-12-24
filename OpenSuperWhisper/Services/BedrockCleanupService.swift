@@ -47,97 +47,15 @@ enum BedrockCleanupError: LocalizedError, Equatable {
     }
 }
 
-struct BedrockCleanupResponse: Equatable {
-    let text: String
-    let inputTokens: Int?
-    let outputTokens: Int?
-}
-
-final class BedrockCleanupService {
-    static let shared = BedrockCleanupService()
-
-    static let systemPrompt = CleanupPromptBuilder.baseSystemPrompt
-
-    /// Also carries the connection CleanupConnectionWarmer opens.
-    let session: URLSession
-
-    init(session: URLSession? = nil) {
-        if let session {
-            self.session = session
-        } else {
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.waitsForConnectivity = false
-            configuration.httpMaximumConnectionsPerHost = 2
-            self.session = URLSession(configuration: configuration)
-        }
-    }
-
-    func clean(
-        transcript: String,
-        apiKey: String,
-        configuration: BedrockCleanupConfiguration,
-        systemPrompt: String = BedrockCleanupService.systemPrompt,
-        filter: CleanupFilterSnapshot = .builtIn(.everyday)
-    ) async throws -> BedrockCleanupResponse {
-        let cleanupMode = filter.mode
-        let raw = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty else {
-            return BedrockCleanupResponse(text: "", inputTokens: 0, outputTokens: 0)
-        }
-
-        let (response, stopReason) = try await send(
-            ProviderChatRequest(
-                systemPrompt: systemPrompt,
-                messages: [ProviderChatMessage(role: .user, content: CleanupPromptBuilder.userMessage(transcript: raw))],
-                maxOutputTokens: CleanupTokenBudget.outputTokenLimit(for: raw, mode: cleanupMode)
-            ),
-            apiKey: apiKey,
-            configuration: configuration
-        )
-        // A reply cut off at the token limit or by a content filter reads as
-        // a valid but shorter rewrite and would drop the end of the dictation.
-        guard !Self.incompleteStopReasons.contains(stopReason ?? "") else {
-            throw BedrockCleanupError.incompleteResponse
-        }
-
-        let cleaned: String
-        do {
-            cleaned = try CleanupGuard.postprocess(
-                response.text,
-                source: raw,
-                mode: cleanupMode,
-                allowsNumberFormatting: filter.allowsNumberFormatting
-            )
-        } catch CleanupGuardError.emptyResponse {
-            throw BedrockCleanupError.emptyResponse
-        } catch CleanupGuardError.unsafeRewrite {
-            throw BedrockCleanupError.unsafeRewrite
-        }
-        if cleaned.isEmpty {
-            return BedrockCleanupResponse(
-                text: "",
-                inputTokens: response.inputTokens,
-                outputTokens: response.outputTokens
-            )
-        }
-
-        return BedrockCleanupResponse(
-            text: cleaned,
-            inputTokens: response.inputTokens,
-            outputTokens: response.outputTokens
-        )
-    }
-
+struct BedrockCleanupService: CleanupJSONRequesting {
     static let incompleteStopReasons: Set<String> = ["max_tokens", "guardrail_intervened", "content_filtered"]
 
-    /// Sends one Converse request and returns the raw reply text, unvalidated.
-    func complete(
-        _ chat: ProviderChatRequest,
-        apiKey: String,
-        configuration: BedrockCleanupConfiguration
-    ) async throws -> BedrockCleanupResponse {
-        try await send(chat, apiKey: apiKey, configuration: configuration).response
-    }
+    let providerID: CleanupProviderID = .bedrock
+    let apiKey: String
+    let configuration: BedrockCleanupConfiguration
+    var session: URLSession = .cleanup
+    var modelID: String { configuration.modelID }
+    var timeout: TimeInterval { configuration.timeout }
 
     /// Where a cleanup request for `configuration` goes; nil for a region or
     /// model ID cleanup refuses.
@@ -153,59 +71,53 @@ final class BedrockCleanupService {
         return URL(string: "https://bedrock-runtime.\(region).amazonaws.com/model/\(encodedModelID)/converse")
     }
 
-    private func send(
-        _ chat: ProviderChatRequest,
-        apiKey: String,
-        configuration: BedrockCleanupConfiguration
-    ) async throws -> (response: BedrockCleanupResponse, stopReason: String?) {
+    func request(for chat: ProviderChatRequest) throws -> URLRequest {
         let token = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty, let url = Self.converseURL(configuration) else {
             throw BedrockCleanupError.invalidConfiguration
         }
-
-        let body = ConverseRequest(
-            system: [.init(text: chat.systemPrompt)],
-            messages: chat.messages.map {
-                .init(role: $0.role.rawValue, content: [.init(text: $0.content)])
-            },
-            inferenceConfig: .init(maxTokens: chat.maxOutputTokens, temperature: 0)
-        )
-
-        let timeout = max(configuration.timeout, chat.minimumTimeout)
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = max(0.5, timeout)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONEncoder().encode(body)
-
-        let session = session
-        let preparedRequest = request
-        CleanupConnectionWarmer.cancelWarmUp(before: preparedRequest.url)
-        let result = try await CleanupRetry.data(for: preparedRequest, session: session, seconds: timeout)
-        guard let httpResponse = result.response as? HTTPURLResponse else {
-            throw BedrockCleanupError.invalidResponse
-        }
-
-        guard (200..<300).contains(httpResponse.statusCode) else {
-            let serviceError = try? JSONDecoder().decode(ServiceErrorResponse.self, from: result.data)
-            let message = serviceError?.message.map(ProviderErrorText.redacted)
-                ?? HTTPURLResponse.localizedString(forStatusCode: httpResponse.statusCode)
-            throw BedrockCleanupError.requestFailed(statusCode: httpResponse.statusCode, message: message)
-        }
-
-        guard let decoded = try? JSONDecoder().decode(ConverseResponse.self, from: result.data),
-              let text = decoded.output.message.content.first?.text else {
-            throw BedrockCleanupError.invalidResponse
-        }
-        let response = BedrockCleanupResponse(
-            text: text,
-            inputTokens: decoded.usage?.inputTokens,
-            outputTokens: decoded.usage?.outputTokens
-        )
-        return (response, decoded.stopReason)
+        return post(chat, to: url, headers: ["Authorization": "Bearer \(token)"], body: try JSONEncoder().encode(
+            ConverseRequest(
+                system: [.init(text: chat.systemPrompt)],
+                messages: chat.messages.map {
+                    .init(role: $0.role.rawValue, content: [.init(text: $0.content)])
+                },
+                inferenceConfig: .init(maxTokens: chat.maxOutputTokens, temperature: 0)
+            )
+        ))
     }
 
+    func read(_ body: Data) -> CleanupReply? {
+        guard let decoded = try? JSONDecoder().decode(ConverseResponse.self, from: body),
+              let text = decoded.output.message.content.first?.text else { return nil }
+        return CleanupReply(
+            result: CleanupProviderResult(
+                text: text,
+                inputTokens: decoded.usage?.inputTokens,
+                outputTokens: decoded.usage?.outputTokens,
+                modelID: modelID
+            ),
+            isComplete: !Self.incompleteStopReasons.contains(decoded.stopReason ?? "")
+        )
+    }
+
+    func failureMessage(statusCode: Int, body: Data) -> String {
+        (try? JSONDecoder().decode(ServiceErrorResponse.self, from: body))?.message.map(ProviderErrorText.redacted)
+            ?? HTTPURLResponse.localizedString(forStatusCode: statusCode)
+    }
+
+    /// Bedrock's failures name Bedrock in Settings.
+    func error(for failure: OpenAIChatCleanupError) -> Error {
+        switch failure {
+        case .invalidConfiguration: BedrockCleanupError.invalidConfiguration
+        case .requestFailed(let statusCode, let message):
+            BedrockCleanupError.requestFailed(statusCode: statusCode, message: message)
+        case .invalidResponse, .refused: BedrockCleanupError.invalidResponse
+        case .emptyResponse: BedrockCleanupError.emptyResponse
+        case .incompleteResponse: BedrockCleanupError.incompleteResponse
+        case .unsafeRewrite: BedrockCleanupError.unsafeRewrite
+        }
+    }
 }
 
 private struct ConverseRequest: Encodable {

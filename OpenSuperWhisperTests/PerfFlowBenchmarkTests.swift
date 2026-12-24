@@ -450,8 +450,7 @@ final class PerfFlowBenchmarkTests: XCTestCase {
         let environment = CleanupProviderFactory.Environment(
             loadBedrockKey: { nil },
             loadCleanupKey: { _ in SavedCleanupKey(value: "perf-bench-placeholder") },
-            session: session,
-            bedrockService: BedrockCleanupService(session: session)
+            session: session
         )
         AppPreferences.shared.openAITimeoutSeconds = 10
         let provider = try CleanupProviderFactory.make(.openAI, environment: environment)

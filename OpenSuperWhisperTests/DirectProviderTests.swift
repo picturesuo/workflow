@@ -557,10 +557,10 @@ final class ProviderErrorTextTests: XCTestCase {
         ProviderFixtureProtocol.handler = { _, _ in
             .http(status: 403, body: #"{"Message":"The security token included in the request is invalid."}"#)
         }
-        let provider = BedrockCleanupProvider(
-            service: BedrockCleanupService(session: session),
+        let provider = BedrockCleanupService(
             apiKey: "bedrock-synthetic",
-            configuration: BedrockCleanupConfiguration()
+            configuration: BedrockCleanupConfiguration(),
+            session: session
         )
         do {
             _ = try await provider.clean(transcript: "Send the report.", systemPrompt: "s", filter: .builtIn(.everyday))
@@ -615,8 +615,7 @@ final class DirectProviderFactoryTests: XCTestCase {
                 requestedAccounts.append(account)
                 return keys[account].map { SavedCleanupKey(value: $0, server: CleanupProviderFactory.server(for: account)) }
             },
-            session: session,
-            bedrockService: BedrockCleanupService(session: session)
+            session: session
         )
     }
 

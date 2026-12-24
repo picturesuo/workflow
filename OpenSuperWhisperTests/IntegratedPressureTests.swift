@@ -270,15 +270,6 @@ private final class ScriptedSpeech: TranscriptionEngine {
     }
 }
 
-/// A local cleanup provider that capitalizes and adds a period.
-private struct CapitalizingCleanup: TranscriptCleanupProviding {
-    let providerID = CleanupProviderID.ollama
-
-    func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
-        CleanupProviderResult(text: PressureReplies.cleaned(transcript), inputTokens: 10, outputTokens: 10, modelID: "local")
-    }
-}
-
 /// Shared setup: the test host's own preferences are saved and restored, and
 /// every provider is the production factory's, with placeholder keys and the
 /// in-process fixture session.
@@ -336,8 +327,7 @@ class ProviderPressureCase: XCTestCase {
                 case .azureOpenAI, .claudePlan: nil
                 }
             },
-            session: session,
-            bedrockService: BedrockCleanupService(session: session)
+            session: session
         )
     }
 
@@ -594,8 +584,18 @@ final class UpgradeChainPressureTests: XCTestCase {
                 // now a saved filter.
                 let engine = ScriptedSpeech()
                 engine.say("check the replica lag first then deploy", in: queuedAudio)
+                PressureProviderProtocol.reset()
+                PressureProviderProtocol.handler = { sent in
+                    .http(status: 200, body: PressureReplies.body(.bedrock, PressureReplies.cleaned(sent.transcript ?? "")))
+                }
+                let session = PressureProviderProtocol.session()
+                defer {
+                    session.invalidateAndCancel()
+                    PressureProviderProtocol.reset()
+                }
+                let provider = BedrockCleanupService(apiKey: "placeholder-key", configuration: BedrockCleanupConfiguration(), session: session)
                 let pipeline = TranscriptCleanupPipeline(
-                    isEnabled: { true }, providerResolver: { CapitalizingCleanup() }, vocabularyProvider: { [] },
+                    isEnabled: { true }, providerResolver: { provider }, vocabularyProvider: { [] },
                     appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
                 )
                 let queue = TranscriptionQueue(
@@ -612,6 +612,9 @@ final class UpgradeChainPressureTests: XCTestCase {
                 XCTAssertEqual(resumed?.transcription, "Check the replica lag first then deploy.")
                 XCTAssertEqual(resumed?.cleanupMode, .technical, "It keeps the filter captured before the upgrade")
                 XCTAssertNil(resumed?.cleanupFilterName)
+                XCTAssertEqual(PressureProviderProtocol.sent.count, 1)
+                XCTAssertTrue(PressureProviderProtocol.sent.first?.text.contains("Technical mode:") == true,
+                              "The provider is asked with the filter the old version queued")
                 if let resumed { try? FileManager.default.removeItem(at: resumed.url) }
             } else {
                 for row in rows where row.id != queuedID {

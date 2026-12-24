@@ -85,8 +85,7 @@ final class CleanupRetryTransportTests: ProviderPressureCase {
         return CleanupProviderFactory.Environment(
             loadBedrockKey: { RetryKeys.bedrock },
             loadCleanupKey: { SavedCleanupKey(value: RetryKeys.other, server: CleanupProviderFactory.server(for: $0)) },
-            session: session,
-            bedrockService: BedrockCleanupService(session: session)
+            session: session
         )
     }
 
@@ -294,8 +293,7 @@ final class ChatGPTPlanRetryTests: XCTestCase {
             defaults: defaults, session: session, now: { now }
         )
         let environment = CleanupProviderFactory.Environment(
-            loadBedrockKey: { nil }, loadCleanupKey: { _ in nil }, session: session,
-            bedrockService: BedrockCleanupService(session: session), chatGPTPlan: account
+            loadBedrockKey: { nil }, loadCleanupKey: { _ in nil }, session: session, chatGPTPlan: account
         )
         return TranscriptCleanupPipeline(
             isEnabled: { true },

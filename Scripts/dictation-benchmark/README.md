@@ -1,6 +1,6 @@
 # Dictation benchmark
 
-Measures how long the text takes after a dictation stops, and how close the text is to what was said, with the real Parakeet v3 model and WorkFlow's own coordinator. Nothing here uses the microphone, plays audio, calls a cleanup provider, or pastes.
+Measures how long the text takes after a dictation stops, and how close the text is to what was said, with the real Parakeet v3 model and WorkFlow's own coordinator. Nothing here uses the microphone, plays audio, calls a cleanup provider, or pastes, except where a suite says so.
 
 ## Corpora
 
@@ -50,6 +50,23 @@ The suites skip unless `TEST_RUNNER_WF_BENCH_CORPUS` is set. `LongFormPathCompar
 - `python3 -I -m unittest discover -s Scripts/dictation-benchmark` runs the scorer's own tests, which CI also runs.
 
 Normalization before scoring, applied to the reference and the recognized text alike: lowercase; `$N` and `$.50` read as "N dollars" and "0.50 dollars" and `%` as "percent"; commas are removed from a dollar amount anywhere and from other thousands groups only outside parentheses, so `$12,500,` and `($12,500)` are one number while `(1,2)`, `(1,234)`, `(2.5,800)` and "one comma two" each read as two; parentheses separate numbers but not a subtraction, so `3 (4) 5` is three numbers and `(x + 1) - 3` subtracts; ordinal suffixes are removed; `+`, `−`, `=`, `×`, `*`, `÷`, `<`, `>`, `²`, `³`, `^n`, `π`, `√` and `°` read as words, `5!` reads as "5 factorial" when an operator, or "is" or "equals" and a whole written or spoken result follows, ending the clause or followed by "and", so "5! is one hundred twenty" and "5! is 120 and 10 choose 2" count while "We need 3! then call", "We need 3! 2 won't do." and "We need 3! Is 1.5 enough?" stay sentences, and `f(x)` as "f of x"; a hyphen reads as "minus" only in an arithmetic position: after an operand and before a number, a variable or `(`, attached to a number or `(` after a space, or at the start or after `(`, `=` or "equals", so "3-5 days" reads as "3 minus 5", while "twenty-one" and "y-intercept" keep their words and a spaced dash in prose, as in "coming - 3 pizzas", is punctuation; a minus, whether written `-` or `−` or said, is subtraction right after an operand (a number, a one-letter variable, a closing parenthesis, "squared", "cubed", "pi" or "factorial") and a sign anywhere else, binding to the whole number after it, so `-3`, "minus three" after "equals" and "negative three" all read as -3, "negative two point five" as -2.5, `(-2, -3)` as -2 and -3, and `x-(3)` and `5!-3` as subtractions; `a/b` between digits and "one eighth" both read as "1 over 8"; "a.m." and "10am" read as "10 am", `10:00` as 10 and `7:30` as "7 30", which is also how "seven thirty" reads; a written decimal such as `2.58` is one number, as are "two point five eight" and "point five" against `0.5`, while `2.5 8` stays two; three or more digits said one at a time, with "oh" as zero, are one number ("two oh four" is 204), while two stay apart; other punctuation is dropped and separates numbers; ordinal words become cardinals, except "first" outside a date and "second" after "per", "a" or "one"; and runs of number words become digits. British and American spellings are not merged, so "colour" against "color" counts as an error, and units are not expanded, so "m/s" against "meters per second" still counts. Amounts said as pairs stay pairs: "twelve fifty" reads as 12 50 and "one twenty Main Street" as 1 20, so `$12.50` and `120 Main Street` count as errors against them.
+
+## Cleanup models
+
+`cleanup-models/` compares Amazon Nova Micro and Claude Haiku 5.5 on the same dictations, through WorkFlow's own pipeline, prompt and guard. Unlike the suites above, `run` sends the words to both providers and is billed, so use only dictations whose owner agreed to that.
+
+1. `bash cleanup-models/build.sh <program>` compiles the runner with the app's cleanup sources.
+2. `<program> prepare <recordings.sqlite> <cases.json> [count]` opens History read-only and picks the newest cleaned-up dictations that hold um or uh, or a sentence that reads as if a pause split it. It saves them with the Words list and filter rules each one uses. It prints counts, never words. To test other lines, write the same JSON by hand; a case needs only `id`, `text`, `mode`, `writesDigits`, `learned`, `trained` and `typed`.
+3. `<program> run <cases.json> <results.jsonl>` reads `AWS_BEARER_TOKEN_BEDROCK` and `ANTHROPIC_API_KEY`. Let a secrets manager set both for this one process; never type a key into a shell. Each model goes first on half the cases, over a connection that is already open, as in a real dictation. The run stops before a call that could take its cost past $0.01.
+
+Both JSON files hold private words. Keep them out of the repository.
+
+Read the results by hand without seeing which model wrote which text, and count:
+
+- **Filler left:** hesitation sounds in `reply`, the model's own words, and in `text`, after WorkFlow's own removal of um and uh.
+- **Pause splits left:** sentences in `text` still broken in two where the speaker only paused.
+- **Guard rejections:** rows where `guardRejected` is true or `result` is `original_kept`.
+- **Seconds:** `seconds` runs from the recognized words to the final text. Recognition before it is the same for both models, so the paired difference is what a person would notice.
 
 ## Numbers-versus-math baseline
 

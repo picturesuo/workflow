@@ -198,8 +198,8 @@ class ShortcutManager {
         let pasteTarget = isStartingRecording ? PasteTarget.captureFrontmost() : nil
 
         if isStartingRecording {
-            // Recording starts before the capsule is placed, which may wait on
-            // a busy app: the first words must not be lost because of it.
+            // Recording starts before the capsule is drawn, so the first words
+            // are not lost to it.
             let vm = indicator.prepare(pasteTarget: pasteTarget)
             vm.startRecording()
             indicator.presentWindow(for: vm)

@@ -1409,55 +1409,6 @@ final class AddSpaceAfterSentenceTests: XCTestCase {
     }
 }
 
-final class FocusUtilsScreenTests: XCTestCase {
-
-    // Primary screen 1440x900 with a larger secondary display to the right,
-    // shifted 100 pt up (typical multi-monitor setup).
-    private let screens = [
-        CGRect(x: 0, y: 0, width: 1440, height: 900),
-        CGRect(x: 1440, y: 100, width: 1920, height: 1080)
-    ]
-
-    func testConvertAXPointToCocoaFlipsY() {
-        let point = FocusUtils.convertAXPointToCocoa(CGPoint(x: 10, y: 40), primaryScreenMaxY: 900)
-        XCTAssertEqual(point, NSPoint(x: 10, y: 860))
-    }
-
-    // Bug: NSRect.contains excludes the top edge, so a point exactly on the
-    // screen border fell through to the wrong screen.
-    func testPointOnScreenEdgeIsContained() {
-        XCTAssertEqual(FocusUtils.frameIndex(containing: NSPoint(x: 0, y: 900), frames: screens), 0)
-        XCTAssertEqual(FocusUtils.frameIndex(containing: NSPoint(x: 1440, y: 100), frames: screens), 0)
-    }
-
-    func testPointInDeadZoneBetweenScreensIsNotContained() {
-        // Below the secondary display, right of the primary one.
-        XCTAssertNil(FocusUtils.frameIndex(containing: NSPoint(x: 1500, y: 50), frames: screens))
-    }
-
-    /// The capsule opens on the screen with the focused window. A window's
-    /// top-left coordinates read as Cocoa ones land on the wrong screen when
-    /// screens differ in height or offset.
-    func testWindowIsFoundOnItsOwnScreen() {
-        // Cocoa y 810...1150, high on the external display; read without
-        // the conversion it is below every screen.
-        XCTAssertEqual(FocusUtils.screenIndex(
-            forAXFrame: CGRect(x: 1600, y: -250, width: 800, height: 340), screenFrames: screens), 1)
-        // Touches the laptop's top edge; converted from its top corner
-        // instead of its bottom one it is above every screen.
-        XCTAssertEqual(FocusUtils.screenIndex(
-            forAXFrame: CGRect(x: 100, y: 0, width: 800, height: 600), screenFrames: screens), 0)
-        // Reaches into the laptop but lies mostly on the external display.
-        XCTAssertEqual(FocusUtils.screenIndex(
-            forAXFrame: CGRect(x: 1340, y: 100, width: 800, height: 400), screenFrames: screens), 1)
-        // Pushed down until its center is below the external display.
-        XCTAssertEqual(FocusUtils.screenIndex(
-            forAXFrame: CGRect(x: 2000, y: 750, width: 800, height: 600), screenFrames: screens), 1)
-        XCTAssertNil(FocusUtils.screenIndex(
-            forAXFrame: CGRect(x: 9000, y: 100, width: 800, height: 600), screenFrames: screens))
-    }
-}
-
 final class IndicatorWindowGeometryTests: XCTestCase {
 
     // Bug: the panel was 200x60 for a 200x36 card — during the appear

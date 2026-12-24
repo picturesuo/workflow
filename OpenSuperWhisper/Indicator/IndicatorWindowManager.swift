@@ -27,16 +27,13 @@ enum IndicatorPlacement {
     /// The saved center, kept on the screen that holds it and fully visible
     /// there. When that screen is gone (a display was unplugged or rearranged),
     /// the card moves onto `fallback`, the screen the dictation is on.
-    /// - Parameters:
-    ///   - screens: each screen's full frame and its visible frame (without
-    ///     the menu bar and Dock).
-    ///   - fallback: read only when needed, since finding that screen asks
-    ///     another app.
+    /// - Parameter screens: each screen's full frame and its visible frame
+    ///   (without the menu bar and Dock).
     static func restoredCenter(
         _ saved: CGPoint, cardSize: CGSize,
-        screens: [(frame: CGRect, visible: CGRect)], fallback: @autoclosure () -> CGRect
+        screens: [(frame: CGRect, visible: CGRect)], fallback: CGRect
     ) -> CGPoint {
-        let bounds = screens.first { $0.frame.contains(saved) }?.visible ?? fallback()
+        let bounds = screens.first { $0.frame.contains(saved) }?.visible ?? fallback
         return clampedCenter(saved, cardSize: cardSize, in: bounds)
     }
 
@@ -199,9 +196,11 @@ class IndicatorWindowManager: IndicatorViewDelegate {
     }
     
     func presentWindow(for presentedViewModel: IndicatorViewModel) {
-        // Without a screen there is nowhere to put the panel, and unplaced it
-        // would appear in the bottom-left corner.
-        guard viewModel === presentedViewModel, let primaryScreen = NSScreen.screens.first else {
+        // macOS's own pick for the screen being typed on. Asking the front app
+        // for its window instead would hold the main thread while that app is
+        // busy. Without a screen there is nowhere to put the panel, and
+        // unplaced it would appear in the bottom-left corner.
+        guard viewModel === presentedViewModel, let screen = NSScreen.main ?? NSScreen.screens.first else {
             PerfSignpost.end(.triggerToIndicatorVisible, outcome: "not_presented")
             return
         }
@@ -215,12 +214,11 @@ class IndicatorWindowManager: IndicatorViewDelegate {
             return
         }
         
-        var focusedScreen: NSScreen { FocusUtils.getFocusedWindowScreen() ?? primaryScreen }
         let center = savedCardCenter.map {
             IndicatorPlacement.restoredCenter(
-                $0, cardSize: cardSize, screens: Self.screenFrames(), fallback: focusedScreen.visibleFrame
+                $0, cardSize: cardSize, screens: Self.screenFrames(), fallback: screen.visibleFrame
             )
-        } ?? IndicatorPlacement.defaultCenter(cardHeight: cardSize.height, on: focusedScreen.frame)
+        } ?? IndicatorPlacement.defaultCenter(cardHeight: cardSize.height, on: screen.frame)
         place(at: IndicatorPlacement.windowOrigin(forCardCenter: center, windowSize: window.frame.size))
         orderFrontAndAppear(window, for: presentedViewModel)
     }

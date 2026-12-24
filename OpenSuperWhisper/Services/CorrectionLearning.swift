@@ -405,13 +405,14 @@ enum LearnedPreferenceStore {
     }
 
     static func preferences(from data: Data?) -> [LearnedPreference] {
-        guard let data, !data.isEmpty,
-              let values = try? JSONDecoder().decode([LearnedPreference].self, from: data) else { return [] }
-        return sanitized(values)
+        sanitized(SavedList.read(ReadableEntries<LearnedPreference>.self, from: data).list?.values ?? [])
     }
 
     static func save(_ preferences: [LearnedPreference], to defaults: UserDefaults = .standard) {
-        defaults.set(try? JSONEncoder().encode(sanitized(preferences)), forKey: dataKey)
+        SavedList.save(
+            sanitized(preferences), over: ReadableEntries<LearnedPreference>.self, current: load(from: defaults),
+            forKey: dataKey, in: defaults
+        )
     }
 
     /// Everything kept for a built-in mode, including preferences that no

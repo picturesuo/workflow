@@ -93,9 +93,9 @@ Config: hold-to-record, double-press.
 | keyDown | not capturing | start a dictation; start the hold timer if hold-to-record |
 | hold timer | press still down | hold armed |
 | keyUp | hold armed | stop the dictation, if it is still capturing |
-| chord | this press started a dictation | cancel it, or take back the notice it showed |
+| chord (another key or a click in the first second of the press) | this press started a dictation | cancel it, or take back the notice it showed |
 
-Every keyDown, keyUp and chord first cancels the hold timer.
+Every keyDown, keyUp and chord first cancels the hold timer. `ModifierKeyMonitor` drops keys, clicks and, for Control + Fn, other modifiers after that first second, so only the release ends the hold.
 
 **Swallowed press (finding 4), fixed.** `ShortcutManager` kept its own copy of the dictation (`activeVm`), cleared only when a press stopped it, Esc cancelled it or the capsule had hidden. While the capsule showed "Processing…", "No microphone" or "Recording failed", or a dictation whose capture had ended on its own, the next press called stop on a dictation that was not recording and did nothing. The copy is gone, so that press now starts a dictation. A press while the earlier words are still being recognized is still answered with "Processing…" (finding 6). Reproduced and pinned by `ShortcutPressTests`.
 

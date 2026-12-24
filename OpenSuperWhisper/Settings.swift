@@ -428,7 +428,7 @@ class SettingsViewModel: ObservableObject {
         speakingSummary = (try? await store.speakingSummary(since: monthStart)) ?? .empty
     }
 
-    func useRecommendedBedrockDefaults() {
+    func restoreBedrockDefaults() {
         bedrockRegion = BedrockCleanupConfiguration.defaultRegion
         bedrockModelID = BedrockCleanupConfiguration.defaultModelID
         bedrockTimeoutSeconds = BedrockCleanupConfiguration.defaultTimeout

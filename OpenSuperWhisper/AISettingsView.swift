@@ -435,7 +435,7 @@ struct AISettingsView: View {
         SettingsDivider()
         textRow(
             "Model",
-            detail: "Any Messages API model ID. Credits pay API prices, so a small model lasts longest.",
+            detail: "Claude Haiku 5.5 is recommended. Any Messages API model ID works; credits pay API prices, so a small model lasts longest.",
             prompt: AnthropicCleanupService.recommendedModelID,
             text: $claudePlanModelID,
             width: 240,
@@ -551,12 +551,12 @@ struct AISettingsView: View {
 
     private func providerDetail(_ provider: CleanupProviderID) -> String {
         switch provider {
-        case .bedrock: "On your AWS account, with a monthly estimated-cost stop. Nova Micro is the recommended low-cost model."
+        case .bedrock: "On your AWS account, with a monthly estimated-cost stop. Nova Micro is the low-cost choice. For cleaner text, Claude Haiku 5.5 under Anthropic is recommended."
         case .ollama: "Runs on this Mac. No account, key, or API bill."
         case .openAICompatible: "OpenRouter, LM Studio, or any other chat-completions service."
         case .azureOpenAI: "A chat deployment in your Azure OpenAI or Microsoft Foundry resource."
         case .openAI: "Your own OpenAI API key, billed to your OpenAI account."
-        case .anthropic: "Your own Anthropic API key, billed to your Anthropic account."
+        case .anthropic: "Recommended, with Claude Haiku 5.5. Your own API key, billed to your Anthropic account."
         case .chatGPTPlan, .claudePlan: ""
         }
     }
@@ -590,7 +590,7 @@ struct AISettingsView: View {
                     isTesting: viewModel.isTestingBedrock,
                     accessibility: viewModel.isTestingBedrock ? "Testing Amazon Bedrock connection" : "Save API key and test Amazon Bedrock"
                 ) { Task { await viewModel.saveAndTestBedrock() } }
-                Button("Recommended Defaults") { viewModel.useRecommendedBedrockDefaults() }
+                Button("Restore Defaults") { viewModel.restoreBedrockDefaults() }
                     .help("Nova Micro in us-east-1 with a 3-second timeout")
                 Spacer(minLength: 0)
                 if viewModel.hasBedrockAPIKey {
@@ -987,7 +987,7 @@ struct AISettingsView: View {
                     SettingsDivider()
                     SettingsNotice(
                         title: "No verified price for this model",
-                        detail: "WorkFlow can’t estimate it, so the stop can’t apply. Recommended Defaults switch to Nova Micro."
+                        detail: "WorkFlow can’t estimate it, so the stop can’t apply. Restore Defaults switches to Nova Micro."
                     ) { EmptyView() }
                 }
                 SettingsDivider()

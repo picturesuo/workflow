@@ -282,15 +282,17 @@ If the plan's allowance runs out, WorkFlow says so in Settings, keeps your origi
 2. In that organization, create a key in the [Claude Console](https://platform.claude.com/settings/keys).
 3. Open WorkFlow → Settings → **AI**, paste the key into the **Claude plan credits** field, and select **Save & Test**. The key is saved to Keychain only after the test succeeds, apart from any pay-per-use Anthropic key.
 
-Credits pay API prices, so a small model such as `claude-haiku-5-5` lasts longest.
+Keep `claude-haiku-5-5`, WorkFlow's recommended cleanup model. Credits pay API prices, so a small model also lasts longest.
 
 ## Optional Bedrock cleanup
+
+Nova Micro on Bedrock is low-cost and has a monthly stop. WorkFlow recommends Claude Haiku 5.5 instead, through [Claude plan credits](#use-claude-plan-credits) or [an Anthropic key](#optional-openai-or-anthropic-cleanup). On the same dictations it joined more of the sentences a pause had split. It costs roughly three to four times as much per token, is slower on long dictations, and its rewrites were more often refused by WorkFlow's check for changed meaning.
 
 1. Create a scoped key in the [Bedrock API keys console](https://console.aws.amazon.com/bedrock/home#/api-keys).
 2. Open WorkFlow → Settings → **AI**.
 3. Under **Pay per use**, choose **Amazon Bedrock** as the provider and paste the key into the secure field.
 4. Select **Save & Test**. A successful test shows input/output tokens and its estimated cost.
-5. Keep Nova Micro, the three-second timeout, and the default $0.25 monthly stop for the lowest-cost setup. The stop is WorkFlow's estimate, not a billing cap; when it is reached, Bedrock requests pause until next month and dictations keep their original transcript.
+5. Keep Nova Micro, the three-second timeout, and the default $0.25 monthly stop for the lowest-cost Bedrock setup. The stop is WorkFlow's estimate, not a billing cap; when it is reached, Bedrock requests pause until next month and dictations keep their original transcript.
 
 Amazon models are available by default in commercial AWS regions when the key has the required Bedrock permissions. If the test reports `AccessDeniedException`, confirm that the key can invoke Nova Micro in `us-east-1`; an organization policy or restricted account may require an administrator to grant model access.
 

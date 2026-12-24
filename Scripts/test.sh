@@ -11,7 +11,7 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 
-# These take over the Mac they run on, so they run only by name, by hand.
+# These take over the Mac they run on, so each runs only when named exactly as here.
 left_out=(
     # Opens TextEdit and types into it.
     ClipboardUtilPasteIntegrationTests
@@ -24,11 +24,11 @@ left_out=(
     ClipboardRestoreTests/testMissingTargetDoesNotRedirectPasteAndKeepsTranscriptOnClipboard
 )
 
+selection=(-only-testing:OpenSuperWhisperTests)
 if (( $# )); then
     selection=(-only-testing:OpenSuperWhisperTests/${^@})
-else
-    selection=(-only-testing:OpenSuperWhisperTests -skip-testing:OpenSuperWhisperTests/${^left_out})
 fi
+selection+=(-skip-testing:OpenSuperWhisperTests/${^${left_out:|argv}})
 
 # The test host runs under an identifier of its own for each run, so it never
 # reads or changes WorkFlow's preferences or a concurrent run's.

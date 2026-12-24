@@ -144,6 +144,10 @@ final class SpeechFileWriter {
     /// Seconds the engine delivered, counted at its own rate.
     private var deliveredSeconds: TimeInterval = 0
     private var lastDelivery: ContinuousClock.Instant?
+    private var writeFailed = false
+    /// Called once, on the thread that was writing and under the writer's
+    /// lock, when the file refuses audio. Nothing is written after that.
+    var onWriteFailed: (() -> Void)?
 
     init(url: URL) throws {
         let settings: [String: Any] = [
@@ -215,13 +219,16 @@ final class SpeechFileWriter {
         }
     }
 
-    /// Closes the file and returns the recorded duration.
+    /// Closes the file and returns the recorded duration. After a refused
+    /// write the frames counted are no longer what the file holds, so it is
+    /// read as any capture that stopped on its own is.
     func finish() -> TimeInterval {
-        lock.withLock {
+        let (written, failed) = lock.withLock {
             drainConverter()
             file = nil
-            return Double(framesWritten) / Self.sampleRate
+            return (Double(framesWritten) / Self.sampleRate, writeFailed)
         }
+        return failed ? StandardCapture.salvagedDuration(of: url) : written
     }
 
     func discard() {
@@ -252,12 +259,14 @@ final class SpeechFileWriter {
     }
 
     private func write(_ buffer: AVAudioPCMBuffer) {
-        guard buffer.frameLength > 0, let file else { return }
+        guard buffer.frameLength > 0, let file, !writeFailed else { return }
         do {
             try file.write(from: buffer)
             framesWritten += AVAudioFramePosition(buffer.frameLength)
         } catch {
             print("Failed to write voice-processed audio.")
+            writeFailed = true
+            onWriteFailed?()
         }
     }
 }
@@ -280,11 +289,17 @@ final class VoiceProcessedCapture {
     private let levelProbe = InputLevelProbe()
     /// Called on the work queue when the engine stopped and couldn't restart.
     var onStopped: ((String) -> Void)?
+    /// Called on the work queue when the file refused audio, as a full disk
+    /// does. What was written until then is kept.
+    var onWriteFailed: (() -> Void)?
 
     init(url: URL, queue: DispatchQueue, makeEngine: @escaping () -> VoiceCaptureEngine) throws {
         self.queue = queue
         self.makeEngine = makeEngine
         writer = try SpeechFileWriter(url: url)
+        writer.onWriteFailed = { [weak self] in
+            queue.async { self?.onWriteFailed?() }
+        }
     }
 
     var recordedDuration: TimeInterval {

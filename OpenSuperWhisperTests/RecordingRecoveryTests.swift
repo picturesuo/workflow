@@ -329,6 +329,93 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertEqual(saved.timestamp.timeIntervalSince1970, recordedAt.timeIntervalSince1970, accuracy: 0.002)
     }
 
+    // MARK: - What the launch cleanup must leave
+
+    // The ask: the launch cleanup never deletes a recording recovery tried
+    // and failed to save, or one over 4 GB, and automatic delete leaves a
+    // recovered recording until it has been shown for the chosen time.
+
+    func testTheLaunchCleanupKeepsARecordingHistoryCouldNotSave() async throws {
+        let database = try DatabaseQueue()
+        let store = try makeStore(database)
+        try await refuseRows(in: database)
+        let orphan = try makeRecording(seconds: 1, modified: launchedAt.addingTimeInterval(-3 * 86_400))
+        let audio = try Data(contentsOf: orphan)
+
+        try await launch(into: store)
+
+        XCTAssertEqual(try? Data(contentsOf: orphan), audio, "History could not save it, so it is the only copy")
+
+        try await database.write { db in try db.execute(sql: "DROP TRIGGER refuse_rows") }
+        try await launch(into: store)
+        let saved = try await onlyRow(in: store)
+        XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(saved.playableAudioURL)), audio, "The next launch saves it")
+    }
+
+    func testTheLaunchCleanupKeepsEveryRecordingWhileAnotherWorkFlowIsOpen() async throws {
+        let store = try makeStore()
+        let orphan = try makeRecording(seconds: 1, modified: launchedAt.addingTimeInterval(-3 * 86_400))
+        let audio = try Data(contentsOf: orphan)
+
+        try await launch(into: store, anotherWorkFlowIsRunning: true)
+
+        XCTAssertEqual(try? Data(contentsOf: orphan), audio, "Recovery did not run, so nothing says this file is not a lost recording")
+
+        try await launch(into: store)
+        let saved = try await onlyRow(in: store)
+        XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(saved.playableAudioURL)), audio, "The next launch on its own saves it")
+    }
+
+    func testTheLaunchCleanupKeepsARecordingWhoseHeaderCouldNotBeFinished() async throws {
+        let store = try makeStore()
+        let orphan = try makeUnfinishedRecording(.killed, seconds: 1, modified: launchedAt.addingTimeInterval(-3 * 86_400))
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: orphan.path)
+        let audio = try Data(contentsOf: orphan)
+
+        try await launch(into: store)
+
+        XCTAssertEqual(try? Data(contentsOf: orphan), audio, "Every sample is still on disk behind the unfinished header")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: orphan.path)
+        try await launch(into: store)
+        let saved = try await onlyRow(in: store)
+        XCTAssertEqual(saved.duration, 1, accuracy: 0.001, "The next launch that can finish the header saves it")
+    }
+
+    func testARecordingOverFourGigabytesIsRecoveredWithTheAudioAHeaderCanDeclare() async throws {
+        let store = try makeStore()
+        let orphan = try makeRecordingOverFourGigabytes(modified: launchedAt.addingTimeInterval(-3 * 86_400))
+
+        try await launch(into: store)
+
+        let rows = try await rows(in: store)
+        XCTAssertEqual(rows.count, 1, "It is adopted, not left for the cleanup to delete")
+        let saved = try XCTUnwrap(rows.first)
+        let playable = try XCTUnwrap(saved.playableAudioURL)
+        let size = try XCTUnwrap(try FileManager.default.attributesOfItem(atPath: playable.path)[.size] as? Int)
+        XCTAssertEqual(size, Self.overFourGigabytes, "No byte of the recording is removed")
+        // A WAV header counts its audio in 32 bits. With the samples starting
+        // at byte 4,096, as the recorder writes them, the most whole 16-bit
+        // mono frames it can declare is (4,294,967,295 - 4,096) / 2.
+        XCTAssertEqual(try AVAudioFile(forReading: playable).length, 2_147_481_599, "Regenerate can read up to the 4 GB mark")
+        XCTAssertEqual(saved.duration, 2_147_481_599 / 16_000, accuracy: 0.001)
+    }
+
+    func testAutomaticDeleteLeavesARecoveredRecordingUntilItHasBeenShownForTheChosenTime() async throws {
+        let store = try makeStore()
+        try makeRecording(seconds: 1, modified: launchedAt.addingTimeInterval(-3 * 86_400))
+        try await launch(into: store)
+        _ = try await onlyRow(in: store)
+
+        // Delete after 1 day, as the same launch runs it.
+        let offered = try await store.recordingsOlderThan(days: 1)
+        try await store.deleteRecordings(olderThanDays: 1)
+
+        XCTAssertEqual(offered.count, 0, "Settings does not count it among the recordings that will go")
+        let kept = try await onlyRow(in: store)
+        XCTAssertNotNil(kept.playableAudioURL, "Recorded three days ago, shown in History for a moment: it stays")
+    }
+
     // MARK: - Once only
 
     func testASecondPassAdoptsNothing() async throws {
@@ -523,6 +610,29 @@ final class RecordingRecoveryTests: XCTestCase {
             anotherWorkFlowIsRunning: { anotherWorkFlowIsRunning },
             keepAudio: keepAudio ?? AudioRecorder.shared.keepTemporaryRecording
         )
+    }
+
+    /// The launch as the app runs it: recovery, then the cleanup of temporary
+    /// recordings older than 24 hours.
+    private func launch(into store: RecordingStore, anotherWorkFlowIsRunning: Bool = false) async throws {
+        await adopt(into: store, anotherWorkFlowIsRunning: anotherWorkFlowIsRunning)
+        let referenced = try await store.referencedAudioPaths()
+        AudioRecorder.sweepTemporaryRecordings(in: directory, olderThan: AudioRecorder.temporaryFileMaxAge, keeping: referenced)
+    }
+
+    private static let overFourGigabytes = 4_600_004_096
+
+    /// A made-up recording of more than 4 GB, as a WorkFlow killed while
+    /// recording leaves it: one second of tone behind an unfinished header,
+    /// grown to its full length without writing the rest, so it takes no
+    /// room on disk.
+    private func makeRecordingOverFourGigabytes(modified: Date) throws -> URL {
+        let url = try makeUnfinishedRecording(.killed, seconds: 1, modified: modified)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: UInt64(Self.overFourGigabytes))
+        try handle.close()
+        try setModificationDate(modified, of: url)
+        return url
     }
 
     /// A private in-memory History whose speech measurement is scripted.

@@ -76,11 +76,13 @@ class AudioRecorder: NSObject, ObservableObject {
     @Published var isMeetingConnecting = false
     /// Sends, on the main queue, the session that ended before its owner
     /// stopped it: its capture stopped on its own, the Mac was left (see
-    /// `endDictationLeftOpen`), or a dictation went silent too long. The
-    /// owner ends it through its usual stop, which keeps the audio recorded
-    /// until then; a capture still running keeps the microphone open until
-    /// that stop.
+    /// `endDictationLeftOpen`), a dictation went silent too long, or the
+    /// disk filled (see `endedForFullDisk`). The owner ends it through its
+    /// usual stop, which keeps the audio recorded until then; a capture
+    /// still running keeps the microphone open until that stop.
     let captureStopped = PassthroughSubject<UUID, Never>()
+    /// The sessions `captureStopped` sent because the disk filled. Main queue only.
+    private var fullDiskSessions: Set<UUID> = []
     
     /// Short commands such as “yes”, “stop”, or a single name are valid
     /// dictations. Blank-audio suppression remains the authority for silence.
@@ -89,6 +91,13 @@ class AudioRecorder: NSObject, ObservableObject {
     /// Extra audio captured after a stop request, so the tail of the last word
     /// (released together with the hotkey) is not clipped.
     static let stopTailDuration: TimeInterval = 0.25
+    /// With less than this free, no recording starts and the open ones end.
+    /// It is what saving them still needs: the header's sizes, the move into
+    /// History and History's row. A full volume never reads as 0 free: a
+    /// made-up APFS volume that refused every write still read 1.2 MB.
+    static let minimumFreeDiskSpace: Int64 = 100 * 1024 * 1024
+    /// What a start refused for lack of room hands its `completion`.
+    static let diskFullMessage = "This Mac’s disk is full. Free up some space, then record again."
 
     /// Sessions can overlap while the previous recording captures its final
     /// word. Wall-clock seconds are not unique enough for either audio path.
@@ -110,6 +119,8 @@ class AudioRecorder: NSObject, ObservableObject {
     private let stopTailDecider: StopTailDeciding?
     /// Ends a dictation left open in silence; nil never does.
     private let silenceWatch: LongSilenceWatch?
+    /// See `minimumFreeDiskSpace`.
+    private let minimumFreeSpace: Int64
     private var workspaceObservers: [NSObjectProtocol] = []
     /// The session whose stop may end the tail early: a hotkey dictation.
     /// Meetings and voice input to the filter assistant keep the whole tail.
@@ -134,12 +145,37 @@ class AudioRecorder: NSObject, ObservableObject {
 
     static let shared = AudioRecorder(stopTailDecider: SileroStopTailDecider(), silenceWatch: LongSilenceWatch())
     
+    /// Where a recording is written and waits until History has it.
     static var temporaryRecordingsDirectory: URL {
-        // The app is not sandboxed, so its temporary folder is shared with the
-        // test host; tests keep their own.
+        // The test host is the real-identity app: its recordings never go
+        // into the user's folder.
+        OpenSuperWhisperApp.isRunningTests
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowTestTempRecordings")
+            : installedRecordingsDirectory
+    }
+
+    /// WorkFlow's own folder, beside History. macOS empties its temporary
+    /// folder at every restart, which took every dictation and waiting
+    /// meeting still in it.
+    static var installedRecordingsDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent(Bundle.main.bundleIdentifier!)
+            .appendingPathComponent("temp_recordings")
+    }
+
+    /// Where builds before WorkFlow's own folder recorded: macOS's temporary
+    /// folder. A row may still point at audio there, and a recording such a
+    /// build left may still wait there, so it is read; nothing new goes in.
+    static var earlierRecordingsDirectory: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent(
-            OpenSuperWhisperApp.isRunningTests ? "WorkFlowTestTempRecordings" : "temp_recordings"
+            OpenSuperWhisperApp.isRunningTests ? "WorkFlowTestEarlierTempRecordings" : "temp_recordings"
         )
+    }
+
+    /// Whether `url` is a recording of the recorder's own, in either folder,
+    /// and not a file the user chose.
+    static func isTemporaryRecording(_ url: URL) -> Bool {
+        [temporaryRecordingsDirectory, earlierRecordingsDirectory].contains { url.path.hasPrefix($0.path + "/") }
     }
     
     /// The app's one recorder uses the Mac's real devices. Tests pass
@@ -151,6 +187,7 @@ class AudioRecorder: NSObject, ObservableObject {
         stopTail: TimeInterval = AudioRecorder.stopTailDuration,
         stopTailDecider: StopTailDeciding? = nil,
         silenceWatch: LongSilenceWatch? = nil,
+        minimumFreeSpace: Int64 = AudioRecorder.minimumFreeDiskSpace,
         screenLockNotification: Notification.Name = AudioRecorder.screenIsLockedNotification
     ) {
         self.hardware = hardware
@@ -158,6 +195,7 @@ class AudioRecorder: NSObject, ObservableObject {
         self.stopTail = stopTail
         self.stopTailDecider = stopTailDecider
         self.silenceWatch = silenceWatch
+        self.minimumFreeSpace = minimumFreeSpace
         
         super.init()
         createTemporaryDirectoryIfNeeded()
@@ -291,6 +329,14 @@ class AudioRecorder: NSObject, ObservableObject {
                 }
                 return
             }
+            guard self.hasRoomToRecord else {
+                print("Cannot start recording - the disk is full")
+                _ = lane.gate.take(ifMatching: sessionID)
+                DispatchQueue.main.async {
+                    completion?(Self.diskFullMessage)
+                }
+                return
+            }
             
             if playSound {
                 self.hardware.playStartSound()
@@ -399,7 +445,7 @@ class AudioRecorder: NSObject, ObservableObject {
     /// session stays with its owner, who is told once and ends it through its
     /// usual stop, which keeps the audio recorded until then; a capture still
     /// running records until that stop. Runs on the work queue.
-    private func captureEnded(sessionID: UUID, in lane: RecordingLane) {
+    private func captureEnded(sessionID: UUID, in lane: RecordingLane, diskIsFull: Bool = false) {
         guard lane.captureSessionID == sessionID, lane.capture != nil, lane.endedSessionID != sessionID,
               lane.gate.isCurrent(sessionID) else { return }
         lane.endedSessionID = sessionID
@@ -408,7 +454,26 @@ class AudioRecorder: NSObject, ObservableObject {
         updateRecordingState(of: lane, isRecording: false, isConnecting: false)
         refreshLevelMetering()
         DispatchQueue.main.async {
+            if diskIsFull { self.fullDiskSessions.insert(sessionID) }
             self.captureStopped.send(sessionID)
+        }
+    }
+
+    /// Whether `captureStopped` sent `sessionID` because the disk filled, so
+    /// its owner can say so. Asked on the main queue.
+    func endedForFullDisk(_ sessionID: UUID) -> Bool {
+        fullDiskSessions.contains(sessionID)
+    }
+
+    private var hasRoomToRecord: Bool {
+        hardware.hasFreeDiskSpace(minimumFreeSpace, at: temporaryDirectory)
+    }
+
+    /// Every recording writes to the one volume, so all of them end here,
+    /// each keeping its audio.
+    private func diskFilled() {
+        for lane in lanes {
+            if let open = lane.captureSessionID { captureEnded(sessionID: open, in: lane, diskIsFull: true) }
         }
     }
 
@@ -425,6 +490,17 @@ class AudioRecorder: NSObject, ObservableObject {
                 Self.publishBackgroundAudioReduction(.stopped(reason))
                 guard let lane else { return }
                 self?.captureEnded(sessionID: sessionID, in: lane)
+            }
+            // The disk refused audio. A reading that agrees ends every
+            // recording for the full disk; without one, only this dictation
+            // ends, as for any capture that stopped on its own.
+            voiceCapture.onWriteFailed = { [weak self, weak lane] in
+                guard let self, let lane else { return }
+                if self.hasRoomToRecord {
+                    self.captureEnded(sessionID: sessionID, in: lane)
+                } else {
+                    self.diskFilled()
+                }
             }
             try voiceCapture.start()
             PerfSignpost.end(.triggerToMicLive)
@@ -520,7 +596,7 @@ class AudioRecorder: NSObject, ObservableObject {
                 }
                 
                 if recordedDuration < Self.minimumRecordingDuration {
-                    try? FileManager.default.removeItem(at: url)
+                    Self.discardTooShort(url)
                     completion(nil)
                 } else {
                     completion(url)
@@ -648,11 +724,26 @@ class AudioRecorder: NSObject, ObservableObject {
         guard let url = lane.recordingURL else { return nil }
         lane.recordingURL = nil
 
-        if discard || recordedDuration < Self.minimumRecordingDuration {
+        if discard {
             try? FileManager.default.removeItem(at: url)
             return nil
         }
+        if recordedDuration < Self.minimumRecordingDuration {
+            Self.discardTooShort(url)
+            return nil
+        }
         return url
+    }
+
+    /// Deletes a recording that reads as too short to use, unless its
+    /// samples are on disk behind a header that could not be finished, as a
+    /// full disk leaves it. That file stays for launch recovery, which
+    /// finishes the header once it can.
+    private static func discardTooShort(_ url: URL) {
+        if let unfinished = RecordingRecovery.unfinishedLayout(of: url), unfinished.duration >= minimumRecordingDuration {
+            return
+        }
+        try? FileManager.default.removeItem(at: url)
     }
 
     /// One capture finished writing. The system input goes back only when
@@ -900,13 +991,20 @@ class AudioRecorder: NSObject, ObservableObject {
     }
 
     /// Reads the open capture's loudness 20 times a second on the work queue,
-    /// the only queue that touches the capture.
+    /// the only queue that touches the capture, and the room left on the
+    /// disk once a second.
     private func startLevelMetering() {
         stopLevelMetering()
         let timer = DispatchSource.makeTimerSource(queue: workQueue)
         timer.schedule(deadline: .now() + 0.05, repeating: 0.05)
+        var ticks = 0
         timer.setEventHandler { [weak self] in
             guard let self, let capture = self.meteredCapture else { return }
+            ticks += 1
+            if ticks % 20 == 0, !self.hasRoomToRecord {
+                self.diskFilled()
+                return
+            }
             let level = capture.currentLevel()
             DispatchQueue.main.async {
                 InputLevelMeter.shared.push(level)

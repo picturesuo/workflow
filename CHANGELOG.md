@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Start a dictation when the shortcut is pressed while the capsule still says Processing…, No microphone or Recording failed, or after a recording that ended on its own: that press did nothing before, so it took a second one.
 - Show the main window's toolbar in full screen: the page title, search, filter, record control, More and the inspector button were hidden under an empty bar.
 - Center the toolbar title on pages without a count, such as a filter's page, Words, Apps and Learn: it sat about 7 points above the filter chip and record button.
 - Compress older recordings by itself: WorkFlow now rewrites finished recordings still kept as WAV as AAC in the background, however old, a few seconds after launch, one at a time. Recordings with more than two channels, unreadable ones and those too short for AAC to be smaller stay WAV. Each copy is read back in full before its WAV is removed, and a pass cut short by quitting carries on at the next launch. Settings → Storage loses the Uncompressed recordings row and its Convert… button, and Compress new recordings is now Compress recordings. AAC is lossy, so this cannot be undone; turn the setting off before updating to keep your WAV files.

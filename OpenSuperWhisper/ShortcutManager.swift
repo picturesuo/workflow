@@ -16,9 +16,13 @@ class ShortcutManager {
     /// main-thread work, and KeyboardShortcuts 3 requires the main actor for
     /// it. The app creates the manager at launch, and every
     /// `.hotkeySettingsChanged` post is made on the main thread.
-    @MainActor static let shared = ShortcutManager()
+    @MainActor static let shared: ShortcutManager = {
+        let manager = ShortcutManager(indicator: .shared)
+        manager.listenForTriggers()
+        return manager
+    }()
 
-    private var activeVm: IndicatorViewModel?
+    private let indicator: IndicatorWindowManager
     private var holdWorkItem: DispatchWorkItem?
     private let holdThreshold: TimeInterval = 0.3
     private var holdMode = false
@@ -28,32 +32,31 @@ class ShortcutManager {
     private var pressConsumed = false
     private var pressStartedRecording = false
 
+    /// Registers no trigger: tests press through `handleKeyDown` without
+    /// taking a shortcut from the person using the Mac.
     @MainActor
-    private init() {
-        print("ShortcutManager init")
+    init(indicator: IndicatorWindowManager) {
+        self.indicator = indicator
+    }
 
+    @MainActor
+    private func listenForTriggers() {
         setupKeyboardShortcuts()
         setupRecordingTrigger()
-        
+
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(hotkeySettingsChanged),
             name: .hotkeySettingsChanged,
             object: nil
         )
-        
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(indicatorWindowDidHide),
-            name: .indicatorWindowDidHide,
-            object: nil
-        )
     }
-    
-    @objc private func indicatorWindowDidHide() {
-        activeVm = nil
-        holdMode = false
-    }
+
+    /// Whether a press stops a dictation instead of starting one. Asked of
+    /// the capsule's dictation at each press: a copy kept here stayed set
+    /// while the capsule only showed a notice, and swallowed the next press.
+    @MainActor
+    private var isCapturing: Bool { indicator.viewModel?.isCapturing == true }
     
     @MainActor
     @objc private func hotkeySettingsChanged() {
@@ -71,22 +74,25 @@ class ShortcutManager {
         }
 
         KeyboardShortcuts.onKeyUp(for: .escape) { [weak self] in
-            Task { @MainActor in
-                let indicatorState = IndicatorWindowManager.shared.viewModel?.state
-                if Self.escapeCancels(activeRecording: self?.activeVm != nil, indicatorState: indicatorState),
-                   IndicatorWindowManager.shared.requestCancel() {
-                    self?.activeVm = nil
-                }
-            }
+            Task { @MainActor in self?.handleEscape() }
         }
         KeyboardShortcuts.disable(.escape)
     }
+
+    @MainActor
+    func handleEscape() {
+        guard Self.escapeCancels(activeRecording: isCapturing, indicatorState: indicator.viewModel?.state) else { return }
+        indicator.requestCancel()
+    }
     
-    /// Whether Esc reaches the indicator's cancel: a recording this manager
-    /// started, or a stopped dictation still transcribing, which the shortcut
-    /// no longer tracks but the indicator still shows.
+    /// Whether Esc reaches the indicator's cancel: a recording, a stopped
+    /// dictation still transcribing, or a notice that no words were recorded
+    /// or that the recording ended early.
     static func escapeCancels(activeRecording: Bool, indicatorState: RecordingState?) -> Bool {
-        activeRecording || indicatorState == .decoding
+        switch indicatorState {
+        case .decoding, .busy, .noMicrophone, .recordingFailed, .recordingCutShort: true
+        default: activeRecording
+        }
     }
 
     @MainActor
@@ -172,7 +178,8 @@ class ShortcutManager {
 
         // Require a double-tap only when starting a new recording. Once recording is
         // active, a single press stops it so the user isn't forced to double-tap again.
-        if AppPreferences.shared.doublePressToTrigger && activeVm == nil {
+        let isStartingRecording = !isCapturing
+        if AppPreferences.shared.doublePressToTrigger && isStartingRecording {
             let now = CFAbsoluteTimeGetCurrent()
             let threshold = NSEvent.doubleClickInterval
             if lastPressDownTime > 0 && now - lastPressDownTime <= threshold {
@@ -187,33 +194,28 @@ class ShortcutManager {
         pressConsumed = true
 
         let holdToRecordEnabled = AppPreferences.shared.holdToRecord
-        let isStartingRecording = activeVm == nil
         pressStartedRecording = isStartingRecording
         let pasteTarget = isStartingRecording ? PasteTarget.captureFrontmost() : nil
 
-        if activeVm == nil {
+        if isStartingRecording {
             // Start recording immediately: resolving the caret position talks to
             // the focused app via AX IPC and can hang for seconds if that app
             // is busy — the first words must not be lost because of it.
-            let vm = IndicatorWindowManager.shared.prepare(pasteTarget: pasteTarget)
+            let vm = indicator.prepare(pasteTarget: pasteTarget)
             vm.startRecording()
-            activeVm = vm
 
-            Task { @MainActor [weak self, weak vm] in
-                guard let self, let vm else { return }
+            Task { @MainActor [indicator, weak vm] in
                 let cursorPosition = FocusUtils.getCurrentCursorPosition()
                 let anchorPoint = await Self.resolveAnchorPoint(timeoutNanoseconds: 150_000_000)
                 let indicatorPoint = anchorPoint ?? cursorPosition
 
-                guard self.activeVm === vm else { return }
-                IndicatorWindowManager.shared.presentWindow(for: vm, nearPoint: indicatorPoint)
+                // Stopped or cancelled before its capsule was up.
+                guard let vm, vm.isCapturing || vm.isShowingNotice else { return }
+                indicator.presentWindow(for: vm, nearPoint: indicatorPoint)
             }
         } else {
             Self.endTriggerFlows(outcome: "not_a_start")
-            if !holdMode {
-                IndicatorWindowManager.shared.stopRecording()
-                activeVm = nil
-            }
+            indicator.stopRecording()
         }
 
         // Arm hold mode only when this press starts a recording. Arming it on the
@@ -266,7 +268,7 @@ class ShortcutManager {
 
     /// The trigger modifier was used as part of a shortcut (⌃C, ⌃-click,
     /// Fn+arrow). Undo whatever this press did so stray recordings never start.
-    private func handleChord() {
+    func handleChord() {
         DispatchQueue.main.async { [weak self] in
             self?.handleChordOnMain()
         }
@@ -282,9 +284,8 @@ class ShortcutManager {
         guard pressConsumed else { return }
         pressConsumed = false
 
-        if pressStartedRecording, activeVm != nil {
-            IndicatorWindowManager.shared.stopForce()
-            activeVm = nil
+        if pressStartedRecording {
+            indicator.stopForce()
         }
         pressStartedRecording = false
     }
@@ -307,9 +308,8 @@ class ShortcutManager {
 
         let holdToRecordEnabled = AppPreferences.shared.holdToRecord
 
-        if holdToRecordEnabled && holdMode && activeVm != nil {
-            IndicatorWindowManager.shared.stopRecording()
-            activeVm = nil
+        if holdToRecordEnabled && holdMode {
+            indicator.stopRecording()
         }
         holdMode = false
     }

@@ -55,7 +55,11 @@ class IndicatorViewModel: ObservableObject {
     private var isDeliveryCancelled = false
     /// The capture stopped on its own; the audio until then is still delivered.
     private var isCaptureCutShort = false
+    /// Set while this dictation holds the recorder: cleared once it is
+    /// stopped, cancelled, fails to start or ends on its own.
     var recorderSessionID: UUID?
+    var isCapturing: Bool { recorderSessionID != nil }
+    var isShowingNotice: Bool { hideTimer != nil }
     /// The dictation's recognition while it is recorded, if the engine can.
     private var liveTranscription: LiveTranscription?
     private let pasteTarget: PasteTarget?

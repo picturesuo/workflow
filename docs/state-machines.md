@@ -15,7 +15,7 @@ Order of work: what a user feels comes first (latency they wait through, hangs a
 | 1 | Process exit | Quitting while whisper.cpp runs on a background thread aborts in a static destructor | Crash report on quit; test host aborts after a green run | 8 crash reports on 2026-11-09, one signature | fixed (PR #14) |
 | 2 | Recorder | A standard capture that fails on its own deletes the audio, frees the microphone, and tells nobody; the capsule keeps "listening"; a meeting keeps "recording" | Lost dictation or lost meeting with a lying UI | failing tests | fixed: both capture paths keep the audio and tell the owner once, and a meeting saves what it has (see below) |
 | 3 | Recorder | Cancel waits on the recorder queue from the main thread, behind microphone start | Main-thread stall on every cancelled press (Esc, modifier used as a shortcut) | failing test on scripted hardware (`RecorderLifecycleTests.testCancelNeverWaitsForAMicrophoneThatIsStillOpening`: 0.55 s on the main thread behind a 0.6 s microphone start) | fixed: cancel ends ownership at once and closes the capture on the recorder queue. The `cancel_after_start` benchmark on a real microphone is still not measured (see perf/baseline.md) |
-| 4 | Trigger | The shortcut keeps its own copy of "a dictation is active"; while the capsule shows a notice the next press is swallowed | A press that does nothing | failing test | proven (test) |
+| 4 | Trigger | The shortcut keeps its own copy of "a dictation is active"; while the capsule shows a notice the next press is swallowed | A press that does nothing | failing tests (`ShortcutPressTests`) | fixed: every press asks the capsule's dictation whether it is recording |
 | 5 | Dictation session | The main window keeps a second copy of the dictation state and shows "Ready to dictate" while a hotkey dictation records; clicking record raises an error alert | Confusing, no data loss | failing test | proven (test) |
 | 6 | Dictation session | A press shortly after a stop is treated three ways depending on timing (see below) | Either the new speech is not recorded, or the older text is never pasted | characterized by test | product decision, not changed |
 | 7 | Transcription queue, engine reservation | Flags plus database status as state; sentinel strings decide "is this a regeneration" | none observed | none | suspected |
@@ -80,28 +80,24 @@ Illegal before, fixed in the current recorder (it runs its own gate and queue):
 
 The recorder reaches audio hardware only through `RecordingHardware` (the active microphone, the system input, the standard capture, the voice engine, the start sound, playback). The app passes `LiveRecordingHardware`; `RecorderLifecycleTests` and `MeetingLifecycleTests` pass scripted hardware and drive the real `AudioRecorder` and `MeetingSessionController` through starts, stops, cancels, a capture that dies, overlapping sessions and a seeded random sequence, without opening a microphone. They prove the recorder's own lifecycle. What `AVAudioRecorder` reports and leaves on disk when a real device disappears was not observed.
 
-## 4. Trigger gesture (`TriggerCore`)
+## 4. Trigger gesture
 
-**Today.** `ShortcutManager` has `activeVm`, `holdMode`, `holdWorkItem`, `pressConsumed`, `pressStartedRecording`, `lastPressDownTime`. `activeVm` mirrors "a dictation is active" and is cleared by a notification when the capsule hides.
+`ShortcutManager` keeps only the gesture: `holdMode`, `holdWorkItem`, `pressConsumed`, `pressStartedRecording`, `lastPressDownTime`. Whether a dictation is capturing is asked of the capsule's dictation at each press (`IndicatorViewModel.isCapturing`: it still holds the recorder session it started).
 
-Config: hold-to-record, double-press. Input with each event: `capturing` (asked of the session owner).
+Config: hold-to-record, double-press.
 
-| Event | Condition | Effects | State |
-|---|---|---|---|
-| keyDown | double-press on, not capturing, no first tap inside the interval | none | remember first tap |
-| keyDown | not capturing | startSession; scheduleHold if hold-to-record | down(started) |
-| keyDown | capturing | stopSession | down(not started) |
-| holdElapsed | its timer is the outstanding one, press still down | | hold armed |
-| keyUp | down, hold armed, hold-to-record, capturing | stopSession | up |
-| keyUp | otherwise | | up |
-| chord | down(started), capturing | abortSession | up |
-| sessionEnded | | | hold disarmed |
+| Event | Condition | Effects |
+|---|---|---|
+| keyDown | capturing | stop the dictation |
+| keyDown | not capturing, double-press on, no first tap inside the interval | none; remember the first tap |
+| keyDown | not capturing | start a dictation; start the hold timer if hold-to-record |
+| hold timer | press still down | hold armed |
+| keyUp | hold armed | stop the dictation, if it is still capturing |
+| chord | this press started a dictation | cancel it, or take back the notice it showed |
 
-Every keyDown, keyUp and chord first cancels the outstanding hold timer.
+Every keyDown, keyUp and chord first cancels the hold timer.
 
-Invariants: start only when not capturing, stop and abort only when capturing; at most one intent per event; one hold timer at most; hold is armed only for a press that started a session.
-
-Illegal today: (`activeVm` set, session showing "Processing…", "No microphone" or "Recording failed"): the next press calls stop on a session that is not recording and is dropped. Also (`activeVm` set, capture cut short and already transcribing): same.
+**Swallowed press (finding 4), fixed.** `ShortcutManager` kept its own copy of the dictation (`activeVm`), cleared only when a press stopped it, Esc cancelled it or the capsule had hidden. While the capsule showed "Processing…", "No microphone" or "Recording failed", or a dictation whose capture had ended on its own, the next press called stop on a dictation that was not recording and did nothing. The copy is gone, so that press now starts a dictation. A press while the earlier words are still being recognized is still answered with "Processing…" (finding 6). Reproduced and pinned by `ShortcutPressTests`.
 
 ## 5 and 6. Dictation session (`DictationSessionCore`, planned)
 

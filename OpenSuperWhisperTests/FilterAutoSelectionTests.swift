@@ -690,6 +690,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey, "targetAppRulesData",
         LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey, FilterAutoSettings.recognizesMathKey,
+        FilterTrainingStore.dataKey, TypedRuleStore.dataKey,
     ]
     private var originals: [String: Any?] = [:]
     private var store: RecordingStore!
@@ -901,6 +902,85 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         await queue.requeueRecording(row)
         row = try await settled(queue)
         XCTAssertFalse(try XCTUnwrap(requests.last).system.contains("Learned preferences"), "Nor one switched off")
+    }
+
+    /// Regression: a dictation made with Everyday and regenerated with a
+    /// saved filter sent none of that filter's learned, kept, or typed rules.
+    func testRegenerateWithASavedFilterSendsWhatANewDictationWithItSends() async throws {
+        let plain = Fixtures.plain
+        let contractions = learned(.contractions, mode: plain.baseMode, filterID: plain.id)
+        LearnedPreferenceStore.save([contractions, learned(.percentSign, mode: .everyday)])
+        FilterTrainingStore.save([TrainedFile(
+            targetKey: LearningTarget.filter(plain).storageKey, name: "Notes.docx", importedAt: Date(), characters: 400,
+            partsSent: 1, matchedDictations: 0, contributions: [], reviewed: [],
+            rules: [TrainedRule(text: "Put the date first.", status: .approved)]
+        )])
+        try TypedRuleStore.add("Start each action item with a verb", to: .filter(plain))
+        try TypedRuleStore.add("Never use em dashes", to: .mode(.everyday))
+        let own = [contractions.instruction, "Put the date first.", "Start each action item with a verb"]
+        let engine = GatedSpeech()
+        engine.words = "the meeting moved to friday"
+        let queue = queue(engine)
+
+        CustomCleanupFilterStore.select(.custom(plain.id))
+        await queue.addFileToQueue(url: try queuedAudio(), cleanupRequested: true)
+        let madeWithPlain = try await settled(queue)
+        let new = try XCTUnwrap(requests.last).system
+        for rule in own { XCTAssertTrue(new.contains(rule), rule) }
+
+        CustomCleanupFilterStore.select(.builtIn(.everyday))
+        await queue.addFileToQueue(url: try queuedAudio(), cleanupRequested: true)
+        var row = try await settled(queue)
+        let everyday = try XCTUnwrap(requests.last).system
+        XCTAssertTrue(everyday.contains("Never use em dashes"))
+        for rule in own { XCTAssertFalse(everyday.contains(rule), rule) }
+
+        await queue.requeueRecording(row, with: .custom(plain.id))
+        row = try await settled(queue)
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertEqual(try XCTUnwrap(requests.last).system, new)
+
+        // Regenerate keeps the picked filter, less what it no longer has.
+        LearnedPreferenceStore.setEnabled(contractions.id, false)
+        await queue.requeueRecording(row)
+        row = try await settled(queue)
+        let again = try XCTUnwrap(requests.last).system
+        XCTAssertEqual(requests.count, 4)
+        XCTAssertFalse(again.contains(contractions.instruction))
+        for rule in own.dropFirst() { XCTAssertTrue(again.contains(rule), rule) }
+
+        for (count, original) in [row, madeWithPlain].enumerated() {
+            await queue.requeueRecording(original, with: .builtIn(.everyday))
+            _ = try await settled(queue)
+            XCTAssertEqual(requests.count, 5 + count)
+            XCTAssertEqual(try XCTUnwrap(requests.last).system, everyday)
+        }
+    }
+
+    /// Regression: the picked filter was recognized by its name, so one that
+    /// took another's old name sent the other filter's rules.
+    func testRegenerateWithAFilterThatTookAnotherFiltersNameSendsItsOwnRules() async throws {
+        var plain = Fixtures.plain
+        try TypedRuleStore.add("Rule of the renamed filter", to: .filter(plain))
+        CustomCleanupFilterStore.select(.custom(plain.id))
+        let engine = GatedSpeech()
+        engine.words = "the meeting moved to friday"
+        let queue = queue(engine)
+        await queue.addFileToQueue(url: try queuedAudio(), cleanupRequested: true)
+        let row = try await settled(queue)
+
+        let name = plain.name
+        plain.name = "Old notes"
+        try CustomCleanupFilterStore.upsert(plain)
+        let successor = CustomCleanupFilter(name: name, baseMode: .everyday, instructions: "Keep sentences long.")
+        try CustomCleanupFilterStore.upsert(successor)
+        try TypedRuleStore.add("Rule of the new filter", to: .filter(successor))
+
+        await queue.requeueRecording(row, with: .custom(successor.id))
+        _ = try await settled(queue)
+        let system = try XCTUnwrap(requests.last).system
+        XCTAssertTrue(system.contains("Rule of the new filter"))
+        XCTAssertFalse(system.contains("Rule of the renamed filter"))
     }
 
     func testQueuedDictationWithAutoOffKeepsTheHandPickedFilter() async throws {

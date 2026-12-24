@@ -230,7 +230,7 @@ class TranscriptionQueue: ObservableObject {
         guard let filter = FilterAutoSettings.capture(
             selection, filters: CustomCleanupFilterStore.load()
         )?.snapshot else { return }
-        await recordingStore.setRegenerationFilter(recording.id, filter: filter)
+        await recordingStore.setRegenerationFilter(recording.id, selection: selection, filter: filter)
         var updated = recording
         updated.cleanupRequested = true
         await requeueRecording(updated)
@@ -438,17 +438,30 @@ class TranscriptionQueue: ObservableObject {
                         .auto(isRegeneration ? auto.keepingStillActive(in: learningDefaults) : auto)
                     } else {
                         current.cleanupMode.map {
-                            let capturedLearned = captured?.mode == $0 ? captured?.learned ?? [] : []
+                            let customID: UUID?
+                            let learned: [LearnedPreference]
+                            if let picked = current.cleanupFilterPicked.flatMap(CleanupFilterSelection.init(tag:)) {
+                                // Picked in Regenerate With: the rules it has
+                                // now, as a new dictation with it would send,
+                                // and none once it is deleted.
+                                let now = CustomCleanupFilterStore.snapshot(for: picked, in: learningDefaults)
+                                customID = now?.customID
+                                learned = now?.learned ?? []
+                            } else {
+                                customID = captured?.customName == current.cleanupFilterName ? captured?.customID : nil
+                                let capturedLearned = captured?.mode == $0 ? captured?.learned ?? [] : []
+                                learned = isRegeneration
+                                    ? LearnedPreferenceStore.stillActive(capturedLearned, in: learningDefaults)
+                                    : capturedLearned
+                            }
                             return .fixed(
                                 CleanupFilterSnapshot(
                                     mode: $0,
                                     customName: current.cleanupFilterName,
                                     customInstructions: current.cleanupFilterInstructions,
-                                    customID: captured?.customName == current.cleanupFilterName ? captured?.customID : nil,
+                                    customID: customID,
                                     customWritesDigits: current.cleanupFilterWritesDigits,
-                                    learned: isRegeneration
-                                        ? LearnedPreferenceStore.stillActive(capturedLearned, in: learningDefaults)
-                                        : capturedLearned
+                                    learned: learned
                                 ).writingEveryQuantityAsDigits(current.cleanupFilterEveryQuantityAsDigits),
                                 current.cleanupFilterReason ?? .manual
                             )

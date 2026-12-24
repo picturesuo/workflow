@@ -231,7 +231,7 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
             respond(#"{"output":{"message":{"content":[{"text":"\#(truncated)"}]}},"stopReason":"\#(reason)","usage":{"inputTokens":40,"outputTokens":12}}"#)
             await assertFallsBack(await pipeline(bedrock).finalize(source))
         }
-        XCTAssertEqual(requests, 3)
+        XCTAssertEqual(requests, 6, "Each unusable reply is asked for once more")
         XCTAssertEqual(failures, Array(repeating: TranscriptCleanupPipeline.safeFailureMessage, count: 3))
     }
 
@@ -254,7 +254,7 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
             let kept = await pipeline(compatible(id)).finalize(source)
             XCTAssertEqual(kept.text, complete, "\(id)")
         }
-        XCTAssertEqual(requests, 6)
+        XCTAssertEqual(requests, 10, "Four unusable replies asked for twice, two good ones once")
         XCTAssertEqual(failures.compactMap { $0 }.count, 4)
     }
 
@@ -265,7 +265,7 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
         let kept = await pipeline(compatible(.ollama)).finalize(source)
         XCTAssertEqual(kept.source, .ollama)
         XCTAssertEqual(kept.text, complete)
-        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(requests, 3, "The unusable reply is asked for twice, the good one once")
     }
 
     func testRepliesWithoutAStopReasonAreStillAccepted() async {
@@ -283,7 +283,7 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
         let filler = await pipeline(compatible(.openAICompatible)).finalize("Um, uh.")
         XCTAssertEqual(filler.source, .openAICompatible)
         XCTAssertEqual(filler.text, "")
-        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(requests, 3, "EMPTY for real speech is asked for twice, EMPTY for filler alone is an answer")
         XCTAssertEqual(failures, [TranscriptCleanupPipeline.safeFailureMessage, nil])
     }
 
@@ -293,7 +293,7 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
         let result = await pipeline(bedrock).finalize(spoken)
         XCTAssertEqual(result.source, .rawFallback)
         XCTAssertEqual(result.text, "Do not deploy the 2 services until Friday.")
-        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(requests, 2, "The refused reply is asked for once more")
     }
 }
 
@@ -387,7 +387,7 @@ final class RecognizerToCleanupTraceTests: XCTestCase {
             XCTAssertEqual(result.text, local, content)
             XCTAssertNotNil(result.text.range(of: #"\bnot\b"#, options: [.regularExpression, .caseInsensitive]))
         }
-        XCTAssertEqual(requests, 4)
+        XCTAssertEqual(requests, 7, "Three unsafe replies asked for twice, the faithful one once")
         XCTAssertEqual(failures.compactMap { $0 }.count, 3)
         let trace = XCTAttachment(
             string: "Recognized: \(recognized)\nInverted reply rejected: \(inverted)\nTruncated reply rejected: \(truncated)"

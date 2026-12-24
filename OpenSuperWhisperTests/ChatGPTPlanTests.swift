@@ -791,8 +791,11 @@ final class ChatGPTPlanTransportTests: XCTestCase {
             XCTAssertEqual(outcome.text, "Send the report to dana by friday", name)
             XCTAssertEqual(outcome.source, .rawFallback, name)
             XCTAssertEqual(failures(), [TranscriptCleanupPipeline.safeFailureMessage], name)
-            // A 503 or 500 before the stream gets one second try.
-            let tries = name == "usage unavailable" || name == "detail before the stream" ? 2 : 1
+            // A 503 or 500 before the stream, or a reply that cannot be used,
+            // gets one second try. A used-up allowance or a refused account
+            // would only be refused again.
+            let askedAgain = ["usage unavailable", "detail before the stream", "failed in the stream", "incomplete", "stream ended early"]
+            let tries = askedAgain.contains(name) ? 2 : 1
             XCTAssertEqual(ProviderFixtureProtocol.requests.map { $0.request.url }, Array(repeating: ChatGPTPlan.responsesURL, count: tries),
                            "\(name) reaches the Responses API \(tries) times, with no token refresh first")
             XCTAssertEqual(account.attention.current, attention, name)

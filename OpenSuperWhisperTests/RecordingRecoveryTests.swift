@@ -404,6 +404,8 @@ final class RecordingRecoveryTests: XCTestCase {
         let playable = try XCTUnwrap(saved.playableAudioURL)
         let size = try XCTUnwrap(try FileManager.default.attributesOfItem(atPath: playable.path)[.size] as? Int)
         XCTAssertEqual(size, Self.overFourGigabytes, "No byte of the recording is removed")
+        let compression = try RecordingAudioCompressor.compress(playable, to: directory.appendingPathComponent("copy.m4a")) { _, _ in }
+        XCTAssertEqual(compression, .skipped, "Nor later: a compressed copy would hold only the part that can be read")
         // A WAV header counts its audio in 32 bits. With the samples starting
         // at byte 4,096, as the recorder writes them, the most whole 16-bit
         // mono frames it can declare is (4,294,967,295 - 4,096) / 2.

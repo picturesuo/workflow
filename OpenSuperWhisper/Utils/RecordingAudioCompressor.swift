@@ -24,8 +24,8 @@ enum RecordingAudioCompressor {
     enum Outcome: Equatable {
         case compressed(bytesBefore: Int64, bytesAfter: Int64)
         /// The file is already compressed, has more channels than AAC is
-        /// given here, is not audio this Mac can read, or its AAC copy would
-        /// not be smaller.
+        /// given here, is not audio this Mac can read in full, or its AAC
+        /// copy would not be smaller.
         case skipped
     }
 
@@ -50,7 +50,10 @@ enum RecordingAudioCompressor {
         _ source: URL, to destination: URL,
         encode: (AVAudioFile, URL) throws -> Void = RecordingAudioCompressor.encode
     ) throws -> Outcome {
-        guard let input = try? AVAudioFile(forReading: source), isCompressible(input) else { return .skipped }
+        // A WAV reads no further than 4 GB, so a copy of a longer one would
+        // match what was read and still lose its end with the original.
+        guard fileSize(source) <= UInt32.max, let input = try? AVAudioFile(forReading: source), isCompressible(input)
+        else { return .skipped }
         let partial = destination.deletingLastPathComponent()
             .appendingPathComponent(destination.deletingPathExtension().lastPathComponent + partialSuffix)
         try? FileManager.default.removeItem(at: partial)

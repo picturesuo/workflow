@@ -867,7 +867,7 @@ final class CustomFilterDigitsChoiceTests: XCTestCase {
         XCTAssertFalse(filters[0].writesDigits, "Its behavior is unchanged: digits stay with the model")
         XCTAssertFalse(CleanupFilterSnapshot(filter: filters[0]).writesDigits)
 
-        let suite = "CustomFilterDigitsChoiceTests-\(UUID().uuidString)"
+        let suite = testSuiteName("CustomFilterDigitsChoiceTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         var turnedOn = filters[0]

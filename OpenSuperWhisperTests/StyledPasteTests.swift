@@ -202,7 +202,7 @@ final class StyledPasteTests: XCTestCase {
     // MARK: Saved on the filter
 
     func testStyleSurvivesSavingAndReachesTheDictationSnapshot() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "workflow-styled-paste-\(UUID().uuidString)"))
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testSuiteName("workflow-styled-paste")))
         let filter = CustomCleanupFilter(name: "Class answers", baseMode: .everyday, instructions: "Answer in full sentences.", pasteStyle: classAnswers)
         try CustomCleanupFilterStore.upsert(filter, in: defaults)
         CustomCleanupFilterStore.select(.custom(filter.id), in: defaults)
@@ -220,7 +220,7 @@ final class StyledPasteTests: XCTestCase {
 
     @MainActor
     func testSwitchingTheStyleOffAndOnSavesItOnTheFilter() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "workflow-styled-paste-\(UUID().uuidString)"))
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testSuiteName("workflow-styled-paste")))
         let filter = CustomCleanupFilter(name: "Class answers", baseMode: .everyday, instructions: "Answer in full sentences.", pasteStyle: classAnswers)
         try CustomCleanupFilterStore.upsert(filter, in: defaults)
         try PasteStyleCard.save(nil, to: filter, in: defaults)
@@ -270,7 +270,7 @@ final class StyledPasteTests: XCTestCase {
 /// preferences, driven the way a person drives it.
 @MainActor
 private final class CardFixture {
-    private let suite = "workflow-styled-paste-\(UUID().uuidString)"
+    private let suite = testSuiteName("workflow-styled-paste")
     private let defaults: UserDefaults
     private let page = ShownPage()
     private let host: OffscreenHost<AnyView>

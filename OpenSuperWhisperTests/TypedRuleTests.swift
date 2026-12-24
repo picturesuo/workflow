@@ -20,7 +20,7 @@ final class TypedRuleTests: XCTestCase {
     private var defaults: UserDefaults!
 
     override func setUpWithError() throws {
-        suiteName = "TypedRuleTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("TypedRuleTests")
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     }
 

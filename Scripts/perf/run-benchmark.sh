@@ -57,6 +57,9 @@ if [[ $bundle_id != com.picturesuo.WorkFlow.fmtest.perf* ]]; then
     print -u2 "Refusing to run a build whose bundle id is $bundle_id"
     exit 1
 fi
+trap '"$ROOT/Scripts/remove-test-copy.sh" "$bundle_id"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 python3 -I - "$out/environment.json" "$label" "$bundle_id" "$iterations" <<'PY'
 import json, platform, subprocess, sys

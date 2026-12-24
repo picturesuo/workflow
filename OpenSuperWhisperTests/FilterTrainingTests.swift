@@ -122,7 +122,7 @@ final class FilterTrainingSessionTests: XCTestCase {
     private var folder: URL!
 
     override func setUpWithError() throws {
-        suiteName = "FilterTrainingSessionTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("FilterTrainingSessionTests")
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         CustomCleanupFilterStore.save([Work.lab], to: defaults)
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("FilterTrainingSessionTests-\(UUID().uuidString)")
@@ -791,7 +791,7 @@ final class FilterTrainingRealModelTests: XCTestCase {
         guard let model = environment["WF_LIVE_OLLAMA_MODEL"], !model.isEmpty else {
             throw XCTSkip("Set TEST_RUNNER_WF_LIVE_OLLAMA_MODEL to a model a local Ollama serves")
         }
-        let suite = "FilterTrainingRealModelTests-\(UUID().uuidString)"
+        let suite = testSuiteName("FilterTrainingRealModelTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)

@@ -53,7 +53,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         // clean domain below is what every render reads.
         _ = AppPreferences.shared.fluidAudioModelVersion
         if !bundleID.isEmpty { savedDomain = UserDefaults.standard.persistentDomain(forName: bundleID) }
-        suiteName = "UIScreenshotCatalog-\(UUID().uuidString)"
+        suiteName = testSuiteName("UIScreenshotCatalog")
         suite = UserDefaults(suiteName: suiteName)
         didSetUp = true
         Self.quietSharedEngineOnce()

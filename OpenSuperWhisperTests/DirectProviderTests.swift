@@ -603,7 +603,7 @@ final class DirectProviderFactoryTests: XCTestCase {
         ProviderFixtureProtocol.reset()
         session = ProviderFixtureProtocol.session()
         requestedAccounts = []
-        suite = "DirectProviderFactoryTests-\(UUID().uuidString)"
+        suite = testSuiteName("DirectProviderFactoryTests")
         defaults = UserDefaults(suiteName: suite)
     }
 

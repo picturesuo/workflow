@@ -159,7 +159,7 @@ final class SubjectAutoTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "SubjectAutoTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("SubjectAutoTests")
         defaults = UserDefaults(suiteName: suiteName)
         _ = try? CustomCleanupFilterStore.upsert(Self.calculus, in: defaults)
     }
@@ -363,7 +363,7 @@ final class MathDigitsTests: XCTestCase {
     /// After a successful cleanup, the digits step runs with the math filter
     /// Auto chose and the guard still checks it against what was said.
     func testThePipelineFinishesAutoMathWithEveryQuantityAsDigits() async throws {
-        let suite = "MathDigitsTests-\(UUID().uuidString)"
+        let suite = testSuiteName("MathDigitsTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         FilterAutoSettings.setEnabled(true, in: defaults)
@@ -947,7 +947,7 @@ final class SubjectSettingsRenderTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "SubjectSettingsRenderTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("SubjectSettingsRenderTests")
         suite = UserDefaults(suiteName: suiteName)
         suite.set(true, forKey: FilterAutoSettings.enabledKey)
         CustomCleanupFilterStore.save([CustomCleanupFilterStore.mathStarter], to: suite)
@@ -1015,7 +1015,7 @@ final class SubjectNotationTransportTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [CleanupURLProtocol.self]
         session = URLSession(configuration: configuration)
-        suiteName = "SubjectNotationTransportTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("SubjectNotationTransportTests")
         defaults = UserDefaults(suiteName: suiteName)
         FilterAutoSettings.setEnabled(true, in: defaults)
     }

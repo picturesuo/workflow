@@ -9,7 +9,7 @@ import XCTest
 // not how a real model responds.
 
 private func makeSuite(_ name: String = #function) throws -> (UserDefaults, String) {
-    let suite = "PreferenceLearningTests-\(name)-\(UUID().uuidString)"
+    let suite = testSuiteName("PreferenceLearningTests-\(name)")
     return (try XCTUnwrap(UserDefaults(suiteName: suite)), suite)
 }
 
@@ -145,7 +145,7 @@ class PreferenceLearningTestCase: XCTestCase {
     var vocabulary: [VocabularyEntry] = []
 
     override func setUp() async throws {
-        (defaults, suite) = try makeSuite("\(type(of: self))-\(name)")
+        (defaults, suite) = try makeSuite(name)
         history = try makeHistory()
         vocabulary = []
     }

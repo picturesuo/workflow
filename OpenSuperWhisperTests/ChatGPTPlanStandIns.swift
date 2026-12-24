@@ -130,7 +130,7 @@ enum ChatGPTPlanStandIn {
     ) -> ChatGPTPlanAccount {
         ChatGPTPlanAccount(
             store: store ?? InMemoryChatGPTPlanSessionStore(stored),
-            defaults: defaults ?? UserDefaults(suiteName: "ChatGPTPlanStandIn.\(UUID().uuidString)")!,
+            defaults: defaults ?? UserDefaults(suiteName: testSuiteName("ChatGPTPlanStandIn"))!,
             session: session,
             now: now,
             fetchKeys: { keys }

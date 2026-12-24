@@ -515,7 +515,7 @@ final class UpgradeChainPressureTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("recordings.sqlite").path
-        let suite = "UpgradeChainPressureTests-\(UUID().uuidString)"
+        let suite = testSuiteName("UpgradeChainPressureTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -905,7 +905,7 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
             PressureProviderProtocol.handler = { _ in
                 .http(status: 200, body: PressureReplies.body(provider, reply, thinking: "PRIVATE-REASONING"))
             }
-            let suite = "NativeProviderJourneyTests-learn-\(UUID().uuidString)"
+            let suite = testSuiteName("NativeProviderJourneyTests-learn")
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             let store = try makeStore()

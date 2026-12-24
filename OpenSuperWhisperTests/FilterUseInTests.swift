@@ -129,7 +129,7 @@ final class FilterUseInSelectorTests: XCTestCase {
     }
 
     func testSavedFiltersKeepTheirRulesAndOnlyTitleRulesNeedTheTitle() throws {
-        let suite = "FilterUseInSelectorTests-\(UUID().uuidString)"
+        let suite = testSuiteName("FilterUseInSelectorTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         try CustomCleanupFilterStore.upsert(browsing, in: defaults)

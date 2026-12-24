@@ -244,7 +244,7 @@ final class FilterCollectionStoreTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "FilterCollectionStoreTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("FilterCollectionStoreTests")
         defaults = UserDefaults(suiteName: suiteName)
         // These cases are about trigger phrases and use clear calculus
         // wording; the math check that runs before them has its own tests.
@@ -429,7 +429,7 @@ final class FilterAutoPipelineTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "FilterAutoPipelineTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("FilterAutoPipelineTests")
         defaults = UserDefaults(suiteName: suiteName)
         // These cases are about trigger phrases and use clear calculus
         // wording; the math check that runs before them has its own tests.
@@ -1404,7 +1404,7 @@ final class FilterCollectionLayoutTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "FilterCollectionLayoutTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("FilterCollectionLayoutTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 
@@ -1542,7 +1542,7 @@ final class FilterAssistantTriggerTests: XCTestCase {
     }
 
     func testSavingAProposalStoresItsPhrasesAndAPhraseConflictIsReported() throws {
-        let suite = "FilterAssistantTriggerTests-\(UUID().uuidString)"
+        let suite = testSuiteName("FilterAssistantTriggerTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         try CustomCleanupFilterStore.upsert(Fixtures.codeReview, in: defaults)
@@ -1599,7 +1599,7 @@ final class FilterAssistantTriggerTests: XCTestCase {
     /// A revision reply that leaves out "triggers" or "digits" did not ask to
     /// change them, so the draft's Auto phrases and digit setting stay.
     func testRevisingWithAReplyThatOmitsPhrasesOrDigitsKeepsTheDrafts() async throws {
-        let suite = "FilterAssistantTriggerTests-\(UUID().uuidString)"
+        let suite = testSuiteName("FilterAssistantTriggerTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let omitted: [String: Any] = [
@@ -1621,7 +1621,7 @@ final class FilterAssistantTriggerTests: XCTestCase {
     /// The baseline is the draft as the person last edited it, and an
     /// explicit list (even an empty one) is a deliberate, reviewable change.
     func testRevisionsKeepTheEditedDraftAndHonorAnExplicitList() async throws {
-        let suite = "FilterAssistantTriggerTests-\(UUID().uuidString)"
+        let suite = testSuiteName("FilterAssistantTriggerTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let base: [String: Any] = ["name": "Calculus", "base_mode": "homework", "instructions": "Write math compactly."]

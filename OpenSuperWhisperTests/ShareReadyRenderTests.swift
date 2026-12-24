@@ -26,7 +26,7 @@ final class ShareReadyRenderTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "ShareReadyRenderTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("ShareReadyRenderTests")
         appStorage = UserDefaults(suiteName: suiteName)
         appStorage.set(ModifierKey.fn.rawValue, forKey: "modifierOnlyHotkey")
         CustomCleanupFilterStore.select(.builtIn(.everyday), in: appStorage)

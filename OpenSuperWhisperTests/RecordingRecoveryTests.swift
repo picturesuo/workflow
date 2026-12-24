@@ -28,7 +28,7 @@ final class RecordingRecoveryTests: XCTestCase {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("RecordingRecoveryTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        suiteName = "RecordingRecoveryTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("RecordingRecoveryTests")
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.set(launchedAt.addingTimeInterval(-30 * 86_400), forKey: RecordingRecovery.activeSinceKey)
     }

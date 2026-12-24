@@ -21,7 +21,7 @@ final class AutoTrialTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "AutoTrialTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("AutoTrialTests")
         defaults = UserDefaults(suiteName: suiteName)
         CustomCleanupFilterStore.save([calculus, release], to: defaults)
         CustomCleanupFilterStore.select(.builtIn(.writing), in: defaults)

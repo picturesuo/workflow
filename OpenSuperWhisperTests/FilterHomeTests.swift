@@ -19,7 +19,7 @@ final class FilterHomeTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "FilterHomeTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("FilterHomeTests")
         defaults = UserDefaults(suiteName: suiteName)
         savedVocabulary = VocabularyStore.load()
         savedRules = TargetAppRuleStore.load()

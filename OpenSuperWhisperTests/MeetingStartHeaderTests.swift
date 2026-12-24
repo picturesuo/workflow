@@ -26,7 +26,7 @@ final class MeetingStartHeaderTests: XCTestCase {
         meeting = MeetingSessionController(recorder: recorder) { [weak self] url, title, _ in
             self?.queued.append((url, title))
         }
-        appStorageSuite = "MeetingStartHeaderTests-\(UUID().uuidString)"
+        appStorageSuite = testSuiteName("MeetingStartHeaderTests")
         appStorage = UserDefaults(suiteName: appStorageSuite)
         _ = MainWindowRequest.takeRequest()
     }

@@ -28,7 +28,7 @@ All times are milliseconds on a monotonic clock. p95 is nearest-rank, so with 11
 | Flow | From | To |
 |---|---|---|
 | `trigger_to_mic_live` | the shortcut handler is called, before the main-queue hop | the recorder's capture has really begun (`AVAudioRecorder.record()` returned true, or the voice-processing engine started) |
-| `trigger_to_indicator_visible` | the same press | the indicator panel is ordered front, after the caret lookup (up to 150 ms) |
+| `trigger_to_indicator_visible` | the same press | the indicator panel is ordered front |
 | `cancel_after_start` | right after the press reached the main thread | `stopForce()` returned: how long the main thread waits on the recorder's queue to cancel a recording still starting |
 | `stop_to_delivered` | `startDecoding()` accepted the stop | delivery returned; ends `no_audio` when the recorder kept no audio file, and otherwise with `finish_dictation`'s outcome, which says whether a dictation that had audio was delivered |
 | `stop_tail` | the recorder stop is requested | it returned, including the stop tail: 0.25 s, or less when a hotkey dictation's speech had already ended at the release |

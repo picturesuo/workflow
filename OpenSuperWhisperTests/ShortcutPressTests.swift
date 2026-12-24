@@ -2,7 +2,8 @@ import KeyboardShortcuts
 import XCTest
 @testable import OpenSuperWhisper
 
-/// The bug: while the capsule showed Processing, No microphone or Recording
+/// What a press of the dictation shortcut does. First the bug: while the
+/// capsule showed Processing, No microphone or Recording
 /// failed, the next press of the dictation shortcut did nothing.
 ///
 /// Presses enter where every trigger's callback does. The shortcut manager,
@@ -141,6 +142,31 @@ final class ShortcutPressTests: XCTestCase {
 
         await app.tap()
         try await app.recording(2)
+    }
+
+    /// Nobody dragged the capsule: the press itself opens it at the top
+    /// center, with no wait to look up the text cursor.
+    func testAPressOpensTheCapsuleAtItsFixedPlaceAtOnce() async throws {
+        await app.press()
+        let panel = try XCTUnwrap(app.indicator.window)
+        XCTAssertTrue(panel.isVisible)
+        let screen = try XCTUnwrap(NSScreen.screens.first { $0.frame.intersects(panel.frame) }).frame
+        XCTAssertEqual(panel.frame.midX, screen.midX, accuracy: 1)
+        XCTAssertEqual(panel.frame.midY + IndicatorWindow.cardSize.height / 2, screen.maxY - 100, accuracy: 1)
+    }
+
+    func testAPressOpensADraggedCapsuleWhereItWasDropped() async throws {
+        let panel = try XCTUnwrap(app.indicator.window)
+        let screen = try XCTUnwrap(NSScreen.screens.first).visibleFrame
+        let dropped = CGPoint(x: screen.minX + 300, y: screen.minY + 200)
+        panel.setFrameOrigin(IndicatorPlacement.windowOrigin(forCardCenter: dropped, windowSize: panel.frame.size))
+        app.indicator.windowDidMove(byUser: true)
+        panel.setFrameOrigin(.zero)
+
+        await app.press()
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertEqual(panel.frame.midX, dropped.x, accuracy: 1)
+        XCTAssertEqual(panel.frame.midY, dropped.y, accuracy: 1)
     }
 }
 

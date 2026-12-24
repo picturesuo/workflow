@@ -198,21 +198,11 @@ class ShortcutManager {
         let pasteTarget = isStartingRecording ? PasteTarget.captureFrontmost() : nil
 
         if isStartingRecording {
-            // Start recording immediately: resolving the caret position talks to
-            // the focused app via AX IPC and can hang for seconds if that app
-            // is busy — the first words must not be lost because of it.
+            // Recording starts before the capsule is drawn, so the first words
+            // are not lost to it.
             let vm = indicator.prepare(pasteTarget: pasteTarget)
             vm.startRecording()
-
-            Task { @MainActor [indicator, weak vm] in
-                let cursorPosition = FocusUtils.getCurrentCursorPosition()
-                let anchorPoint = await Self.resolveAnchorPoint(timeoutNanoseconds: 150_000_000)
-                let indicatorPoint = anchorPoint ?? cursorPosition
-
-                // Stopped or cancelled before its capsule was up.
-                guard let vm, vm.isCapturing || vm.isShowingNotice else { return }
-                indicator.presentWindow(for: vm, nearPoint: indicatorPoint)
-            }
+            indicator.presentWindow(for: vm)
         } else {
             Self.endTriggerFlows(outcome: "not_a_start")
             indicator.stopRecording()
@@ -233,37 +223,6 @@ class ShortcutManager {
     static func endTriggerFlows(outcome: String) {
         PerfSignpost.end(.triggerToMicLive, outcome: outcome)
         PerfSignpost.end(.triggerToIndicatorVisible, outcome: outcome)
-    }
-
-    /// Resolves the input anchor without letting a slow focused app delay the
-    /// indicator: whichever finishes first wins — the AX resolution or the
-    /// deadline. On timeout the caller falls back to the mouse position; the
-    /// late AX result is simply discarded.
-    private static func resolveAnchorPoint(timeoutNanoseconds: UInt64) async -> NSPoint? {
-        await withCheckedContinuation { (continuation: CheckedContinuation<NSPoint?, Never>) in
-            let gate = AnchorGate(continuation)
-            Task.detached {
-                let point = FocusUtils.getInputAnchorPoint()
-                await gate.resume(point)
-            }
-            Task.detached {
-                try? await Task.sleep(nanoseconds: timeoutNanoseconds)
-                await gate.resume(nil)
-            }
-        }
-    }
-
-    private actor AnchorGate {
-        private var continuation: CheckedContinuation<NSPoint?, Never>?
-
-        init(_ continuation: CheckedContinuation<NSPoint?, Never>) {
-            self.continuation = continuation
-        }
-
-        func resume(_ value: NSPoint?) {
-            continuation?.resume(returning: value)
-            continuation = nil
-        }
     }
 
     /// The trigger modifier was used as part of a shortcut (⌃C, ⌃-click,

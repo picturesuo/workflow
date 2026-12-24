@@ -137,7 +137,6 @@ final class IndicatorOnScreenCostTests: XCTestCase {
             session.state = .recording
             return session
         }
-        let anchor = CGPoint(x: backdrop.frame.minX + backdropSize.width * 0.25, y: backdrop.frame.midY)
         func placeCapsule(overLeftHalf: Bool) {
             let x = backdrop.frame.minX + backdropSize.width * (overLeftHalf ? 0.25 : 0.75)
             let center = CGPoint(x: x, y: backdrop.frame.midY)
@@ -150,7 +149,7 @@ final class IndicatorOnScreenCostTests: XCTestCase {
         // Listening on screen, as in a dictation.
         var session = try startSession()
         backdrop.orderFrontRegardless()
-        manager.presentWindow(for: session, nearPoint: anchor)
+        manager.presentWindow(for: session)
         placeCapsule(overLeftHalf: true)
         feed.start(.speech)
         spin(1.5)
@@ -178,7 +177,7 @@ final class IndicatorOnScreenCostTests: XCTestCase {
             let hide = sampleOpacity(of: panel, for: 0.6)
             XCTAssertTrue(spin(until: { manager.viewModel == nil }, timeout: 5), "hide() did not finish")
             session = try startSession()
-            manager.presentWindow(for: session, nearPoint: anchor)
+            manager.presentWindow(for: session)
             placeCapsule(overLeftHalf: cycle % 2 == 0)
             let appear = sampleOpacity(of: panel, for: 0.8)
             springs.append(["cycle": cycle, "hide": hide, "appear": appear])

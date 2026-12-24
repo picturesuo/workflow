@@ -6,7 +6,7 @@ var still = window.matchMedia('(prefers-reduced-motion: reduce)');
 // back and forth across the colored stage and scrolls away with it. Dragged,
 // it stays wherever it is dropped, over any part of the page, until a
 // double-click sends it back to the stage, as a double-click sends the app's
-// capsule back to the cursor. With reduced motion it rests in the stage's
+// capsule back to the top of the screen. With reduced motion it rests in the stage's
 // middle and only moves when dragged.
 var PASS_SECONDS = 7;
 var pos = { x: 0, y: 0 };

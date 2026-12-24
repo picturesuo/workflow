@@ -3,8 +3,8 @@ import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
 
-/// Where the floating capsule sits after the user drags it, with synthetic
-/// screen frames only. The panel is built but never ordered on screen, and
+/// Where the floating capsule sits before and after the user drags it, with
+/// synthetic screen frames only. The panel is built but never ordered on screen, and
 /// the user's position preference is never read or written: each test uses
 /// its own defaults suite.
 @MainActor
@@ -30,6 +30,13 @@ final class IndicatorPlacementTests: XCTestCase {
     }
 
     // MARK: Pure geometry
+
+    /// Until it is dragged, the capsule opens near the top center of the
+    /// focused window's screen, wherever the text cursor is.
+    func testFixedPlaceIsNearTheTopCenterOfItsScreen() {
+        XCTAssertEqual(IndicatorPlacement.defaultCenter(cardHeight: 32, on: laptop.frame), CGPoint(x: 720, y: 784))
+        XCTAssertEqual(IndicatorPlacement.defaultCenter(cardHeight: 32, on: external.frame), CGPoint(x: 2_400, y: 964))
+    }
 
     func testCenterInsideTheScreenIsKept() {
         let center = CGPoint(x: 700, y: 500)
@@ -105,7 +112,7 @@ final class IndicatorPlacementTests: XCTestCase {
         let manager = IndicatorWindowManager(defaults: defaults)
         manager.warmUp()
         let panel = try XCTUnwrap(manager.window)
-        XCTAssertNil(manager.savedCardCenter, "Follows the caret until dragged")
+        XCTAssertNil(manager.savedCardCenter, "Nothing is saved until dragged")
 
         panel.setFrameOrigin(NSPoint(x: 300, y: 200))
         manager.windowDidMove(byUser: false)
@@ -126,7 +133,7 @@ final class IndicatorPlacementTests: XCTestCase {
         XCTAssertFalse(panel.isVisible)
     }
 
-    /// A double-click returns the capsule to following the caret.
+    /// A double-click returns the capsule to its fixed place.
     func testDoubleClickForgetsThePosition() throws {
         let manager = IndicatorWindowManager(defaults: defaults)
         manager.warmUp()

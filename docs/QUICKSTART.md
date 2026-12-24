@@ -286,7 +286,7 @@ Keep `claude-haiku-5-5`, WorkFlow's recommended cleanup model. Credits pay API p
 
 ## Optional Bedrock cleanup
 
-Nova Micro on Bedrock is low-cost and has a monthly stop. WorkFlow recommends Claude Haiku 5.5 instead, through [Claude plan credits](#use-claude-plan-credits) or [an Anthropic key](#optional-openai-or-anthropic-cleanup). On the same dictations it joined more of the sentences a pause had split. It costs roughly three to four times as much per token, is slower on long dictations, and was more often stopped by WorkFlow's check for changed meaning, which keeps the original transcript.
+Nova Micro on Bedrock is low-cost and has a monthly stop. WorkFlow recommends Claude Haiku 5.5 instead, through [Claude plan credits](#use-claude-plan-credits) or [an Anthropic key](#optional-openai-or-anthropic-cleanup). On the same dictations it joined more of the sentences a pause had split. It costs roughly three to four times as much per token, is slower on long dictations, and its rewrites were more often refused by WorkFlow's check for changed meaning.
 
 1. Create a scoped key in the [Bedrock API keys console](https://console.aws.amazon.com/bedrock/home#/api-keys).
 2. Open WorkFlow → Settings → **AI**.

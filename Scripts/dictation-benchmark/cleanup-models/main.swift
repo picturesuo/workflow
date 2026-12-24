@@ -49,6 +49,7 @@ struct Model {
     let name: String
     let inputUSDPerMillion: Double
     let outputUSDPerMillion: Double
+    let timeout: TimeInterval
     let provider: any TranscriptCleanupProviding
 
     func usd(input: Int, output: Int) -> Double {
@@ -77,6 +78,7 @@ final class Recorder: TranscriptCleanupProviding {
     init(_ model: Model) { self.model = model }
 
     var providerID: CleanupProviderID { model.provider.providerID }
+    var timeout: TimeInterval { model.timeout }
 
     func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
         // One token per two bytes is more than either model counts for English.
@@ -96,6 +98,9 @@ final class Recorder: TranscriptCleanupProviding {
                 Self.spentUSD += ceiling
             }
             replies.append(result.text)
+            // A second try that worked leaves nothing refused.
+            guardRejected = false
+            failure = nil
             return result
         } catch {
             // A refused reply was still billed, and its tokens are not known here.
@@ -120,10 +125,12 @@ func run(cases path: String, results: String) async throws {
             name: "nova-micro",
             inputUSDPerMillion: BedrockPricing.novaMicroInputUSDPerMillionTokens,
             outputUSDPerMillion: BedrockPricing.novaMicroOutputUSDPerMillionTokens,
+            timeout: configuration.timeout,
             provider: BedrockCleanupProvider(service: .shared, apiKey: amazon, configuration: configuration)
         ),
         Model(
             name: AnthropicCleanupService.recommendedModelID, inputUSDPerMillion: 0.10, outputUSDPerMillion: 0.50,
+            timeout: AppPreferences.shared.anthropicTimeoutSeconds,
             provider: AnthropicCleanupService(
                 modelID: AnthropicCleanupService.recommendedModelID, apiKey: anthropic,
                 timeout: AppPreferences.shared.anthropicTimeoutSeconds

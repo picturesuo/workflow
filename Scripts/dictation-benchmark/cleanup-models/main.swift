@@ -15,7 +15,6 @@ struct Case: Codable {
     var learned: [LearnedPreference] = []
     var trained: [String] = []
     var typed: [String] = []
-    var audioFile: String?
 
     var filter: CleanupFilterSnapshot {
         CleanupFilterSnapshot(
@@ -188,7 +187,7 @@ func prepare(history: String, cases path: String, count: Int) throws {
     defer { sqlite3_close(database) }
     let query = """
         SELECT r.id, COALESCE(s.cleanupInputText, s.recognizerText), s.selectedMode, s.filterName, s.filterInstructions,
-               s.filterID, s.filterWritesDigits, s.learnedPreferences, r.fileName
+               s.filterID, s.filterWritesDigits, s.learnedPreferences
         FROM recordings r JOIN dictation_sources s ON s.recordingID = r.id
         WHERE r.mode = 'dictation' AND r.status = 'completed' AND r.cleanupRequested = 1
         ORDER BY r.timestamp DESC
@@ -223,7 +222,6 @@ func prepare(history: String, cases path: String, count: Int) throws {
         item.learned = (text(7)?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([LearnedPreference].self, from: $0) } ?? []
         item.trained = FilterTrainingStore.activeRules(for: item.filter, in: defaults).map(\.text)
         item.typed = TypedRuleStore.rules(for: item.filter, in: defaults)
-        item.audioFile = text(8)
         cases.append(item)
     }
     let data = try JSONEncoder().encode(CaseFile(vocabulary: vocabulary, cases: cases))
@@ -232,6 +230,10 @@ func prepare(history: String, cases path: String, count: Int) throws {
     }
     print("\(cases.count) dictations, \(vocabulary.count) words")
 }
+
+// AppPreferences migrates earlier settings on first use and saves this flag in
+// a preferences file named for the program. Set in memory, it writes no file.
+UserDefaults.standard.register(defaults: ["didMigratePreferencesToWorkFlow": true])
 
 let arguments = CommandLine.arguments
 switch arguments.dropFirst().first {

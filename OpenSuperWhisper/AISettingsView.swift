@@ -551,7 +551,7 @@ struct AISettingsView: View {
 
     private func providerDetail(_ provider: CleanupProviderID) -> String {
         switch provider {
-        case .bedrock: "On your AWS account, with a monthly estimated-cost stop. Nova Micro costs least. For cleaner text, Claude Haiku 5.5 under Anthropic is recommended."
+        case .bedrock: "On your AWS account, with a monthly estimated-cost stop. Nova Micro is the low-cost choice. For cleaner text, Claude Haiku 5.5 under Anthropic is recommended."
         case .ollama: "Runs on this Mac. No account, key, or API bill."
         case .openAICompatible: "OpenRouter, LM Studio, or any other chat-completions service."
         case .azureOpenAI: "A chat deployment in your Azure OpenAI or Microsoft Foundry resource."

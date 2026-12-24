@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Recommend Claude Haiku 5.5 for cleanup in Settings → AI: on the same dictations it joined more of the sentences a pause had split than Amazon Nova Micro, and short dictations took about as long. Nova Micro stays the cheapest choice, and your provider, model and key don't change.
+- Recommend Claude Haiku 5.5 for cleanup in Settings → AI: on the same dictations it joined more of the sentences a pause had split than Amazon Nova Micro, and short dictations took about as long. Nova Micro stays the low-cost choice, and your provider, model and key don't change.
 - Start a dictation when the shortcut is pressed while the capsule still says Processing…, No microphone or Recording failed, or after a recording that ended on its own: that press did nothing before, so it took a second one.
 - Keep test copies out of Privacy & Security: a build under any identifier but WorkFlow's own no longer adds itself to Accessibility or Input Monitoring, or opens their dialogs, when it launches, runs tests or takes a dictation. Pressing Grant in the app still asks, and the installed WorkFlow asks as before.
 - Show the main window's toolbar in full screen: the page title, search, filter, record control, More and the inspector button were hidden under an empty bar.

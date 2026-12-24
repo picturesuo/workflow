@@ -762,23 +762,8 @@ enum CleanupGuard {
                     && meant.contains { $0.word == word && take.first.contains($0.position) }
             }
             meant.append((word, range.lowerBound))
-            return !isRepeated && !restartsAtNegation(word, after: String(text[..<range.lowerBound]))
+            return !isRepeated
         }
-    }
-
-    /// "it just wasn't, it wasn't what I expected": the speaker broke off at
-    /// the negation and came back to it through words they had just said.
-    /// "He didn't, she didn't" comes back through a new one, so it negates
-    /// twice. "We said no, we said no meetings" is no restart either: its
-    /// first "no" answers and already counts for nothing.
-    private static func restartsAtNegation(_ negation: String, after text: String) -> Bool {
-        guard negation != "no" else { return false }
-        let said = words(in: text).filter { !hesitationSounds.contains($0.text) }
-        guard let first = said.lastIndex(where: { $0.text == negation }),
-              let pause = text[said[first].range.upperBound...].first, ",.;…\u{2014}\u{2013}".contains(pause) else { return false }
-        let between = said[(first + 1)...].map(\.text)
-        let lead = said[..<first].suffix(3).map(\.text)
-        return (1...2).contains(between.count) && between.allSatisfy(lead.contains)
     }
 
     private static func negations(

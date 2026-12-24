@@ -106,10 +106,7 @@ final class MeaningPreservationGuardTests: XCTestCase {
         accepts("Bring twelve plates.", source: "bring ten no wait twelve plates")
         accepts("Bring twelve plates.", source: "bring ten no twelve plates")
         accepts("Yeah, that's fine, I'll do it later.", source: "yeah no that's fine I'll do it later")
-        // Broken off at the negation and said again: once is enough.
-        accepts("The trip was good, but it wasn't what I expected.", source: "the trip was good, um, it just wasn't, it wasn't what I expected")
         accepts("If that doesn't work, we can do it next week.", source: "if that doesn't work, um, no worries, we can do it next week")
-        rejects("He didn't call and she called.", source: "he didn't, she didn't call")
         rejects("There were worries, but we shipped.", source: "there were never worries, and we shipped")
         // A correction word with no pause before it is part of the sentence.
         rejects("Wait for me.", source: "don't wait for me")

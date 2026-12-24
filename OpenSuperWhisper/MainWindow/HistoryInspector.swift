@@ -195,7 +195,9 @@ struct HistoryInspector: View {
                         }
                     }
                 }
-                fact("App") { appValue(recording) }
+                if recording.captureOrigin != .imported {
+                    fact("App") { appValue(recording) }
+                }
             }
             if let cleanup = facts.cleanupBadgeLabel {
                 fact("Cleanup", help: facts.cleanupBadgeHelp) {

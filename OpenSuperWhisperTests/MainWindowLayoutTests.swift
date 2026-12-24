@@ -653,6 +653,48 @@ final class MainWindowLayoutTests: XCTestCase {
         XCTAssertEqual(folded.runs.filter { $0.backgroundColor != nil }.count, 1)
     }
 
+    /// Intent: without the inspector, "Show full text" shows on every row
+    /// whose words are cut off and on no row shown whole. Each expected
+    /// answer is read off the lines the text needs at that width.
+    func testShowFullTextIsOfferedExactlyWhereTextIsCutOff() {
+        let sentence = "The French Revolution began in 1789 and changed how people thought about power. "
+        let essay = MainWindowFixtures.longEssay
+        let cases: [(name: String, text: String, width: CGFloat, offered: Bool)] = [
+            ("a few words", "Call the dentist.", 440, false),
+            ("three short lines", "Milk\nEggs\nBread", 440, false),
+            ("four short lines", "Milk\nEggs\nBread\nTea", 440, true),
+            ("three full lines", sentence + "It still shapes how we vote today.", 440, false),
+            ("one line more", sentence + sentence, 440, true),
+            ("four sentences in a narrow window", String(repeating: sentence, count: 4), 440, true),
+            ("the same four in a wide window", String(repeating: sentence, count: 4), 1_200, false),
+            ("an essay", essay, 440, true),
+            ("an essay in a wide window", essay, 1_200, true),
+            // The row draws only the first 1,000 characters, so a longer
+            // text is cut off even where three lines would hold it.
+            ("1,040 characters in a very wide window", String(repeating: sentence, count: 13), 2_600, true),
+        ]
+        for (name, text, width, offered) in cases {
+            let recording = Recording(id: UUID(), timestamp: Date(), fileName: "row.wav", transcription: text, duration: 2,
+                                      status: .completed, progress: 1)
+            let row = NSHostingView(rootView:
+                HistoryRow(recording: recording, searchQuery: "", isPlaying: false, onPlay: {}, onCopy: {}, onDelete: {}, onRegenerate: {})
+                    .environment(\.historyInspectorShown, false)
+                    .frame(width: width)
+            )
+            func offers() -> Bool {
+                AccessibilityTree.withSwiftUITree {
+                    HostedAction.first(in: row) { HostedAction.read("accessibilityLabel", of: $0) as? String == "Show full text" } != nil
+                }
+            }
+            for _ in 0..<4 {
+                row.frame.size = row.fittingSize
+                row.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            }
+            XCTAssertEqual(offers(), offered, name)
+        }
+    }
+
     /// Review finding: deleting a selected row that is not first, from a
     /// page that stays full, left the inspector empty. The selection is kept
     /// again whenever the selected row leaves the list, even when the first

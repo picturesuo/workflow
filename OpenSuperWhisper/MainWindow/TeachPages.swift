@@ -83,6 +83,8 @@ struct WordsPage: View {
     @ObservedObject private var boosting = VocabularyBoosting.shared
     @State private var looksUpNames = AppPreferences.shared.nameLookupEnabled
     @State private var hasLookupKey = true
+    /// The word whose row has the keyboard focus.
+    @FocusState private var focusedWord: VocabularyEntry.ID?
     /// Whether a Claude key is saved. The Keychain can wait on macOS, so it
     /// is asked off the main thread.
     var findLookupKey: @Sendable () -> Bool = { NameLookup.savedKey() != nil }
@@ -96,6 +98,9 @@ struct WordsPage: View {
                 vocabulary = VocabularyStore.load()
             }
         }
+        // VoiceOver moves the focus without a key press. In a task, because a
+        // page cannot be laid out while SwiftUI is updating it.
+        .onChange(of: focusedWord) { Task { if !Self.isClicking { Self.buildRowsBesideFocus(in: NSApp.keyWindow) } } }
         .onChange(of: vocabulary) { _, value in VocabularyStore.save(value) }
         // Learn and name lookups add words while this page may be open.
         .onReceive(NotificationCenter.default.publisher(for: .vocabularyDidChange)) { _ in
@@ -143,15 +148,10 @@ struct WordsPage: View {
         return vocabulary + [VocabularyEntry(spoken: spoken, replacement: replacement)]
     }
 
-    private var vocabularyCard: some View {
-        PageCard(title: "Words") {
-            addRow
-            if isFull {
-                Text("You have \(VocabularyStore.maximumEntries) words, the most WorkFlow keeps. Delete one to add another.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
+    /// The saved words, newest first. Lazy, because building 500 rows at
+    /// once freezes the app for seconds.
+    private var wordRows: some View {
+        LazyVStack(alignment: .leading, spacing: 10) {
             ForEach(Array($vocabulary.enumerated()).reversed(), id: \.element.id) { index, $entry in
                 let name = Self.accessibilityName(index: index, entry: entry)
                 HStack(spacing: WFSpace.sm) {
@@ -183,7 +183,50 @@ struct WordsPage: View {
                     .help("Delete this word")
                     .accessibilityLabel("Delete \(name)")
                 }
+                .focused($focusedWord, equals: entry.id)
             }
+        }
+        // Presses can wait in line on a busy Mac, so each one builds the rows
+        // it can go to instead of counting on the page to have caught up.
+        .onKeyPress(keys: [.tab, Self.backTab]) { _ in
+            Self.buildRowsBesideFocus(in: NSApp.currentEvent?.window)
+            return .ignored
+        }
+    }
+
+    /// Tab and VoiceOver move only between rows that are built, and only rows
+    /// in view are. So this scrolls until the rows above and below the focused
+    /// field are in view too: 40 points is a little more than one row.
+    private static func buildRowsBesideFocus(in window: NSWindow?) {
+        window?.contentView?.layoutSubtreeIfNeeded()
+        guard let field = window?.firstResponder as? NSView, let page = field.enclosingScrollView?.documentView else { return }
+        page.scrollToVisible(field.convert(field.bounds, to: page).insetBy(dx: 0, dy: -40))
+        window?.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    /// True while a click may not be over. If the page moved then, the pointer
+    /// would select text, or a double-click would end on another word. A press
+    /// counts for the double-click time, and longer while the app still
+    /// handles it, which a busy Mac can do late.
+    private static var isClicking: Bool {
+        RunLoop.main.currentMode == .eventTracking
+            || CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown) < NSEvent.doubleClickInterval
+    }
+
+    /// What Shift-Tab types.
+    private static let backTab = KeyEquivalent("\u{19}")
+
+    private var vocabularyCard: some View {
+        PageCard(title: "Words") {
+            addRow
+            if isFull {
+                Text("You have \(VocabularyStore.maximumEntries) words, the most WorkFlow keeps. Delete one to add another.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            // An empty list would still add the card's spacing.
+            if !vocabulary.isEmpty { wordRows }
 
             Divider()
             Toggle(isOn: Binding(get: { boosting.isEnabled }, set: { boosting.isEnabled = $0 })) {

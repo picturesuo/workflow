@@ -759,6 +759,85 @@ final class FilterHomeTests: XCTestCase {
         withExtendedLifetime(host) {}
     }
 
+    /// Ask: Words opens without freezing with 500 words saved. Building a
+    /// switch, two fields and a button for each of them at once froze the
+    /// app for seconds, with or without VoiceOver.
+    func testWordsBuildsOnlyTheRowsNearTheVisibleOnes() {
+        let host = wordsPage(count: 500)
+        let built = host.allViews().compactMap { ($0 as? NSTextField)?.stringValue }.filter { $0.hasPrefix("heard ") }
+        XCTAssertTrue(built.contains("heard 500"), "The newest word is on the first screen")
+        XCTAssertLessThan(built.count, 100, "A 700-point page shows about 20 of the 500 words")
+        withExtendedLifetime(host) {}
+    }
+
+    /// Tab moves only between rows that are built, so without help it goes
+    /// back to the top from the last of them and never reaches the older
+    /// words. The presses are queued all at once, as a held key does when the
+    /// Mac is busy.
+    func testTabReachesEveryWordAndComesBackHoweverFastItIsPressed() throws {
+        let host = wordsPage(count: 30)
+        host.window.makeFirstResponder(host.allViews().first { ($0 as? NSTextField)?.stringValue == "heard 30" })
+        let editor = try XCTUnwrap(host.window.firstResponder as? NSTextView)
+        let fields = (1...30).reversed().flatMap { ["heard \($0)", "Name \($0)"] }
+        XCTAssertEqual(pressTogether("\t", times: 59, in: host) { editor.string }, Array(fields.dropFirst()))
+        XCTAssertEqual(pressTogether("\u{19}", times: 59, in: host) { editor.string }, Array(fields.reversed().dropFirst()))
+    }
+
+    /// A click in the first or the last row on the screen puts the focus
+    /// beside a word that is not built.
+    func testTabGoesOnFromAClickInTheFirstOrTheLastRowOnTheScreen() throws {
+        let host = wordsPage(count: 100)
+        let page = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max { $0.frame.height < $1.frame.height })
+        for isFirst in [true, false] {
+            host.window.makeFirstResponder(nil)
+            page.contentView.scroll(to: NSPoint(x: 0, y: page.documentView!.frame.height / 2))
+            page.reflectScrolledClipView(page.contentView)
+            settle(host)
+            // Rows scrolled past stay in the view, hidden.
+            let shown = host.allViews().compactMap { $0 as? NSTextField }.filter { !$0.isHiddenOrHasHiddenAncestor && $0.stringValue.hasPrefix("heard ") }.compactMap { Int($0.stringValue.dropFirst(6)) }
+            let word = try XCTUnwrap(isFirst ? shown.max() : shown.min())
+            XCTAssertTrue((10...90).contains(word), "The list is scrolled to its middle")
+            let clicked = isFirst ? "heard \(word)" : "Name \(word)"
+            host.window.makeFirstResponder(host.allViews().first { ($0 as? NSTextField)?.stringValue == clicked })
+            let editor = try XCTUnwrap(host.window.firstResponder as? NSTextView)
+            settle(host)
+            XCTAssertEqual(
+                pressTogether(isFirst ? "\u{19}" : "\t", times: 4, in: host) { editor.string },
+                isFirst
+                    ? ["Name \(word + 1)", "heard \(word + 1)", "Name \(word + 2)", "heard \(word + 2)"]
+                    : ["heard \(word - 1)", "Name \(word - 1)", "heard \(word - 2)", "Name \(word - 2)"]
+            )
+        }
+    }
+
+    /// What `read` says after each press, with nothing run between them. They
+    /// pass through the app's queue because the page reads its current event;
+    /// the window is never key, so it is handed them directly.
+    private func pressTogether(_ key: String, times: Int, in host: OffscreenHost<AnyView>, read: () -> String) -> [String] {
+        for press in 0..<times {
+            NSApp.postEvent(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: key == "\t" ? [] : .shift, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: host.window.windowNumber, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: press > 0, keyCode: 48
+            )!, atStart: false)
+        }
+        var presses: [NSEvent] = []
+        while let press = NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .default, dequeue: true) { presses.append(press) }
+        return presses.map { press in
+            host.window.sendEvent(press)
+            return read()
+        }
+    }
+
+    /// The Words page alone, 700 points tall, with `count` made-up words,
+    /// the newest numbered highest.
+    private func wordsPage(count: Int) -> OffscreenHost<AnyView> {
+        VocabularyStore.save((1...count).map { VocabularyEntry(spoken: "heard \($0)", replacement: "Name \($0)") })
+        let host = OffscreenHost(AnyView(WordsPage()), size: CGSize(width: 780, height: 700))
+        settle(host)
+        return host
+    }
+
     /// The typed rules the filter's cleanup request carries.
     private func typedRules(_ selection: CleanupFilterSelection) -> [String] {
         (FilterPage.requestInstructions(for: selection, in: defaults) ?? []).filter { $0.source == .typed }.map(\.text)

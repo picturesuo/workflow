@@ -132,8 +132,8 @@ enum CleanupGuard {
         mode: CleanupMode = .everyday,
         allowsNumberFormatting: Bool = false
     ) throws -> String {
-        var cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedSource = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        var cleaned = withoutIntroduction(value.trimmingCharacters(in: .whitespacesAndNewlines), source: trimmedSource)
         let sourceHasOuterQuotes = trimmedSource.count >= 2 && (
             (trimmedSource.first == "\"" && trimmedSource.last == "\"") ||
             (trimmedSource.first == "“" && trimmedSource.last == "”")
@@ -268,13 +268,33 @@ enum CleanupGuard {
     private static let openingWordCount = 8
 
     /// A reply that opens as an assistant does ("Here is", "Sure,") is
-    /// refused unless the speaker opened with those words.
+    /// refused unless the speaker opened with those words and the one after
+    /// them: "Here's a summary" is not "here's what I want".
     private static func opensWithChatter(_ cleaned: String, source: String) -> Bool {
         let lower = cleaned.lowercased().replacingOccurrences(of: "’", with: "'")
         guard let opening = chatterOpenings.first(where: lower.hasPrefix) else { return false }
-        let chatter = words(in: opening).map(\.text)
-        let said = words(in: source).prefix(openingWordCount).map(\.text)
+        let chatter = words(in: cleaned).prefix(words(in: opening).count + 1).map(\.text)
+        let said = words(in: source).map(\.text).filter { !hesitationSounds.contains($0) }.prefix(openingWordCount)
         return !said.indices.contains { said[$0...].starts(with: chatter) }
+    }
+
+    /// Words a model names its own rewrite with. "Here's a summary:" and
+    /// "Here's the answer:" name something else, so they stay and are refused.
+    private static let introductionWords: Set<String> = [
+        "rewritten", "rewrite", "cleaned", "clean", "cleanup", "revised", "edited", "polished", "corrected",
+        "transcript", "version", "text"
+    ]
+
+    /// Drops the line a model puts above a good rewrite, "Sure, here's the
+    /// rewritten transcript:", which would otherwise refuse the whole reply.
+    /// Everything after it is judged like any other reply.
+    private static func withoutIntroduction(_ reply: String, source: String) -> String {
+        guard opensWithChatter(reply, source: source), let colon = reply.firstIndex(of: ":") else { return reply }
+        let introduction = String(reply[..<colon].drop { $0 != " " })
+        let named = contentWords(in: introduction)
+        guard !named.isEmpty, named.allSatisfy(introductionWords.contains),
+              !introduction.contains(where: { ".!?\n".contains($0) }) else { return reply }
+        return reply[reply.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Single words that are as often prose as quantities ("this one", "oh",

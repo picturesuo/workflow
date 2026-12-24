@@ -159,8 +159,7 @@ final class ShortcutPressTests: XCTestCase {
         let panel = try XCTUnwrap(app.indicator.window)
         let screen = try XCTUnwrap(NSScreen.screens.first).visibleFrame
         let dropped = CGPoint(x: screen.minX + 300, y: screen.minY + 200)
-        panel.setFrameOrigin(IndicatorPlacement.windowOrigin(forCardCenter: dropped, windowSize: panel.frame.size))
-        app.indicator.windowDidMove(byUser: true)
+        app.indicator.drag(to: dropped)
         panel.setFrameOrigin(.zero)
 
         await app.press()

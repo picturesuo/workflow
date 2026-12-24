@@ -55,6 +55,11 @@ enum IndicatorPlacement {
 /// the capsule to its fixed place.
 final class IndicatorHostingView: NSHostingView<IndicatorWindow> {
     var onDoubleClick: (() -> Void)?
+    /// Called with the capsule's new center as the pointer drags it.
+    var onDrag: ((CGPoint) -> Void)?
+    /// From the pointer, whose y runs down from the top of the main screen,
+    /// to the capsule's center, whose y runs up from its bottom.
+    private var grab: CGVector?
 
     /// The drawn capsule in this view's coordinates: centered, inset by the
     /// panel padding, with fully rounded ends.
@@ -72,14 +77,23 @@ final class IndicatorHostingView: NSHostingView<IndicatorWindow> {
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override var mouseDownCanMoveWindow: Bool { true }
 
     override func mouseDown(with event: NSEvent) {
+        grab = nil
         if event.clickCount == 2 {
             onDoubleClick?()
             return
         }
-        window?.performDrag(with: event)
+        guard let frame = window?.frame, let pointer = event.cgEvent?.location else { return }
+        grab = CGVector(dx: frame.midX - pointer.x, dy: frame.midY + pointer.y)
+    }
+
+    // The event's own screen location, not `locationInWindow`: that one is
+    // relative to where the panel was when the event was queued, and
+    // `NSEvent.mouseLocation` may already be past the point of release.
+    override func mouseDragged(with event: NSEvent) {
+        guard let grab, let pointer = event.cgEvent?.location else { return }
+        onDrag?(CGPoint(x: pointer.x + grab.dx, y: grab.dy - pointer.y))
     }
 }
 
@@ -93,9 +107,6 @@ class IndicatorWindowManager: IndicatorViewDelegate {
     private let defaults: UserDefaults
     private let makeDictation: @MainActor (PasteTarget?) -> IndicatorViewModel
     private static let centerKey = "indicatorCardCenter"
-    /// True while this manager moves the panel itself, so only the user's
-    /// moves are remembered.
-    private var isPlacing = false
     private var observers: [NSObjectProtocol] = []
     
     init(
@@ -128,10 +139,8 @@ class IndicatorWindowManager: IndicatorViewDelegate {
         // Resize the panel around the same center so it stays the pill's size.
         let size = IndicatorWindow.windowSize(forCardWidth: width)
         let center = CGPoint(x: window.frame.midX, y: window.frame.midY)
-        isPlacing = true
         window.setFrame(NSRect(origin: IndicatorPlacement.windowOrigin(forCardCenter: center, windowSize: size), size: size),
                         display: window.isVisible)
-        isPlacing = false
         if window.isVisible { keepOnScreen() }
     }
 
@@ -140,10 +149,11 @@ class IndicatorWindowManager: IndicatorViewDelegate {
         IndicatorPlacement.decode(defaults.array(forKey: Self.centerKey) as? [Double])
     }
 
-    /// Remembers where the user dropped the capsule. Moves made by the manager
-    /// itself (appearing, keeping it on screen) are ignored.
-    func windowDidMove(byUser: Bool) {
-        guard byUser, !isPlacing, let frame = window?.frame else { return }
+    /// Moves the capsule with the pointer. Each step is remembered, so a
+    /// dictation that ends mid-drag keeps the last one.
+    func drag(to center: CGPoint) {
+        place(cardCenter: center)
+        guard let frame = window?.frame else { return }
         defaults.set([Double(frame.midX), Double(frame.midY)], forKey: Self.centerKey)
     }
 
@@ -153,10 +163,9 @@ class IndicatorWindowManager: IndicatorViewDelegate {
         defaults.removeObject(forKey: Self.centerKey)
     }
 
-    private func place(at origin: NSPoint) {
-        isPlacing = true
-        window?.setFrameOrigin(origin)
-        isPlacing = false
+    private func place(cardCenter center: CGPoint) {
+        guard let window else { return }
+        window.setFrameOrigin(IndicatorPlacement.windowOrigin(forCardCenter: center, windowSize: window.frame.size))
     }
 
     private static func screenFrames() -> [(frame: CGRect, visible: CGRect)] {
@@ -175,7 +184,7 @@ class IndicatorWindowManager: IndicatorViewDelegate {
             center, cardSize: cardSize, screens: screens, fallback: fallback
         )
         guard clamped != center else { return }
-        place(at: IndicatorPlacement.windowOrigin(forCardCenter: clamped, windowSize: window.frame.size))
+        place(cardCenter: clamped)
     }
     
     /// Creates the view model without presenting the window, so recording can
@@ -219,7 +228,7 @@ class IndicatorWindowManager: IndicatorViewDelegate {
                 $0, cardSize: cardSize, screens: Self.screenFrames(), fallback: screen.visibleFrame
             )
         } ?? IndicatorPlacement.defaultCenter(cardHeight: cardSize.height, on: screen.frame)
-        place(at: IndicatorPlacement.windowOrigin(forCardCenter: center, windowSize: window.frame.size))
+        place(cardCenter: center)
         orderFrontAndAppear(window, for: presentedViewModel)
     }
 
@@ -367,17 +376,13 @@ class IndicatorWindowManager: IndicatorViewDelegate {
             // (nonactivating), so the target app keeps focus and shortcuts.
             panel.ignoresMouseEvents = false
             panel.becomesKeyOnlyIfNeeded = true
-            panel.isMovable = true
+            // macOS tiles a window it drags itself when Option is held or the
+            // pointer touches a screen edge, so the capsule would slide away
+            // from where it was dropped. The hosting view drags it instead.
+            panel.isMovable = false
             panel.hidesOnDeactivate = false
             
             self.window = panel
-            observers.append(NotificationCenter.default.addObserver(
-                forName: NSWindow.didMoveNotification, object: panel, queue: .main
-            ) { [weak self] _ in
-                // Only a drag moves the panel while a mouse button is down.
-                let byUser = NSEvent.pressedMouseButtons & 1 != 0
-                MainActor.assumeIsolated { self?.windowDidMove(byUser: byUser) }
-            })
         }
         
         guard let window = window else { return }
@@ -392,6 +397,7 @@ class IndicatorWindowManager: IndicatorViewDelegate {
         } else {
             let hostingView = IndicatorHostingView(rootView: rootView)
             hostingView.onDoubleClick = { [weak self] in self?.resetPosition() }
+            hostingView.onDrag = { [weak self] in self?.drag(to: $0) }
             // Never let SwiftUI's ideal size drive the window frame: with the
             // default sizingOptions the hosting view shrinks the panel down to
             // the card size, and the window bounds then clip the animation —

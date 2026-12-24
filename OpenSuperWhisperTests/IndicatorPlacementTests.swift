@@ -85,6 +85,15 @@ final class IndicatorPlacementTests: XCTestCase {
 
     // MARK: The panel
 
+    /// A pointer event as macOS delivers it, with the pointer's y running down
+    /// from the top of the main screen. It is never posted.
+    private func pointer(_ type: CGEventType, _ x: CGFloat, _ y: CGFloat, clicks: Int64 = 1) throws -> NSEvent {
+        let event = try XCTUnwrap(CGEvent(mouseEventSource: nil, mouseType: type,
+                                          mouseCursorPosition: CGPoint(x: x, y: y), mouseButton: .left))
+        event.setIntegerValueField(.mouseEventClickState, value: clicks)
+        return try XCTUnwrap(NSEvent(cgEvent: event))
+    }
+
     /// The capsule takes a click only to be dragged: it never becomes key or
     /// main and never activates WorkFlow, so the target app keeps focus, the
     /// recording keeps running, and the shortcuts keep working.
@@ -94,17 +103,38 @@ final class IndicatorPlacementTests: XCTestCase {
         manager.warmUp()
         let panel = try XCTUnwrap(manager.window as? NSPanel)
         XCTAssertFalse(panel.ignoresMouseEvents, "It can be grabbed")
-        XCTAssertTrue(panel.isMovable)
+        XCTAssertFalse(panel.isMovable, "macOS never drags it, so it never tiles it")
         XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel), "Clicking it never activates WorkFlow")
         XCTAssertFalse(panel.canBecomeKey, "It never takes the keyboard from the target app")
         XCTAssertFalse(panel.canBecomeMain)
         let host = try XCTUnwrap(panel.contentView as? IndicatorHostingView)
         XCTAssertTrue(host.acceptsFirstMouse(for: nil), "The first click drags without activating anything")
-        XCTAssertTrue(host.mouseDownCanMoveWindow)
         let center = NSPoint(x: host.bounds.midX, y: host.bounds.midY)
         XCTAssertTrue(host.hitTest(center) === host, "A click on the capsule drags it, never an inner view")
         XCTAssertFalse(panel.isVisible, "Built offscreen; tests never order it in")
         XCTAssertTrue(NSApp.keyWindow === keyBefore, "Focus is unchanged")
+    }
+
+    /// The capsule keeps its distance from the pointer through a drag, also
+    /// when it grows on the way, and every step is the one remembered.
+    func testDraggedCapsuleStaysWhereThePointerLetsGo() throws {
+        let manager = IndicatorWindowManager(defaults: defaults)
+        manager.warmUp()
+        let panel = try XCTUnwrap(manager.window)
+        let host = try XCTUnwrap(panel.contentView as? IndicatorHostingView)
+        panel.setFrameOrigin(IndicatorPlacement.windowOrigin(forCardCenter: CGPoint(x: 500, y: 600), windowSize: panel.frame.size))
+
+        host.mouseDown(with: try pointer(.leftMouseDown, 480, 300))
+        XCTAssertNil(manager.savedCardCenter, "A press alone saves nothing")
+        for (x, y, center) in [(CGFloat(530), CGFloat(290), CGPoint(x: 550, y: 610)), (2_600, 700, CGPoint(x: 2_620, y: 200))] {
+            host.mouseDragged(with: try pointer(.leftMouseDragged, x, y))
+            XCTAssertEqual(CGPoint(x: panel.frame.midX, y: panel.frame.midY), center)
+            XCTAssertEqual(manager.savedCardCenter, center)
+            manager.cardWidthDidChange(manager.cardSize.width + 40)
+        }
+        host.mouseUp(with: try pointer(.leftMouseUp, 2_600, 700))
+        XCTAssertEqual(CGPoint(x: panel.frame.midX, y: panel.frame.midY), CGPoint(x: 2_620, y: 200))
+        XCTAssertFalse(panel.isVisible)
     }
 
     /// A drag is remembered; the manager's own placement is not.
@@ -115,13 +145,11 @@ final class IndicatorPlacementTests: XCTestCase {
         XCTAssertNil(manager.savedCardCenter, "Nothing is saved until dragged")
 
         panel.setFrameOrigin(NSPoint(x: 300, y: 200))
-        manager.windowDidMove(byUser: false)
         XCTAssertNil(manager.savedCardCenter, "A move without a drag is not remembered")
 
-        panel.setFrameOrigin(NSPoint(x: 600, y: 400))
-        manager.windowDidMove(byUser: true)
+        manager.drag(to: CGPoint(x: 660, y: 430))
         let saved = try XCTUnwrap(manager.savedCardCenter)
-        XCTAssertEqual(saved, CGPoint(x: panel.frame.midX, y: panel.frame.midY), "The card's center is kept")
+        XCTAssertEqual(saved, CGPoint(x: 660, y: 430), "The card's center is kept")
 
         // Displays change: the manager pulls the card onto a screen without
         // forgetting where the user put it.
@@ -138,18 +166,14 @@ final class IndicatorPlacementTests: XCTestCase {
         let manager = IndicatorWindowManager(defaults: defaults)
         manager.warmUp()
         let panel = try XCTUnwrap(manager.window)
-        panel.setFrameOrigin(NSPoint(x: 600, y: 400))
-        manager.windowDidMove(byUser: true)
+        let host = try XCTUnwrap(panel.contentView as? IndicatorHostingView)
+        host.mouseDown(with: try pointer(.leftMouseDown, 300, 300))
+        host.mouseDragged(with: try pointer(.leftMouseDragged, 600, 400))
         XCTAssertNotNil(manager.savedCardCenter)
 
-        let host = try XCTUnwrap(panel.contentView as? IndicatorHostingView)
-        let event = try XCTUnwrap(NSEvent.mouseEvent(
-            with: .leftMouseDown, location: NSPoint(x: host.bounds.midX, y: host.bounds.midY),
-            modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil,
-            eventNumber: 0, clickCount: 2, pressure: 1
-        ))
-        host.mouseDown(with: event)
-        XCTAssertNil(manager.savedCardCenter)
+        host.mouseDown(with: try pointer(.leftMouseDown, 600, 400, clicks: 2))
+        host.mouseDragged(with: try pointer(.leftMouseDragged, 602, 401, clicks: 2))
+        XCTAssertNil(manager.savedCardCenter, "A hand that shakes on the second click saves nothing")
         XCTAssertFalse(panel.isVisible)
     }
 
@@ -159,9 +183,8 @@ final class IndicatorPlacementTests: XCTestCase {
         let manager = IndicatorWindowManager(defaults: defaults)
         manager.warmUp()
         let panel = try XCTUnwrap(manager.window)
-        panel.setFrameOrigin(NSPoint(x: 600, y: 400))
-        manager.windowDidMove(byUser: true)
-        let saved = manager.savedCardCenter
+        manager.drag(to: CGPoint(x: 660, y: 430))
+        let saved = try XCTUnwrap(manager.savedCardCenter)
         for width in [CGFloat(104), 186, 150] {
             let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
             manager.cardWidthDidChange(width)

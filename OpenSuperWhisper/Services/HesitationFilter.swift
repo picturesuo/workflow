@@ -7,9 +7,9 @@ import NaturalLanguage
 enum HesitationFilter {
     /// Sounds in a row, with the punctuation and spaces that belong to them.
     /// Acronyms (ER, UH), joined forms ("uh-huh", "um.txt") and the spaced
-    /// "uh huh" and "mm hmm" are words.
+    /// "uh huh", "uh oh" and "mm hmm" are words.
     private static let sounds: NSRegularExpression = {
-        let sound = #"(?:[Uu]+m+|[Uu]+h+m?(?![ \t]+[Hh]uh\b)|[Ee]r+m+|[Ee]r|(?<!\b[Mm]{2,4}[ \t]{1,2})[Hh]+m+)(?!['’\-/@.]?[\p{L}\p{N}_])"#
+        let sound = #"(?:[Uu]+m+|[Uu]+h+m?(?![ \t]+(?:[Hh]uh|[Oo]h)\b)|[Ee]r+m+|[Ee]r|(?<!\b[Mm]{2,4}[ \t]{1,2})[Hh]+m+)(?!['’\-/@.]?[\p{L}\p{N}_])"#
         let gap = #"[ \t]*[,.!?…]*[ \t]*"#
         return try! NSRegularExpression(
             pattern: #"(?<![\p{L}\p{N}_]['’\-/@]?)(?<![\p{L}\p{N}_/\\@])"# + sound + "(?:" + gap + sound + ")*" + gap

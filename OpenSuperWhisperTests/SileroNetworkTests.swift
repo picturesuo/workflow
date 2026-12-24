@@ -6,7 +6,8 @@ import XCTest
 ///
 /// `Fixtures/SileroNetwork/jfk-whisper-cpp.txt` is what whisper.cpp f049fff,
 /// the last version WorkFlow shipped, gives for the repository's `jfk.wav`
-/// with the bundled model on one CPU thread: a `p` line with the speech
+/// with the bundled model on one CPU thread, adding in single precision as
+/// the GitHub-built app did: a `p` line with the speech
 /// probability of each 32 ms window, then an `s` line with the start and end
 /// of each stretch of speech in hundredths of a second.
 final class SileroNetworkTests: XCTestCase {

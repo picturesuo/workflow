@@ -8,7 +8,10 @@ import Foundation
 /// engine. The stop tail's limits and every speaking measurement in History
 /// rest on those answers, so the network and the segment rules below follow
 /// whisper.cpp f049fff step by step, including its rounding of each
-/// convolution's input to half precision.
+/// convolution's input to half precision. The products are added in single
+/// precision, as the WorkFlow that GitHub builds did; whisper.cpp built on an
+/// M-series Mac itself adds them in half precision, and its answers differ
+/// by up to 0.02.
 struct SileroNetwork: Sendable {
     /// Samples judged at once (32 ms).
     static let windowSamples = 512

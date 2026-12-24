@@ -133,7 +133,7 @@ final class HistoryOpeningTests: XCTestCase {
     /// The ask: Delete All's words, "every recording", hold after Start Fresh.
     func testDeleteAllTakesTheHistoryStartFreshSetAside() async throws {
         try makeOlderHistory(["buy oat milk"])
-        let oldAudio = try DatabaseQueue(path: history.path).read { try String.fetchOne($0, sql: "SELECT fileName FROM recordings") }
+        let oldAudio = try await DatabaseQueue(path: history.path).read { try String.fetchOne($0, sql: "SELECT fileName FROM recordings") }
         try audio(XCTUnwrap(oldAudio))
         try audio("Voice Memo.wav")
         _ = store()

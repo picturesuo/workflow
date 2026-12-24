@@ -19,14 +19,9 @@ The certificate is valid until December 2036. Back up that certificate and its p
 
 ### Build
 
-```bash
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
-xcodebuild test \
-  -scheme OpenSuperWhisper \
-  -derivedDataPath build \
-  -destination 'platform=macOS,arch=arm64' \
-  CODE_SIGNING_ALLOWED=NO
+Run the headless test command under the README's [Development](../README.md#development) section. Once it passes, package the release:
 
+```bash
 WORKFLOW_RELEASE_MODE=self-signed ./Scripts/package-release.sh 0.6.0
 ```
 
@@ -83,14 +78,9 @@ Once the paid membership exists, follow [Notarized releases](#notarized-releases
 
 ### Build and notarize
 
-```bash
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
-xcodebuild test \
-  -scheme OpenSuperWhisper \
-  -derivedDataPath build \
-  -destination 'platform=macOS,arch=arm64' \
-  CODE_SIGNING_ALLOWED=NO
+Run the headless test command under the README's [Development](../README.md#development) section. Once it passes, package the release:
 
+```bash
 WORKFLOW_SIGNING_IDENTITY='Developer ID Application: Your Name (TEAMID)' \
 WORKFLOW_NOTARY_PROFILE=workflow-notary \
 ./Scripts/package-release.sh 0.6.0

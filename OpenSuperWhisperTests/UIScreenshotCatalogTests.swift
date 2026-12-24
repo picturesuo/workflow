@@ -1386,6 +1386,12 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 UserDefaults.standard.set(true, forKey: "vocabularyBoostingEnabled")
             }, make: { AnyView(WordsPage()) },
                      note: "Synthetic vocabulary with Help Parakeet hear these words turned on; its model is not loaded in the catalog"),
+            PageCase(screen: "words-page", state: "name-lookup-on", view: "WordsPage", sizes: [pageSize, minimum], setUp: { _ in
+                UserDefaults.standard.set(true, forKey: "nameLookupEnabled")
+            }, make: { AnyView(WordsPage(findLookupKey: { true })) }, note: "Look up new names turned on, with a Claude key saved"),
+            PageCase(screen: "words-page", state: "name-lookup-needs-key", view: "WordsPage", sizes: [pageSize], setUp: { _ in
+                UserDefaults.standard.set(true, forKey: "nameLookupEnabled")
+            }, make: { AnyView(WordsPage(findLookupKey: { false })) }, note: "Look up new names turned on before a Claude key is saved"),
             PageCase(screen: "apps-page", state: "empty", view: "AppsPage", sizes: [pageSize, narrow], setUp: { _ in
                 UserDefaults.standard.removeObject(forKey: "targetAppRulesData")
             }, make: { AnyView(AppsPage()) }),

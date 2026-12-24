@@ -830,7 +830,9 @@ class RecordingStore: ObservableObject {
 
     /// Saves a dictation with its original evidence in one transaction, then
     /// measures its active speech in the background when the evidence asks.
-    func addRecording(_ recording: Recording, source: DictationSource) {
+    /// The returned task ends once the row is saved, or could not be.
+    @discardableResult
+    func addRecording(_ recording: Recording, source: DictationSource) -> Task<Void, Never> {
         Task {
             do {
                 try await insertRecording(recording, source: source)
@@ -1111,6 +1113,28 @@ class RecordingStore: ObservableObject {
             applyLocalProgressUpdate(id, transcription: transcription, progress: progress, status: status, isRegeneration: isRegeneration)
         } catch {
             print("Failed to update recording progress.")
+        }
+    }
+
+    /// Writes a looked-up name into one finished dictation. Its original
+    /// evidence keeps what was heard and pasted. A row being regenerated is
+    /// left alone, since its text is about to be replaced.
+    func correctName(_ entry: VocabularyEntry, in id: UUID) async {
+        do {
+            let corrected = try await dbQueue.write { db -> String? in
+                guard let row = try Recording.filter(Recording.Columns.id == id).fetchOne(db),
+                      row.status == .completed else { return nil }
+                let text = VocabularyRewriter.apply(row.transcription, entries: [entry])
+                guard text != row.transcription else { return nil }
+                try Recording.filter(Recording.Columns.id == id)
+                    .updateAll(db, [Recording.Columns.transcription.set(to: text)])
+                return text
+            }
+            guard let corrected else { return }
+            applyLocalProgressUpdate(id, transcription: corrected, progress: 1, status: .completed)
+            NotificationCenter.default.post(name: Self.recordingsDidUpdateNotification, object: nil)
+        } catch {
+            print("Failed to correct a name in History.")
         }
     }
 

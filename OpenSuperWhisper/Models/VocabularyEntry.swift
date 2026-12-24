@@ -24,7 +24,7 @@ enum VocabularyStore {
         )
     }
 
-    /// Adds one entry the person chose, unless the same replacement for the
+    /// Adds one entry, chosen on Learn or found by a name lookup, unless the same replacement for the
     /// same spoken words is already there, and tells open editors to reload.
     /// Returns true when the entry is present afterward (added or already
     /// there) and false only when Vocabulary is full.

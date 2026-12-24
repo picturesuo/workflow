@@ -173,6 +173,14 @@ Cleanup removes standalone "um", "uh", "er" and "hmm" in every filter. WorkFlow 
 
 When you restart by saying the same words again, as in "I can't, I can't make it" or "what's the, um, what's the status", cleanup may keep just one take. The question or negation in it still has to come through, and a reply that drops it gets your original transcript. A percent or a minus you say twice, as in "5%, 5%, and 10%" or "ten minus two, minus two", has to stay twice, even when you meant a restart.
 
+## Names WorkFlow doesn't know
+
+Add a name to **Words** in the sidebar and WorkFlow writes it your way: **Heard as** is what it wrote by mistake, **Write as** is the right spelling.
+
+Turn on **Look up new names** there and WorkFlow finds spellings by itself. After a dictation is pasted, each capitalized word that is in neither the dictionary nor Words is sent to Claude with its sentence, never the rest of the dictation, for one web search. When Claude is sure, the spelling is written into that dictation in History and added to Words, so the next dictation has it right. Text already pasted does not change. If a spelling is wrong, fix or delete it in Words; WorkFlow does not look that name up again.
+
+It is off by default. It uses a Claude key saved in **Settings → AI**, under **Claude plan credits** or **Anthropic**, even when another provider does your cleanup. Each name costs about $0.01 and is looked up once, at most 100 names a month, about $1.20. It works in English, and never for an app whose cleanup is off.
+
 ## If the microphone stops while you record
 
 When the microphone goes away in the middle of a recording, for example a device is unplugged, a headset disconnects, or the recorder fails, WorkFlow keeps what it recorded until then:

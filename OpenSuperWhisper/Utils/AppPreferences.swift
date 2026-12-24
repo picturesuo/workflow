@@ -31,9 +31,10 @@ final class AppPreferences {
     }
     
     static func migrateOldPreferences(in defaults: UserDefaults = .standard) {
-        if let oldPath = defaults.string(forKey: "selectedModelPath"),
-           defaults.string(forKey: "selectedWhisperModelPath") == nil {
-            defaults.set(oldPath, forKey: "selectedWhisperModelPath")
+        // A language only Whisper knew, chosen before WorkFlow dropped it.
+        if let language = defaults.string(forKey: "whisperLanguage"),
+           !LanguageUtil.supportedLanguages(fluidAudioModelVersion: defaults.string(forKey: "fluidAudioModelVersion") ?? "v3").contains(language) {
+            defaults.set(LanguageUtil.fallbackLanguage, forKey: "whisperLanguage")
         }
 
         if defaults.string(forKey: "bedrockModelID") == BedrockCleanupConfiguration.legacyOnDemandModelID {
@@ -41,55 +42,13 @@ final class AppPreferences {
         }
     }
     
-    // Engine settings
-    @UserDefault(key: "selectedEngine", defaultValue: "fluidaudio")
-    var selectedEngine: String
-    
-    // Model settings
-    var selectedModelPath: String? {
-        get {
-            if selectedEngine == "whisper" {
-                return selectedWhisperModelPath
-            }
-            return nil
-        }
-        set {
-            if selectedEngine == "whisper" {
-                selectedWhisperModelPath = newValue
-            }
-        }
-    }
-    
-    @OptionalUserDefault(key: "selectedWhisperModelPath")
-    var selectedWhisperModelPath: String?
-    
+    // Speech model settings
     @UserDefault(key: "fluidAudioModelVersion", defaultValue: "v3")
     var fluidAudioModelVersion: String
     
+    /// The dictation language, under the key it had when Whisper used it.
     @UserDefault(key: "whisperLanguage", defaultValue: "en")
     var whisperLanguage: String
-    
-    // Transcription settings
-    @UserDefault(key: "suppressBlankAudio", defaultValue: true)
-    var suppressBlankAudio: Bool
-    
-    @UserDefault(key: "showTimestamps", defaultValue: false)
-    var showTimestamps: Bool
-    
-    @UserDefault(key: "temperature", defaultValue: 0.0)
-    var temperature: Double
-    
-    @UserDefault(key: "noSpeechThreshold", defaultValue: 0.6)
-    var noSpeechThreshold: Double
-    
-    @UserDefault(key: "initialPrompt", defaultValue: "")
-    var initialPrompt: String
-    
-    @UserDefault(key: "useBeamSearch", defaultValue: false)
-    var useBeamSearch: Bool
-    
-    @UserDefault(key: "beamSize", defaultValue: 5)
-    var beamSize: Int
     
     @UserDefault(key: "playSoundOnRecordStart", defaultValue: false)
     var playSoundOnRecordStart: Bool
@@ -105,9 +64,6 @@ final class AppPreferences {
 
     @UserDefault(key: "hasCompletedOnboarding", defaultValue: false)
     var hasCompletedOnboarding: Bool
-    
-    @UserDefault(key: "useAsianAutocorrect", defaultValue: true)
-    var useAsianAutocorrect: Bool
     
     @OptionalUserDefault(key: "selectedMicrophoneData")
     var selectedMicrophoneData: Data?

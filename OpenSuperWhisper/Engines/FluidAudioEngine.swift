@@ -120,7 +120,7 @@ class FluidAudioEngine: TranscriptionEngine {
         }
 
         onProgressUpdate?(1.0)
-        return Self.postprocess(text, settings: settings)
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func transcribeLiveAudio(url: URL, settings: Settings) async throws -> String {
@@ -128,7 +128,7 @@ class FluidAudioEngine: TranscriptionEngine {
             throw TranscriptionError.contextInitializationFailed
         }
         let run = Run(managers: liveManagers, onProgress: nil, isCancelled: { false })
-        return Self.postprocess(try await recognize(url, settings: settings, run: run), settings: settings)
+        return try await recognize(url, settings: settings, run: run).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func recognize(_ url: URL, settings: Settings, run: Run) async throws -> String {
@@ -309,14 +309,6 @@ class FluidAudioEngine: TranscriptionEngine {
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func postprocess(_ text: String, settings: Settings) -> String {
-        var processedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if settings.shouldApplyAsianAutocorrect && !processedText.isEmpty {
-            processedText = AutocorrectWrapper.format(processedText)
-        }
-        return processedText
-    }
-
     func cancelTranscription() {
         isCancelled = true
         progressTask?.cancel()
@@ -327,7 +319,6 @@ class FluidAudioEngine: TranscriptionEngine {
 
     func getSupportedLanguages() -> [String] {
         LanguageUtil.supportedLanguages(
-            engine: "fluidaudio",
             fluidAudioModelVersion: AppPreferences.shared.fluidAudioModelVersion
         )
     }

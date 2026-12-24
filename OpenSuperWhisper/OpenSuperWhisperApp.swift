@@ -65,7 +65,6 @@ struct OpenSuperWhisperApp: App {
         }
         _ = ShortcutManager.shared
         _ = MicrophoneService.shared
-        WhisperModelManager.shared.ensureDefaultModelPresent()
     }
 }
 
@@ -229,13 +228,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         Task { @MainActor in
             try? await RecordingStore.shared.deleteRecordings(olderThanDays: days)
         }
-    }
-
-    func applicationWillTerminate(_ notification: Notification) {
-        // Last, after the app's own teardown: whisper.cpp calls still running
-        // finish before exit destroys ggml's statics, and past the gate's
-        // timeout the process leaves with _exit(0).
-        ProcessExitGate.shared.shutdown()
     }
 
     func application(_ sender: NSApplication, openFile filename: String) -> Bool {
@@ -534,7 +526,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         submenu.removeAllItems()
         
         let supportedLanguages = LanguageUtil.supportedLanguages(
-            engine: AppPreferences.shared.selectedEngine,
             fluidAudioModelVersion: AppPreferences.shared.fluidAudioModelVersion
         )
         let currentLanguage = AppPreferences.shared.whisperLanguage

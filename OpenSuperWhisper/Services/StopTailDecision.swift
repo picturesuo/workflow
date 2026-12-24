@@ -101,9 +101,8 @@ enum StopTailRule {
     static let frameSamples = 320
 
     /// Silero's speech probability at or above this is speech still going
-    /// on: whisper.cpp ends a speech segment only once the probability
-    /// falls below its 0.5 threshold minus 0.15.
-    static let speechProbabilityLimit: Float = 0.35
+    /// on, as it is for the stretches History measures.
+    static let speechProbabilityLimit = SileroNetwork.endThreshold
 
     /// Windows of `SileroSpeechDetector.windowSamples` covering the last
     /// `requiredSilenceSeconds`.
@@ -167,9 +166,10 @@ enum StopTailRule {
 
     /// The verdict once `keepBeforeDetection` passed, from Silero's
     /// per-window probabilities for `detectorInput(audio.samples)`. These
-    /// are read directly, with no minimum speech length, because whisper.cpp's
-    /// segments drop speech at the end of the audio that began less than
-    /// 250 ms earlier: the first syllables of a word cut off by the release.
+    /// are read directly, with no minimum speech length, because
+    /// `SileroNetwork.speechRanges` drops speech at the end of the audio that
+    /// began less than 250 ms earlier: the first syllables of a word cut off
+    /// by the release.
     static func verdict(afterProbabilities probabilities: [Float]) -> StopTailVerdict {
         guard probabilities.count >= trailingWindows else { return .keep(.tooShort) }
         let highest = probabilities.suffix(trailingWindows).max() ?? 1
@@ -188,12 +188,12 @@ protocol StopTailDeciding: AnyObject {
     func verdict(for audio: StopTailAudio) async -> StopTailVerdict
 }
 
-/// The bundled Silero model, with a context of its own so a decision never
+/// The bundled Silero model, in a detector of its own so a decision never
 /// waits behind History measuring a long recording.
 final class SileroStopTailDecider: StopTailDeciding {
     private let detector: SileroSpeechDetector
 
-    init(modelPath: String? = WhisperEngine.vadModelPath) {
+    init(modelPath: String? = SileroSpeechDetector.bundledModelPath) {
         detector = SileroSpeechDetector(modelPath: modelPath)
     }
 

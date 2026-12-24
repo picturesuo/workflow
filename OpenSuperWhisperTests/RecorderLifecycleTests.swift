@@ -866,7 +866,7 @@ final class RecorderLifecycleTests: XCTestCase {
     /// The repository's `jfk.wav`, 11 s of speech whose longest pause is
     /// about 1.25 s, as 16 kHz mono.
     private func jfk() async throws -> [Float] {
-        let samples = try await WhisperEngine().convertAudioToPCM(fileURL: Self.root.appendingPathComponent("jfk.wav"))
+        let samples = try await SpeechAudioReader.samples(of: Self.root.appendingPathComponent("jfk.wav"))
         return try XCTUnwrap(samples)
     }
 

@@ -14,9 +14,8 @@ import Foundation
 final class LongSilenceWatch {
     static let standardLimit: TimeInterval = 120
     static let standardCheckInterval: TimeInterval = 10
-    /// whisper.cpp's VAD speech threshold, the one the Whisper engine uses
-    /// to skip silence.
-    static let speechProbability: Float = 0.5
+    /// Where speech starts in the stretches History measures.
+    static let speechProbability = SileroNetwork.startThreshold
 
     /// What the end of a recording on disk says.
     struct Reading: Equatable {

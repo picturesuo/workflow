@@ -275,7 +275,7 @@ final class SileroStopTailTests: XCTestCase {
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
 
     private func jfk() async throws -> [Float] {
-        let samples = try await WhisperEngine().convertAudioToPCM(fileURL: Self.root.appendingPathComponent("jfk.wav"))
+        let samples = try await SpeechAudioReader.samples(of: Self.root.appendingPathComponent("jfk.wav"))
         return try XCTUnwrap(samples)
     }
 
@@ -315,7 +315,7 @@ final class SileroStopTailTests: XCTestCase {
     }
 
     /// Released 150 ms into "ask", a word begun too recently for
-    /// whisper.cpp's 250 ms minimum speech length: the detector alone keeps
+    /// the segments' 250 ms minimum speech length: the detector alone keeps
     /// the tail.
     func testAWordBegunJustBeforeTheReleaseKeepsTheTail() async throws {
         let samples = try await jfk()

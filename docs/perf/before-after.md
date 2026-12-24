@@ -101,7 +101,6 @@ Two changes:
 
 - **Cold launch may be about 60 ms slower since PR #10.** See "Cold launch" above. Alternating the two builds back to back on a quiet machine would settle it.
 - **Scroll smoothness after PR #10.** In a same-session A/B of PR #10, the scroll hitch ratio was 65.3 ms per s before and 199.5 ms per s after, but one later recheck returned no display frames, so it is unproven either way. Interleaved runs on an awake display would settle it.
-- **A data race in ggml's CPU thread pool.** Thread Sanitizer reported it once, when two speech detectors ran at the same time, and whether it is a real race or a false positive is unproven. Repeated Thread Sanitizer runs with two detectors, or a reading of the thread pool's synchronization, would settle it.
 - **A GRDB "transaction left open" precondition failure.** It crashed a test host once on 2026-11-10 and did not recur. A reproduction, or a crash report with the open transaction's caller, would settle it.
 
 ## Re-running

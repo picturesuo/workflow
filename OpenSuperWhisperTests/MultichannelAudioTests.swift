@@ -98,8 +98,8 @@ final class SpeechAudioReaderTests: XCTestCase {
         try FluidAudioEngine.segmentedSamples(of: url)
     }
 
-    private func whisperSamples(_ url: URL) async throws -> [Float] {
-        let samples = try await WhisperEngine().convertAudioToPCM(fileURL: url)
+    private func detectorSamples(_ url: URL) async throws -> [Float] {
+        let samples = try await SpeechAudioReader.samples(of: url)
         return try XCTUnwrap(samples)
     }
 
@@ -118,7 +118,7 @@ final class SpeechAudioReaderTests: XCTestCase {
 
     // MARK: - A voice on any input
 
-    func testAVoiceOnAnyInputOfAMultiInputMicrophoneReachesBothRecognizersAtItsOwnLevel() async throws {
+    func testAVoiceOnAnyInputOfAMultiInputMicrophoneReachesParakeetAndTheDetectorAtItsOwnLevel() async throws {
         for channelCount in [2, 3, 4, 8, 16] {
             for input in Set([0, channelCount / 2, channelCount - 1]).sorted() {
                 var channels = [[Float]](repeating: silence, count: channelCount)
@@ -126,7 +126,7 @@ final class SpeechAudioReaderTests: XCTestCase {
                 let url = try recording(channels)
                 let name = "input \(input + 1) of \(channelCount)"
                 assertHearsTheVoice(try parakeetSamples(url), "Parakeet, \(name)")
-                assertHearsTheVoice(try await whisperSamples(url), "Whisper, \(name)")
+                assertHearsTheVoice(try await detectorSamples(url), "Detector, \(name)")
             }
         }
     }
@@ -135,7 +135,7 @@ final class SpeechAudioReaderTests: XCTestCase {
         for channelCount in [2, 3, 6] {
             let url = try recording([[Float]](repeating: voice, count: channelCount))
             assertHearsTheVoice(try parakeetSamples(url), "Parakeet, \(channelCount) channels")
-            assertHearsTheVoice(try await whisperSamples(url), "Whisper, \(channelCount) channels")
+            assertHearsTheVoice(try await detectorSamples(url), "Detector, \(channelCount) channels")
         }
     }
 
@@ -146,7 +146,7 @@ final class SpeechAudioReaderTests: XCTestCase {
         channels[5] = voice
         let url = try recording(channels)
         assertHearsTheVoice(try parakeetSamples(url), "Parakeet")
-        assertHearsTheVoice(try await whisperSamples(url), "Whisper")
+        assertHearsTheVoice(try await detectorSamples(url), "Detector")
     }
 
     func testAQuieterSecondSourceIsStillHeard() throws {
@@ -164,7 +164,7 @@ final class SpeechAudioReaderTests: XCTestCase {
     func testTwoChannelsThatCancelAreNotSilence() async throws {
         let url = try recording([voice, voice.map { -$0 }])
         assertHearsTheVoice(try parakeetSamples(url), "Parakeet")
-        assertHearsTheVoice(try await whisperSamples(url), "Whisper")
+        assertHearsTheVoice(try await detectorSamples(url), "Detector")
     }
 
     func testASurroundFileWithTheVoiceOffCenterIsHeard() async throws {
@@ -184,9 +184,9 @@ final class SpeechAudioReaderTests: XCTestCase {
 
         let voiceRMS = Self.rms(voice)
         let parakeet = try parakeetSamples(url)
-        let whisper = try await whisperSamples(url)
+        let detector = try await detectorSamples(url)
         XCTAssertEqual(Self.rms(parakeet) / voiceRMS, 1, accuracy: 0.1, "Parakeet")
-        XCTAssertEqual(Self.rms(whisper) / voiceRMS, 1, accuracy: 0.1, "Whisper")
+        XCTAssertEqual(Self.rms(detector) / voiceRMS, 1, accuracy: 0.1, "Detector")
     }
 
     func testACompressedStereoFileWithTheVoiceOnTheRightIsHeard() async throws {
@@ -199,9 +199,9 @@ final class SpeechAudioReaderTests: XCTestCase {
         let url = try Self.write([silence, voice], to: directory.appendingPathComponent("stereo.m4a"), settings: settings)
         let voiceRMS = Self.rms(voice)
         let parakeet = try parakeetSamples(url)
-        let whisper = try await whisperSamples(url)
+        let detector = try await detectorSamples(url)
         XCTAssertEqual(Self.rms(parakeet) / voiceRMS, 1, accuracy: 0.15, "Parakeet")
-        XCTAssertEqual(Self.rms(whisper) / voiceRMS, 1, accuracy: 0.15, "Whisper")
+        XCTAssertEqual(Self.rms(detector) / voiceRMS, 1, accuracy: 0.15, "Detector")
     }
 
     // MARK: - Nothing to hear
@@ -294,11 +294,11 @@ final class SpeechAudioReaderTests: XCTestCase {
         }
         XCTAssertEqual(Self.rms(middle) / expectedRMS, 1, accuracy: 0.03, "The right channel is what the long-form path hears")
 
-        // Whisper converts straight from the recording.
-        let whisper = try await whisperSamples(url)
-        XCTAssertLessThanOrEqual(abs(whisper.count - expectedSamples), 1_024)
-        let whisperMiddle = Array(whisper[(whisper.count / 2)..<(whisper.count / 2 + 160_000)])
-        XCTAssertEqual(Self.rms(whisperMiddle) / expectedRMS, 1, accuracy: 0.03, "Whisper hears the right channel")
+        // The speech detector converts straight from the recording.
+        let detector = try await detectorSamples(url)
+        XCTAssertLessThanOrEqual(abs(detector.count - expectedSamples), 1_024)
+        let detectorMiddle = Array(detector[(detector.count / 2)..<(detector.count / 2 + 160_000)])
+        XCTAssertEqual(Self.rms(detectorMiddle) / expectedRMS, 1, accuracy: 0.03, "Detector hears the right channel")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted(), ["long-speech.wav", "long.wav"])
     }
 

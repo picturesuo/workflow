@@ -77,7 +77,6 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var selection: SettingsPane
     @StateObject private var chatGPTPlan: ChatGPTPlanSettingsModel
-    @State private var previousModelURL: URL?
     private let fixedSize: CGSize?
 
     /// - Parameter chatGPTPlan: nil shows the sign-in `credentials` names.
@@ -123,27 +122,10 @@ struct SettingsView: View {
         .frame(width: sheetSize.width, height: sheetSize.height)
         .background(ThemePalette.windowBackground(colorScheme))
         .tint(ThemePalette.controlTint)
-        .onAppear {
-            previousModelURL = viewModel.selectedModelURL
-            if viewModel.selectedEngine == "fluidaudio" {
-                viewModel.initializeFluidAudioModels()
-            }
-        }
-        .onChange(of: viewModel.selectedEngine) { _, newEngine in
-            if newEngine == "fluidaudio" {
-                viewModel.initializeFluidAudioModels()
-            }
-        }
+        .onAppear { viewModel.initializeFluidAudioModels() }
         .onChange(of: viewModel.fluidAudioModelVersion) { _, _ in
             Task { @MainActor in
                 TranscriptionService.shared.reloadEngine()
-            }
-        }
-        .onChange(of: viewModel.selectedModelURL) { _, newURL in
-            if viewModel.selectedEngine == "whisper", let modelPath = newURL?.path {
-                Task { @MainActor in
-                    TranscriptionService.shared.reloadModel(with: modelPath)
-                }
             }
         }
     }
@@ -175,16 +157,9 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             Spacer()
-            Button("Done") {
-                if viewModel.selectedEngine == "whisper" {
-                    if viewModel.selectedModelURL != previousModelURL, let modelPath = viewModel.selectedModelURL?.path {
-                        TranscriptionService.shared.reloadModel(with: modelPath)
-                    }
-                }
-                dismiss()
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
+            Button("Done") { dismiss() }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, WFSpace.md)

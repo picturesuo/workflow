@@ -38,10 +38,6 @@ common=(-scheme OpenSuperWhisper -configuration Release -derivedDataPath "$DD"
         -clonedSourcePackagesDirPath SourcePackages -destination 'platform=macOS,arch=arm64'
         CODE_SIGNING_ALLOWED=NO)
 
-if [[ ! -f build/libautocorrect_swift.dylib || ! -d libwhisper/build ]]; then
-    print -u2 "Native dependencies are missing. Run ./run.sh build once from $ROOT, then retry."
-    exit 1
-fi
 if pgrep -f "xcodebuild.*-derivedDataPath $DD" >/dev/null; then
     print -u2 "Another xcodebuild is using $DD; wait for it to finish."
     exit 1

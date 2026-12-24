@@ -5,7 +5,6 @@ Times WorkFlow's user flows with the app's own `os_signpost` intervals (`OpenSup
 ## Run
 
 ```bash
-./run.sh build            # once, for libwhisper and the autocorrect dylib
 Scripts/perf/run-benchmark.sh --iterations 12 --label baseline --out <results folder>
 ```
 

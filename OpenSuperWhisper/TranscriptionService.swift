@@ -82,18 +82,13 @@ class TranscriptionService: ObservableObject {
     }
 
     private func loadEngine() {
-        let selectedEngine = AppPreferences.shared.selectedEngine
-        print("Loading engine: \(selectedEngine)")
-        
         isLoading = true
         currentEngine = nil
         engineLoadGeneration &+= 1
         let generation = engineLoadGeneration
         // The engine is made here, with its model fixed, so the model
         // reserved below is exactly the one it loads.
-        let engine: any TranscriptionEngine = selectedEngine == "fluidaudio" ? FluidAudioEngine() : WhisperEngine()
-        // Only Parakeet uses the boosting model; another engine frees it.
-        if selectedEngine != "fluidaudio" { Task { await VocabularyBoosting.booster.release() } }
+        let engine = FluidAudioEngine()
         let choice = SpeechModelStorage.choice(of: engine)
         if let choice { SpeechModelStorage.beginUse(choice) }
         
@@ -113,7 +108,6 @@ class TranscriptionService: ObservableObject {
                 self.engineLoadTask = nil
                 self.isLoading = false
                 PerfSignpost.eventSinceProcessStart("engine_ready")
-                print("Engine loaded: \(selectedEngine)")
             } catch {
                 guard let self, self.engineLoadGeneration == generation else { return }
                 self.engineLoadTask = nil
@@ -125,13 +119,6 @@ class TranscriptionService: ObservableObject {
     
     func reloadEngine() {
         loadEngine()
-    }
-    
-    func reloadModel(with path: String) {
-        if AppPreferences.shared.selectedEngine == "whisper" {
-            AppPreferences.shared.selectedWhisperModelPath = path
-            reloadEngine()
-        }
     }
     
     /// Starts recognizing a dictation while it is still being recorded to
@@ -231,11 +218,7 @@ class TranscriptionService: ObservableObject {
                     self.progress = newProgress
                 }
             }
-            if let whisperEngine = engine as? WhisperEngine {
-                whisperEngine.onProgressUpdate = reportProgress
-            } else if let fluidEngine = engine as? FluidAudioEngine {
-                fluidEngine.onProgressUpdate = reportProgress
-            }
+            (engine as? FluidAudioEngine)?.onProgressUpdate = reportProgress
         }
 
         let engineTask = Task.detached(priority: .userInitiated) {
@@ -244,7 +227,7 @@ class TranscriptionService: ObservableObject {
                 finalAudio: url, engine: engine, language: settings.selectedLanguage
             ) {
                 try Task.checkCancellation()
-                return FluidAudioEngine.postprocess(text, settings: settings)
+                return text.trimmingCharacters(in: .whitespacesAndNewlines)
             }
             let result = switch lane {
             case .live: try await engine.transcribeLiveAudio(url: url, settings: settings)

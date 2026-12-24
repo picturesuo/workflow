@@ -1,7 +1,6 @@
 #!/bin/zsh
 # Runs every app test except the ones named below. Build Check runs it on every
-# pull request and every push to master. Run ./run.sh build first: the tests
-# link libraries it makes. To run only some, name each Class or
+# pull request and every push to master. To run only some, name each Class or
 # Class/testCase, such as ./Scripts/test.sh AutoTrialTests RecordControlTests.
 set -euo pipefail
 

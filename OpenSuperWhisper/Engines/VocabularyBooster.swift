@@ -245,7 +245,7 @@ final class VocabularyBoosting: ObservableObject {
             AppPreferences.shared.vocabularyBoostingEnabled = newValue
             if !newValue {
                 Task { await Self.booster.release() }
-            } else if AppPreferences.shared.selectedEngine == "fluidaudio", Self.currentTerms()?.isEmpty == false {
+            } else if Self.currentTerms()?.isEmpty == false {
                 Task { await Self.booster.prepare() }
             }
         }

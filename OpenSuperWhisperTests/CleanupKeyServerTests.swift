@@ -298,11 +298,13 @@ final class CleanupKeyServerJourneyTests: CleanupKeyServerCase {
         try openSettings()
         try type(b.address, into: "Base URL")
         try type("made-up-b", into: "OpenAI-compatible API key")
+        b.reply = "This is a WorkFlow connection test."
         try press("Save API key and test the OpenAI-compatible connection")
         try await waitFor("Connected")
         XCTAssertEqual(memory[.openAICompatible], SavedCleanupKey(value: "made-up-b", server: b.server))
         XCTAssertTrue(texts().contains("Stored in Keychain"), "\(texts())")
 
+        b.reply = "Send the report."
         _ = await dictate()
         XCTAssertEqual(b.authorizations, ["Bearer made-up-b", "Bearer made-up-b"])
         XCTAssertEqual(a.authorizations, [])
@@ -412,6 +414,8 @@ private final class LoopbackServer: @unchecked Sendable {
     private let lock = NSLock()
     private var heads: [[String: String]] = []
     var status = 200
+    /// The cleaned text; cleanup refuses one that does not fit what was sent.
+    var reply = "Send the report."
     /// Where every request is sent on to, when set.
     var redirect: String?
 
@@ -458,10 +462,10 @@ private final class LoopbackServer: @unchecked Sendable {
     }
 
     private func answer(on connection: NWConnection) {
-        let body = status == 200 ? ProviderFixtureReplies.openAI("Send the report.") : #"{"error":{"message":"Wrong key"}}"#
+        let body = status == 200 ? ProviderFixtureReplies.openAI(reply) : #"{"error":{"message":"Wrong key"}}"#
         let line = redirect.map { "307 Moved\r\nLocation: \($0)" } ?? "\(status) Fixture"
-        let reply = "HTTP/1.1 \(line)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
-        connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
+        let message = "HTTP/1.1 \(line)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        connection.send(content: Data(message.utf8), completion: .contentProcessed { _ in connection.cancel() })
     }
 }
 

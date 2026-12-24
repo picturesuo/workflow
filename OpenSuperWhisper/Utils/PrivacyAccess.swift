@@ -4,11 +4,12 @@ import os
 
 /// Accessibility and Input Monitoring answers that leave no trace for a copy.
 ///
-/// macOS keeps one privacy row per bundle identifier, and two calls that look
-/// like reads write one: AXIsProcessTrusted() adds a switched-off
-/// Accessibility row, and an event tap macOS refuses adds an Input Monitoring
-/// row and shows its Keystroke Receiving dialog. The installed app needs both,
-/// so there is a row to switch on. A build under any other identifier uses the
+/// macOS keeps one privacy row per bundle identifier, and three calls that
+/// look like reads write one: AXIsProcessTrusted() adds a switched-off
+/// Accessibility row, a refused look at another app's focused field or window
+/// adds that row and opens a dialog, and a refused event tap adds an Input
+/// Monitoring row and opens a dialog. The installed app needs them, so there
+/// is a row to switch on. A build under any other identifier first uses the
 /// CGPreflight calls, which write nothing. They keep their first answer until
 /// the process ends, so once a person presses Grant, that copy asks like the
 /// installed app and sees the switch change; one allowed any other way has to
@@ -41,5 +42,13 @@ enum PrivacyAccess {
     ) -> Bool {
         if identifier == AppIdentity.bundleIdentifier || grantPressed { return true }
         return options == .listenOnly ? canListen() : canPost()
+    }
+
+    static func allowsReadingOtherApps(
+        identifier: String? = Bundle.main.bundleIdentifier,
+        grantPressed: Bool = PrivacyAccess.grantPressed,
+        canPost: () -> Bool = { CGPreflightPostEventAccess() }
+    ) -> Bool {
+        identifier == AppIdentity.bundleIdentifier || grantPressed || canPost()
     }
 }

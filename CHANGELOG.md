@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Start a dictation when the shortcut is pressed while the capsule still says Processing…, No microphone or Recording failed, or after a recording that ended on its own: that press did nothing before, so it took a second one.
-- Keep test copies out of Privacy & Security: a build under any identifier but WorkFlow's own no longer adds itself to Accessibility or Input Monitoring, or shows the Keystroke Receiving dialog, when it launches or runs tests. Pressing Grant in the app still asks, and the installed WorkFlow asks as before.
+- Keep test copies out of Privacy & Security: a build under any identifier but WorkFlow's own no longer adds itself to Accessibility or Input Monitoring, or opens their dialogs, when it launches, runs tests or takes a dictation. Pressing Grant in the app still asks, and the installed WorkFlow asks as before.
 - Show the main window's toolbar in full screen: the page title, search, filter, record control, More and the inspector button were hidden under an empty bar.
 - Center the toolbar title on pages without a count, such as a filter's page, Words, Apps and Learn: it sat about 7 points above the filter chip and record button.
 - Look up names WorkFlow doesn't know: with **Look up new names** on (Words, off by default), a capitalized word in neither the dictionary nor Words is sent after the paste, with only its sentence, to Claude for one web search. The spelling it finds is written into that History item and added to Words, so the next dictation has it right. It needs a Claude key, costs about $0.01 a name, looks each name up once, and stops at 100 names a month.

@@ -39,6 +39,17 @@ final class PrivacyAccessTests: XCTestCase {
         }
     }
 
+    func testACopyReadsOtherAppsOnlyOnceItIsAllowed() {
+        for copy in copies {
+            XCTAssertFalse(PrivacyAccess.allowsReadingOtherApps(identifier: copy, grantPressed: false, canPost: { false }))
+            XCTAssertTrue(PrivacyAccess.allowsReadingOtherApps(identifier: copy, grantPressed: false, canPost: { true }))
+        }
+    }
+
+    func testTheInstalledAppAlwaysReadsOtherApps() {
+        XCTAssertTrue(PrivacyAccess.allowsReadingOtherApps(identifier: "com.picturesuo.WorkFlow", grantPressed: false, canPost: { false }))
+    }
+
     func testTheInstalledAppAlwaysTriesItsEventTap() {
         for options in [CGEventTapOptions.listenOnly, .defaultTap] {
             XCTAssertTrue(PrivacyAccess.allowsEventTap(options, identifier: "com.picturesuo.WorkFlow", grantPressed: false,
@@ -52,6 +63,7 @@ final class PrivacyAccessTests: XCTestCase {
     func testACopyAsksLikeTheInstalledAppOnceAPersonPressesGrant() {
         for copy in copies {
             XCTAssertEqual(calls(identifier: copy, grantPressed: true), ["adds a row"], copy ?? "no identifier")
+            XCTAssertTrue(PrivacyAccess.allowsReadingOtherApps(identifier: copy, grantPressed: true, canPost: { false }))
             for options in [CGEventTapOptions.listenOnly, .defaultTap] {
                 XCTAssertTrue(PrivacyAccess.allowsEventTap(options, identifier: copy, grantPressed: true,
                                                            canListen: { false }, canPost: { false }))

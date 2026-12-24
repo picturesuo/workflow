@@ -29,6 +29,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     var cleanupInputTokens: Int? = nil
     var cleanupOutputTokens: Int? = nil
     var cleanupModelID: String? = nil
+    /// A meeting's name, or a finished import's own file name.
     var title: String? = nil
     var mode: RecordingMode = .dictation
     var cleanupRequested: Bool = false
@@ -152,12 +153,12 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         status == .pending || status == .converting || status == .transcribing
     }
     
-    /// The file an imported row came from. Nil for a row known to be a
-    /// dictation, whose `sourceFileURL` is only ever its own audio, stored by
-    /// Regenerate or after a failed move.
+    /// The name of the file an imported row came from. Nil for a meeting and
+    /// for a row known to be a dictation, whose `sourceFileURL` is only ever
+    /// WorkFlow's own audio.
     var sourceFileName: String? {
-        guard captureOrigin != .live, let sourceFileURL else { return nil }
-        return URL(fileURLWithPath: sourceFileURL).lastPathComponent
+        guard mode == .dictation, captureOrigin != .live, let sourceFileURL else { return nil }
+        return title ?? URL(fileURLWithPath: sourceFileURL).lastPathComponent
     }
 
     static let databaseTableName = "recordings"
@@ -1231,13 +1232,18 @@ class RecordingStore: ObservableObject {
         }
     }
 
+    /// Points a row at other audio, usually History's own copy. The path this
+    /// replaces is the only place an unfinished import's file name is kept,
+    /// so the same write moves the name to `title`.
     nonisolated func updateSourceFileURL(_ id: UUID, sourceURL: String) async throws {
-        _ = try await dbQueue.write { db in
-            try Recording
-                .filter(Recording.Columns.id == id)
-                .updateAll(db, [
-                    Recording.Columns.sourceFileURL.set(to: sourceURL)
-                ])
+        try await dbQueue.write { db in
+            let request = Recording.filter(Recording.Columns.id == id)
+            guard let row = try Self.attachEvidence(request.fetchAll(db), db: db).first,
+                  row.sourceFileURL != sourceURL else { return }
+            try request.updateAll(db, [
+                Recording.Columns.title.set(to: row.title ?? row.sourceFileName),
+                Recording.Columns.sourceFileURL.set(to: sourceURL)
+            ])
         }
     }
 

@@ -86,6 +86,7 @@ final class DictationBesideQueueTests: XCTestCase {
         XCTAssertEqual(source?.disposition, .pasteSent)
         let meetingWhilePasted = try await row(in: store) { $0.mode == .meeting }
         XCTAssertTrue(meetingWhilePasted.isPending)
+        XCTAssertNil(meetingWhilePasted.sourceFileName, "Its row shows the meeting's title, not its audio file's name")
 
         engine.finish(meetingInEngine, text: "we agreed to ship on friday")
         await wait("the meeting to finish") { !queue.isProcessing }

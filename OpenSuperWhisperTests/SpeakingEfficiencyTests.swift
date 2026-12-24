@@ -1104,7 +1104,9 @@ final class SpeakingEfficiencyStoreTests: XCTestCase {
 
     /// Regression: Regenerate stores a dictation's own audio path as its
     /// source, and History then showed it as an imported file with that name.
-    func testRegenerationKeepsADictationsIconAndTitleAndAnImportsIcon() async throws {
+    /// A finished import's path is replaced the same way, and its title became
+    /// the name of History's copy instead of the user's file.
+    func testDictationsAndImportsKeepTheirIconAndTitleAfterFinishingAndRegenerate() async throws {
         let store = try makeStore(DatabaseQueue())
         let queue = TranscriptionQueue(
             transcriptionService: TranscriptionService(engine: FixedWordsEngine(words(8))),
@@ -1137,9 +1139,11 @@ final class SpeakingEfficiencyStoreTests: XCTestCase {
         await queue.addFileToQueue(url: Self.repoRoot.appendingPathComponent("jfk.wav"))
         let imported = try await newestRow(store) { $0.status == .completed && !queue.isProcessing }
         XCTAssertEqual(HistoryRow.fallbackSymbol(for: imported), "waveform")
+        XCTAssertEqual(HistoryInspector.title(for: imported), "jfk.wav")
         await queue.requeueRecording(imported)
         let reimported = try await newestRow(store) { $0.status == .completed && !queue.isProcessing }
         XCTAssertEqual(HistoryRow.fallbackSymbol(for: reimported), "waveform")
+        XCTAssertEqual(HistoryInspector.title(for: reimported), "jfk.wav")
     }
 
     func testFailedDictationIsMeasuredOnceAndRegenerationKeepsIt() async throws {

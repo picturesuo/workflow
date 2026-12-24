@@ -1142,28 +1142,6 @@ final class SpeakingEfficiencyStoreTests: XCTestCase {
         XCTAssertEqual(HistoryRow.fallbackSymbol(for: reimported), "waveform")
     }
 
-    /// Rows from before WorkFlow kept the origin have only their stored path:
-    /// a dictation regenerated while the app was called Chat and compressed
-    /// since, and an import that failed before History had its own copy.
-    func testRowsWithoutAnOriginAreImportsOnlyWhenTheyNameTheUsersFile() async throws {
-        let store = try makeStore(DatabaseQueue())
-        var regenerated = row()
-        regenerated.sourceFileURL = "/Users/sam/Library/Application Support/com.picturesuo.Chat/recordings/\(regenerated.fileName)"
-        regenerated.fileName = "\(regenerated.id).m4a"
-        var imported = row(status: .failed)
-        imported.sourceFileURL = "/Users/sam/Downloads/Biology lecture 12.m4a"
-        try await store.addRecordingSync(regenerated)
-        try await store.addRecordingSync(imported)
-
-        let rows = try await store.fetchRecordings(limit: 2, offset: 0)
-        let dictation = try XCTUnwrap(rows.first { $0.id == regenerated.id })
-        XCTAssertEqual(HistoryRow.fallbackSymbol(for: dictation), "mic")
-        XCTAssertEqual(HistoryInspector.title(for: dictation), "WorkFlow")
-        let file = try XCTUnwrap(rows.first { $0.id == imported.id })
-        XCTAssertEqual(HistoryRow.fallbackSymbol(for: file), "waveform")
-        XCTAssertEqual(HistoryInspector.title(for: file), "Biology lecture 12.m4a")
-    }
-
     func testFailedDictationIsMeasuredOnceAndRegenerationKeepsIt() async throws {
         let detector = FixedSpeechDetector(intervals: [SpeechInterval(start: 0, end: 1.5)])
         let store = try makeStore(DatabaseQueue(), detector: detector)

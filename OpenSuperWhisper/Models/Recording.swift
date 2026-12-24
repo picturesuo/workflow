@@ -152,20 +152,12 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         status == .pending || status == .converting || status == .transcribing
     }
     
-    /// The file an imported row came from. Nil for a dictation, whose
-    /// `sourceFileURL` is only ever its own audio, stored by Regenerate or
-    /// after a failed move.
+    /// The file an imported row came from. Nil for a row known to be a
+    /// dictation, whose `sourceFileURL` is only ever its own audio, stored by
+    /// Regenerate or after a failed move.
     var sourceFileName: String? {
         guard captureOrigin != .live, let sourceFileURL else { return nil }
-        let source = URL(fileURLWithPath: sourceFileURL)
-        // Without an origin, a path to the row's own audio is taken for a
-        // regenerated dictation. The name alone is compared: the path can
-        // still be in an earlier app's folder, and compression changes the
-        // extension.
-        if captureOrigin == nil, source.deletingPathExtension().lastPathComponent == url.deletingPathExtension().lastPathComponent {
-            return nil
-        }
-        return source.lastPathComponent
+        return URL(fileURLWithPath: sourceFileURL).lastPathComponent
     }
 
     static let databaseTableName = "recordings"

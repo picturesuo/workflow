@@ -874,6 +874,8 @@ struct ContentView: View {
                     }
                 }
 
+                HistoryProblemNotice(store: viewModel.recordingStore)
+
                 if page == .history(.meetings) {
                     MeetingStartHeader(
                         status: .of(meeting: meetingController.state, startedAt: meetingController.startedAt),
@@ -1225,6 +1227,66 @@ struct InputMonitoringNotice: View {
         .padding(.horizontal, WFSpace.md)
         .padding(.top, WFSpace.sm)
         .background(ThemePalette.contentBackground(colorScheme))
+    }
+}
+
+/// Says that History's own file is not in use, and offers the two ways back.
+struct HistoryProblemNotice: View {
+    @ObservedObject var store: RecordingStore
+    @State private var isWorking = false
+    @State private var hasRetried = false
+    @State private var isConfirmingStartFresh = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        if let problem = store.historyProblem {
+            HStack(spacing: WFSpace.sm) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(ThemePalette.caution(colorScheme))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: WFSpace.xs) {
+                    Text(hasRetried ? "History still can’t open" : "History couldn’t open")
+                        .font(.callout.weight(.semibold))
+                    Text(problem.reason + " Nothing was deleted. " + (problem.keepsNewDictations
+                        ? "New dictations are saved and will join it."
+                        : "New dictations stay here only until you quit."))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: WFSpace.sm)
+                Button("Start Fresh…") { isConfirmingStartFresh = true }
+                Button("Try Again") { reopen(startingFresh: false) }
+            }
+            .controlSize(.small)
+            .disabled(isWorking)
+            .padding(.horizontal, WFSpace.md)
+            .padding(.vertical, WFSpace.sm)
+            .background(
+                ThemePalette.caution(colorScheme).opacity(0.12),
+                in: RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous)
+            )
+            .padding(.horizontal, WFSpace.md)
+            .padding(.top, WFSpace.sm)
+            .background(ThemePalette.contentBackground(colorScheme))
+            .confirmationDialog("Start a new History?", isPresented: $isConfirmingStartFresh, titleVisibility: .visible) {
+                Button("Start Fresh") { reopen(startingFresh: true) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your current History file is kept under a new name and shown in Finder. Recordings stay on this Mac.")
+            }
+        }
+    }
+
+    private func reopen(startingFresh: Bool) {
+        isWorking = true
+        Task {
+            let aside = await store.reopenHistory(startingFresh: startingFresh)
+            isWorking = false
+            hasRetried = store.historyProblem != nil
+            if store.historyProblem == nil { OpenSuperWhisperApp.startTranscriptionQueue() }
+            if let aside { NSWorkspace.shared.activateFileViewerSelecting([aside]) }
+        }
     }
 }
 

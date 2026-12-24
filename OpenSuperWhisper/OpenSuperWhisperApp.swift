@@ -57,6 +57,7 @@ struct OpenSuperWhisperApp: App {
 
     init() {
         guard !Self.isRunningTests else { return }
+        if !SingleInstance.shared.claim() { exit(0) }
         do {
             try RenamedAppMigration.migrateApplicationSupport()
         } catch {
@@ -122,6 +123,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !OpenSuperWhisperApp.isRunningTests else { return }
 
+        SingleInstance.shared.onSecondLaunch { [weak self] in self?.showMainWindow() }
         setupStatusBarItem()
         migrateLegacyCredentialsInBackground()
         FinishedFolderSession.shared.start()
@@ -163,7 +165,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
         let prefs = AppPreferences.shared
         LaunchAtLoginManager.reconcile(enabled: prefs.launchAtLogin)
-        if prefs.startHiddenInMenuBar && prefs.hasCompletedOnboarding {
+        if prefs.startHiddenInMenuBar && prefs.hasCompletedOnboarding && RecordingStore.shared.historyProblem == nil {
             hideMainWindowAtLaunch = true
             mainWindow?.orderOut(nil)
             NSApplication.shared.setActivationPolicy(.accessory)
@@ -622,7 +624,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             NSApplication.shared.activate(ignoringOtherApps: true)
         } else {
             let url = URL(string: "openSuperWhisper://openMainWindow")!
-            NSWorkspace.shared.open(url)
+            // Without naming this app, macOS may hand the link to another
+            // copy of WorkFlow, which would open only to ask this one again.
+            NSWorkspace.shared.open([url], withApplicationAt: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration())
         }
     }
 }

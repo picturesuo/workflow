@@ -143,6 +143,18 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
         )
     }
 
+    init(row: Row) throws {
+        self = try UnknownValues.decode(Self.self, from: row, [
+            "disposition": .init(DictationDisposition.self, else: DictationDisposition.notInserted.rawValue),
+            "selectedMode": .init(CleanupMode.self, else: CleanupMode.everyday.rawValue),
+            "learnedPreferences": .init(json: [LearnedPreference].self, else: "[]"),
+            "cleanupSource": .init(TranscriptCleanupOutcome.Source.self),
+            "captureOrigin": .init(CaptureOrigin.self),
+            "filterReason": .init(json: FilterChoiceReason.self),
+            "speechActivity": .init(SpeechActivityStatus.self),
+        ])
+    }
+
     /// The text cleanup saw: the vocabulary-rewritten input when it differs,
     /// otherwise the recognizer's own words.
     var cleanupInput: String? { cleanupInputText ?? recognizerText }

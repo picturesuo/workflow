@@ -484,6 +484,9 @@ enum CleanupGuard {
         "i", "you", "we", "they", "he", "she", "it", "this", "that", "there", "these", "those",
         "anyone", "anybody", "someone", "somebody", "everyone", "everybody"
     ]
+    /// "do" and "have" ask only of these: "do it at night" and "have someone
+    /// look" are instructions, and the questions are "does it", "has someone".
+    private static let pluralSubjects: Set<String> = ["i", "you", "we", "they", "these", "those", "there"]
     private static let determiners: Set<String> = ["the", "a", "an", "my", "your", "our", "their", "his", "her", "its", "any", "some"]
     /// "much" in "how much is", which still asks.
     private static let questionModifiers: Set<String> = ["much", "many", "long", "often", "far", "else", "exactly"]
@@ -520,7 +523,8 @@ enum CleanupGuard {
         let next = words[index + 1].text
         // "do the dishes" and "have the team look" are instructions.
         let takesDeterminer = !["do", "don't", "have", "haven't", "had"].contains(word)
-        return questionSubjects.contains(next) || (takesDeterminer && determiners.contains(next))
+        let subjects = ["do", "don't", "have", "haven't"].contains(word) ? pluralSubjects : questionSubjects
+        return subjects.contains(next) || (takesDeterminer && determiners.contains(next))
     }
 
     /// The questions the speaker asked: each question word that asks ("how do

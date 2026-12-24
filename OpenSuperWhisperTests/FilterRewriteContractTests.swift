@@ -551,6 +551,7 @@ final class RewriteOnlyGuardTests: XCTestCase {
         rejects("That is why GitHub charged you twice.", source: "why did GitHub charge me twice")
         rejects("Here is how: run git branch -m.", source: "how do I rename a branch")
         rejects("No, keep the release on Monday.", source: "is the release still on Friday")
+        rejects("The new tests pass.", source: "okay do these new tests pass")
     }
 
     /// Intent: a good rewrite is not thrown away because the speaker's own
@@ -609,6 +610,8 @@ final class RewriteOnlyGuardTests: XCTestCase {
         accepts("She likes the new design, and I do too.", source: "she likes the new design and so do I")
         accepts("When the build finishes, deploy to staging.", source: "when the build finishes deploy to staging")
         accepts("Do the migration first.", source: "do the migration first")
+        accepts("If everything matches, do the real migration at night. Have someone watch it.",
+                source: "and then if everything matches you do the real migration, but do it at night, and have someone watch it")
         // Requests and hedges may become plain instructions.
         accepts("Please send me the logs.", source: "could you please send me the logs")
         accepts("Refactor the parser.", source: "so what I want is for you to refactor the parser", modes: [.technical, .everyday])

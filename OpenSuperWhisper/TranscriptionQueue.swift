@@ -1,12 +1,37 @@
 import Foundation
 import Combine
 
+/// Says a Regenerate failed and that the recording was left as it was.
+struct RegenerationNotice: Identifiable, Equatable {
+    /// The recording's id.
+    let id: UUID
+    let message: String
+
+    static let noAudio = "Its audio file is missing."
+    static let noSpeech = "No speech was heard in its audio."
+
+    init(_ recording: Recording, reason: String) {
+        id = recording.id
+        let name = if recording.mode == .meeting {
+            "the meeting “\(HistoryInspector.title(for: recording))”"
+        } else if let file = recording.sourceFileName {
+            "“\(file)”"
+        } else {
+            "the dictation from \(recording.timestamp.formatted(date: .abbreviated, time: .shortened))"
+        }
+        let unchanged = recording.status == .completed ? " Its text is unchanged." : ""
+        message = "Couldn’t regenerate \(name). \(reason)\(unchanged)"
+    }
+}
+
 @MainActor
 class TranscriptionQueue: ObservableObject {
     static let shared = TranscriptionQueue()
 
     @Published private(set) var isProcessing = false
     @Published private(set) var currentRecordingId: UUID?
+    /// Failed regenerations the person has not dismissed, oldest first.
+    @Published private(set) var regenerationNotices: [RegenerationNotice] = []
 
     private let transcriptionService: TranscriptionService
     private let recordingStore: RecordingStore
@@ -115,14 +140,12 @@ class TranscriptionQueue: ObservableObject {
 
         for (recording, sourceURL) in recoveredSources {
             guard let sourceURL else {
-                await recordingStore.updateRecordingProgressOnlySync(
-                    recording.id,
-                    transcription: recording.transcription.isEmpty
+                await fail(
+                    recording,
+                    message: recording.transcription.isEmpty
                         ? "Audio file not found. This recording could not resume."
                         : recording.transcription,
-                    progress: 0,
-                    status: .failed,
-                    isRegeneration: false
+                    reason: RegenerationNotice.noAudio
                 )
                 continue
             }
@@ -130,7 +153,7 @@ class TranscriptionQueue: ObservableObject {
                 do {
                     try await recordingStore.updateSourceFileURL(recording.id, sourceURL: sourceURL.path)
                 } catch {
-                    await recordingStore.updateRecordingStatusOnly(recording.id, progress: 0, status: .failed)
+                    await fail(recording, message: recording.transcription, reason: error.localizedDescription)
                 }
             }
         }
@@ -224,36 +247,52 @@ class TranscriptionQueue: ObservableObject {
         }
     }
 
-    /// Regenerates with a filter picked by hand from History, which replaces
-    /// whatever was picked or chosen by Auto before.
-    func requeueRecording(_ recording: Recording, with selection: CleanupFilterSelection) async {
-        guard let filter = FilterAutoSettings.capture(
-            selection, filters: CustomCleanupFilterStore.load()
-        )?.snapshot else { return }
-        await recordingStore.setRegenerationFilter(recording.id, selection: selection, filter: filter)
-        var updated = recording
-        updated.cleanupRequested = true
-        await requeueRecording(updated)
+    /// Regenerates a row from History, with the filter picked there by hand or
+    /// with its own. The pick replaces the row's filter only once it has
+    /// written the row.
+    func requeueRecording(_ recording: Recording, with selection: CleanupFilterSelection? = nil) async {
+        var pick: RegenerationRequest.Pick?
+        if let selection {
+            guard let filter = FilterAutoSettings.capture(
+                selection, filters: CustomCleanupFilterStore.load()
+            )?.snapshot else { return }
+            pick = RegenerationRequest.Pick(selection, filter: filter)
+        }
+        dismissRegenerationNotice(recording.id)
+        do {
+            // Resolved and claimed together from the committed row, which may
+            // be newer than History's copy if compression replaced its audio.
+            switch try recordingStore.claimForRegeneration(recording.id, pick: pick) {
+            case .claimed: startProcessingQueue()
+            case .noAudio(let row): notify(RegenerationNotice(row, reason: RegenerationNotice.noAudio))
+            case .busy, .missing: break
+            }
+        } catch {
+            notify(RegenerationNotice(recording, reason: error.localizedDescription))
+        }
     }
 
-    func requeueRecording(_ recording: Recording) async {
-        let shouldCleanup = recording.cleanupRequested
-            || (recording.cleanupSource != nil && recording.cleanupSource != .disabled)
-        // Resolved and claimed together from the committed row, which may
-        // be newer than History's copy if compression replaced its audio.
-        guard recordingStore.claimForRegeneration(recording.id, cleanupRequested: shouldCleanup) != nil else {
-            // Never replace a transcript with this message; only a row with
-            // nothing to keep says its audio is gone.
-            guard recording.status == .failed || recording.transcription.isEmpty else { return }
-            await recordingStore.updateRecordingProgressOnlySync(
-                recording.id,
-                transcription: "Cannot regenerate: audio file not found",
-                progress: 0.0,
-                status: .failed
-            )
-            return
+    func dismissRegenerationNotice(_ id: UUID) {
+        regenerationNotices.removeAll { $0.id == id }
+    }
+
+    private func notify(_ notice: RegenerationNotice) {
+        dismissRegenerationNotice(notice.id)
+        regenerationNotices.append(notice)
+    }
+
+    /// Ends a row that could not be transcribed: a regenerated one keeps what
+    /// it had and a notice gives the `reason`; any other says `message`.
+    private func fail(_ recording: Recording, message: String, reason: String) async {
+        if let kept = await recordingStore.failRecording(recording.id, message: message) {
+            notify(RegenerationNotice(kept, reason: reason))
         }
-        startProcessingQueue()
+    }
+
+    /// Whether a plain Regenerate of this row would send its text to be
+    /// cleaned up: it was before, and cleanup is on now.
+    static func regenerateUsesCleanup(_ recording: Recording, pipeline: TranscriptCleanupPipeline = .shared) -> Bool {
+        recording.usesCleanup && pipeline.cleanupRequested(targetBundleID: recording.targetBundleID)
     }
 
     /// The audio a regeneration reads: the row's queued source, else its own
@@ -318,12 +357,7 @@ class TranscriptionQueue: ObservableObject {
 
         guard let sourceURLString = recording.sourceFileURL,
               !sourceURLString.isEmpty else {
-            await recordingStore.updateRecordingProgressOnlySync(
-                recording.id,
-                transcription: "Source file not found",
-                progress: 0.0,
-                status: .failed
-            )
+            await fail(recording, message: "Source file not found", reason: RegenerationNotice.noAudio)
             return
         }
 
@@ -334,18 +368,15 @@ class TranscriptionQueue: ObservableObject {
         }.value
         
         guard sourceExists else {
-            await recordingStore.updateRecordingProgressOnlySync(
-                recording.id,
-                transcription: "Source file not found",
-                progress: 0.0,
-                status: .failed
-            )
+            await fail(recording, message: "Source file not found", reason: RegenerationNotice.noAudio)
             return
         }
 
-        let isRegeneration = !recording.transcription.isEmpty && 
-            recording.transcription != "In queue..." && 
-            recording.transcription != "Starting transcription..."
+        // A Regenerate claimed before rows kept their request shows only by
+        // the text it already has.
+        let isRegeneration = recording.regeneration != nil || (!recording.transcription.isEmpty &&
+            recording.transcription != "In queue..." &&
+            recording.transcription != "Starting transcription...")
 
         if isRegeneration {
             await recordingStore.updateRecordingStatusOnly(
@@ -383,7 +414,7 @@ class TranscriptionQueue: ObservableObject {
 
                 if await finishedElsewhere(recording.id) { return }
 
-                if Self.shouldDiscardEmptyDictation(
+                if !isRegeneration, Self.shouldDiscardEmptyDictation(
                     text: text,
                     sourceURL: sourceURL,
                     mode: recording.mode
@@ -426,60 +457,64 @@ class TranscriptionQueue: ObservableObject {
                 try await recordingStore.updateSourceFileURL(recording.id, sourceURL: finalURL.path)
                 if await discardCancelledOutput(recording) { return }
 
-                if recording.mode == .meeting,
+                if recording.mode == .meeting || isRegeneration,
                    text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    await recordingStore.updateRecordingProgressOnlySync(
-                        recording.id,
-                        transcription: "No speech was detected. The meeting audio was saved for playback or retry.",
-                        progress: 0,
-                        status: .failed,
-                        isRegeneration: false
+                    await fail(
+                        recording,
+                        message: "No speech was detected. The \(recording.mode == .meeting ? "meeting audio" : "audio") was saved for playback or retry.",
+                        reason: RegenerationNotice.noSpeech
                     )
                     return
                 }
 
-                if recording.cleanupRequested {
+                let pick = recording.regeneration?.pick
+                // Read just before anything is sent, so switching cleanup off
+                // while a Regenerate waits is enough to keep its text here.
+                let usesCleanup = isRegeneration
+                    ? pick != nil || Self.regenerateUsesCleanup(recording, pipeline: cleanupPipeline)
+                    : recording.cleanupRequested
+                if usesCleanup {
                     // Learned preferences captured at enqueue apply only to the
                     // mode or filter they were captured for. Queued work keeps
                     // them as captured; a regeneration keeps only the ones
                     // still in use, so a deleted, switched-off, or reset
                     // preference never comes back.
                     let captured = try? await recordingStore.dictationSource(for: recording.id)?.filter
-                    // The row was read when its turn came, so a filter picked
-                    // for a regeneration is already in it.
-                    let current = recording
-                    let plan: CleanupFilterPlan? = if let auto = current.cleanupFilterAuto {
-                        .auto(isRegeneration ? auto.keepingStillActive(in: learningDefaults) : auto)
+                    let plan: CleanupFilterPlan?
+                    if let tag = pick?.tag ?? recording.cleanupFilterPicked,
+                       let mode = pick?.mode ?? recording.cleanupMode {
+                        // Picked in Regenerate With, now or for an earlier one:
+                        // the rules it has now, as a new dictation with it
+                        // would send, and none once it is deleted.
+                        let now = CleanupFilterSelection(tag: tag)
+                            .flatMap { CustomCleanupFilterStore.snapshot(for: $0, in: learningDefaults) }
+                        plan = .manual(CleanupFilterSnapshot(
+                            mode: mode,
+                            customName: pick == nil ? recording.cleanupFilterName : pick?.customName,
+                            customInstructions: pick == nil ? recording.cleanupFilterInstructions : pick?.customInstructions,
+                            customID: now?.customID,
+                            customWritesDigits: pick?.customWritesDigits ?? recording.cleanupFilterWritesDigits,
+                            learned: now?.learned ?? []
+                        ))
+                    } else if let auto = recording.cleanupFilterAuto {
+                        plan = .auto(isRegeneration ? auto.keepingStillActive(in: learningDefaults) : auto)
+                    } else if let mode = recording.cleanupMode {
+                        let learned = captured?.mode == mode ? captured?.learned ?? [] : []
+                        plan = .fixed(
+                            CleanupFilterSnapshot(
+                                mode: mode,
+                                customName: recording.cleanupFilterName,
+                                customInstructions: recording.cleanupFilterInstructions,
+                                customID: captured?.customName == recording.cleanupFilterName ? captured?.customID : nil,
+                                customWritesDigits: recording.cleanupFilterWritesDigits,
+                                learned: isRegeneration
+                                    ? LearnedPreferenceStore.stillActive(learned, in: learningDefaults)
+                                    : learned
+                            ).writingEveryQuantityAsDigits(recording.cleanupFilterEveryQuantityAsDigits),
+                            recording.cleanupFilterReason ?? .manual
+                        )
                     } else {
-                        current.cleanupMode.map {
-                            let customID: UUID?
-                            let learned: [LearnedPreference]
-                            if let picked = current.cleanupFilterPicked.flatMap(CleanupFilterSelection.init(tag:)) {
-                                // Picked in Regenerate With: the rules it has
-                                // now, as a new dictation with it would send,
-                                // and none once it is deleted.
-                                let now = CustomCleanupFilterStore.snapshot(for: picked, in: learningDefaults)
-                                customID = now?.customID
-                                learned = now?.learned ?? []
-                            } else {
-                                customID = captured?.customName == current.cleanupFilterName ? captured?.customID : nil
-                                let capturedLearned = captured?.mode == $0 ? captured?.learned ?? [] : []
-                                learned = isRegeneration
-                                    ? LearnedPreferenceStore.stillActive(capturedLearned, in: learningDefaults)
-                                    : capturedLearned
-                            }
-                            return .fixed(
-                                CleanupFilterSnapshot(
-                                    mode: $0,
-                                    customName: current.cleanupFilterName,
-                                    customInstructions: current.cleanupFilterInstructions,
-                                    customID: customID,
-                                    customWritesDigits: current.cleanupFilterWritesDigits,
-                                    learned: learned
-                                ).writingEveryQuantityAsDigits(current.cleanupFilterEveryQuantityAsDigits),
-                                current.cleanupFilterReason ?? .manual
-                            )
-                        }
+                        plan = nil
                     }
                     let cleanup = await cleanupPipeline.finalize(
                         text,
@@ -532,13 +567,7 @@ class TranscriptionQueue: ObservableObject {
                    kept != sourceURL {
                     try? await recordingStore.updateSourceFileURL(recording.id, sourceURL: kept.path)
                 }
-                await recordingStore.updateRecordingProgressOnlySync(
-                    recording.id,
-                    transcription: Self.failedTranscriptionText(error),
-                    progress: 0.0,
-                    status: .failed,
-                    isRegeneration: false
-                )
+                await fail(recording, message: Self.failedTranscriptionText(error), reason: error.localizedDescription)
             }
         }
 

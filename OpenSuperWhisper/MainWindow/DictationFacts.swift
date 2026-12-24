@@ -159,7 +159,7 @@ struct DictationFacts {
         case .claudePlan:
             return "Transcript cleaned by Anthropic with your Claude plan’s API credits. Audio stayed on this Mac."
         case .rawFallback:
-            return "AI cleanup didn’t finish, so \(AppIdentity.productName) kept the original transcript.\(hasAudio ? " Regenerate tries cleanup again." : "")"
+            return "AI cleanup didn’t finish, so \(AppIdentity.productName) kept the original transcript.\(hasAudio ? " Regenerate tries again while AI cleanup is on." : "")"
         case .budgetLimited:
             return "This month’s estimated-cost stop was reached, so cleanup paused and \(AppIdentity.productName) kept the original transcript."
         case .disabled:

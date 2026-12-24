@@ -368,15 +368,21 @@ struct HistoryItemActions {
     var delete: () -> Void = {}
 }
 
-/// Regenerate with the same filter, a built-in one, or a saved filter.
+/// Regenerate as the row is, or with a built-in or saved filter. A picked
+/// filter sends the text even while AI cleanup is off, so the menu names
+/// where it goes.
 struct RegenerateMenuItems: View {
     let recording: Recording
     let filters: [CustomCleanupFilter]
     let actions: HistoryItemActions
+    // Read so that a menu already built follows the switch and the provider.
+    @AppStorage("bedrockCleanupEnabled") private var cleanupEnabled = true
+    @AppStorage("cleanupProviderID") private var providerID = ""
 
     var body: some View {
-        Button("Same Filter", action: actions.regenerate)
+        Button(TranscriptionQueue.regenerateUsesCleanup(recording) ? "Same Filter" : "Without AI Cleanup", action: actions.regenerate)
         if let regenerateWith = actions.regenerateWith, recording.mode == .dictation {
+            Text(FilterPrivacyLine.filters(CleanupProviderFactory.selectedDestination()))
             Section("Built-in") {
                 ForEach(FilterSymbol.sidebarModes) { mode in
                     Button { regenerateWith(.builtIn(mode)) } label: {

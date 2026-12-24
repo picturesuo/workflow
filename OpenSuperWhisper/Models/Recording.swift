@@ -1383,7 +1383,8 @@ class RecordingStore: ObservableObject {
         await deleteOtherHistories()
     }
 
-    var hasSetAsideHistory: Bool { !dbQueue.setAside.isEmpty }
+    /// Whether anything from before a Start Fresh may be left.
+    var hasSetAsideHistory: Bool { !dbQueue.startFreshMarks.isEmpty }
 
     /// Deletes the Histories set aside by Start Fresh with their audio, and
     /// the copies made before an upgrade. While History itself cannot open
@@ -1391,12 +1392,12 @@ class RecordingStore: ObservableObject {
     private func deleteOtherHistories() async {
         await Task.detached(priority: .utility) { [dbQueue, recordingsDirectory] in
             guard dbQueue.problem == nil else { return }
-            let setAside = dbQueue.setAside
+            var toDelete = dbQueue.setAside + dbQueue.copies
+            let marks = dbQueue.startFreshMarks
             // A damaged History cannot say which audio is its own. That is
-            // audio older than the moment it was set aside, which renaming
-            // stamps on the file, and that no row of today's History uses.
-            let moments = setAside.compactMap {
-                try? $0.resourceValues(forKeys: [.attributeModificationDateKey]).attributeModificationDate
+            // audio older than Start Fresh that no row of today's History uses.
+            let moments = marks.compactMap {
+                try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             }
             if let moment = moments.max() {
                 guard let used = try? await dbQueue.read({ db in
@@ -1409,16 +1410,22 @@ class RecordingStore: ObservableObject {
                 let audio = (try? FileManager.default.contentsOfDirectory(
                     at: recordingsDirectory, includingPropertiesForKeys: [.contentModificationDateKey]
                 )) ?? []
-                for file in audio where ["wav", RecordingAudioCompressor.compressedExtension].contains(file.pathExtension)
-                    && UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil
+                // WorkFlow names audio by UUID; any other file is someone else's.
+                for file in audio where UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil
                     && !used.contains(file.lastPathComponent) {
                     guard let saved = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                           saved < moment else { continue }
-                    try? FileManager.default.removeItem(at: file)
+                    toDelete.append(file)
                 }
             }
-            for file in setAside + dbQueue.copies {
+            for file in toDelete {
                 try? FileManager.default.removeItem(at: file)
+            }
+            // While something could not be deleted the marks stay, so Delete
+            // All can be chosen again and still finds it.
+            guard !toDelete.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) else { return }
+            for mark in marks {
+                try? FileManager.default.removeItem(at: mark)
             }
         }.value
     }

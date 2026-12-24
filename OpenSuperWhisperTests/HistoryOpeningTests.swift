@@ -161,6 +161,21 @@ final class HistoryOpeningTests: XCTestCase {
         )
     }
 
+    func testDeleteAllTakesOldAudioWhenTheSetAsideFileWasRemovedByHand() async throws {
+        try await store().addRecordingSync(dictation("buy oat milk"))
+        try audio("\(lastID).wav")
+        try audio("\(UUID()).mp3")
+        try Data(repeating: 0xA5, count: 4096).write(to: history)
+        let store = store()
+        let reopened = await store.reopenHistory(startingFresh: true)
+        try FileManager.default.removeItem(at: XCTUnwrap(reopened))
+        XCTAssertTrue(store.hasSetAsideHistory, "Its audio is still there to delete")
+
+        try await store.deleteAllRecordingsSync()
+        XCTAssertFalse(store.hasSetAsideHistory)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["recordings.sqlite"])
+    }
+
     // MARK: Made-up files
 
     private func audio(_ name: String) throws {

@@ -156,8 +156,10 @@ final class HistoryDatabase: @unchecked Sendable {
         stamp.dateFormat = "yyyy-MM-dd-HHmmss"
         let history = Self.historyFile(in: folder)
         let aside = folder.appendingPathComponent("\(Self.setAsidePrefix)\(stamp.string(from: now)).sqlite")
+        let mark = folder.appendingPathComponent(".\(aside.lastPathComponent)")
         var moved: [(from: URL, to: URL)] = []
         func putBack() {
+            try? FileManager.default.removeItem(at: mark)
             for file in moved {
                 // At most a new History that failed before it took any row.
                 try? FileManager.default.removeItem(at: file.from)
@@ -174,6 +176,7 @@ final class HistoryDatabase: @unchecked Sendable {
                 try FileManager.default.moveItem(at: from, to: to)
                 moved.append((from, to))
             }
+            try Data().write(to: mark)
         } catch {
             putBack()
             stillOut(error)
@@ -214,6 +217,10 @@ final class HistoryDatabase: @unchecked Sendable {
 
     /// Histories set aside by Start Fresh.
     var setAside: [URL] { files(Self.setAsidePrefix) }
+    /// A hidden, empty file for each Start Fresh, written at its moment. The
+    /// person may move or delete the set-aside History they were shown, and
+    /// its audio must still be found.
+    var startFreshMarks: [URL] { files(".\(Self.setAsidePrefix)") }
     /// Copies made before an upgrade. After Start Fresh they still hold what
     /// the set-aside History held.
     var copies: [URL] { files(Self.copyPrefix) }

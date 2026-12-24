@@ -805,7 +805,7 @@ struct ContentView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(viewModel.hasSetAsideHistory
-                ? "This deletes every recording, including recordings outside the current search and the History that Start Fresh set aside. This cannot be undone."
+                ? "This deletes every recording, including recordings outside the current search. It also deletes the History that Start Fresh set aside. This cannot be undone."
                 : "This deletes every recording, including recordings outside the current search. This cannot be undone.")
         }
         .alert(

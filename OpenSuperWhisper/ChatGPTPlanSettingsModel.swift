@@ -155,7 +155,7 @@ final class ChatGPTPlanSettingsModel: ObservableObject {
         do {
             var environment = CleanupProviderFactory.Environment.keychain
             environment.chatGPTPlan = account
-            environment.session = session
+            if let session { environment.session = session }
             let provider = try CleanupProviderFactory.make(.chatGPTPlan, environment: environment)
             let result = try await provider.clean(
                 transcript: "Um, this is a \(AppIdentity.productName) connection test.",

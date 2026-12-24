@@ -753,6 +753,18 @@ final class ChatGPTPlanTransportTests: XCTestCase {
         }
     }
 
+    /// "All 8 providers stay": the plan's Test in Settings still reaches it.
+    @MainActor
+    func testSettingsTestReachesThePlanAndReportsItsTokens() async {
+        ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: Self.stream("This is a WorkFlow connection test."),
+                                                          headers: ["Content-Type": "text/event-stream"]) }
+        let model = ChatGPTPlanSettingsModel(account: account(), models: [], session: session)
+        await model.test()
+
+        XCTAssertEqual(model.status, "Connected · 50 tokens from your plan for this test.")
+        XCTAssertEqual(ProviderFixtureProtocol.requests.map { $0.request.url?.absoluteString }, ["https://api.openai.com/v1/responses"])
+    }
+
     func testNotSentReasoningOmitsTheField() throws {
         let body = try ChatGPTPlanCleanupService.requestBody(
             ProviderChatRequest(systemPrompt: "s", messages: [ProviderChatMessage(role: .user, content: "u"),

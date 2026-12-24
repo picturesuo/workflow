@@ -133,15 +133,8 @@ enum CleanupGuard {
         allowsNumberFormatting: Bool = false
     ) throws -> String {
         let trimmedSource = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        var cleaned = withoutIntroduction(value.trimmingCharacters(in: .whitespacesAndNewlines), source: trimmedSource)
-        let sourceHasOuterQuotes = trimmedSource.count >= 2 && (
-            (trimmedSource.first == "\"" && trimmedSource.last == "\"") ||
-            (trimmedSource.first == "“" && trimmedSource.last == "”")
-        )
-        if !sourceHasOuterQuotes,
-           cleaned.count >= 2,
-           (cleaned.first == "\"" && cleaned.last == "\"") ||
-           (cleaned.first == "“" && cleaned.last == "”") {
+        var cleaned = try withoutModelLines(value.trimmingCharacters(in: .whitespacesAndNewlines), source: trimmedSource)
+        if isWrappedInQuotes(cleaned), !isQuotation(trimmedSource) {
             cleaned.removeFirst()
             cleaned.removeLast()
             cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -262,40 +255,177 @@ enum CleanupGuard {
         return cleaned
     }
 
-    private static let chatterOpenings = ["here is", "here's", "sure,", "certainly,", "as an ai", "i can help"]
+    private static let chatterOpenings = [
+        "here is", "here's", "here you go", "here it is", "as an ai", "i can help", "i'd be happy to", "happy to help",
+        "sure,", "sure.", "sure!", "certainly,", "certainly.", "certainly!", "absolutely,", "absolutely.", "absolutely!",
+        "of course,", "of course.", "of course!", "okay.", "okay!", "got it.", "got it!", "understood.", "understood!"
+    ]
     /// How far into the dictation an opening may sit and still be the
     /// speaker's own, behind words cleanup drops: "Um, okay, so here's".
     private static let openingWordCount = 8
 
     /// A reply that opens as an assistant does ("Here is", "Sure,") is
-    /// refused unless the speaker opened with those words and the one after
-    /// them: "Here's a summary" is not "here's what I want".
+    /// refused unless the speaker opened with those words and, in the same
+    /// sentence, the one after them: "Here's a summary" is not "here's what
+    /// I want".
     private static func opensWithChatter(_ cleaned: String, source: String) -> Bool {
-        let lower = cleaned.lowercased().replacingOccurrences(of: "’", with: "'")
+        var lower = cleaned.lowercased().replacingOccurrences(of: "’", with: "'")
+        if lower.hasPrefix("okay, ") { lower.removeFirst("okay, ".count) }
         guard let opening = chatterOpenings.first(where: lower.hasPrefix) else { return false }
-        let spoken = { (text: String) in words(in: text).map(\.text).filter { !hesitationSounds.contains($0) } }
-        let chatter = spoken(cleaned).prefix(words(in: opening).count + 1)
+        let spoken = { (text: String) in
+            words(in: text).map { $0.text == "ok" ? "okay" : $0.text }.filter { !hesitationSounds.contains($0) }
+        }
+        let endsSentence = ".!".contains(opening.last!)
+        let chatter = spoken(lower).prefix(words(in: opening).count + (endsSentence ? 0 : 1))
         let said = spoken(source).prefix(openingWordCount)
         return !said.indices.contains { said[$0...].starts(with: chatter) }
     }
 
-    /// Words a model names its own rewrite with. "Here's a summary:" and
+    /// Words a model introduces its own rewrite with. "Here's a summary:" and
     /// "Here's the answer:" name something else, so they stay and are refused.
     private static let introductionWords: Set<String> = [
         "rewritten", "rewrite", "cleaned", "clean", "cleanup", "revised", "edited", "polished", "corrected",
-        "transcript", "version", "text"
+        "improved", "updated", "refined", "final", "transcript", "transcription", "dictation", "version", "text",
+        "sure", "course", "certainly", "absolutely", "happy", "glad", "help"
     ]
+    /// How a chat assistant closes: an offer to go on, a hope to have helped,
+    /// or a list of its edits.
+    private static let closingPattern = try! NSRegularExpression(
+        pattern: #"\b(?:let me know|feel free|hope (?:this|that|it) helps|happy to help|anything else|any questions|would you like (?:me to|any)|do you want me to|(?:changes|edits|corrections)(?::| (?:i )?made))"#,
+        options: [.caseInsensitive]
+    )
+    /// Words such a closing, or a note about the edits, is made of.
+    private static let closingWords: Set<String> = introductionWords.union([
+        "change", "changes", "changed", "adjust", "adjusted", "adjustment", "adjustments", "edit", "edits",
+        "revise", "revision", "revisions", "tweak", "tweaks", "modify", "modification", "modifications", "refine",
+        "improve", "improvements", "correct", "corrections", "further", "additional", "else", "different", "hope",
+        "helps", "feel", "free", "ask", "question", "questions", "assist", "assistance", "note", "removed", "filler",
+        "word", "words", "fixed", "punctuation", "grammar", "kept", "original", "meaning", "tone", "clarity"
+    ])
+    /// How far into the reply its introduction may end: "Hello! I read it.
+    /// Here's the text:".
+    private static let introductionSentenceCount = 4
 
-    /// Drops the line a model puts above a good rewrite, "Sure, here's the
-    /// rewritten transcript:", which would otherwise refuse the whole reply.
-    /// Everything after it is judged like any other reply.
-    private static func withoutIntroduction(_ reply: String, source: String) -> String {
-        guard opensWithChatter(reply, source: source), let colon = reply.firstIndex(of: ":") else { return reply }
-        let introduction = String(reply[..<colon].drop { $0 != " " })
-        let named = contentWords(in: introduction)
-        guard !named.isEmpty, named.allSatisfy(introductionWords.contains),
-              !introduction.contains(where: { ".!?\n".contains($0) }) else { return reply }
-        return reply[reply.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
+    /// A sentence with its end marks, or a line without any.
+    private static let sentencePattern = try! NSRegularExpression(
+        pattern: #"\S[^\n]*?(?:[.!?:…]+[*_)"”’']*(?=\s|$)|(?=\s*(?:\n|$)))"#
+    )
+    /// The rule or code fence a model draws around a rewrite it introduced.
+    private static let dividerPattern = try! NSRegularExpression(
+        pattern: #"^(?:[-*_=`]{3,}\s*)+|(?:\s*[-*_=`]{3,})+$"#
+    )
+
+    /// "changes", "changed" and "change" are one word here, and "chance" is
+    /// another, which the looser `sharesStem` takes for the same.
+    private static func inflectionless(_ word: String) -> String {
+        for ending in ["ing", "ed", "es", "s", "e"] where word.count > ending.count + 2 && word.hasSuffix(ending) {
+            return String(word.dropLast(ending.count))
+        }
+        return word
+    }
+
+    /// Drops the lines a chat assistant writes around a good rewrite, "Sure!
+    /// Here's the rewritten transcript:" and "Let me know if you'd like any
+    /// changes." A line is the model's when the reply says its words more
+    /// often than the speaker did. Where that is unclear, or the speaker's own
+    /// words could go with it, the reply is refused instead. What is left is
+    /// judged like any other reply.
+    private static func withoutModelLines(_ reply: String, source: String) throws -> String {
+        let heard = contentWords(in: source)
+        let said = words(in: source).map { inflectionless($0.text) }
+        let written = words(in: reply).map { inflectionless($0.text) }
+        let sentences = matches(sentencePattern, in: reply).map { range in
+            let text = String(reply[range])
+            return (range: range, text: text, words: words(in: text).map(\.text), content: contentWords(in: text))
+        }
+        /// The speaker said these words in a row as often as the reply does.
+        func isSpeakers(_ run: [String]) -> Bool {
+            let run = run.map(inflectionless)
+            let count = { (words: [String]) in words.indices.filter { words[$0...].starts(with: run) }.count }
+            return count(written) <= count(said)
+        }
+        /// Whether these words are the model's, all of them or none.
+        func areModels(_ words: [String]) throws -> Bool {
+            let own = words.filter { !isSpeakers([$0]) }.count
+            guard own == 0 || own == words.count else { throw CleanupGuardError.unsafeRewrite }
+            return own > 0
+        }
+        /// Refuses the reply if the speaker's words would go with a model's line.
+        func requireUnsaid(_ dropped: Range<Int>) throws {
+            guard sentences[dropped].allSatisfy({ sentence in
+                sentence.words.isEmpty || !isSpeakers(sentence.words) && sentence.content.allSatisfy { word in
+                    !isSpeakers([word]) && (closingWords.contains(word) || !heard.contains { sharesStem($0, word) })
+                }
+            }) else { throw CleanupGuardError.unsafeRewrite }
+        }
+
+        var kept = sentences[...]
+        if let introduction = try kept.prefix(introductionSentenceCount).lastIndex(where: { sentence in
+            guard let end = sentence.text.last(where: { !"*_)\"”’'".contains($0) }), !".!?…".contains(end),
+                  sentence.content.allSatisfy(introductionWords.contains), !isSpeakers(sentence.words) else { return false }
+            return try areModels(sentence.content)
+        }) {
+            try requireUnsaid(0..<introduction)
+            kept = kept[(introduction + 1)...]
+        }
+        if let closing = try kept.firstIndex(where: { sentence in
+            guard let phrase = matches(closingPattern, in: sentence.text).first,
+                  !isSpeakers(words(in: String(sentence.text[phrase])).map(\.text)) else { return false }
+            let rest = sentence.text.replacingCharacters(in: phrase, with: " ")
+            var telling = contentWords(in: rest)
+            if telling.isEmpty { telling = words(in: rest).map(\.text).filter { $0.count > 3 } }
+            guard try telling.isEmpty || areModels(telling) else { return false }
+            guard telling.allSatisfy({ closingWords.contains($0) || functionWords.contains($0) }) else {
+                throw CleanupGuardError.unsafeRewrite
+            }
+            return true
+        }) {
+            try requireUnsaid((closing + 1)..<sentences.count)
+            kept = kept[..<closing]
+            // "Shout if it's off" rewritten as "Let me know if you'd like any
+            // changes" would go with the line, so the rewrite must still hold
+            // the end of the dictation.
+            if let last = heard.last, !kept.contains(where: { $0.content.contains { sharesStem($0, last) } }) {
+                throw CleanupGuardError.unsafeRewrite
+            }
+        }
+        // A note about the edits, "I removed the filler words", has no fixed form.
+        guard !kept.contains(where: { sentence in
+            sentence.content.allSatisfy(closingWords.contains) && sentence.content.filter { !isSpeakers([$0]) }.count > 1
+        }) else { throw CleanupGuardError.unsafeRewrite }
+
+        guard kept.count < sentences.count else { return reply }
+        guard let first = kept.first, let last = kept.last else { return "" }
+        let rewrite = String(reply[first.range.lowerBound..<last.range.upperBound])
+        return dividerPattern.stringByReplacingMatches(
+            in: rewrite, range: NSRange(rewrite.startIndex..., in: rewrite), withTemplate: ""
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// One pair of quotation marks around the whole text. In "“Stop,” he
+    /// said, “or I'll call.”" the second mark closes the first, so the marks
+    /// at the two ends are no pair.
+    private static func isWrappedInQuotes(_ text: String) -> Bool {
+        guard text.count >= 2, let first = text.first, let last = text.last,
+              (first == "\"" && last == "\"") || (first == "“" && last == "”") else { return false }
+        let inner = text.dropFirst().dropLast()
+        guard let mark = inner.firstIndex(where: { "\"“”".contains($0) }) else { return true }
+        return inner[mark] == "“"
+            || (inner[mark] == "\"" && mark > inner.startIndex && inner[inner.index(before: mark)].isWhitespace)
+    }
+
+    /// The speaker opened or ended with a quotation, as a mark the recognizer
+    /// wrote or as the word: "um, quote, to be or not to be, unquote".
+    private static let quotationPattern: NSRegularExpression = {
+        let hesitation = "(?:\(hesitationSounds.joined(separator: "|")))"
+        return try! NSRegularExpression(
+            pattern: #"^\W*?(?:\#(hesitation)\b\W*?)*(?:["“]|(?:open |start |begin )?quote\b)|(?:["”]|\b(?:un|end |close )quote)\W*$"#,
+            options: [.caseInsensitive]
+        )
+    }()
+
+    private static func isQuotation(_ source: String) -> Bool {
+        quotationPattern.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) != nil
     }
 
     /// Single words that are as often prose as quantities ("this one", "oh",

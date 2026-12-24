@@ -480,6 +480,25 @@ final class RewriteOnlyContractTests: XCTestCase {
         }
     }
 
+    /// Intent: a line of the model's own never reaches the paste or History.
+    /// The lines are the ones the ask quotes.
+    func testAModelsOwnLinesAreNeverPasted() async throws {
+        let spoken = "we should paint the kitchen before the movers come"
+        let rewrite = "We should paint the kitchen before the movers come."
+        harness.provider.reply = { _ in "Sure! Here's the rewritten transcript:\n\n\(rewrite)\n\nLet me know if you'd like changes" }
+        var (row, _) = try await harness.dictate(spoken)
+        XCTAssertEqual(row.transcription, rewrite)
+        XCTAssertEqual(harness.delivered.last, rewrite)
+        XCTAssertEqual(row.cleanupSource, .openAICompatible)
+
+        // Refused, both times it is asked for: the words as spoken.
+        harness.provider.reply = { _ in "Of course! \(rewrite)" }
+        (row, _) = try await harness.dictate(spoken)
+        XCTAssertEqual(row.transcription, spoken)
+        XCTAssertEqual(harness.delivered.last, spoken)
+        XCTAssertEqual(row.cleanupSource, .rawFallback)
+    }
+
     func testQuestionsAndRequestsRewrittenAsTheSameQuestionOrRequestAreKept() async throws {
         for (spoken, rewrites) in SpokenRequests.rewritten {
             for rewrite in rewrites {
@@ -571,25 +590,84 @@ final class RewriteOnlyGuardTests: XCTestCase {
         rejects("Here's the lease, and I signed it.", source: "I signed the lease")
     }
 
-    /// Intent: a good rewrite is not thrown away because the model put a line
-    /// of its own above it, and that line is never pasted. The first reply is
-    /// a real one, shortened, from Apple's on-device model given Everyday's
-    /// prompt.
-    func testAModelsLineAboveAGoodRewriteIsDropped() {
-        let source = "Okay so I looked at the signup page again and, um, I think the button is too far down. I don't want the picture gone, I just want it smaller."
-        let rewrite = "Okay, so I looked at the signup page again and think the button is too far down. I don't want the picture gone, I just want it smaller."
-        for line in ["Sure, here's the rewritten transcript:\n\n", "Here is the cleaned-up version: ", "Certainly, here’s the transcript:\n"] {
-            for (mode, formatting) in Self.filters {
-                XCTAssertEqual(
-                    try? CleanupGuard.postprocess(line + rewrite, source: source, mode: mode, allowsNumberFormatting: formatting),
-                    rewrite, "“\(line)” in \(mode)"
-                )
-            }
+    private static let signup = (
+        spoken: "Okay so I looked at the signup page again and, um, I think the button is too far down. I don't want the picture gone, I just want it smaller.",
+        rewrite: "Okay, so I looked at the signup page again and think the button is too far down. I don't want the picture gone, I just want it smaller."
+    )
+
+    private func writes(_ expected: String, from reply: String, source: String, file: StaticString = #filePath, line: UInt = #line) {
+        for (mode, formatting) in Self.filters {
+            XCTAssertEqual(
+                try? CleanupGuard.postprocess(reply, source: source, mode: mode, allowsNumberFormatting: formatting),
+                expected, "From “\(reply)” in \(mode)", file: file, line: line
+            )
         }
-        // What follows the line is still judged, and only a rewrite is named.
+    }
+
+    /// Intent: a line of the model's own around a good rewrite is never
+    /// pasted, and the rewrite is not thrown away with it. The rewrite and the
+    /// first line are a real reply, shortened, from Apple's on-device model
+    /// given Everyday's prompt.
+    func testAModelsLinesAroundAGoodRewriteAreDropped() {
+        let (source, rewrite) = Self.signup
+        for line in [
+            "Sure, here's the rewritten transcript:\n\n", "Here is the cleaned-up version: ", "Certainly, here’s the transcript:\n",
+            "Sure! Here's the rewritten transcript:\n\n", "**Rewritten transcript:**\n", "I've cleaned up your transcript:\n\n",
+            "Hello! I've read your dictation. Here is the polished version:\n\n---\n",
+        ] {
+            writes(rewrite, from: line + rewrite, source: source)
+        }
+        for line in [
+            "\n\nLet me know if you'd like changes", " Let me know if you’d like any further changes!", "\n\nI hope this helps! 😊",
+            "\n\n---\n\nIs there anything else I can help you with?", "\n\nLet me know if you'd like any changes. Have a great day!",
+            "\n\nChanges made:\n- Removed \"um\"\n- Added a period",
+        ] {
+            writes(rewrite, from: rewrite + line, source: source)
+        }
+        writes(rewrite, from: "Sure! Here's the rewritten transcript:\n\n\"\(rewrite)\"\n\nLet me know if you'd like changes.", source: source)
+    }
+
+    /// Intent: where the model's line cannot be told from the rewrite, or the
+    /// speaker's words could go with it, the reply is refused, not pasted.
+    func testAReplyWhoseModelLineCannotBeDroppedIsRefused() {
+        let (source, rewrite) = Self.signup
+        for line in ["Of course. ", "Got it! ", "Here you go:\n\n", "Okay, here's a summary:\n"] {
+            rejects(line + rewrite, source: source)
+        }
+        rejects(rewrite + "\n\nI fixed the punctuation. The rest is unchanged.", source: source)
+        rejects(rewrite + "\n\nWould you like me to make it more formal?", source: source)
+        // What is left without the line is still judged, and only a rewrite is named.
         rejects("Here is the rewritten transcript: I want the picture gone.", source: source)
         rejects("Here is the rewritten transcript:", source: source)
         rejects("Here's a summary: the button is too far down and I don't want the picture gone.", source: source)
+        // The closing stands where the speaker's last sentence was.
+        rejects("The walls are easier to reach. Let me know if you'd like any changes.",
+                source: "The walls are easier to reach. Shout if you want something different.")
+    }
+
+    /// Intent: the speaker's own words are kept where an assistant would say
+    /// the same, as spoken or lightly reworded.
+    func testAnAssistantsLineTheSpeakerSaidIsKept() {
+        accepts("Hey Dana, the lease is signed. Let me know if you have any questions.",
+                source: "hey Dana the lease is signed um let me know if you have any questions")
+        accepts("The deck is done. Let me know what you think.", source: "The deck is done. Tell me what you think.")
+        accepts("I put the keys under the mat. I hope this helps.", source: "I put the keys under the mat, hope this helps")
+        accepts("Here's the final version: the picnic is on Sunday.", source: "here's the final version. the picnic is on sunday")
+        accepts("Okay. The lease is fine.", source: "ok the lease is fine")
+        accepts("Of course. The lease works.", source: "of course the lease works")
+        accepts("Change the headline. Then clean up the text and fix the grammar.", source: "change the headline. then clean up the text and fix the grammar")
+    }
+
+    /// Intent: quotation marks around a whole dictation are the speaker's
+    /// unless the model wrapped plain words in one pair. The first two lines
+    /// are the ones the marks were lost from.
+    func testQuotationMarksAroundAWholeDictationAreKept() {
+        accepts("\"Stop,\" he said, \"or I will call the police.\"", source: "stop he said or I will call the police")
+        accepts("“To be or not to be.”", source: "quote to be or not to be unquote")
+        accepts("“Stop,” he said, “or I will call the police.”", source: "stop he said or I will call the police")
+        accepts("“To be or not to be.”", source: "um, \"to be or not to be\"")
+        writes("Ship it now.", from: "\"Ship it now.\"", source: "um ship it now")
+        writes("Ship the “beta” now.", from: "“Ship the “beta” now.”", source: "ship the beta now")
     }
 
     func testRewritesThatKeepTheQuestionOrRequestAreKept() {

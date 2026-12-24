@@ -330,6 +330,41 @@ final class FilterHomeTests: XCTestCase {
         withExtendedLifetime(host) {}
     }
 
+    /// Regression: with 500 words saved, Move to Vocabulary on a filter's
+    /// page kept the preference and showed nothing. The ask: it tells the
+    /// person nothing was moved and why.
+    func testMoveToVocabularyOnAFilterPageSaysWhenVocabularyIsFull() throws {
+        let lunch = LearnedPreference(
+            mode: .everyday, kind: .spelling, from: "lunch", to: "launch", origin: .recognition, evidence: ["a"],
+            fromLegacyOnly: true, learnedAt: Date(), updatedAt: Date()
+        )
+        LearnedPreferenceStore.save([lunch], to: defaults)
+        let full = (1...500).map { VocabularyEntry(spoken: "heard name \($0)", replacement: "Name \($0)") }
+        VocabularyStore.save(full)
+        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] },
+                                             chatResolver: { throw URLError(.cancelled) })
+        let host = filterPageHost(.builtIn(.everyday), finished: finished, drafter: Drafter(reply: ""))
+        func notice() -> String? {
+            AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
+                .first { $0.contains("nothing was moved") }
+        }
+
+        XCTAssertTrue(press("Rules", in: host))
+        XCTAssertTrue(press("Learned from your writing (1)", in: host))
+        XCTAssertNil(notice(), "Nothing to say before the press")
+        XCTAssertTrue(press("Move to Vocabulary: \(lunch.instruction)", in: host))
+        XCTAssertEqual(VocabularyStore.load(), full)
+        XCTAssertEqual(LearnedPreferenceStore.load(from: defaults).map(\.id), [lunch.id], "The preference is kept")
+        XCTAssertTrue(try XCTUnwrap(notice(), "The page says nothing was moved").contains("Vocabulary is full"))
+
+        VocabularyStore.save(Array(full.dropLast()))
+        XCTAssertTrue(press("Move to Vocabulary: \(lunch.instruction)", in: host))
+        XCTAssertEqual(VocabularyStore.load().last?.replacement, "launch")
+        XCTAssertEqual(LearnedPreferenceStore.load(from: defaults), [])
+        XCTAssertNil(notice(), "A move that worked leaves no notice")
+        withExtendedLifetime(host) {}
+    }
+
     /// The same on a saved filter's page: the typed rule is kept beside its
     /// own instructions, which stay as written, and goes when the filter is deleted.
     func testARuleTypedOnASavedFilterPageIsSavedAndRemovable() async throws {

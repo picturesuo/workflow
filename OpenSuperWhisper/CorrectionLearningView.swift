@@ -9,6 +9,10 @@ struct LearnedPreferencesList: View {
     @AppStorage private var preferencesData: Data
     @AppStorage private var learningEnabled: Bool
     @State private var isConfirmingReset = false
+    /// The preference a full Vocabulary last refused. Kept here because the
+    /// session, and its notice, outlive the page.
+    @State private var refusedID: UUID?
+    @Environment(\.colorScheme) private var colorScheme
     private let defaults: UserDefaults
 
     init(target: LearningTarget, session: CorrectionLearningSession, defaults: UserDefaults = .standard) {
@@ -93,12 +97,21 @@ struct LearnedPreferencesList: View {
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if refusedID == preference.id, let notice = session.vocabularyNotice {
+                                Text(notice)
+                                    .font(.caption)
+                                    .foregroundColor(ThemePalette.caution(colorScheme))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         Spacer()
                         if preference.inactivity == .wordChange {
-                            Button("Move to Vocabulary") { session.moveToVocabulary(preference) }
-                                .controlSize(.small)
-                                .accessibilityLabel("Move to Vocabulary: \(preference.instruction)")
+                            Button("Move to Vocabulary") {
+                                session.moveToVocabulary(preference)
+                                refusedID = session.vocabularyNotice == nil ? nil : preference.id
+                            }
+                            .controlSize(.small)
+                            .accessibilityLabel("Move to Vocabulary: \(preference.instruction)")
                         }
                         deleteButton(preference)
                     }

@@ -774,40 +774,44 @@ final class FilterHomeTests: XCTestCase {
     /// back to the top from the last of them and never reaches the older
     /// words. The presses are queued all at once, as a held key does when the
     /// Mac is busy.
-    func testTabReachesEveryWordAndComesBackHoweverFastItIsPressed() throws {
-        let host = wordsPage(count: 30)
-        host.window.makeFirstResponder(host.allViews().first { ($0 as? NSTextField)?.stringValue == "heard 30" })
-        let editor = try XCTUnwrap(host.window.firstResponder as? NSTextView)
-        let fields = (1...30).reversed().flatMap { ["heard \($0)", "Name \($0)"] }
-        XCTAssertEqual(pressTogether("\t", times: 59, in: host) { editor.string }, Array(fields.dropFirst()))
-        XCTAssertEqual(pressTogether("\u{19}", times: 59, in: host) { editor.string }, Array(fields.reversed().dropFirst()))
+    func testTabReachesEveryWordHoweverFastItIsPressed() throws {
+        let fields = (1...60).reversed().flatMap { ["heard \($0)", "Name \($0)"] }
+        for (key, order) in [("\t", fields), ("\u{19}", fields.reversed())] {
+            let host = wordsPage(count: 60)
+            let page = try page(in: host)
+            page.scroll(NSPoint(x: 0, y: key == "\t" ? 0 : page.frame.height))
+            settle(host)
+            host.window.makeFirstResponder(try field(order[0], in: host))
+            let editor = try XCTUnwrap(host.window.firstResponder as? NSTextView)
+            XCTAssertEqual(pressTogether(key, times: order.count - 1, in: host) { editor.string }, Array(order.dropFirst()))
+        }
     }
 
-    /// A click in the first or the last row on the screen puts the focus
-    /// beside a word that is not built.
-    func testTabGoesOnFromAClickInTheFirstOrTheLastRowOnTheScreen() throws {
+    /// VoiceOver goes from one element to the next and scrolls to it, so the
+    /// word after the last one in view has to be there for it, to the end.
+    func testVoiceOverFindsANextWordDownToTheOldest() throws {
         let host = wordsPage(count: 100)
-        let page = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max { $0.frame.height < $1.frame.height })
-        for isFirst in [true, false] {
-            host.window.makeFirstResponder(nil)
-            page.contentView.scroll(to: NSPoint(x: 0, y: page.documentView!.frame.height / 2))
-            page.reflectScrolledClipView(page.contentView)
-            settle(host)
-            // Rows scrolled past stay in the view, hidden.
-            let shown = host.allViews().compactMap { $0 as? NSTextField }.filter { !$0.isHiddenOrHasHiddenAncestor && $0.stringValue.hasPrefix("heard ") }.compactMap { Int($0.stringValue.dropFirst(6)) }
-            let word = try XCTUnwrap(isFirst ? shown.max() : shown.min())
-            XCTAssertTrue((10...90).contains(word), "The list is scrolled to its middle")
-            let clicked = isFirst ? "heard \(word)" : "Name \(word)"
-            host.window.makeFirstResponder(host.allViews().first { ($0 as? NSTextField)?.stringValue == clicked })
-            let editor = try XCTUnwrap(host.window.firstResponder as? NSTextView)
-            settle(host)
-            XCTAssertEqual(
-                pressTogether(isFirst ? "\u{19}" : "\t", times: 4, in: host) { editor.string },
-                isFirst
-                    ? ["Name \(word + 1)", "heard \(word + 1)", "Name \(word + 2)", "heard \(word + 2)"]
-                    : ["heard \(word - 1)", "Name \(word - 1)", "heard \(word - 2)", "Name \(word - 2)"]
-            )
+        try AccessibilityTree.withSwiftUITree {
+            var oldest = 101, last = 0
+            repeat {
+                last = oldest
+                let names = AccessibilityTree.labels(in: host.host, roles: [.button])
+                oldest = (1...100).first { names.contains("Delete replacement from heard \($0) to Name \($0)") } ?? last
+                settle(host)
+                let row = try field("heard \(oldest)", in: host)
+                try page(in: host).scrollToVisible(row.convert(row.bounds, to: page(in: host)))
+                settle(host)
+            } while oldest < last
+            XCTAssertEqual(oldest, 1)
         }
+    }
+
+    private func page(in host: OffscreenHost<AnyView>) throws -> NSView {
+        try XCTUnwrap(host.allViews().compactMap { ($0 as? NSScrollView)?.documentView }.max { $0.frame.height < $1.frame.height })
+    }
+
+    private func field(_ text: String, in host: OffscreenHost<AnyView>) throws -> NSTextField {
+        try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextField }.first { $0.stringValue == text })
     }
 
     /// What `read` says after each press, with nothing run between them. They

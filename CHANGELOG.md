@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Paste fewer dictations uncleaned: when a cleanup reply can't be used, WorkFlow asks once more, inside the timeout it already had, instead of keeping the words as spoken at once. A dictation that itself opens with "Here's", "Sure" or "I can help" is no longer refused for those words.
 - End a dictation when the screen locks or another user takes over, as sleep already did, and after 2 minutes without speech on a microphone with two or more channels too: a stray tap could keep a USB interface or stereo webcam recording for days. Meetings keep recording.
 - Start a dictation when the shortcut is pressed while the capsule still says Processing…, No microphone or Recording failed, or after a recording that ended on its own: that press did nothing before, so it took a second one.
 - Keep test copies out of Privacy & Security: a build under any identifier but WorkFlow's own no longer adds itself to Accessibility or Input Monitoring, or opens their dialogs, when it launches, runs tests or takes a dictation. Pressing Grant in the app still asks, and the installed WorkFlow asks as before.

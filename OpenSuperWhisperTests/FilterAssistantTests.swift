@@ -830,7 +830,8 @@ final class FilterAssistantVoiceInputTests: XCTestCase {
 
     /// The ask: a disk that fills stops the recording, keeps what was
     /// recorded and says so. The assistant keeps the words in the request;
-    /// one cut off before any word blames the disk, not its length.
+    /// one cut off before any word, or whose file cannot be read back,
+    /// blames the disk, not its length.
     func testASpokenRequestOnADiskThatFillsKeepsItsWordsAndSaysWhyItEnded() async throws {
         let hardware = ScriptedRecordingHardware()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-assistant-\(UUID())")
@@ -842,8 +843,11 @@ final class FilterAssistantVoiceInputTests: XCTestCase {
         var transcripts: [String] = []
         voice.onTranscript = { transcripts.append($0) }
 
-        let cases: [(seconds: Double, words: [String])] = [(1.5, ["Use digits."]), (0, [])]
-        for (seconds, words) in cases {
+        let cases: [(seconds: Double, isReadable: Bool, words: [String])] = [
+            (1.5, true, ["Use digits."]), (0, true, []), (1.5, false, []),
+        ]
+        for (seconds, isReadable, words) in cases {
+            let name = "\(seconds) s, \(isReadable ? "readable" : "header unfinished")"
             hardware.setFreeDiskSpace(nil)
             transcripts = []
             let opened = hardware.captures.count
@@ -852,12 +856,13 @@ final class FilterAssistantVoiceInputTests: XCTestCase {
             let capture = try XCTUnwrap(hardware.captures.last)
             capture.feed(seconds: seconds)
             hardware.setFreeDiskSpace(0)
+            if !isReadable { try capture.dieWithAnUnfinishedHeader() }
             for _ in 0..<1_000 where voice.state != .idle { try? await Task.sleep(nanoseconds: 5_000_000) }
 
-            XCTAssertEqual(voice.state, .idle, "\(seconds) s: the disk ends it")
-            XCTAssertEqual(transcripts, words, "\(seconds) s")
-            XCTAssertEqual(voice.errorMessage, "This Mac’s disk is full. Free up some space, then record again.", "\(seconds) s")
-            XCTAssertFalse(FileManager.default.fileExists(atPath: capture.url.path), "\(seconds) s: never kept for History")
+            XCTAssertEqual(voice.state, .idle, "\(name): the disk ends it")
+            XCTAssertEqual(transcripts, words, name)
+            XCTAssertEqual(voice.errorMessage, "This Mac’s disk is full. Free up some space, then record again.", name)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: capture.url.path), "\(name): never kept for History")
         }
     }
 

@@ -314,7 +314,7 @@ final class FilterAssistantVoiceInput: ObservableObject {
         @MainActor static func recording(on recorder: AudioRecorder, transcribing service: TranscriptionService) -> Dependencies {
             Dependencies(
                 start: { id, completion in recorder.startRecording(sessionID: id, completion: completion) },
-                stop: { id in await recorder.stopRecording(sessionID: id) },
+                stop: { id in await recorder.stopRecording(sessionID: id, belongsInHistory: false) },
                 cancel: { id in recorder.cancelRecording(sessionID: id) },
                 transcribe: { url in
                     try await service.transcribeAudio(url: url, settings: Settings(), lane: .live)

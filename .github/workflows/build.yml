@@ -23,6 +23,8 @@ jobs:
         run: python3 -I Scripts/test_site.py
       - name: Test the dictation benchmark scorer
         run: python3 -I -m unittest discover -s Scripts/dictation-benchmark
+      - name: Compile the cleanup model comparison
+        run: bash Scripts/dictation-benchmark/cleanup-models/build.sh "$RUNNER_TEMP/compare-cleanup"
       - name: Test the release packaging script
         run: python3 -I -m unittest discover -s Scripts/package-release-tests
       - name: Install dependencies

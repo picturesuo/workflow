@@ -113,6 +113,31 @@ final class NumericPreservationGuardTests: XCTestCase {
         accepts("Version 2 of the 10% rule.", source: "version 2 of the 10% rule")
     }
 
+    /// Bug: "between one thousand and two thousand" was read as 3000, so the
+    /// correct reply was refused and the sum accepted.
+    func testTwoSpokenNumbersAcceptOnlyTheirOwnDigits() {
+        let essay = "the essay should be between one thousand and two thousand words"
+        accepts("The essay should be between 1,000 and 2,000 words.", source: essay)
+        rejects("The essay should be between 3,000 words.", source: essay)
+        rejects("The essay should be 2,000 words.", source: essay)
+        accepts("It costs between $5,000 and $10,000.", source: "it costs between five thousand and ten thousand dollars")
+        accepts("Between 100 and 200 people came.", source: "between one hundred and two hundred people came")
+        accepts("Between 100 and 1,000 people came.", source: "between one hundred and one thousand people came")
+    }
+
+    /// Bug: "the 1990s" was refused for "the nineteen nineties".
+    func testSpokenDecadesAcceptOnlyThatDecade() {
+        let music = "music in the nineteen nineties was better"
+        accepts("Music in the 1990s was better.", source: music)
+        accepts("Music in the 1990's was better.", source: music)
+        accepts("Music in the nineteen nineties was better.", source: music)
+        rejects("Music in 1990 was better.", source: music)
+        rejects("Music in the 1980s was better.", source: music)
+        rejects("Music in the 19 nineties was better.", source: music)
+        accepts("The best film of the 1990's.", source: "the best film of the nineteen ninety's")
+        accepts("Prices rose in the 1900s and 2000s.", source: "prices rose in the nineteen hundreds and two thousands")
+    }
+
     func testSpokenCorrectionsMayDropTheReplacedNumber() {
         accepts("The answer is 6.", source: "the answer is five, sorry, six")
         accepts("Bring 12 plates.", source: "bring ten no wait twelve plates")
@@ -176,6 +201,19 @@ final class HomeworkNumberFormattingTests: XCTestCase {
         XCTAssertEqual(result.text, "The price went up 15% in 2026 and 105 students passed.")
     }
 
+    /// The pasted text, whether the model keeps the words or writes digits.
+    func testTwoNumbersArePastedAsTwoNumbers() async {
+        let essay = "the essay should be between one thousand and two thousand words"
+        let kept = await finalize(essay, filter: .builtIn(.homework))
+        XCTAssertEqual(kept.text, "The essay should be between 1000 and 2000 words.")
+
+        let model = WordKeepingCleanup()
+        model.reply = { _ in "The essay should be between 1,000 and 2,000 words" }
+        let written = await finalize(essay, filter: .builtIn(.homework), provider: model)
+        XCTAssertEqual(written.source, .ollama)
+        XCTAssertEqual(written.text, "The essay should be between 1,000 and 2,000 words.")
+    }
+
     func testOtherModesCustomFiltersAndFallbacksKeepTheSpokenForm() async {
         let words = "The price went up fifteen percent in twenty twenty six and one hundred five students passed."
         for mode in [CleanupMode.writing, .technical, .everyday] {
@@ -207,6 +245,28 @@ final class HomeworkNumberFormattingTests: XCTestCase {
             ("Only one percent agreed.", "Only 1% agreed."),
             ("Growth was 15 percent.", "Growth was 15%."),
             ("It was negative twelve degrees.", "It was negative 12 degrees."),
+            ("One thousand and five people came.", "1005 people came."),
+            ("One hundred and five thousand dollars.", "105,000 dollars."),
+            ("We finish in twenty thirty.", "We finish in 2030."),
+        ]
+        for (text, expected) in written {
+            XCTAssertEqual(HomeworkNumberFormatter.format(text), expected)
+        }
+    }
+
+    /// Bug: two numbers joined by "and" were added into one.
+    func testFormatterNeverJoinsTwoSpokenNumbers() {
+        let written: [(String, String)] = [
+            ("It costs between five thousand and ten thousand dollars.", "It costs between 5000 and 10,000 dollars."),
+            ("Between one hundred and two hundred people came.", "Between 100 and 200 people came."),
+            ("Between one hundred and one thousand people came.", "Between 100 and 1000 people came."),
+            ("Write one thousand and fifteen hundred words.", "Write 1000 and 1500 words."),
+            // "And" inside the first number of a range still belongs to it.
+            ("Between one hundred and fifty thousand and two hundred thousand people.", "Between 150,000 and 200,000 people."),
+            ("Between one hundred and fifty dollars and two hundred dollars.", "Between 150 dollars and 200 dollars."),
+            // Back to back, they stay words, so no digits run together.
+            ("One thousand two thousand at most.", "One thousand two thousand at most."),
+            ("There were twenty thirty people there.", "There were twenty thirty people there."),
         ]
         for (text, expected) in written {
             XCTAssertEqual(HomeworkNumberFormatter.format(text), expected)
@@ -227,6 +287,11 @@ final class HomeworkNumberFormattingTests: XCTestCase {
             "The Ten Commandments came up.",
             "A three-bedroom house.",
             "Three million people.",
+            "I spent a few hundred dollars.",
+            "A couple hundred people came.",
+            "A few hundred thousand dollars.",
+            "Music in the nineteen nineties was better.",
+            "The nineteen hundreds changed that.",
         ]
         for text in kept {
             XCTAssertEqual(HomeworkNumberFormatter.format(text), text)

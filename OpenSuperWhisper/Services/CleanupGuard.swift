@@ -1112,7 +1112,8 @@ enum CleanupGuard {
     private static func numericMatches(in value: String) -> [(token: String, range: Range<String.Index>)] {
         // Separators only belong to a number when followed by another digit,
         // so sentence punctuation ("at 5" → "at 5.") does not create a false mismatch.
-        let pattern = try! NSRegularExpression(pattern: #"\d+(?:[.,:/-]\d+)*"#)
+        // A decade is one token with its "s": 1990 is not "the 1990s".
+        let pattern = try! NSRegularExpression(pattern: #"\b\d{3}0['’]?s\b|\d+(?:[.,:/-]\d+)*"#)
         let range = NSRange(value.startIndex..<value.endIndex, in: value)
         return pattern.matches(in: value, range: range).compactMap { match in
             Range(match.range, in: value).map { (token: canonicalNumericToken(String(value[$0])), range: $0) }
@@ -1127,6 +1128,7 @@ enum CleanupGuard {
         if token.range(of: #"^\d{1,3}(?:,\d{3})+$"#, options: .regularExpression) != nil {
             return token.replacingOccurrences(of: ",", with: "")
         }
+        if token.hasSuffix("s") { return token.filter { $0.isNumber || $0 == "s" } }
         return token
     }
 }

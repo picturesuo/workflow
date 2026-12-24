@@ -13,7 +13,9 @@ import Foundation
 /// These stay as the model wrote them: zero to nine on their own, ordinals,
 /// digit runs such as codes and phone numbers, clock times, back-to-back
 /// numbers other than a year, numbers in quotes, capitalized names and
-/// titles, hyphenated compounds, and a million or more.
+/// titles, hyphenated compounds, decades and other plurals ("nineteen
+/// nineties"), "hundred" or "thousand" without "a" or a number before it ("a
+/// few hundred"), and a million or more.
 ///
 /// With `everyQuantity`, used when Auto heard math, a single spoken zero to
 /// nine becomes a digit too, since "three x minus two" is a formula, not
@@ -42,7 +44,7 @@ enum HomeworkNumberFormatter {
             // as words ("five thirty"), so no two digit groups end up joined.
             var index = 0
             while index + 1 < group.count {
-                if let year = spokenYear(group[index], group[index + 1]) {
+                if let year = spokenYear(group[index], group[index + 1], in: text) {
                     let range = group[index].range.lowerBound..<group[index + 1].range.upperBound
                     if isProse(range, in: text) { edits.append(withPercent(range, year, in: text)) }
                     index += 2
@@ -75,15 +77,16 @@ enum HomeworkNumberFormatter {
     private static func edit(for occurrence: SpokenNumberOccurrence, in text: String, everyQuantity: Bool) -> Edit? {
         let words = occurrence.words
         let singleDigits = words.allSatisfy({ SpokenNumberParser.digit(forWord: $0) != nil })
-        guard !words.contains(where: SpokenNumberParser.isOrdinalWord),
+        guard !words.contains(where: { SpokenNumberParser.isOrdinalWord($0) || SpokenNumberParser.isPluralNumberWord($0) }),
               !singleDigits || hasPercent(after: occurrence.range, in: text)
                 || (everyQuantity && isSpokenQuantity(words, occurrence.range, in: text)),
               !occurrence.values.contains(where: { $0.contains(":") }),
               let digits = digits(for: occurrence.value) else { return nil }
         var range = occurrence.range
         // "a hundred and five" → "105", not "a 105".
-        if words.first == "hundred" || words.first == "thousand",
-           let article = text[..<range.lowerBound].range(of: #"\b[aA]\s+$"#, options: .regularExpression) {
+        if words.first == "hundred" || words.first == "thousand" {
+            guard let article = text[..<range.lowerBound].range(of: #"\b[aA]\s+$"#, options: .regularExpression)
+            else { return nil }
             range = article.lowerBound..<range.upperBound
         }
         guard isProse(range, in: text) else { return nil }
@@ -91,15 +94,23 @@ enum HomeworkNumberFormatter {
     }
 
     /// "twenty twenty six" or "nineteen eighty four": two two-digit groups
-    /// that the parser also reads as one year.
-    private static func spokenYear(_ first: SpokenNumberOccurrence, _ second: SpokenNumberOccurrence) -> String? {
+    /// that the parser also reads as one year. "Twenty thirty people" is an
+    /// estimate, so 2030 needs a word before it that dates it.
+    private static func spokenYear(
+        _ first: SpokenNumberOccurrence, _ second: SpokenNumberOccurrence, in text: String
+    ) -> String? {
         guard let high = Int(first.value), let low = Int(second.value),
               (10...99).contains(high), (10...99).contains(low) else { return nil }
         let year = String(format: "%d%02d", high, low)
         guard (1900...2099).contains(high * 100 + low),
-              first.values.contains(year), second.values.contains(year) else { return nil }
+              first.values.contains(year), second.values.contains(year),
+              year != "2030" || datingWords.contains(neighbors(of: first.range, in: text).previous) else { return nil }
         return year
     }
+
+    private static let datingWords: Set<String> = [
+        "in", "by", "since", "until", "till", "before", "after", "from", "of", "year", "through",
+    ]
 
     /// Plain digits up to 9999 and grouped thousands up to a million.
     private static func digits(for value: String) -> String? {

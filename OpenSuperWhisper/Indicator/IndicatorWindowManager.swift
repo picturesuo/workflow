@@ -24,7 +24,8 @@ enum IndicatorPlacement {
         )
     }
 
-    /// The saved center, kept on the screen that holds it and fully visible
+    /// The saved center, kept on the screen that holds it, or that the card
+    /// still touches when it was dropped partly past an edge, and fully visible
     /// there. When that screen is gone (a display was unplugged or rearranged),
     /// the card moves onto `fallback`, the screen the dictation is on.
     /// - Parameter screens: each screen's full frame and its visible frame
@@ -33,8 +34,9 @@ enum IndicatorPlacement {
         _ saved: CGPoint, cardSize: CGSize,
         screens: [(frame: CGRect, visible: CGRect)], fallback: CGRect
     ) -> CGPoint {
-        let bounds = screens.first { $0.frame.contains(saved) }?.visible ?? fallback
-        return clampedCenter(saved, cardSize: cardSize, in: bounds)
+        let card = CGRect(origin: windowOrigin(forCardCenter: saved, windowSize: cardSize), size: cardSize)
+        let screen = screens.first { $0.frame.contains(saved) } ?? screens.first { $0.frame.intersects(card) }
+        return clampedCenter(saved, cardSize: cardSize, in: screen?.visible ?? fallback)
     }
 
     /// The window origin that puts the card's center at `center`; the card is

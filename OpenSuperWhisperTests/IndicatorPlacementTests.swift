@@ -65,6 +65,13 @@ final class IndicatorPlacementTests: XCTestCase {
         XCTAssertEqual(restored, saved, "A spot on the external display is kept there")
     }
 
+    func testCapsuleDroppedPartlyPastAnEdgeStaysOnItsOwnScreen() {
+        for (saved, whole) in [(CGPoint(x: 2_400, y: 1_090), CGPoint(x: 2_400, y: 1_039)), (CGPoint(x: 3_380, y: 500), CGPoint(x: 3_305, y: 500))] {
+            XCTAssertEqual(IndicatorPlacement.restoredCenter(saved, cardSize: card, screens: [laptop, external], fallback: laptop.visible),
+                           whole, "Its center is past the external display's edge, but it still shows there")
+        }
+    }
+
     func testUnpluggedDisplayMovesTheCardOntoTheDictationScreen() {
         let saved = CGPoint(x: 2_400, y: 900)
         let restored = IndicatorPlacement.restoredCenter(saved, cardSize: card, screens: [laptop], fallback: laptop.visible)

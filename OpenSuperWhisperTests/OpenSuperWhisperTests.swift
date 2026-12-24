@@ -1439,11 +1439,14 @@ final class FocusUtilsScreenTests: XCTestCase {
     /// top-left coordinates read as Cocoa ones land on the wrong screen when
     /// screens differ in height or offset.
     func testWindowIsFoundOnItsOwnScreen() {
-        // Cocoa y 700...1100, on the external display above the laptop's top.
+        // Cocoa y 810...1150, high on the external display; read without
+        // the conversion it is below every screen.
         XCTAssertEqual(FocusUtils.screenIndex(
-            forAXFrame: CGRect(x: 1600, y: -200, width: 800, height: 400), screenFrames: screens), 1)
+            forAXFrame: CGRect(x: 1600, y: -250, width: 800, height: 340), screenFrames: screens), 1)
+        // Touches the laptop's top edge; converted from its top corner
+        // instead of its bottom one it is above every screen.
         XCTAssertEqual(FocusUtils.screenIndex(
-            forAXFrame: CGRect(x: 100, y: 60, width: 800, height: 600), screenFrames: screens), 0)
+            forAXFrame: CGRect(x: 100, y: 0, width: 800, height: 600), screenFrames: screens), 0)
         // Reaches into the laptop but lies mostly on the external display.
         XCTAssertEqual(FocusUtils.screenIndex(
             forAXFrame: CGRect(x: 1340, y: 100, width: 800, height: 400), screenFrames: screens), 1)

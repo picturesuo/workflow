@@ -1092,7 +1092,12 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         var row = try await settled(queue)
         XCTAssertEqual(requests.count, 1, "Switched off while the Regenerate waited")
         XCTAssertEqual(row.transcription, "the meeting moved to friday")
-        XCTAssertNotEqual(row.cleanupSource, cleaned.cleanupSource)
+        XCTAssertEqual(row.cleanupSource, .disabled)
+        XCTAssertEqual(
+            DictationFacts(recording: row).cleanupBadgeHelp,
+            "AI cleanup was off when this was regenerated, so this is the recognized text with your vocabulary applied. Regenerate cleans it up again while AI cleanup is on.",
+            "The text was sent when it was first cleaned up, so nothing says it never left this Mac"
+        )
 
         await queue.requeueRecording(row, with: .custom(Fixtures.spanish.id))
         row = try await settled(queue)
@@ -1105,6 +1110,45 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertEqual(requests.count, 2, "The earlier pick was a yes to that one send only")
         XCTAssertEqual(row.transcription, "the meeting moved to friday")
         XCTAssertEqual(row.status, .completed)
+
+        // The row keeps its filter while cleanup is off, without being shown
+        // as that filter's work, and is cleaned with it once cleanup is on.
+        let page = FilterListing(filter: Fixtures.spanish).use
+        var onItsPage = try await store.recentDictations(by: page, limit: 5).map(\.id)
+        XCTAssertEqual(onItsPage, [])
+        let source = try await store.dictationSource(for: row.id)
+        XCTAssertEqual(HistoryInspector.learned(for: row, source: source), [])
+        replies.isCleanupOn = true
+        await queue.requeueRecording(row)
+        row = try await settled(queue)
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertTrue(try XCTUnwrap(requests.last).system.contains(Fixtures.spanish.instructions))
+        XCTAssertEqual(row.transcription, "The meeting moved to friday.")
+        onItsPage = try await store.recentDictations(by: page, limit: 5).map(\.id)
+        XCTAssertEqual(onItsPage, [row.id])
+    }
+
+    /// Found in review: a meeting has no filter to pick in Regenerate With,
+    /// so one regenerated with cleanup off could never be cleaned up again.
+    func testAMeetingRegeneratedWithCleanupOffIsCleanedAgainOnceItIsOn() async throws {
+        let engine = GatedSpeech()
+        engine.words = "the meeting moved to friday"
+        let queue = queue(engine)
+        await queue.addFileToQueue(url: try queuedAudio(), mode: .meeting, cleanupRequested: true)
+        var row = try await settled(queue)
+        XCTAssertEqual(row.transcription, "The meeting moved to friday.")
+
+        replies.isCleanupOn = false
+        await queue.requeueRecording(row)
+        row = try await settled(queue)
+        XCTAssertEqual(row.transcription, "the meeting moved to friday")
+        XCTAssertEqual(requests.count, 1)
+
+        replies.isCleanupOn = true
+        await queue.requeueRecording(row)
+        row = try await settled(queue)
+        XCTAssertEqual(row.transcription, "The meeting moved to friday.")
+        XCTAssertEqual(requests.count, 2)
     }
 
     func testQueuedDictationWithAutoOffKeepsTheHandPickedFilter() async throws {

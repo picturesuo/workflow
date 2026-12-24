@@ -191,10 +191,10 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         cleanupRequested || (cleanupSource != nil && cleanupSource != .disabled)
     }
 
-    /// The pick a row keeps once this cleanup wrote it: none when cleanup was
-    /// off, since no filter wrote the text.
-    fileprivate func pickedFilter(after cleanup: TranscriptCleanupOutcome) -> String? {
-        cleanup.source == .disabled ? nil : regeneration?.pick?.tag ?? cleanupFilterPicked
+    /// Whether this outcome is a Regenerate with cleanup switched off since:
+    /// the row keeps its filter, so the next one with cleanup on uses it.
+    fileprivate func keepsFilter(after cleanup: TranscriptCleanupOutcome) -> Bool {
+        cleanup.source == .disabled && usesCleanup
     }
 
     var isPending: Bool {
@@ -731,11 +731,14 @@ class RecordingStore: ObservableObject {
     /// The newest dictations a filter wrote last, newest first. Rows that
     /// keep the saved filter's id match by id, so a rename keeps them and a
     /// new filter reusing a deleted one's name starts empty; older rows match
-    /// by name. A failed row names a filter that has not written it.
+    /// by name. A failed row, or one written with cleanup off, names a filter
+    /// that has not written it.
     nonisolated func recentDictations(by filter: FilterUse, limit: Int) async throws -> [Recording] {
         try await dbQueue.read { db in
             try Self.written(by: filter, Recording.filter(Recording.Columns.mode == RecordingMode.dictation.rawValue))
                 .filter(Recording.Columns.status == RecordingStatus.completed.rawValue)
+                // IS NOT keeps older rows, which have no source.
+                .filter(sql: "cleanupSource IS NOT ?", arguments: [TranscriptCleanupOutcome.Source.disabled.rawValue])
                 .order(Recording.Columns.timestamp.desc)
                 .limit(limit)
                 .fetchAll(db)
@@ -1210,26 +1213,30 @@ class RecordingStore: ObservableObject {
                 updated.isRegeneration = isRegeneration
             }
             if let cleanup = cleanup {
+                if updated.keepsFilter(after: cleanup) {
+                    updated.cleanupRequested = true
+                } else {
+                    updated.cleanupRequested = cleanup.source != .disabled
+                    updated.cleanupFilterPicked = updated.regeneration?.pick?.tag ?? updated.cleanupFilterPicked
+                    updated.cleanupMode = cleanup.cleanupMode
+                    updated.cleanupFilterName = cleanup.customFilterName
+                    updated.cleanupFilterInstructions = cleanup.customFilterInstructions
+                    updated.cleanupFilterWritesDigits = cleanup.customFilterWritesDigits
+                    updated.cleanupFilterEveryQuantityAsDigits = cleanup.everyQuantityAsDigits
+                    if let reason = cleanup.filterReason {
+                        updated.cleanupFilterReason = reason
+                        updated.cleanupFilterAuto = nil
+                    }
+                }
                 updated.cleanupSource = cleanup.source
                 updated.cleanupInputTokens = cleanup.inputTokens
                 updated.cleanupOutputTokens = cleanup.outputTokens
                 updated.cleanupModelID = cleanup.modelID
-                updated.cleanupMode = cleanup.cleanupMode
-                updated.cleanupFilterName = cleanup.customFilterName
-                updated.cleanupFilterInstructions = cleanup.customFilterInstructions
-                updated.cleanupFilterWritesDigits = cleanup.customFilterWritesDigits
-                updated.cleanupFilterEveryQuantityAsDigits = cleanup.everyQuantityAsDigits
-                if let reason = cleanup.filterReason {
-                    updated.cleanupFilterReason = reason
-                    updated.cleanupFilterAuto = nil
-                }
                 updated.cleanupLearned = cleanup.learnedInstructions
                 updated.rawTokenEstimate = cleanup.rawTokenEstimate
                 updated.finalTokenEstimate = cleanup.finalTokenEstimate
                 updated.tokenEstimatorID = cleanup.tokenEstimatorID
                 updated.cleanupDisposition = cleanup.disposition
-                updated.cleanupRequested = cleanup.source != .disabled
-                updated.cleanupFilterPicked = updated.pickedFilter(after: cleanup)
                 updated.regeneration = nil
             }
             recordings[index] = updated
@@ -1309,9 +1316,24 @@ class RecordingStore: ObservableObject {
         do {
             try await dbQueue.write { db in
                 guard let row = try Recording.fetchOne(db, key: id) else { return }
+                let filter: [ColumnAssignment] = if row.keepsFilter(after: cleanup) {
+                    [Recording.Columns.cleanupRequested.set(to: true)]
+                } else {
+                    [
+                        Recording.Columns.cleanupRequested.set(to: cleanup.source != .disabled),
+                        Recording.Columns.cleanupFilterPicked.set(to: row.regeneration?.pick?.tag ?? row.cleanupFilterPicked),
+                        Recording.Columns.cleanupMode.set(to: cleanup.cleanupMode?.rawValue),
+                        Recording.Columns.cleanupFilterName.set(to: cleanup.customFilterName),
+                        Recording.Columns.cleanupFilterInstructions.set(to: cleanup.customFilterInstructions),
+                        Recording.Columns.cleanupFilterWritesDigits.set(to: cleanup.customFilterWritesDigits),
+                        Recording.Columns.cleanupFilterEveryQuantityAsDigits.set(to: cleanup.everyQuantityAsDigits),
+                        Recording.Columns.cleanupFilterReason.set(to: cleanup.filterReason.flatMap(Self.encoded)),
+                        Recording.Columns.cleanupFilterAuto.set(to: nil)
+                    ]
+                }
                 try Recording
                     .filter(Recording.Columns.id == id)
-                    .updateAll(db, [
+                    .updateAll(db, filter + [
                         Recording.Columns.transcription.set(to: transcription),
                         Recording.Columns.progress.set(to: 1.0),
                         Recording.Columns.status.set(to: RecordingStatus.completed.rawValue),
@@ -1319,20 +1341,11 @@ class RecordingStore: ObservableObject {
                         Recording.Columns.cleanupInputTokens.set(to: cleanup.inputTokens),
                         Recording.Columns.cleanupOutputTokens.set(to: cleanup.outputTokens),
                         Recording.Columns.cleanupModelID.set(to: cleanup.modelID),
-                        Recording.Columns.cleanupMode.set(to: cleanup.cleanupMode?.rawValue),
-                        Recording.Columns.cleanupFilterName.set(to: cleanup.customFilterName),
-                        Recording.Columns.cleanupFilterInstructions.set(to: cleanup.customFilterInstructions),
-                        Recording.Columns.cleanupFilterWritesDigits.set(to: cleanup.customFilterWritesDigits),
-                        Recording.Columns.cleanupFilterEveryQuantityAsDigits.set(to: cleanup.everyQuantityAsDigits),
-                        Recording.Columns.cleanupFilterReason.set(to: cleanup.filterReason.flatMap(Self.encoded)),
-                        Recording.Columns.cleanupFilterAuto.set(to: nil),
                         Recording.Columns.cleanupLearned.set(to: cleanup.learnedInstructions.flatMap(Self.encoded)),
                         Recording.Columns.rawTokenEstimate.set(to: cleanup.rawTokenEstimate),
                         Recording.Columns.finalTokenEstimate.set(to: cleanup.finalTokenEstimate),
                         Recording.Columns.tokenEstimatorID.set(to: cleanup.tokenEstimatorID),
                         Recording.Columns.cleanupDisposition.set(to: cleanup.disposition.flatMap(Self.encoded)),
-                        Recording.Columns.cleanupRequested.set(to: cleanup.source != .disabled),
-                        Recording.Columns.cleanupFilterPicked.set(to: row.pickedFilter(after: cleanup)),
                         Recording.Columns.regeneration.set(to: nil)
                     ])
             }

@@ -162,6 +162,8 @@ struct DictationFacts {
             return "AI cleanup didn’t finish, so \(AppIdentity.productName) kept the original transcript.\(hasAudio ? " Regenerate tries again while AI cleanup is on." : "")"
         case .budgetLimited:
             return "This month’s estimated-cost stop was reached, so cleanup paused and \(AppIdentity.productName) kept the original transcript."
+        case .disabled where recording.cleanupRequested:
+            return "AI cleanup was off when this was regenerated, so this is the recognized text with your vocabulary applied.\(hasAudio ? " Regenerate cleans it up again while AI cleanup is on." : "")"
         case .disabled:
             return "AI cleanup was off, so this is the recognized text with your vocabulary applied. It never left this Mac."
         case nil:

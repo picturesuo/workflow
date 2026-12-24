@@ -136,7 +136,7 @@ class ClipboardUtil {
         if let targetPID, NSRunningApplication(processIdentifier: targetPID) == nil {
             return false
         }
-        guard AXIsProcessTrusted() else { return false }
+        guard PrivacyAccess.hasAccessibility() else { return false }
 
         // QWERTY keycode for V
         let qwertyKeyCodeV: CGKeyCode = 9

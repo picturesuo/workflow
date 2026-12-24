@@ -78,7 +78,7 @@ class MouseButtonMonitor {
         // A default (not listen-only) tap so the bound button can be consumed and
         // used purely as a recording trigger, without also firing its normal action
         // (e.g. browser back/forward) in the focused app.
-        guard let tap = CGEvent.tapCreate(
+        guard PrivacyAccess.allowsEventTap(.defaultTap), let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,

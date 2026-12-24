@@ -295,7 +295,7 @@ class ModifierKeyMonitor {
             | CGEventMask(1 << CGEventType.rightMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.otherMouseDown.rawValue)
         
-        guard let tap = CGEvent.tapCreate(
+        guard PrivacyAccess.allowsEventTap(.listenOnly), let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .listenOnly,

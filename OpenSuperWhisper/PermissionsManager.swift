@@ -128,7 +128,7 @@ class PermissionsManager: ObservableObject {
 
         checkQueue.async { [weak self] in
             let microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-            let accessibility = AXIsProcessTrusted()
+            let accessibility = PrivacyAccess.hasAccessibility()
             let inputMonitoring = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
 
             DispatchQueue.main.async {
@@ -148,13 +148,15 @@ class PermissionsManager: ObservableObject {
 
     func checkAccessibilityPermission() {
         checkQueue.async { [weak self] in
-            let granted = AXIsProcessTrusted()
+            let granted = PrivacyAccess.hasAccessibility()
             DispatchQueue.main.async {
                 self?.isAccessibilityPermissionGranted = granted
             }
         }
     }
 
+    /// Asks with AXIsProcessTrusted() under every identifier: the person pressed
+    /// a grant button, and System Settings needs a row for them to switch on.
     func requestAccessibilityPermissionOrOpenSystemPreferences() {
         if AXIsProcessTrusted() {
             isAccessibilityPermissionGranted = true

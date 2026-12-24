@@ -103,14 +103,17 @@ struct WordsPage: View {
         // it would run out of built ones. This shows the rows on either side
         // before the move, because presses can wait in line on a busy Mac. 40
         // points is a little more than a row, and U+0019 is what Shift-Tab types.
-        .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")]) { _ in
-            if let window = NSApp.currentEvent?.window, let control = window.firstResponder as? NSView, let list = control.enclosingScrollView, let page = list.documentView {
-                page.scrollToVisible(control.convert(control.bounds, to: page).insetBy(dx: 0, dy: -40))
-                window.layoutIfNeeded()
-                // Not the page: SwiftUI puts its buttons' stops beside it.
-                list.contentView.linkKeyViews()
-            }
-            return .ignored
+        .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")]) { press in
+            guard let window = NSApp.currentEvent?.window, let control = window.firstResponder as? NSView, let list = control.enclosingScrollView, let page = list.documentView else { return .ignored }
+            page.scrollToVisible(control.convert(control.bounds, to: page).insetBy(dx: 0, dy: -40))
+            window.layoutIfNeeded()
+            // Not the page: SwiftUI puts its buttons' stops beside it.
+            list.contentView.linkKeyViews()
+            // Text being edited gets the key itself and then follows the links.
+            // SwiftUI's buttons do not: from there Tab could leave the list.
+            if control is NSText { return .ignored }
+            if press.key == .tab { window.selectKeyView(following: control) } else { window.selectKeyView(preceding: control) }
+            return .handled
         }
         .onChange(of: vocabulary) { _, value in VocabularyStore.save(value) }
         // Learn and name lookups add words while this page may be open.

@@ -1645,9 +1645,3 @@ struct HistoryRowActions {
         return (isPlaying ? [.play, primary] : [primary]).filter(isEnabled)
     }
 }
-
-struct ContentView_Previews: PreviewProvider {
-    static var previews: some View {
-        ContentView()
-    }
-}

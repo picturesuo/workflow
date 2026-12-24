@@ -17,7 +17,7 @@ enum MainWindowPage: Hashable {
         switch self {
         case .history(let scope): scope.title
         case .filters: "Filters"
-        case .auto: WritingFilterPicker.autoTitle
+        case .auto: WritingFilterPreferences.autoTitle
         case .filter: "Filters"
         case .newFilter: "New filter"
         case .words: "Words"

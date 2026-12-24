@@ -272,10 +272,6 @@ class ModifierKeyMonitor {
     /// Tests drive their own instance; the app uses `shared`.
     init() {}
 
-    func start(modifierKey: ModifierKey) {
-        start(modifierKeys: [modifierKey])
-    }
-
     /// Monitors every key in `modifierKeys`; any of them toggles recording.
     func start(modifierKeys: [ModifierKey]) {
         let state = ModifierKeyTriggerState(modifierKeys: modifierKeys)

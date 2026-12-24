@@ -1,9 +1,10 @@
-import AppKit
 import SwiftUI
 
 /// Observes the writing-mode preferences so every picker stays in sync with
 /// the menu bar and settings, including saved custom filters and Auto.
 struct WritingFilterPreferences: DynamicProperty {
+    static let autoTitle = "Auto"
+
     @AppStorage(CustomCleanupFilterStore.modeKey) private var modeRawValue = CleanupMode.everyday.rawValue
     @AppStorage(CustomCleanupFilterStore.selectedIDKey) private var selectedFilterID = ""
     @AppStorage(CustomCleanupFilterStore.dataKey) private var filtersData = Data()
@@ -154,163 +155,6 @@ struct WritingFilterPreferences: DynamicProperty {
     }
 }
 
-/// Built-in modes stay a segmented control until the user saves a custom
-/// filter or turns on Auto; then a menu keeps every option reachable at any
-/// window width. Past a handful of saved filters, they move into submenus
-/// by base mode so the menu stays short.
-struct WritingFilterPicker: View {
-    @Binding var selection: CleanupFilterSelection
-    let customFilters: [CustomCleanupFilter]
-    /// Offers Auto when given.
-    var isAuto: Binding<Bool>?
-    var autoFallbackName = CleanupMode.everyday.displayName
-
-    static let autoTitle = "Auto"
-
-    private enum Choice: Hashable {
-        case auto
-        case filter(CleanupFilterSelection)
-    }
-
-    private var choice: Binding<Choice> {
-        Binding(
-            get: { isAuto?.wrappedValue == true ? .auto : .filter(selection) },
-            set: { value in
-                switch value {
-                case .auto: isAuto?.wrappedValue = true
-                case .filter(let filter): selection = filter
-                }
-            }
-        )
-    }
-
-    private var autoIsOn: Bool { isAuto?.wrappedValue == true }
-
-    var body: some View {
-        if customFilters.isEmpty, !autoIsOn {
-            Picker("Dictation mode", selection: $selection) {
-                builtInOptions
-            }
-            .pickerStyle(.segmented)
-        } else if !FilterCollection.isLarge(customFilters) {
-            Picker("Dictation mode", selection: choice) {
-                autoOption
-                Section("Built-in") { choiceBuiltInOptions }
-                if !customFilters.isEmpty {
-                    Section("Custom filters") {
-                        ForEach(customFilters) { filter in
-                            Text(filter.name).tag(Choice.filter(.custom(filter.id)))
-                        }
-                    }
-                }
-            }
-            .pickerStyle(.menu)
-        } else {
-            // A native pull-down built like the menu bar's, so a long
-            // collection is one level of submenus by base mode.
-            LargeFilterMenuButton(
-                title: currentTitle,
-                filters: customFilters,
-                isAuto: autoIsOn,
-                selection: selection,
-                fallbackName: autoFallbackName,
-                onChoose: { choice.wrappedValue = $0.map(Choice.filter) ?? .auto }
-            )
-            .fixedSize()
-            .accessibilityLabel("Dictation mode")
-        }
-    }
-
-    private var currentTitle: String {
-        if autoIsOn { return Self.autoTitle }
-        switch selection {
-        case .builtIn(let mode): return mode.displayName
-        case .custom(let id): return customFilters.first { $0.id == id }?.name ?? CleanupMode.everyday.displayName
-        }
-    }
-
-    @ViewBuilder
-    private var autoOption: some View {
-        if isAuto != nil {
-            Section("Picks a saved filter from what you say; else \(autoFallbackName)") {
-                Text(Self.autoTitle).tag(Choice.auto)
-            }
-        }
-    }
-
-    private var builtInOptions: some View {
-        ForEach(CleanupMode.allCases) { mode in
-            Text(mode.displayName).tag(CleanupFilterSelection.builtIn(mode))
-        }
-    }
-
-    private var choiceBuiltInOptions: some View {
-        ForEach(CleanupMode.allCases) { mode in
-            Text(mode.displayName).tag(Choice.filter(.builtIn(mode)))
-        }
-    }
-}
-
-/// The Dictation mode button for a large collection: the same menu as the
-/// menu bar's Filter menu, in a native pull-down. `onChoose` receives a
-/// filter, or nil for Auto.
-struct LargeFilterMenuButton: NSViewRepresentable {
-    let title: String
-    let filters: [CustomCleanupFilter]
-    let isAuto: Bool
-    let selection: CleanupFilterSelection
-    let fallbackName: String
-    let onChoose: (CleanupFilterSelection?) -> Void
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var onChoose: (CleanupFilterSelection?) -> Void = { _ in }
-
-        @objc func select(_ sender: NSMenuItem) {
-            guard let tag = sender.representedObject as? String,
-                  let selection = CleanupFilterSelection(tag: tag) else { return }
-            onChoose(selection)
-        }
-
-        @objc func selectAuto() { onChoose(nil) }
-
-        @objc func manage() { MainWindowRequest.open(.filters) }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> NSPopUpButton {
-        let button = NSPopUpButton(frame: .zero, pullsDown: true)
-        button.bezelStyle = .push
-        button.controlSize = .regular
-        button.setContentHuggingPriority(.required, for: .horizontal)
-        return button
-    }
-
-    func updateNSView(_ button: NSPopUpButton, context: Context) {
-        context.coordinator.onChoose = onChoose
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        // A pull-down shows its first item as the button's title.
-        menu.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
-        DictationModeMenu.populate(
-            menu,
-            filters: filters,
-            isAuto: isAuto,
-            selection: selection,
-            fallback: .builtIn(.everyday),
-            fallbackName: fallbackName,
-            target: context.coordinator,
-            select: #selector(Coordinator.select(_:)),
-            selectAuto: #selector(Coordinator.selectAuto),
-            manage: #selector(Coordinator.manage)
-        )
-        button.menu = menu
-        button.setTitle(title)
-        button.setAccessibilityValue(title)
-    }
-}
-
 /// Phrases that let Auto pick a filter, typed as one comma-separated line.
 /// The text is kept as typed, so a trailing comma or space is never eaten.
 struct FilterTriggerField: View {
@@ -434,11 +278,4 @@ struct FilterEditor: View {
             errorMessage = error.localizedDescription
         }
     }
-}
-
-/// Keeps one assistant conversation alive for the lifetime of its sheet.
-struct FilterAssistantPresentation: Identifiable {
-    let id = UUID()
-    let session: FilterAssistantSession
-    let voice: FilterAssistantVoiceInput
 }

@@ -126,23 +126,6 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(target.managed, 1)
     }
 
-    /// A large collection's filter menu sends Manage Filters to the main
-    /// window's Filters overview, not to Settings.
-    func testLargeFilterMenuManageFiltersRequestsTheFiltersPage() throws {
-        let host = OffscreenHost(
-            LargeFilterMenuButton(
-                title: "Everyday", filters: [Self.lab], isAuto: false, selection: .builtIn(.everyday),
-                fallbackName: "Everyday", onChoose: { _ in }
-            ),
-            size: CGSize(width: 200, height: 40)
-        )
-        let menu = try XCTUnwrap(host.popUps.first?.menu)
-        let manage = try XCTUnwrap(menu.items.firstIndex { $0.title == "Manage Filters…" })
-        menu.performActionForItem(at: manage)
-        XCTAssertEqual(MainWindowRequest.takeRequest()?.page, .filters)
-        XCTAssertFalse(SettingsRequest.take(), "Manage Filters no longer opens Settings")
-    }
-
     // MARK: Uses
 
     /// Defect found in review: a filter's recent dictations followed its

@@ -125,7 +125,7 @@ class AudioRecorder: NSObject, ObservableObject {
     private let minimumFreeSpace: Int64
     private var workspaceObservers: [NSObjectProtocol] = []
     /// The session whose stop may end the tail early: a hotkey dictation.
-    /// Meetings and voice input to the filter assistant keep the whole tail.
+    /// Meetings keep the whole tail.
     private var adaptiveTailSessionID: UUID?
     /// Captures still writing, in both lanes: the open ones and any
     /// finishing their stop tail. They all read one shared system input.
@@ -539,17 +539,15 @@ class AudioRecorder: NSObject, ObservableObject {
         lanes.first { $0.gate.take(ifMatching: sessionID) }
     }
 
-    /// `belongsInHistory` is false for audio that never does: what cannot be
-    /// handed back is then deleted, not left for launch recovery to adopt.
-    func stopRecording(sessionID: UUID, belongsInHistory: Bool = true) async -> URL? {
+    func stopRecording(sessionID: UUID) async -> URL? {
         await withCheckedContinuation { continuation in
-            stopRecording(sessionID: sessionID, belongsInHistory: belongsInHistory) { continuation.resume(returning: $0) }
+            stopRecording(sessionID: sessionID) { continuation.resume(returning: $0) }
         }
     }
 
     /// Stops the session and hands `completion`, on the recorder's queue,
     /// the recording if it is long enough to use.
-    private func stopRecording(sessionID: UUID, belongsInHistory: Bool, completion: @escaping (URL?) -> Void) {
+    private func stopRecording(sessionID: UUID, completion: @escaping (URL?) -> Void) {
         workQueue.async {
             guard let lane = self.takeSession(sessionID) else {
                 completion(nil)
@@ -603,7 +601,7 @@ class AudioRecorder: NSObject, ObservableObject {
                 }
                 
                 if recordedDuration < Self.minimumRecordingDuration {
-                    if belongsInHistory { Self.discardTooShort(url) } else { try? FileManager.default.removeItem(at: url) }
+                    Self.discardTooShort(url)
                     completion(nil)
                 } else {
                     completion(url)

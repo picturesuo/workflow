@@ -4,8 +4,8 @@ import Foundation
 /// by side, so saved audio that takes minutes never holds up speech a
 /// person is waiting for.
 enum TranscriptionLane: Hashable {
-    /// Speech a person is waiting for: a dictation, a recording made in the
-    /// window, voice input to the filter assistant.
+    /// Speech a person is waiting for: a dictation or a recording made in the
+    /// window.
     case live
     /// Saved audio worked through in order: meetings, imported files and
     /// regenerations. Its progress and cancellation are the published ones.

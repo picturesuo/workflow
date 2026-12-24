@@ -32,11 +32,7 @@ final class CustomCleanupFilterLayoutTests: XCTestCase {
         let draft = CustomCleanupFilter(name: "Technical with words", baseMode: .technical, instructions: "")
         for (name, view) in [
             ("list", AnyView(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }).frame(height: 900))),
-            ("editor", AnyView(FilterEditor(draft: draft) { _ in })),
-            ("picker", AnyView(WritingFilterPicker(
-                selection: .constant(.custom(digits.id)),
-                customFilters: [digits, hyphens]
-            )))
+            ("editor", AnyView(FilterEditor(draft: draft) { _ in }))
         ] {
             for scheme in [ColorScheme.light, .dark] {
                 try render(view, name: "custom-filters-\(name)", scheme: scheme)

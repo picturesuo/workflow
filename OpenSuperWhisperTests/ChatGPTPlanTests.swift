@@ -881,7 +881,6 @@ final class ChatGPTPlanTransportTests: XCTestCase {
         ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: Self.stream(draft)) }
         let env = environment(account())
         let assistant = FilterAssistantSession(
-            target: .new,
             destination: CleanupProviderFactory.selectedDestination(),
             chatResolver: { try CleanupProviderFactory.makeSelectedChat(environment: env) },
             budgetProvider: { XCTFail("Only Bedrock reads the Bedrock stop"); return nil },

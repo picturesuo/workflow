@@ -1448,69 +1448,6 @@ final class FilterCollectionLayoutTests: XCTestCase {
         }
     }
 
-    func testSmallCollectionPickerOffersAutoInOneMenu() throws {
-        let filters = Array(Fixtures.all.prefix(3))
-        let host = OffscreenHost(
-            WritingFilterPicker(selection: .constant(.builtIn(.everyday)), customFilters: filters, isAuto: .constant(true), autoFallbackName: "Everyday")
-                .defaultAppStorage(defaults),
-            size: CGSize(width: 320, height: 40)
-        )
-        let popUp = try XCTUnwrap(host.popUps.first)
-        XCTAssertEqual(popUp.titleOfSelectedItem, "Auto")
-        XCTAssertTrue(popUp.itemTitles.contains("Auto"))
-        XCTAssertTrue(filters.allSatisfy { popUp.itemTitles.contains($0.name) })
-        try render(
-            WritingFilterPicker(selection: .constant(.builtIn(.everyday)), customFilters: filters, isAuto: .constant(true)),
-            name: "filters-picker-small", width: 320
-        )
-    }
-
-    func testLargeCollectionPickerUsesSubmenusByBaseMode() throws {
-        let filters = FilterCollectionStoreTests.fifty()
-        let host = OffscreenHost(
-            WritingFilterPicker(selection: .constant(.custom(filters[6].id)), customFilters: filters, isAuto: .constant(false))
-                .defaultAppStorage(defaults),
-            size: CGSize(width: 320, height: 40)
-        )
-        let popUp = try XCTUnwrap(host.popUps.first, "The large picker is still one AppKit menu button")
-        XCTAssertTrue(popUp.pullsDown)
-        XCTAssertEqual(popUp.title, filters[6].name, "The button names the filter in use")
-        let items = try XCTUnwrap(popUp.menu).items
-        let submenus = items.filter { $0.hasSubmenu }.map(\.title)
-        XCTAssertEqual(submenus, FilterCollection.grouped(filters).map { "Based on \($0.mode.displayName) (\($0.filters.count))" })
-        XCTAssertLessThan(items.count, 20, "The top level stays short")
-        XCTAssertTrue(items.contains { $0.title == "Auto" })
-        XCTAssertEqual(items.filter(\.hasSubmenu).flatMap { $0.submenu?.items ?? [] }.filter { !$0.isSeparatorItem && $0.isEnabled }.count, 50)
-
-        // Choosing from a submenu picks that filter by hand; Auto turns it on.
-        final class Box { var selection: CleanupFilterSelection = .builtIn(.everyday); var auto = true }
-        let box = Box()
-        let live = OffscreenHost(
-            WritingFilterPicker(
-                selection: Binding(get: { box.selection }, set: { box.selection = $0; box.auto = false }),
-                customFilters: filters,
-                isAuto: Binding(get: { box.auto }, set: { box.auto = $0 })
-            ).defaultAppStorage(defaults),
-            size: CGSize(width: 320, height: 40)
-        )
-        let livePopUp = try XCTUnwrap(live.popUps.first)
-        XCTAssertEqual(livePopUp.title, "Auto")
-        let group = try XCTUnwrap(livePopUp.menu?.items.first { $0.title.hasPrefix("Based on Writing") }?.submenu)
-        let target = try XCTUnwrap(FilterCollection.grouped(filters).first { $0.mode == .writing }?.filters.last)
-        group.performActionForItem(at: group.indexOfItem(withTitle: target.name))
-        XCTAssertEqual(box.selection, .custom(target.id))
-        XCTAssertFalse(box.auto)
-        let top = try XCTUnwrap(livePopUp.menu)
-        // Index 0 is the pull-down's own title, never shown as a choice.
-        top.performActionForItem(at: try XCTUnwrap(top.items.indices.dropFirst().first { top.items[$0].title == "Auto" }))
-        XCTAssertTrue(box.auto)
-
-        try render(
-            WritingFilterPicker(selection: .constant(.custom(filters[6].id)), customFilters: filters, isAuto: .constant(false)),
-            name: "filters-picker-large", width: 320
-        )
-    }
-
     func testFiltersOverviewWithFiftyFiltersSearches() throws {
         CustomCleanupFilterStore.save(FilterCollectionStoreTests.fifty(), to: defaults)
         let host = OffscreenHost(
@@ -1570,17 +1507,23 @@ final class FilterCollectionLayoutTests: XCTestCase {
 /// The assistant may propose phrases inside its existing review-then-save flow.
 @MainActor
 final class FilterAssistantTriggerTests: XCTestCase {
-    private func reply(_ filter: [String: Any]) throws -> FilterAssistantReply {
+    /// The saved Calculus fixture's words, as a draft under review.
+    private static let calculus = FilterAssistantProposal(
+        name: Fixtures.calculus.name, baseMode: Fixtures.calculus.baseMode, instructions: Fixtures.calculus.instructions,
+        writesDigits: Fixtures.calculus.writesDigits, triggers: Fixtures.calculus.triggers
+    )
+
+    private func reply(_ filter: [String: Any]) throws -> FilterAssistantProposal {
         let data = try JSONSerialization.data(withJSONObject: ["message": "Here is a draft.", "filter": filter])
         return try FilterAssistantPrompt.parse(String(decoding: data, as: UTF8.self))
     }
 
     func testProposalCarriesValidPhrasesAndOlderRepliesStillParse() throws {
         let base: [String: Any] = ["name": "Calculus", "base_mode": "homework", "instructions": "Write math compactly.", "digits": true]
-        XCTAssertEqual(try reply(base).proposal?.triggers, [], "Replies without phrases still parse")
+        XCTAssertEqual(try reply(base).triggers, [], "Replies without phrases still parse")
         var withPhrases = base
         withPhrases["triggers"] = ["derivative", "Integral", "derivative"]
-        XCTAssertEqual(try reply(withPhrases).proposal?.triggers, ["derivative", "Integral"])
+        XCTAssertEqual(try reply(withPhrases).triggers, ["derivative", "Integral"])
         for bad: Any in [["the", "derivative"], ["one two three four"], "derivative", [1, 2], (1...9).map { "term\($0)" }] {
             var invalid = base
             invalid["triggers"] = bad
@@ -1589,15 +1532,13 @@ final class FilterAssistantTriggerTests: XCTestCase {
         XCTAssertTrue(FilterAssistantPrompt.systemPrompt.contains("\"triggers\""))
     }
 
-    func testRefiningASavedFilterKeepsItsPhrasesInTheRequest() {
-        let message = FilterAssistantPrompt.userMessage(
-            request: "Add more hyphens", example: nil, context: nil, currentDraft: nil, existingFilter: Fixtures.calculus
-        )
+    func testRevisingADraftKeepsItsPhrasesInTheRequest() {
+        var draft = Self.calculus
+        let message = FilterAssistantPrompt.userMessage(request: "Add more hyphens", example: nil, currentDraft: draft)
         XCTAssertTrue(message.contains("ITS TRIGGER PHRASES:\n<<<\nderivative, integral, limit, calculus\n>>>"))
-        let plain = FilterAssistantPrompt.userMessage(
-            request: "Add more hyphens", example: nil, context: nil, currentDraft: nil, existingFilter: Fixtures.plain
-        )
-        XCTAssertFalse(plain.contains("TRIGGER"), "Filters without phrases send what they always did")
+        draft.triggers = []
+        let plain = FilterAssistantPrompt.userMessage(request: "Add more hyphens", example: nil, currentDraft: draft)
+        XCTAssertFalse(plain.contains("TRIGGER"), "Drafts without phrases send none")
     }
 
     func testSavingAProposalStoresItsPhrasesAndAPhraseConflictIsReported() throws {
@@ -1605,14 +1546,14 @@ final class FilterAssistantTriggerTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         try CustomCleanupFilterStore.upsert(Fixtures.codeReview, in: defaults)
-        let session = FilterAssistantSession(target: .new, defaults: defaults)
+        let session = FilterAssistantSession(defaults: defaults)
         session.proposal = FilterAssistantProposal(
             name: "Calculus", baseMode: .homework, instructions: "Write math compactly.", triggers: ["derivative", "integral"]
         )
         let saved = try XCTUnwrap(session.save())
         XCTAssertEqual(saved.triggers, ["derivative", "integral"])
 
-        let conflicting = FilterAssistantSession(target: .new, defaults: defaults)
+        let conflicting = FilterAssistantSession(defaults: defaults)
         conflicting.proposal = FilterAssistantProposal(
             name: "Reviews", baseMode: .technical, instructions: "Be terse.", triggers: ["stack trace", "diff"]
         )
@@ -1637,89 +1578,73 @@ final class FilterAssistantTriggerTests: XCTestCase {
         return String(decoding: data, as: UTF8.self)
     }
 
-    private func refine(
-        _ saved: CustomCleanupFilter, replies: [String], defaults: UserDefaults,
-        editDraft: ((inout FilterAssistantProposal) -> Void)? = nil
+    /// Sends one revision of `draft` and returns the session holding the reply.
+    private func revise(
+        _ draft: FilterAssistantProposal, reply: String, defaults: UserDefaults
     ) async throws -> (FilterAssistantSession, ScriptedDrafter) {
-        let drafter = ScriptedDrafter(replies)
+        let drafter = ScriptedDrafter([reply])
         let session = FilterAssistantSession(
-            target: .existing(saved),
             destination: CleanupProviderDestination(providerID: .ollama, model: "m", isOnThisMac: true),
             chatResolver: { drafter }, budgetProvider: { nil }, defaults: defaults
         )
-        for index in replies.indices {
-            if index > 0, let editDraft, var draft = session.proposal {
-                editDraft(&draft)
-                session.proposal = draft
-            }
-            session.request = "Also hyphenate compound adjectives."
-            session.send()
-            for _ in 0..<400 where session.isGenerating { try await Task.sleep(nanoseconds: 5_000_000) }
-            XCTAssertFalse(session.isGenerating)
-            XCTAssertNil(session.errorMessage)
-        }
+        session.proposal = draft
+        session.request = "Also hyphenate compound adjectives."
+        session.send()
+        for _ in 0..<400 where session.isGenerating { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertFalse(session.isGenerating)
+        XCTAssertNil(session.errorMessage)
         return (session, drafter)
     }
 
-    /// A refinement reply that leaves out "triggers" or "digits" did not ask to
-    /// change them, so the saved filter's Auto phrases and digit setting stay.
-    func testRefiningWithAReplyThatOmitsPhrasesOrDigitsKeepsTheSavedOnes() async throws {
+    /// A revision reply that leaves out "triggers" or "digits" did not ask to
+    /// change them, so the draft's Auto phrases and digit setting stay.
+    func testRevisingWithAReplyThatOmitsPhrasesOrDigitsKeepsTheDrafts() async throws {
         let suite = "FilterAssistantTriggerTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let saved = Fixtures.calculus
-        try CustomCleanupFilterStore.upsert(saved, in: defaults)
         let omitted: [String: Any] = [
             "name": "Calculus", "base_mode": "homework", "instructions": "Write math compactly. Hyphenate compound adjectives."
         ]
         for filter in [omitted, omitted.merging(["triggers": NSNull()]) { $1 }] {
-            let (session, drafter) = try await refine(saved, replies: [try rawReply(filter)], defaults: defaults)
+            CustomCleanupFilterStore.save([], to: defaults)
+            let (session, drafter) = try await revise(Self.calculus, reply: try rawReply(filter), defaults: defaults)
             XCTAssertTrue(drafter.requests[0].messages[0].content.contains("ITS TRIGGER PHRASES"))
-            XCTAssertEqual(session.proposal?.triggers, saved.triggers, "The reviewed draft shows the phrases it will save")
+            XCTAssertEqual(session.proposal?.triggers, Fixtures.calculus.triggers, "The reviewed draft shows the phrases it will save")
             XCTAssertEqual(session.proposal?.writesDigits, true)
-            let updated = try XCTUnwrap(session.save())
-            XCTAssertEqual(updated.id, saved.id)
-            XCTAssertEqual(updated.triggers, saved.triggers)
-            XCTAssertTrue(updated.writesDigits)
-            XCTAssertEqual(updated.instructions, "Write math compactly. Hyphenate compound adjectives.")
-            XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).first?.triggers, saved.triggers)
-            // Restore the original so the next variant refines the same saved filter.
-            try CustomCleanupFilterStore.upsert(saved, in: defaults)
+            let saved = try XCTUnwrap(session.save())
+            XCTAssertEqual(saved.triggers, Fixtures.calculus.triggers)
+            XCTAssertTrue(saved.writesDigits)
+            XCTAssertEqual(saved.instructions, "Write math compactly. Hyphenate compound adjectives.")
         }
     }
 
-    /// On a later turn the baseline is the draft as the person last edited it,
-    /// and an explicit list (even an empty one) is a deliberate, reviewable change.
-    func testLaterTurnsKeepTheEditedDraftAndHonorAnExplicitList() async throws {
+    /// The baseline is the draft as the person last edited it, and an
+    /// explicit list (even an empty one) is a deliberate, reviewable change.
+    func testRevisionsKeepTheEditedDraftAndHonorAnExplicitList() async throws {
         let suite = "FilterAssistantTriggerTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let saved = Fixtures.calculus
-        try CustomCleanupFilterStore.upsert(saved, in: defaults)
         let base: [String: Any] = ["name": "Calculus", "base_mode": "homework", "instructions": "Write math compactly."]
 
-        let (kept, keptDrafter) = try await refine(
-            saved, replies: [try rawReply(base), try rawReply(base)], defaults: defaults,
-            editDraft: { draft in
-                draft.triggers = ["derivative", "antiderivative"]
-                draft.writesDigits = false
-            }
-        )
-        XCTAssertTrue(keptDrafter.requests[1].messages[2].content.contains("derivative, antiderivative"))
+        var edited = Self.calculus
+        edited.triggers = ["derivative", "antiderivative"]
+        edited.writesDigits = false
+        let (kept, keptDrafter) = try await revise(edited, reply: try rawReply(base), defaults: defaults)
+        XCTAssertTrue(keptDrafter.requests[0].messages[0].content.contains("derivative, antiderivative"))
         XCTAssertEqual(kept.proposal?.triggers, ["derivative", "antiderivative"])
         XCTAssertEqual(kept.proposal?.writesDigits, false)
 
         var cleared = base
         cleared["triggers"] = [String]()
         cleared["digits"] = false
-        let (explicit, _) = try await refine(saved, replies: [try rawReply(cleared)], defaults: defaults)
+        let (explicit, _) = try await revise(Self.calculus, reply: try rawReply(cleared), defaults: defaults)
         XCTAssertEqual(explicit.proposal?.triggers, [], "An explicit empty list is shown for review, then saved")
         XCTAssertEqual(explicit.proposal?.writesDigits, false)
         XCTAssertEqual(try XCTUnwrap(explicit.save()).triggers, [])
 
         // A new filter has nothing to keep: omission still means none and false.
         let parsed = try FilterAssistantPrompt.parse(try rawReply(base))
-        XCTAssertEqual(parsed.proposal?.triggers, [])
-        XCTAssertEqual(parsed.proposal?.writesDigits, false)
+        XCTAssertEqual(parsed.triggers, [])
+        XCTAssertFalse(parsed.writesDigits)
     }
 }

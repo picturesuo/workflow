@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import FluidAudio
 import GRDB
 import SwiftUI
@@ -1036,161 +1035,6 @@ final class UIScreenshotCatalogTests: XCTestCase {
             }
         }
 
-        let pickerCases: [(String, [CustomCleanupFilter], CleanupFilterSelection, Bool?)] = [
-            ("segmented", [], .builtIn(.everyday), nil),
-            ("segmented-homework", [], .builtIn(.homework), nil),
-            ("menu-three-filters", three, .custom(three[0].id), false),
-            ("menu-auto-on", three, .builtIn(.everyday), true),
-            ("pull-down-large-collection", large, .custom(large[1].id), false),
-            ("pull-down-large-collection-auto", large, .builtIn(.everyday), true),
-        ]
-        for (state, filters, selection, auto) in pickerCases {
-            for scheme in schemes {
-                let picker = HStack {
-                    WritingFilterPicker(
-                        selection: .constant(selection), customFilters: filters,
-                        isAuto: auto.map { Binding.constant($0) }, autoFallbackName: CleanupMode.everyday.displayName
-                    )
-                    .labelsHidden()
-                    .fixedSize()
-                    Spacer(minLength: 0)
-                }
-                .padding(12)
-                try shot(
-                    picker, screen: "filter-picker", state: state, scheme: scheme, width: 420,
-                    background: ThemePalette.chromeBackground(scheme), family: CatalogFamily.other,
-                    view: "WritingFilterPicker", method: "WritingFilterPicker(selection:customFilters:isAuto:autoFallbackName:)"
-                )
-            }
-        }
-        resetSuite()
-    }
-
-    // MARK: - Filter assistant
-
-    func testFilterAssistant() throws {
-        let calculus = Catalog.threeFilters[0]
-        let remote = CleanupProviderDestination(providerID: .bedrock, model: BedrockCleanupConfiguration.defaultModelID, isOnThisMac: false)
-        let local = CleanupProviderDestination(providerID: .ollama, model: "llama3.2:3b", isOnThisMac: true)
-        let defaults = suite!
-        func session(_ target: FilterAssistantSession.Target = .new, destination: CleanupProviderDestination, chat: CatalogChat) -> FilterAssistantSession {
-            FilterAssistantSession(target: target, destination: destination, chatResolver: { chat }, budgetProvider: { nil }, defaults: defaults)
-        }
-        func voice(loading: Bool = false, stopGate: CatalogGate? = nil) -> FilterAssistantVoiceInput {
-            FilterAssistantVoiceInput(dependencies: .init(
-                start: { _, _ in true },
-                stop: { _ in
-                    if let stopGate { await stopGate.wait() }
-                    return nil
-                },
-                cancel: { _ in },
-                transcribe: { _ in "" },
-                modelLoading: Just(loading).eraseToAnyPublisher(),
-                removeFile: { _ in },
-                captureStopped: Empty().eraseToAnyPublisher()
-            ))
-        }
-        func sheet(_ session: FilterAssistantSession, _ voice: FilterAssistantVoiceInput, example: Bool = false) -> FilterAssistantSheet {
-            FilterAssistantSheet(session: session, voice: voice, showsExample: example, onClose: {})
-        }
-        let background = Color(nsColor: .windowBackgroundColor)
-        let method = "FilterAssistantSheet(session:voice:showsExample:onClose:) with a scripted provider"
-
-        for scheme in schemes {
-            resetSuite()
-            try withHost(sheet(session(destination: remote, chat: CatalogChat()), voice()), width: 540, scheme: scheme, background: background) { host in
-                try self.recordNatural(host, screen: "filter-assistant", state: "new-idle", scheme: scheme, family: CatalogFamily.other,
-                                       view: "FilterAssistantSheet", method: method, note: "Remote provider: sends only when Send is pressed")
-            }
-            try withHost(sheet(session(.existing(calculus), destination: local, chat: CatalogChat()), voice()), width: 540, scheme: scheme, background: background) { host in
-                try self.recordNatural(host, screen: "filter-assistant", state: "improve-existing-idle", scheme: scheme, family: CatalogFamily.other,
-                                       view: "FilterAssistantSheet", method: method, note: "Improving a saved filter with a provider on this Mac")
-            }
-            let composing = session(destination: remote, chat: CatalogChat())
-            composing.request = "Write numbers as digits and use × for times."
-            composing.context = "Physics 101 problem sets"
-            try withHost(sheet(composing, voice()), width: 540, scheme: scheme, background: background) { host in
-                try self.recordNatural(host, screen: "filter-assistant", state: "composing", scheme: scheme, family: CatalogFamily.other,
-                                       view: "FilterAssistantSheet", method: method + "; request and class typed through the session")
-            }
-            let withExample = session(destination: remote, chat: CatalogChat())
-            withExample.request = "Match this example."
-            withExample.example = "A ball dropped from 20 m falls for about 2 s.\nIts speed at the ground is 19.8 m/s."
-            try withHost(sheet(withExample, voice(), example: true), width: 540, scheme: scheme, background: background) { host in
-                try self.recordNatural(host, screen: "filter-assistant", state: "composing-with-example", scheme: scheme, family: CatalogFamily.other,
-                                       view: "FilterAssistantSheet", method: method + "; showsExample: true")
-            }
-
-            let gate = CatalogGate()
-            let drafting = session(destination: remote, chat: CatalogChat(gate: gate))
-            drafting.request = "Write numbers as digits and use × for times."
-            drafting.context = "Physics 101 problem sets"
-            try withHost(sheet(drafting, voice()), width: 540, scheme: scheme, background: background) { host in
-                drafting.send()
-                host.settle(0.3)
-                if drafting.isGenerating {
-                    try self.recordNatural(host, screen: "filter-assistant", state: "sending", scheme: scheme, family: CatalogFamily.other,
-                                           view: "FilterAssistantSheet", method: method + "; Send held by a gated provider")
-                } else {
-                    Self.unreached.append(CatalogUnreached(state: "filter assistant sending", view: "FilterAssistantSheet", why: "send() did not start a request"))
-                }
-                gate.open()
-                host.settle(0.4, timeout: 4) { !drafting.isGenerating }
-                if drafting.proposal != nil {
-                    try self.recordNatural(host, screen: "filter-assistant", state: "reply-with-proposal", scheme: scheme, family: CatalogFamily.other,
-                                           view: "FilterAssistantSheet", method: method + "; the provider's reply parsed into a proposal")
-                } else {
-                    Self.unreached.append(CatalogUnreached(state: "filter assistant reply", view: "FilterAssistantSheet", why: drafting.errorMessage ?? "no proposal"))
-                }
-            }
-
-            let failing = session(destination: remote, chat: CatalogChat(failure: URLError(.timedOut)))
-            failing.request = "Write numbers as digits."
-            try withHost(sheet(failing, voice()), width: 540, scheme: scheme, background: background) { host in
-                failing.send()
-                host.settle(0.4, timeout: 4) { !failing.isGenerating }
-                try self.recordNatural(host, screen: "filter-assistant", state: "error", scheme: scheme, family: CatalogFamily.other,
-                                       view: "FilterAssistantSheet", method: method + "; the provider times out")
-            }
-
-            let conflictGate = CatalogGate()
-            conflictGate.open()
-            let conflict = session(.existing(calculus), destination: local, chat: CatalogChat(gate: conflictGate))
-            conflict.request = "Also write × for times."
-            try withHost(sheet(conflict, voice()), width: 540, scheme: scheme, background: background) { host in
-                conflict.send()
-                host.settle(0.4, timeout: 4) { !conflict.isGenerating }
-                _ = conflict.save()
-                host.settle(0.3)
-                try self.recordNatural(host, screen: "filter-assistant", state: "save-conflict", scheme: scheme, family: CatalogFamily.other,
-                                       view: "FilterAssistantSheet", method: method + "; Save pressed while the saved filter no longer exists",
-                                       note: "The filter being improved is not in the saved list, so Save offers a new filter")
-            }
-
-            let stopGate = CatalogGate()
-            let listening = voice(stopGate: stopGate)
-            try withHost(sheet(session(destination: local, chat: CatalogChat()), listening), width: 540, scheme: scheme, background: background) { host in
-                listening.start()
-                host.settle(0.3)
-                try self.recordNatural(host, screen: "filter-assistant", state: "voice-recording", scheme: scheme, family: CatalogFamily.other,
-                                       view: "FilterAssistantSheet", method: "FilterAssistantVoiceInput with scripted recorder dependencies; start()")
-                listening.stop()
-                host.settle(0.3)
-                try self.recordNatural(host, screen: "filter-assistant", state: "voice-transcribing", scheme: scheme, family: CatalogFamily.other,
-                                       view: "FilterAssistantSheet", method: "FilterAssistantVoiceInput; stop() held by a gated recorder")
-                stopGate.open()
-                host.settle(0.3, timeout: 3) { listening.state == .idle }
-                try self.recordNatural(host, screen: "filter-assistant", state: "voice-error", scheme: scheme, family: CatalogFamily.other,
-                                       view: "FilterAssistantSheet", method: "FilterAssistantVoiceInput; the recorder returned no audio")
-            }
-
-            let loading = voice(loading: true)
-            try withHost(sheet(session(destination: local, chat: CatalogChat()), loading), width: 540, scheme: scheme, background: background) { host in
-                host.settle(0.3, timeout: 2) { loading.isModelLoading }
-                try self.recordNatural(host, screen: "filter-assistant", state: "voice-model-loading", scheme: scheme, family: CatalogFamily.other,
-                                       view: "FilterAssistantSheet", method: "FilterAssistantVoiceInput with modelLoading publishing true")
-            }
-        }
         resetSuite()
     }
 
@@ -3051,11 +2895,6 @@ private struct CatalogNotCapturable {
             state: "Settings presented as a sheet on the main window", view: "ContentView",
             file: "OpenSuperWhisper/ContentView.swift", needle: ".sheet(isPresented: $isSettingsPresented)",
             why: "A sheet attaches a visible window. SettingsView is rendered standalone at the sizes the sheet uses."
-        ),
-        CatalogNotCapturable(
-            state: "Filter assistant presented as a sheet from a filter's page", view: "FilterPage",
-            file: "OpenSuperWhisper/MainWindow/FilterPages.swift", needle: ".sheet(item: $assistant)",
-            why: "A sheet attaches a visible window. FilterAssistantSheet is rendered standalone with injected sessions."
         ),
         CatalogNotCapturable(
             state: "Provider connection test in progress (Testing…)", view: "AISettingsView",

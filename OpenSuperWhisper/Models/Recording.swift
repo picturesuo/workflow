@@ -53,6 +53,10 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     /// `CleanupFilterSelection` tag. The dictation's evidence keeps the
     /// filter it was made with, so only this identifies the picked one.
     var cleanupFilterPicked: String? = nil
+    /// What the filter that last wrote this row had learned, as worded in its
+    /// request. Nil until the queue finishes the row: a live dictation has
+    /// this only in its evidence.
+    var cleanupLearned: [String]? = nil
     var rawTokenEstimate: Int? = nil
     var finalTokenEstimate: Int? = nil
     var tokenEstimatorID: String? = nil
@@ -74,7 +78,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         case title, mode, cleanupRequested, targetBundleID
         case cleanupMode, rawTokenEstimate, finalTokenEstimate, tokenEstimatorID, cleanupDisposition
         case cleanupFilterName, cleanupFilterInstructions, cleanupFilterWritesDigits, cleanupFilterEveryQuantityAsDigits
-        case cleanupFilterReason, cleanupFilterAuto, cleanupFilterPicked
+        case cleanupFilterReason, cleanupFilterAuto, cleanupFilterPicked, cleanupLearned
     }
 
     /// `==` plus the stored properties it leaves out, for deciding whether a
@@ -105,6 +109,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
                lhs.cleanupFilterReason == rhs.cleanupFilterReason &&
                lhs.cleanupFilterAuto == rhs.cleanupFilterAuto &&
                lhs.cleanupFilterPicked == rhs.cleanupFilterPicked &&
+               lhs.cleanupLearned == rhs.cleanupLearned &&
                lhs.rawTokenEstimate == rhs.rawTokenEstimate &&
                lhs.finalTokenEstimate == rhs.finalTokenEstimate &&
                lhs.tokenEstimatorID == rhs.tokenEstimatorID &&
@@ -188,6 +193,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         static let cleanupFilterReason = Column(CodingKeys.cleanupFilterReason)
         static let cleanupFilterAuto = Column(CodingKeys.cleanupFilterAuto)
         static let cleanupFilterPicked = Column(CodingKeys.cleanupFilterPicked)
+        static let cleanupLearned = Column(CodingKeys.cleanupLearned)
         static let rawTokenEstimate = Column(CodingKeys.rawTokenEstimate)
         static let finalTokenEstimate = Column(CodingKeys.finalTokenEstimate)
         static let tokenEstimatorID = Column(CodingKeys.tokenEstimatorID)
@@ -540,6 +546,16 @@ class RecordingStore: ObservableObject {
             }
         }
 
+        // What the filter that last wrote a row had learned, as a JSON list;
+        // older rows never kept it.
+        migrator.registerMigration("v17_add_cleanup_learned") { db in
+            if !(try db.columns(in: Recording.databaseTableName).map(\.name).contains("cleanupLearned")) {
+                try db.alter(table: Recording.databaseTableName) { t in
+                    t.add(column: "cleanupLearned", .text)
+                }
+            }
+        }
+
         try migrator.migrate(dbQueue)
     }
 
@@ -607,13 +623,15 @@ class RecordingStore: ObservableObject {
         case custom(id: UUID, name: String)
     }
 
-    /// The newest dictations a filter wrote, newest first. Rows whose
-    /// evidence keeps the saved filter's id match by id, so a rename keeps
-    /// them and a new filter reusing a deleted one's name starts empty; older
-    /// rows without that evidence match by name.
+    /// The newest dictations a filter wrote last, newest first. Rows that
+    /// keep the saved filter's id match by id, so a rename keeps them and a
+    /// new filter reusing a deleted one's name starts empty; older rows match
+    /// by name. A row waiting for its regeneration, or whose regeneration
+    /// failed, names a filter that has not written it.
     nonisolated func recentDictations(by filter: FilterUse, limit: Int) async throws -> [Recording] {
         try await dbQueue.read { db in
             try Self.written(by: filter, Recording.filter(Recording.Columns.mode == RecordingMode.dictation.rawValue))
+                .filter(Recording.Columns.status == RecordingStatus.completed.rawValue)
                 .order(Recording.Columns.timestamp.desc)
                 .limit(limit)
                 .fetchAll(db)
@@ -626,11 +644,16 @@ class RecordingStore: ObservableObject {
             return request.filter(Recording.Columns.cleanupMode == mode.rawValue)
                 .filter(Recording.Columns.cleanupFilterName == nil || Recording.Columns.cleanupFilterName == "")
         case .custom(let id, let name):
-            let sources = DictationSource.databaseTableName
+            // The evidence keeps the first filter's id, which counts only
+            // while the row still has that filter's name.
             return request.filter(sql: """
-                id IN (SELECT recordingID FROM \(sources) WHERE filterID = ?)
-                OR (cleanupFilterName = ? AND id NOT IN (SELECT recordingID FROM \(sources) WHERE filterID IS NOT NULL))
-                """, arguments: [id, name])
+                CASE WHEN cleanupFilterPicked IS NOT NULL THEN cleanupFilterPicked = ?
+                ELSE COALESCE(
+                    (SELECT filterID = ? FROM \(DictationSource.databaseTableName)
+                     WHERE recordingID = recordings.id AND filterName = cleanupFilterName),
+                    cleanupFilterName = ?)
+                END
+                """, arguments: [CleanupFilterSelection.custom(id).tag, id, name])
         }
     }
 
@@ -1080,6 +1103,7 @@ class RecordingStore: ObservableObject {
                     updated.cleanupFilterReason = reason
                     updated.cleanupFilterAuto = nil
                 }
+                updated.cleanupLearned = cleanup.learnedInstructions
                 updated.rawTokenEstimate = cleanup.rawTokenEstimate
                 updated.finalTokenEstimate = cleanup.finalTokenEstimate
                 updated.tokenEstimatorID = cleanup.tokenEstimatorID
@@ -1167,12 +1191,13 @@ class RecordingStore: ObservableObject {
                         Recording.Columns.cleanupFilterInstructions.set(to: cleanup.customFilterInstructions),
                         Recording.Columns.cleanupFilterWritesDigits.set(to: cleanup.customFilterWritesDigits),
                         Recording.Columns.cleanupFilterEveryQuantityAsDigits.set(to: cleanup.everyQuantityAsDigits),
-                        Recording.Columns.cleanupFilterReason.set(to: cleanup.filterReason.flatMap(Self.encodedReason)),
+                        Recording.Columns.cleanupFilterReason.set(to: cleanup.filterReason.flatMap(Self.encoded)),
                         Recording.Columns.cleanupFilterAuto.set(to: nil),
+                        Recording.Columns.cleanupLearned.set(to: cleanup.learnedInstructions.flatMap(Self.encoded)),
                         Recording.Columns.rawTokenEstimate.set(to: cleanup.rawTokenEstimate),
                         Recording.Columns.finalTokenEstimate.set(to: cleanup.finalTokenEstimate),
                         Recording.Columns.tokenEstimatorID.set(to: cleanup.tokenEstimatorID),
-                        Recording.Columns.cleanupDisposition.set(to: cleanup.disposition.flatMap(Self.encodedDisposition))
+                        Recording.Columns.cleanupDisposition.set(to: cleanup.disposition.flatMap(Self.encoded))
                     ])
             }
             applyLocalProgressUpdate(
@@ -1189,12 +1214,8 @@ class RecordingStore: ObservableObject {
         }
     }
 
-    nonisolated static func encodedReason(_ reason: FilterChoiceReason) -> String? {
-        (try? JSONEncoder().encode(reason)).flatMap { String(data: $0, encoding: .utf8) }
-    }
-
-    nonisolated static func encodedDisposition(_ disposition: CleanupDisposition) -> String? {
-        (try? JSONEncoder().encode(disposition)).flatMap { String(data: $0, encoding: .utf8) }
+    private nonisolated static func encoded(_ value: some Encodable) -> String? {
+        (try? JSONEncoder().encode(value)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
     /// Sets the filter a regeneration uses, picked by hand from History. The
@@ -1211,9 +1232,10 @@ class RecordingStore: ObservableObject {
                         Recording.Columns.cleanupFilterInstructions.set(to: filter.customInstructions),
                         Recording.Columns.cleanupFilterWritesDigits.set(to: filter.customWritesDigits),
                         Recording.Columns.cleanupFilterEveryQuantityAsDigits.set(to: filter.everyQuantityAsDigits),
-                        Recording.Columns.cleanupFilterReason.set(to: Self.encodedReason(.manual)),
+                        Recording.Columns.cleanupFilterReason.set(to: Self.encoded(FilterChoiceReason.manual)),
                         Recording.Columns.cleanupFilterAuto.set(to: nil),
                         Recording.Columns.cleanupFilterPicked.set(to: selection.tag),
+                        Recording.Columns.cleanupLearned.set(to: nil),
                     ])
             }
             if let index = recordings.firstIndex(where: { $0.id == id }) {
@@ -1226,6 +1248,7 @@ class RecordingStore: ObservableObject {
                 recordings[index].cleanupFilterReason = .manual
                 recordings[index].cleanupFilterAuto = nil
                 recordings[index].cleanupFilterPicked = selection.tag
+                recordings[index].cleanupLearned = nil
             }
         } catch {
             print("Failed to save the regeneration filter.")

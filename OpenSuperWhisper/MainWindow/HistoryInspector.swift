@@ -206,7 +206,7 @@ struct HistoryInspector: View {
                 }
             }
             if recording.mode == .dictation {
-                fact("Learned") { learnedValue }
+                fact("Learned") { learnedValue(recording) }
             }
             if let saved = facts.speakingBadgeLabel {
                 fact("Time saved", help: facts.speakingBadgeHelp) { Text(saved).monospacedDigit() }
@@ -250,15 +250,26 @@ struct HistoryInspector: View {
         }
     }
 
+    /// What the filter that last wrote this text had learned. Nil when
+    /// History never kept it: a row without evidence, or one given another
+    /// filter before the row kept this itself.
+    static func learned(for recording: Recording, source: DictationSource?) -> [String]? {
+        if let learned = recording.cleanupLearned { return learned }
+        guard let source else { return nil }
+        // Cleanup was off: the evidence names a filter that wrote nothing.
+        guard let mode = recording.cleanupMode else { return [] }
+        guard source.selectedMode == mode, source.filterName == recording.cleanupFilterName else { return nil }
+        return source.learnedPreferences.filter(\.isEnabled).map(\.instruction)
+    }
+
     @ViewBuilder
-    private var learnedValue: some View {
-        if let source {
-            let learned = source.learnedPreferences.filter(\.isEnabled)
+    private func learnedValue(_ recording: Recording) -> some View {
+        if let learned = Self.learned(for: recording, source: source) {
             if learned.isEmpty {
                 Text("None").foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 3) {
-                    ForEach(learned.prefix(3)) { Text($0.instruction) }
+                    ForEach(learned.prefix(3), id: \.self) { Text($0) }
                     if learned.count > 3 {
                         Text("and \(learned.count - 3) more").foregroundStyle(.secondary)
                     }

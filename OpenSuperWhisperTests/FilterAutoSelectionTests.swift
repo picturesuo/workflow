@@ -983,6 +983,44 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertFalse(system.contains("Rule of the renamed filter"))
     }
 
+    /// Defect found in review: after Regenerate With another filter, the
+    /// inspector listed what the first filter had learned beside the picked
+    /// filter's name, and the row stayed on the first filter's page.
+    func testRegenerateWithMovesTheLearnedRowAndThePageToThePickedFilter() async throws {
+        let plain = Fixtures.plain, spanish = Fixtures.spanish
+        let contractions = learned(.contractions, mode: plain.baseMode, filterID: plain.id)
+        let semicolons = learned(.semicolonJoin, mode: spanish.baseMode, filterID: spanish.id)
+        LearnedPreferenceStore.save([contractions, semicolons])
+        let engine = GatedSpeech()
+        engine.words = "the meeting moved to friday"
+        let queue = queue(engine)
+
+        func check(_ step: String, learned: [String], page: RecordingStore.FilterUse) async throws -> Recording {
+            let row = try await settled(queue)
+            let source = try await store.dictationSource(for: row.id)
+            XCTAssertEqual(HistoryInspector.learned(for: row, source: source), learned, step)
+            for use in [FilterListing(filter: plain).use, FilterListing(filter: spanish).use, .builtIn(.everyday)] {
+                let listed = try await store.recentDictations(by: use, limit: 5).map(\.id)
+                XCTAssertEqual(listed, use == page ? [row.id] : [], "\(step): \(use)")
+            }
+            return row
+        }
+
+        CustomCleanupFilterStore.select(.custom(plain.id))
+        await queue.addFileToQueue(url: try queuedAudio(), cleanupRequested: true)
+        var row = try await check("Made with Plain notes", learned: [contractions.instruction], page: FilterListing(filter: plain).use)
+
+        await queue.requeueRecording(row, with: .custom(spanish.id))
+        row = try await check("Regenerated with Spanish class", learned: [semicolons.instruction], page: FilterListing(filter: spanish).use)
+
+        LearnedPreferenceStore.setEnabled(semicolons.id, false)
+        await queue.requeueRecording(row)
+        row = try await check("Regenerated after the preference was switched off", learned: [], page: FilterListing(filter: spanish).use)
+
+        await queue.requeueRecording(row, with: .builtIn(.everyday))
+        _ = try await check("Regenerated with Everyday", learned: [], page: .builtIn(.everyday))
+    }
+
     func testQueuedDictationWithAutoOffKeepsTheHandPickedFilter() async throws {
         CustomCleanupFilterStore.select(.custom(Fixtures.plain.id))
         let engine = GatedSpeech()

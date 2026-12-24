@@ -48,6 +48,11 @@ struct TranscriptCleanupOutcome: Equatable {
         selectedFilter?.everyQuantityAsDigits == true
     }
 
+    /// What the selected filter had learned, as worded in its request.
+    var learnedInstructions: [String]? {
+        selectedFilter?.learned.map(\.instruction)
+    }
+
     init(
         text: String,
         source: Source,

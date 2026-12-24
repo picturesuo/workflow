@@ -232,6 +232,7 @@ final class HistoryPerformanceBehaviorTests: XCTestCase {
             changed { $0.cleanupFilterReason = .subject(["derivative", "x squared"]) },
             changed { $0.cleanupFilterAuto = FilterAutoConfig(candidates: [], fallback: .builtIn(.everyday, learned: [])) },
             changed { $0.cleanupFilterPicked = "homework" },
+            changed { $0.cleanupLearned = ["Use contractions such as “don't” and “it's”."] },
             changed { $0.rawTokenEstimate = 120 },
             changed { $0.finalTokenEstimate = 118 },
             changed { $0.tokenEstimatorID = LocalTokenEstimator.identifier },

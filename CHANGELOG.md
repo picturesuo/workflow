@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- Say what is sent and what stays: History no longer says no transcript left this Mac for a dictation Ollama cleaned, since Look up new names may have sent a sentence. Settings now names the rules and Heard as words cleanup sends, and Storage says transcript text goes to the provider when cleanup is on. The README has an Uninstall section, and `brew uninstall --zap` also removes WorkFlow's caches and the data from its old names, Chat and GlowScribe.
 - Start a dictation when the shortcut is pressed while the capsule still says Processing…, No microphone or Recording failed, or after a recording that ended on its own: that press did nothing before, so it took a second one.
 - Keep test copies out of Privacy & Security: a build under any identifier but WorkFlow's own no longer adds itself to Accessibility or Input Monitoring, or opens their dialogs, when it launches, runs tests or takes a dictation. Pressing Grant in the app still asks, and the installed WorkFlow asks as before.
 - Show the main window's toolbar in full screen: the page title, search, filter, record control, More and the inspector button were hidden under an empty bar.

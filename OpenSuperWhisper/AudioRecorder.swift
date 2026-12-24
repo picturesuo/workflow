@@ -75,10 +75,11 @@ class AudioRecorder: NSObject, ObservableObject {
     @Published var isMeetingRecording = false
     @Published var isMeetingConnecting = false
     /// Sends, on the main queue, the session that ended before its owner
-    /// stopped it: its capture stopped on its own, the Mac is about to sleep,
-    /// or a dictation went silent too long. The owner ends it through its
-    /// usual stop, which keeps the audio recorded until then; a capture still
-    /// running keeps the microphone open until that stop.
+    /// stopped it: its capture stopped on its own, the Mac was left (see
+    /// `endDictationLeftOpen`), or a dictation went silent too long. The
+    /// owner ends it through its usual stop, which keeps the audio recorded
+    /// until then; a capture still running keeps the microphone open until
+    /// that stop.
     let captureStopped = PassthroughSubject<UUID, Never>()
     
     /// Short commands such as “yes”, “stop”, or a single name are valid
@@ -109,7 +110,7 @@ class AudioRecorder: NSObject, ObservableObject {
     private let stopTailDecider: StopTailDeciding?
     /// Ends a dictation left open in silence; nil never does.
     private let silenceWatch: LongSilenceWatch?
-    private var sleepObserver: NSObjectProtocol?
+    private var workspaceObservers: [NSObjectProtocol] = []
     /// The session whose stop may end the tail early: a hotkey dictation.
     /// Meetings and voice input to the filter assistant keep the whole tail.
     private var adaptiveTailSessionID: UUID?
@@ -124,6 +125,10 @@ class AudioRecorder: NSObject, ObservableObject {
     private var levelTimer: DispatchSourceTimer?
     private var recordingDeviceID: AudioDeviceID?
     private var previousDefaultInputDeviceID: AudioDeviceID?
+
+    /// What macOS posts to every process when the screen locks. Apple does
+    /// not document it, and offers no documented one.
+    static let screenIsLockedNotification = Notification.Name("com.apple.screenIsLocked")
 
     // MARK: - Singleton Instance
 
@@ -145,7 +150,8 @@ class AudioRecorder: NSObject, ObservableObject {
         temporaryDirectory: URL = AudioRecorder.temporaryRecordingsDirectory,
         stopTail: TimeInterval = AudioRecorder.stopTailDuration,
         stopTailDecider: StopTailDeciding? = nil,
-        silenceWatch: LongSilenceWatch? = nil
+        silenceWatch: LongSilenceWatch? = nil,
+        screenLockNotification: Notification.Name = AudioRecorder.screenIsLockedNotification
     ) {
         self.hardware = hardware
         self.temporaryDirectory = temporaryDirectory
@@ -155,17 +161,20 @@ class AudioRecorder: NSObject, ObservableObject {
         
         super.init()
         createTemporaryDirectoryIfNeeded()
-        setup()
+        setup(screenLockNotification: screenLockNotification)
     }
     
     deinit {
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
         }
-        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
+        for observer in workspaceObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        DistributedNotificationCenter.default().removeObserver(self)
     }
     
-    private func setup() {
+    private func setup(screenLockNotification: Notification.Name) {
         updateCanRecordStatus()
         
         for name in [Notification.Name.AVCaptureDeviceWasConnected, .AVCaptureDeviceWasDisconnected, .microphoneDidChange] {
@@ -173,19 +182,31 @@ class AudioRecorder: NSObject, ObservableObject {
                 self?.updateCanRecordStatus()
             })
         }
-        // Closing the lid sleeps the Mac and posts this first.
-        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [weak self] _ in
-            self?.workQueue.async { self?.endDictationBeforeSleep() }
+        // Closing the lid sleeps the Mac and posts willSleep first; switching
+        // to another user posts sessionDidResignActive.
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                self?.endDictationLeftOpen()
+            })
         }
+        // AppKit holds distributed notifications back until the app is in
+        // front, which it is not while someone dictates into another app.
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(endDictationLeftOpen), name: screenLockNotification,
+            object: nil, suspensionBehavior: .deliverImmediately
+        )
     }
 
-    /// The Mac is about to sleep. A dictation still open ends the way one
-    /// whose microphone went away ends, keeping its audio: a quick tap
-    /// starts one that listens until the next press, and nobody presses
-    /// while the Mac sleeps. A meeting is started on purpose and keeps
-    /// recording. Runs on the work queue.
-    private func endDictationBeforeSleep() {
-        if let open = dictation.captureSessionID { captureEnded(sessionID: open, in: dictation) }
+    /// The Mac is about to sleep, its screen locked or another user took
+    /// over. A dictation still open ends the way one whose microphone went
+    /// away ends, keeping its audio: a quick tap starts one that listens
+    /// until the next press, and nobody is there to press. A meeting is
+    /// started on purpose and keeps recording.
+    @objc private func endDictationLeftOpen() {
+        workQueue.async { [weak self] in
+            guard let self, let open = self.dictation.captureSessionID else { return }
+            self.captureEnded(sessionID: open, in: self.dictation)
+        }
     }
     
     private func updateCanRecordStatus() {
@@ -374,10 +395,10 @@ class AudioRecorder: NSObject, ObservableObject {
     }
 
     /// The session of `lane` ended without its owner: its capture stopped on
-    /// its own, the Mac is about to sleep, or a dictation went silent too
-    /// long. The session stays with its owner, who is told once and ends it
-    /// through its usual stop, which keeps the audio recorded until then; a
-    /// capture still running records until that stop. Runs on the work queue.
+    /// its own, the Mac was left, or a dictation went silent too long. The
+    /// session stays with its owner, who is told once and ends it through its
+    /// usual stop, which keeps the audio recorded until then; a capture still
+    /// running records until that stop. Runs on the work queue.
     private func captureEnded(sessionID: UUID, in lane: RecordingLane) {
         guard lane.captureSessionID == sessionID, lane.capture != nil, lane.endedSessionID != sessionID,
               lane.gate.isCurrent(sessionID) else { return }

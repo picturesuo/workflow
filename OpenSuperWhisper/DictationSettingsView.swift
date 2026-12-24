@@ -208,8 +208,8 @@ struct DictationSettingsView: View {
             SettingsRow(
                 title: viewModel.holdToRecord ? "Hold to talk" : "Tap to start and stop",
                 detail: viewModel.holdToRecord
-                    ? "Hold the shortcut while you speak and let go to finish. A quick tap keeps listening until you press it again, the Mac sleeps, or \(Self.silenceMinutes) minutes pass without speech."
-                    : "Press the shortcut once to start and again to finish. It also stops when the Mac sleeps or after \(Self.silenceMinutes) minutes without speech."
+                    ? "Hold the shortcut while you speak and let go to finish. A quick tap keeps listening until you press it again, the Mac sleeps or locks, or \(Self.silenceMinutes) minutes pass without speech."
+                    : "Press the shortcut once to start and again to finish. It also stops when the Mac sleeps or locks, or after \(Self.silenceMinutes) minutes without speech."
             ) {
                 Picker("How the shortcut records", selection: $viewModel.holdToRecord) {
                     Text("Hold").tag(true)

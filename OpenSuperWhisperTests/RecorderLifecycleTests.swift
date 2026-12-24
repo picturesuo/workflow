@@ -23,13 +23,18 @@ final class ScriptedCapture: RecordingCapture {
         self.url = url
         self.onEnded = onEnded
         self.log = log
-        let settings: [String: Any] = [
+        var settings: [String: Any] = [
             AVFormatIDKey: Int(kAudioFormatLinearPCM),
             AVSampleRateKey: 16_000.0,
             AVNumberOfChannelsKey: channels,
             AVLinearPCMBitDepthKey: 16,
             AVLinearPCMIsFloatKey: false
         ]
+        if channels > 2 {
+            // AVAudioFormat has no default layout above two channels.
+            let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | UInt32(channels))!
+            settings[AVChannelLayoutKey] = Data(bytes: layout.layout, count: MemoryLayout<AudioChannelLayout>.size)
+        }
         file = try AVAudioFile(forWriting: url, settings: settings)
     }
 
@@ -57,13 +62,18 @@ final class ScriptedCapture: RecordingCapture {
     }
 
     /// `samples`, 16 kHz, as a microphone would deliver them, on every
-    /// channel. Audio fed after the capture closed goes nowhere.
-    func feed(samples: [Float]) {
+    /// channel, or only on `onlyChannel` with the others at zero. Audio fed
+    /// after the capture closed goes nowhere.
+    func feed(samples: [Float], onlyChannel: Int? = nil) {
         lock.withLock {
             guard let file, !samples.isEmpty,
                   let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
             buffer.frameLength = AVAudioFrameCount(samples.count)
             for channel in 0..<Int(file.processingFormat.channelCount) {
+                guard onlyChannel == nil || channel == onlyChannel else {
+                    buffer.floatChannelData![channel].update(repeating: 0, count: samples.count)
+                    continue
+                }
                 samples.withUnsafeBufferPointer { source in
                     buffer.floatChannelData![channel].update(from: source.baseAddress!, count: samples.count)
                 }
@@ -317,10 +327,17 @@ final class RecorderLifecycleTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    private func makeRecorder(stopTail: TimeInterval = 0.05, silenceWatch: LongSilenceWatch? = nil) {
+    private func makeRecorder(
+        stopTail: TimeInterval = 0.05,
+        silenceWatch: LongSilenceWatch? = nil,
+        screenLock: Notification.Name = AudioRecorder.screenIsLockedNotification
+    ) {
         cancellables.removeAll()
         stoppedCaptures = []
-        recorder = AudioRecorder(hardware: hardware, temporaryDirectory: directory, stopTail: stopTail, silenceWatch: silenceWatch)
+        recorder = AudioRecorder(
+            hardware: hardware, temporaryDirectory: directory, stopTail: stopTail,
+            silenceWatch: silenceWatch, screenLockNotification: screenLock
+        )
         recorder.captureStopped
             .sink { [weak self] id in self?.stoppedCaptures.append(id) }
             .store(in: &cancellables)
@@ -883,15 +900,49 @@ final class RecorderLifecycleTests: XCTestCase {
         XCTAssertEqual(capture.finishCount, 1)
     }
 
+    /// The bug: the silence stop read only one-channel files and took every
+    /// other recording for speech, so a stray tap on a microphone with more
+    /// inputs, such as a USB interface, never ended. The voice is on the
+    /// second input alone, where a watch that heard only the first input
+    /// would end the dictation while the speaker talks.
+    func testALongSilenceEndsADictationOnAMicrophoneWithSeveralChannels() async throws {
+        let watch = LongSilenceWatch(limit: 3, checkInterval: 0.2)
+        await watch.prepare()
+        let speech = try await jfk()
+        for channels in [2, 4] {
+            hardware.setChannels(channels)
+            makeRecorder(silenceWatch: watch)
+            let (id, capture) = await startLive()
+            capture.feed(samples: speech, onlyChannel: 1)
+            try await Task.sleep(nanoseconds: 1_500_000_000)
+            XCTAssertTrue(stoppedCaptures.isEmpty, "Speech on input 2 of \(channels) keeps the dictation open")
+
+            var generator = SeededGenerator(state: 1)
+            capture.feed(samples: (0..<(4 * 16_000)).map { _ in Float.random(in: -0.01...0.01, using: &generator) })
+            await wait("the silence to end the \(channels)-channel dictation") { !stoppedCaptures.isEmpty }
+            XCTAssertEqual(stoppedCaptures, [id])
+
+            let stopped = await recorder.stopRecording(sessionID: id)
+            let url = try XCTUnwrap(stopped)
+            XCTAssertEqual(try seconds(of: url), 15, accuracy: 0.01, "The speech and the quiet after it are kept")
+            XCTAssertEqual(try AVAudioFile(forReading: url).fileFormat.channelCount, AVAudioChannelCount(channels))
+        }
+    }
+
     /// Silence is normal in a meeting, and a meeting is started on purpose,
-    /// so neither the silence watch nor the Mac going to sleep ends one.
-    func testSleepAndALongSilenceLeaveAMeetingRecording() async throws {
+    /// so neither the silence watch, the Mac going to sleep, a locked screen
+    /// nor a switch of user ends one.
+    func testSleepLockUserSwitchAndALongSilenceLeaveAMeetingRecording() async throws {
         let watch = LongSilenceWatch(limit: 1, checkInterval: 0.1)
         await watch.prepare()
-        makeRecorder(silenceWatch: watch)
+        let screenLock = Notification.Name("com.picturesuo.WorkFlow.tests.screenIsLocked.\(UUID())")
+        hardware.setChannels(2)
+        makeRecorder(silenceWatch: watch, screenLock: screenLock)
         let (id, capture) = await startLive(purpose: .meeting)
         capture.feed(samples: [Float](repeating: 0, count: 3 * 16_000))
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: NSWorkspace.shared)
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.sessionDidResignActiveNotification, object: NSWorkspace.shared)
+        DistributedNotificationCenter.default().postNotificationName(screenLock, object: nil, userInfo: nil, deliverImmediately: true)
         try await Task.sleep(nanoseconds: 800_000_000)
 
         XCTAssertTrue(stoppedCaptures.isEmpty, "The meeting was not ended")

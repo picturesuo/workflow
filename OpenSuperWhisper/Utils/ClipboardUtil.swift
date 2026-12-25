@@ -16,13 +16,32 @@ class ClipboardUtil {
         write(payload, to: pasteboard)
     }
 
-    /// Leaves this text on the pasteboard for good: a paste still waiting to
-    /// restore the user's clipboard no longer does. Text already there is not
-    /// written again, since the app being pasted into may still be reading it.
+    /// Leaves this text on the pasteboard, in place of whatever a paste would
+    /// have restored. While an app may still be reading that paste, the text
+    /// waits for the paste's delay to end, or the app would paste this instead.
     static func keepOnClipboard(_ payload: ClipboardPayload, pasteboard: NSPasteboard) {
-        if pendingRestore?.pasteboard == pasteboard.name { pendingRestore = nil }
-        guard pasteboard.string(forType: .string) != payload.plain else { return }
-        write(payload, to: pasteboard)
+        guard let pending = pendingPaste,
+              pending.pasteboard == pasteboard.name,
+              pending.changeCount == pasteboard.changeCount else {
+            write(payload, to: pasteboard)
+            return
+        }
+        let isThePastedText = pasteboard.string(forType: .string) == payload.plain
+        pendingPaste?.contents = isThePastedText ? nil : contents(of: payload)
+    }
+
+    private static func contents(of payload: ClipboardPayload) -> PasteboardContents {
+        var types: [NSPasteboard.PasteboardType] = [.string]
+        var contents: [NSPasteboard.PasteboardType: Any] = [.string: payload.plain]
+        if let html = payload.html {
+            types.insert(.html, at: 0)
+            contents[.html] = html
+        }
+        if let rtf = payload.rtf {
+            types.insert(.rtf, at: 0)
+            contents[.rtf] = rtf
+        }
+        return (contents, types)
     }
 
     /// Puts the plain text on the pasteboard, with the styled RTF and HTML
@@ -44,9 +63,14 @@ class ClipboardUtil {
 
     /// Pastes text and keeps it in clipboard (does not restore original clipboard)
     @discardableResult
-    static func insertTextAndKeepInClipboard(_ payload: ClipboardPayload, targetPID: pid_t? = nil) -> Bool {
-        guard write(payload, to: .general) else { return false }
-        return simulatePaste(targetPID: targetPID)
+    static func insertTextAndKeepInClipboard(
+        _ payload: ClipboardPayload,
+        targetPID: pid_t? = nil,
+        pasteboard: NSPasteboard = .general,
+        restoreDelay: TimeInterval = clipboardRestoreDelay,
+        paste: ((pid_t?) -> Bool)? = nil
+    ) -> Bool {
+        insert(payload, leaving: nil, targetPID: targetPID, pasteboard: pasteboard, restoreDelay: restoreDelay, paste: paste)
     }
 
     /// Pastes text and restores original clipboard (legacy behavior)
@@ -73,14 +97,28 @@ class ClipboardUtil {
         // the user's clipboard left its transcript there, so a paste that
         // starts before then keeps the user's contents, not that transcript.
         let savedContents: PasteboardContents?
-        if let pending = pendingRestore,
+        if let pending = pendingPaste,
            pending.pasteboard == pasteboard.name,
-           pending.changeCount == pasteboard.changeCount {
-            savedContents = pending.contents
+           pending.changeCount == pasteboard.changeCount,
+           let contents = pending.contents {
+            savedContents = contents
         } else {
             savedContents = saveCurrentPasteboardContents(from: pasteboard)
         }
-        pendingRestore = nil
+        return insert(payload, leaving: savedContents, targetPID: targetPID, pasteboard: pasteboard, restoreDelay: restoreDelay, paste: paste)
+    }
+
+    /// Pastes the payload, then leaves `contents` on the pasteboard, or the
+    /// payload itself when nil.
+    private static func insert(
+        _ payload: ClipboardPayload,
+        leaving contents: PasteboardContents?,
+        targetPID: pid_t?,
+        pasteboard: NSPasteboard,
+        restoreDelay: TimeInterval,
+        paste: ((pid_t?) -> Bool)?
+    ) -> Bool {
+        pendingPaste = nil
 
         guard write(payload, to: pasteboard) else { return false }
         let changeCountAfterCopy = pasteboard.changeCount
@@ -96,24 +134,25 @@ class ClipboardUtil {
         // process the paste, and only if the pasteboard still holds our text:
         // a different changeCount means the user (or another app) took over
         // the clipboard and restoring would clobber their data.
-        if let contents = savedContents {
-            pendingRestore = (pasteboard.name, contents, changeCountAfterCopy)
-            DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
-                // A newer paste took over this restore.
-                guard pendingRestore?.pasteboard == pasteboard.name,
-                      pendingRestore?.changeCount == changeCountAfterCopy else { return }
-                pendingRestore = nil
-                restoreIfUnchanged(contents, expectedChangeCount: changeCountAfterCopy, pasteboard: pasteboard)
-            }
+        pendingPaste = (pasteboard.name, contents, changeCountAfterCopy)
+        DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
+            // A newer paste took over this restore.
+            guard let pending = pendingPaste,
+                  pending.pasteboard == pasteboard.name,
+                  pending.changeCount == changeCountAfterCopy else { return }
+            pendingPaste = nil
+            guard let contents = pending.contents else { return }
+            restoreIfUnchanged(contents, expectedChangeCount: changeCountAfterCopy, pasteboard: pasteboard)
         }
         return true
     }
 
-    /// The user's clipboard a paste will restore, and the change count of the
-    /// transcript it put there. Pastes run on the main thread.
-    private static var pendingRestore: (
+    /// A paste an app may still be reading: what the pasteboard holds once its
+    /// delay ends, nil to keep the transcript, and the change count of the
+    /// transcript. Pastes run on the main thread.
+    private static var pendingPaste: (
         pasteboard: NSPasteboard.Name,
-        contents: PasteboardContents,
+        contents: PasteboardContents?,
         changeCount: Int
     )?
 

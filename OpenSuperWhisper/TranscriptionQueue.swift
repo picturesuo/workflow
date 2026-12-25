@@ -173,8 +173,7 @@ class TranscriptionQueue: ObservableObject {
     /// dictation's own recording: its processing time, which includes
     /// waiting in the queue, is never measured, and its active speech is
     /// measured once its audio has moved into History. Returns whether History
-    /// took it; when it did not, `url` is left as it was, and `saveFailure`
-    /// says so for a file (a meeting's own alert does).
+    /// took it; when it did not, `url` is left as it was.
     @discardableResult
     func addFileToQueue(
         url: URL,
@@ -185,7 +184,6 @@ class TranscriptionQueue: ObservableObject {
         context: DictationContext? = nil,
         captureOrigin: CaptureOrigin = .imported
     ) async -> Bool {
-        let pickedURL = url
         do {
             let timestamp = Date()
             let id = UUID()
@@ -259,9 +257,6 @@ class TranscriptionQueue: ObservableObject {
             return true
         } catch {
             print("Failed to add the audio file to the transcription queue.")
-            if mode == .dictation {
-                recordingStore.reportUnsaved("“\(pickedURL.lastPathComponent)” couldn’t be added to History. The file itself is unchanged, so you can add it again.")
-            }
             return false
         }
     }

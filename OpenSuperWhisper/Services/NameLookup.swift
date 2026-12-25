@@ -63,7 +63,8 @@ final class NameLookup {
 
     /// Looks for new names in one pasted dictation. Turning cleanup off for
     /// an app keeps its text off the network, so its names stay here too.
-    /// Call once the dictation is in History, where a found name is fixed.
+    /// Call once History has saved or refused the dictation: a found name is
+    /// fixed in its row, if it has one, and always goes to Words.
     func check(_ cleanup: TranscriptCleanupOutcome, recordingID: UUID, in store: RecordingStore) async {
         guard isEnabled(), cleanup.source != .disabled,
               HesitationFilter.applies(toLanguage: language(), text: cleanup.text) else { return }

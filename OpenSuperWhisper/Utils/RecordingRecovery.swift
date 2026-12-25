@@ -23,14 +23,16 @@ import Foundation
 @MainActor
 enum RecordingRecovery {
     /// Why a recovered row has no transcript. Its description is the row's
-    /// History text, shown the way every failed row's message is.
-    struct ClosedBeforeTranscription: LocalizedError {
+    /// History text, shown the way every failed row's message is. The file
+    /// cannot tell a recording that was never transcribed from one that was
+    /// and that History refused, so the words are true of both.
+    struct NotInHistory: LocalizedError {
         /// The file holds more audio than its header can declare, so the
         /// row's audio stops at the 4 GB mark.
         var endIsMissing = false
 
         var errorDescription: String? {
-            "Recovered recording - \(AppIdentity.productName) closed before this was transcribed. "
+            "Recovered recording - it was not in History when \(AppIdentity.productName) closed. "
                 + (endIsMissing ? "It was too long to read in full, so its end is missing. " : "")
                 + "Select Regenerate to transcribe it."
         }
@@ -173,7 +175,7 @@ enum RecordingRecovery {
             if saved {
                 saved = await store.addFailedDictation(
                     audioAt: orphan.url,
-                    error: ClosedBeforeTranscription(endIsMissing: file?.holdsMoreThanAHeaderDeclares ?? false),
+                    error: NotInHistory(endIsMissing: file?.holdsMoreThanAHeaderDeclares ?? false),
                     duration: duration,
                     timestamp: modified,
                     selectedFilter: plan.provisionalFilter,

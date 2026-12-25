@@ -1276,8 +1276,8 @@ struct SaveFailureNotice: View {
     @ObservedObject var store: RecordingStore
 
     var body: some View {
-        if let message = store.saveFailure {
-            NoticeBanner(message: message, button: "Dismiss", buttonLabel: "Dismiss") {
+        if let failure = store.saveFailure {
+            NoticeBanner(message: failure.description, button: "Dismiss", buttonLabel: "Dismiss") {
                 store.saveFailure = nil
             }
         }

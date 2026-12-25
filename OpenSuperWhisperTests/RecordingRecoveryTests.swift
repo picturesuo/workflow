@@ -72,11 +72,11 @@ final class RecordingRecoveryTests: XCTestCase {
         await adopt(into: store)
 
         let row = try await onlyRow(in: store)
-        XCTAssertEqual(row.transcription, TranscriptionQueue.failedTranscriptionText(RecordingRecovery.ClosedBeforeTranscription()),
+        XCTAssertEqual(row.transcription, TranscriptionQueue.failedTranscriptionText(RecordingRecovery.NotInHistory()),
                        "Stored the way every failed row's message is")
         XCTAssertEqual(
             HistoryRow.failureDetail(row.transcription),
-            "Recovered recording - WorkFlow closed before this was transcribed. Select Regenerate to transcribe it."
+            "Recovered recording - it was not in History when WorkFlow closed. Select Regenerate to transcribe it."
         )
         let actions = HistoryRowActions(recording: row, hasAudio: row.playableAudioURL != nil, isPlaying: false)
         XCTAssertEqual(actions.visible, [.regenerate], "The existing failed-row action")
@@ -414,7 +414,7 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertEqual(saved.duration, 2_147_481_599 / 16_000, accuracy: 0.001)
         XCTAssertEqual(
             HistoryRow.failureDetail(saved.transcription),
-            "Recovered recording - WorkFlow closed before this was transcribed. It was too long to read in full, so its end is missing. Select Regenerate to transcribe it."
+            "Recovered recording - it was not in History when WorkFlow closed. It was too long to read in full, so its end is missing. Select Regenerate to transcribe it."
         )
     }
 

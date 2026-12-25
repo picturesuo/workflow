@@ -271,19 +271,21 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     "dictation-not-saved", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
                     view: "SaveFailureNotice", method: "RecordingStore.saveDictation refused, as when the disk is full",
                     prepare: { window in
-                        guard let row = history.rows.first else { return false }
-                        // A row History already holds is refused as a second one.
-                        let source = DictationSource(
-                            recordingID: row.id, disposition: .notInserted, filter: .builtIn(.everyday), captureOrigin: .live
-                        )
+                        // Rows History already holds are refused as second
+                        // ones. Two of them show the notice at its longest.
                         Task {
-                            _ = await window.store.saveDictation(
-                                row, source: source, audioAt: nil, recordedAt: row.url, clipboard: .plain(row.transcription)
-                            )
+                            for row in history.rows.prefix(2) {
+                                let source = DictationSource(
+                                    recordingID: row.id, disposition: .notInserted, filter: .builtIn(.everyday), captureOrigin: .live
+                                )
+                                _ = await window.store.saveDictation(
+                                    row, source: source, audioAt: nil, recordedAt: row.url, clipboard: .plain(row.transcription)
+                                )
+                            }
                         }
-                        spin(timeout: 6) { window.store.saveFailure != nil }
+                        spin(timeout: 6) { window.store.saveFailure?.earlier == 1 }
                         window.host.settle(0.3)
-                        return window.store.saveFailure != nil
+                        return window.store.saveFailure?.earlier == 1
                     }
                 )
                 try windowShot(

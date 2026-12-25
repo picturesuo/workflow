@@ -84,7 +84,7 @@ final class UnsavedHistoryTests: XCTestCase {
                 XCTAssertEqual(
                     pasteboard.string(forType: .string), recognized ? "Ship it on Friday" : "copied before", name
                 )
-                XCTAssertEqual(store.saveFailure, recognized
+                XCTAssertEqual(store.saveFailure?.description, recognized
                     ? "History couldn’t save a dictation. Its text is on the clipboard. Its audio is kept, and WorkFlow adds it to History the next time it opens."
                     : "A recording wasn’t transcribed, and History couldn’t save it. Its audio is kept, and WorkFlow adds it to History the next time it opens.",
                     name)
@@ -122,24 +122,6 @@ final class UnsavedHistoryTests: XCTestCase {
         XCTAssertEqual(meeting.statusLabel, "Meeting not saved. Open WorkFlow for details")
         XCTAssertNil(store.saveFailure, "Said once")
         try await assertTheNextLaunchAddsIt(try XCTUnwrap(stopped), to: store, in: database, "meeting")
-    }
-
-    func testAFileHistoryRefusesIsUnchangedAndNamed() async throws {
-        let database = try DatabaseQueue()
-        let store = try makeStore(database)
-        try refuse("INSERT", in: database)
-        let file = directory.appendingPathComponent("Interview.wav")
-        try writeSilentWAV(to: file, seconds: 1)
-        let before = try Data(contentsOf: file)
-
-        let added = await makeQueue(store, CountingEngine(.success("Notes"))).addFileToQueue(url: file)
-
-        XCTAssertFalse(added)
-        XCTAssertEqual(try Data(contentsOf: file), before)
-        XCTAssertEqual(
-            store.saveFailure,
-            "“Interview.wav” couldn’t be added to History. The file itself is unchanged, so you can add it again."
-        )
     }
 
     // MARK: - A waiting row's result was refused
@@ -202,9 +184,15 @@ final class UnsavedHistoryTests: XCTestCase {
             return
         }
         let title = try XCTUnwrap(last.title)
-        XCTAssertEqual(store.saveFailure, recognized
-            ? "History couldn’t save the text of the meeting “\(title)”. The text is on the clipboard, and WorkFlow tries again the next time it opens."
-            : "WorkFlow couldn’t transcribe the meeting “\(title)”, and History couldn’t save that. WorkFlow tries again the next time it opens.",
+        let clipboard = recognized ? ", but only the newest text is on the clipboard." : "."
+        let earlier = [
+            "",
+            " 1 earlier recording wasn’t saved either. Its audio is kept" + clipboard,
+            " 2 earlier recordings weren’t saved either. Their audio is kept" + clipboard,
+        ][refusedRows.count - 1]
+        XCTAssertEqual(store.saveFailure?.description, recognized
+            ? "History couldn’t save the text of the meeting “\(title)”. The text is on the clipboard, and WorkFlow tries again the next time it opens." + earlier
+            : "WorkFlow couldn’t transcribe the meeting “\(title)”, and History couldn’t save that. WorkFlow tries again the next time it opens." + earlier,
             name)
         XCTAssertEqual(pasteboard.string(forType: .string), recognized ? "Ship it on Friday" : nil, name)
 
@@ -234,6 +222,51 @@ final class UnsavedHistoryTests: XCTestCase {
         await fulfillment(of: [restoreIsDue], timeout: 5)
 
         XCTAssertEqual(pasteboard.string(forType: .string), "Ship it on Friday")
+    }
+
+    /// The ask's "puts finished text on the clipboard", without a slow app
+    /// that is still reading a newer paste getting an older recording's words.
+    func testUnsavedTextWaitsForAPasteOfOtherTextToBeRead() async throws {
+        for keepsPastedText in [true, false] {
+            let name = "keep in clipboard: \(keepsPastedText)"
+            pasteboard.clearContents()
+            pasteboard.setString("copied before", forType: .string)
+            let newer = ClipboardPayload.plain("See you at noon")
+            if keepsPastedText {
+                ClipboardUtil.insertTextAndKeepInClipboard(newer, pasteboard: pasteboard, restoreDelay: 0.05) { _ in true }
+            } else {
+                ClipboardUtil.insertText(newer, pasteboard: pasteboard, restoreDelay: 0.05) { _ in true }
+            }
+
+            ClipboardUtil.keepOnClipboard(
+                ClipboardPayload(plain: "Ship it on Friday", html: "<b>Ship it on Friday</b>", rtf: nil), pasteboard: pasteboard
+            )
+            XCTAssertEqual(pasteboard.string(forType: .string), "See you at noon", "\(name): the app may still be reading")
+            let delayIsOver = expectation(description: "the paste's delay ended")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { delayIsOver.fulfill() }
+            await fulfillment(of: [delayIsOver], timeout: 5)
+
+            XCTAssertEqual(pasteboard.string(forType: .string), "Ship it on Friday", name)
+            XCTAssertEqual(pasteboard.string(forType: .html), "<b>Ship it on Friday</b>", "\(name): its style too")
+        }
+    }
+
+    // MARK: - The notice
+
+    /// The ask's "says plainly what happened", when several are refused.
+    func testTheNoticeCountsEarlierRefusalsUntilDismissed() throws {
+        let store = try makeStore(DatabaseQueue())
+        store.reportUnsaved("The first was not saved.", text: .plain("Ship it on Friday"))
+        store.reportUnsaved("The second was not transcribed.")
+        XCTAssertEqual(
+            store.saveFailure?.description,
+            "The second was not transcribed. 1 earlier recording wasn’t saved either. Its audio is kept, but only the newest text is on the clipboard."
+        )
+        XCTAssertEqual(pasteboard.string(forType: .string), "Ship it on Friday")
+
+        store.saveFailure = nil
+        store.reportUnsaved("The third was not transcribed.")
+        XCTAssertEqual(store.saveFailure?.description, "The third was not transcribed.")
     }
 
     // MARK: - Fixtures

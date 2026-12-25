@@ -278,6 +278,24 @@ struct BedrockUsageSummary: Equatable {
     }
 }
 
+/// One notice for every refusal since the last dismissal. The clipboard holds
+/// one text, so each new text there replaces the one before.
+struct SaveFailure {
+    /// What became of the newest one.
+    let message: String
+    /// Whether any of them had finished text.
+    let hasText: Bool
+    let earlier: Int
+
+    var description: String {
+        guard earlier > 0 else { return message }
+        let others = earlier == 1
+            ? "1 earlier recording wasn’t saved either. Its audio is kept"
+            : "\(earlier) earlier recordings weren’t saved either. Their audio is kept"
+        return "\(message) \(others)\(hasText ? ", but only the newest text is on the clipboard." : ".")"
+    }
+}
+
 @MainActor
 class RecordingStore: ObservableObject {
     static let shared = RecordingStore()
@@ -285,8 +303,8 @@ class RecordingStore: ObservableObject {
     @Published private(set) var recordings: [Recording] = []
     /// Why History's own file is not in use, nil when it is.
     @Published var historyProblem: HistoryProblem?
-    /// What became of the last thing History could not save, until dismissed.
-    @Published var saveFailure: String?
+    /// What became of the recordings History could not save, until dismissed.
+    @Published var saveFailure: SaveFailure?
     private let dbQueue: HistoryDatabase
     private let recordingsDirectory: URL
     /// Where the recorder writes; a deleted row's audio still here goes with it.
@@ -1014,7 +1032,11 @@ class RecordingStore: ObservableObject {
     /// it has any, on the clipboard.
     func reportUnsaved(_ message: String, text: ClipboardPayload? = nil) {
         if let text { ClipboardUtil.keepOnClipboard(text, pasteboard: pasteboard) }
-        saveFailure = message
+        saveFailure = SaveFailure(
+            message: message,
+            hasText: text != nil || saveFailure?.hasText == true,
+            earlier: saveFailure.map { $0.earlier + 1 } ?? 0
+        )
     }
 
     func addRecordingSync(_ recording: Recording, source: DictationSource) async throws {

@@ -975,6 +975,7 @@ final class CustomFilterHistoryTests: XCTestCase {
 
 private final class RecordingFilterProvider: TranscriptCleanupProviding {
     let providerID: CleanupProviderID = .ollama
+    private let lock = NSLock()
     private(set) var filters: [CleanupFilterSnapshot] = []
     private(set) var prompts: [String] = []
     var onClean: (() -> Void)?
@@ -984,9 +985,11 @@ private final class RecordingFilterProvider: TranscriptCleanupProviding {
         systemPrompt: String,
         filter: CleanupFilterSnapshot
     ) async throws -> CleanupProviderResult {
-        filters.append(filter)
-        prompts.append(systemPrompt)
-        onClean?()
+        lock.withLock {
+            filters.append(filter)
+            prompts.append(systemPrompt)
+            onClean?()
+        }
         return CleanupProviderResult(text: transcript, inputTokens: nil, outputTokens: nil, modelID: "fake")
     }
 }

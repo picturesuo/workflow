@@ -409,12 +409,15 @@ final class FilterCollectionStoreTests: XCTestCase {
 /// Counts every provider request and keeps every prompt.
 private final class CountingProvider: TranscriptCleanupProviding {
     let providerID: CleanupProviderID = .ollama
+    private let lock = NSLock()
     private(set) var prompts: [String] = []
     private(set) var filters: [CleanupFilterSnapshot] = []
 
     func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
-        prompts.append(systemPrompt)
-        filters.append(filter)
+        lock.withLock {
+            prompts.append(systemPrompt)
+            filters.append(filter)
+        }
         return CleanupProviderResult(text: transcript.prefix(1).uppercased() + transcript.dropFirst(), inputTokens: 1, outputTokens: 1, modelID: "count")
     }
 }

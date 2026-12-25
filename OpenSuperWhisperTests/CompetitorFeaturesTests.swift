@@ -437,7 +437,7 @@ final class ProviderPipelineTests: XCTestCase {
     /// counted; only the failed part keeps the words as spoken.
     func testFailedLaterChunkKeepsEarlierChunkAndUsage() async {
         let provider = PartiallyFailingCleanupProvider()
-        let source = (0..<1_000).map { "word\($0)" }.joined(separator: " ")
+        let source = (0..<120).map { "word\($0)" }.joined(separator: " ")
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { true },
             providerResolver: { provider },
@@ -480,6 +480,7 @@ final class ProviderPipelineTests: XCTestCase {
 
 final class FakeCleanupProvider: TranscriptCleanupProviding {
     let providerID: CleanupProviderID = .ollama
+    private let lock = NSLock()
     private(set) var callCount = 0
     private(set) var lastCleanupMode: CleanupMode?
     private(set) var lastFilter: CleanupFilterSnapshot?
@@ -490,10 +491,12 @@ final class FakeCleanupProvider: TranscriptCleanupProviding {
         systemPrompt: String,
         filter: CleanupFilterSnapshot
     ) async throws -> CleanupProviderResult {
-        callCount += 1
-        lastCleanupMode = filter.mode
-        lastFilter = filter
-        lastSystemPrompt = systemPrompt
+        lock.withLock {
+            callCount += 1
+            lastCleanupMode = filter.mode
+            lastFilter = filter
+            lastSystemPrompt = systemPrompt
+        }
         return CleanupProviderResult(text: transcript, inputTokens: nil, outputTokens: nil, modelID: "fake")
     }
 }
@@ -534,8 +537,10 @@ private struct SensitiveProviderError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+/// Cleans only the first part of the numbered words it is sent.
 private final class PartiallyFailingCleanupProvider: TranscriptCleanupProviding {
     let providerID: CleanupProviderID = .bedrock
+    private let lock = NSLock()
     private(set) var callCount = 0
 
     func clean(
@@ -543,8 +548,8 @@ private final class PartiallyFailingCleanupProvider: TranscriptCleanupProviding 
         systemPrompt: String,
         filter: CleanupFilterSnapshot
     ) async throws -> CleanupProviderResult {
-        callCount += 1
-        if callCount > 1 {
+        lock.withLock { callCount += 1 }
+        if !transcript.hasPrefix("word0 ") {
             throw URLError(.timedOut)
         }
         return CleanupProviderResult(

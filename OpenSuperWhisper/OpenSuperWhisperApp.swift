@@ -64,6 +64,7 @@ struct OpenSuperWhisperApp: App {
             print("Unable to migrate application data to \(AppIdentity.productName).")
         }
         _ = ShortcutManager.shared
+        _ = MicrophoneRequests.shared
         _ = MicrophoneService.shared
     }
 }

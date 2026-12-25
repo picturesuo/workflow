@@ -338,7 +338,7 @@ final class ShortcutPressFixture {
     private let savedTrigger = ["mouseButtonHotkey", "modifierChordHotkey", "modifierOnlyHotkey", "secondaryModifierOnlyHotkey"]
         .map { ($0, UserDefaults.standard.object(forKey: $0)) }
 
-    init() throws {
+    init(cleanupPipeline: TranscriptCleanupPipeline = BesideQueueFixtures.localPipeline()) throws {
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         KeyboardShortcuts.setShortcut(.init(.f20), for: .escape)
         KeyboardShortcuts.setShortcut(.init(.f19, modifiers: .option), for: .toggleRecord)
@@ -354,7 +354,7 @@ final class ShortcutPressFixture {
         indicator = IndicatorWindowManager(defaults: UserDefaults(suiteName: defaultsName)!) { target in
             let dictation = IndicatorViewModel(
                 pasteTarget: target, latestDictationGate: gate, transcriptionService: service, recordingStore: store,
-                cleanupPipeline: BesideQueueFixtures.localPipeline(),
+                cleanupPipeline: cleanupPipeline,
                 delivery: { paste($0); return .pasteSent }
             )
             dictation.recorder = recorder

@@ -1,5 +1,6 @@
 import Cocoa
 import Combine
+import DictationCore
 import SwiftUI
 
 enum RecordingState {
@@ -43,6 +44,12 @@ class IndicatorViewModel: ObservableObject {
     private var confirmationArmedAt: ContinuousClock.Instant?
     
     var delegate: IndicatorViewDelegate?
+    /// Words stay as spoken and are always pasted, whatever the cleanup and
+    /// paste settings say. Set before the recording starts.
+    var pastesAsSpoken = false
+    /// Told how this dictation goes: the microphone is on, it could not
+    /// start, or it is over, its words already pasted if there were any.
+    var onProgress: ((MicrophoneRequestCore.Event) -> Void)?
     private var hideTimer: Timer?
     private var confirmCancelTimer: Timer?
     private var cancellables = Set<AnyCancellable>()
@@ -104,13 +111,17 @@ class IndicatorViewModel: ObservableObject {
             }
             .store(in: &cancellables)
         
-        recorder.$isRecording
+        // Follows `recorder` when it is replaced, as `captureStopped` does below.
+        $recorder
+            .map(\.$isRecording)
+            .switchToLatest()
             .receive(on: RunLoop.main)
             .sink { [weak self] isRecording in
                 guard let self, let sessionID = self.recorderSessionID,
                       self.recorder.ownsRecordingSession(sessionID) else { return }
                 if isRecording {
                     self.state = .recording
+                    self.onProgress?(.live)
                 }
             }
             .store(in: &cancellables)
@@ -157,6 +168,7 @@ class IndicatorViewModel: ObservableObject {
         if isTranscriptionBusy {
             ShortcutManager.endTriggerFlows(outcome: "busy")
             showBusyMessage()
+            onProgress?(.couldNotStart)
             return
         }
 
@@ -165,6 +177,7 @@ class IndicatorViewModel: ObservableObject {
         guard MicrophoneService.shared.getActiveMicrophone() != nil else {
             ShortcutManager.endTriggerFlows(outcome: "no_microphone")
             showAutoDismissingMessage(.noMicrophone)
+            onProgress?(.couldNotStart)
             return
         }
         
@@ -181,6 +194,7 @@ class IndicatorViewModel: ObservableObject {
                 guard let self, self.recorderSessionID == sessionID else { return }
                 self.recorderSessionID = nil
                 self.showAutoDismissingMessage(startError == AudioRecorder.diskFullMessage ? .diskFull : .recordingFailed)
+                self.onProgress?(.couldNotStart)
             }
         }, started: { [weak self] recordingURL in
             MainActor.assumeIsolated {
@@ -192,6 +206,7 @@ class IndicatorViewModel: ObservableObject {
         }) else {
             ShortcutManager.endTriggerFlows(outcome: "busy")
             showBusyMessage()
+            onProgress?(.couldNotStart)
             return
         }
 
@@ -203,7 +218,9 @@ class IndicatorViewModel: ObservableObject {
         dictationGeneration = latestDictationGate.begin()
         state = .recording
         recordingStartedAt = Date()
-        cleanupPipeline.warmConnectionIfRequested(targetBundleID: pasteTarget?.bundleID)
+        if !pastesAsSpoken {
+            cleanupPipeline.warmConnectionIfRequested(targetBundleID: pasteTarget?.bundleID)
+        }
         readWindowTitle(for: sessionID)
     }
 
@@ -315,6 +332,7 @@ class IndicatorViewModel: ObservableObject {
                 print("!!! Not found record url !!!")
                 self.finishDecoding()
             }
+            self.onProgress?(.ended)
         }
     }
 
@@ -364,6 +382,7 @@ class IndicatorViewModel: ObservableObject {
                 let cleanup = await self.cleanupPipeline.finalize(
                     rawText,
                     targetBundleID: self.pasteTarget?.bundleID,
+                    cleanupOverride: self.pastesAsSpoken ? false : nil,
                     filterPlan: plan
                 )
                 PerfSignpost.end(.cleanup, id: cleanupInterval)
@@ -491,7 +510,7 @@ class IndicatorViewModel: ObservableObject {
                 selectedFilter: plan.provisionalFilter,
                 selectedReason: plan.fixedReason,
                 autoConfig: plan.autoConfig,
-                cleanupRequested: cleanupPipeline.cleanupRequested(targetBundleID: pasteTarget?.bundleID),
+                cleanupRequested: !pastesAsSpoken && cleanupPipeline.cleanupRequested(targetBundleID: pasteTarget?.bundleID),
                 targetBundleID: pasteTarget?.bundleID,
                 recordingStartedAt: recordingStartedAt,
                 keepAudio: recorder.keepTemporaryRecording
@@ -536,7 +555,7 @@ class IndicatorViewModel: ObservableObject {
         let finalText = Self.applyPostProcessing(text)
         let payload = ClipboardPayload.make(finalText, style: style, targetBundleID: pasteTarget?.bundleID)
         let prefs = AppPreferences.shared
-        let appRule = TargetAppRuleStore.rule(for: pasteTarget?.bundleID)
+        let appRule = pastesAsSpoken ? nil : TargetAppRuleStore.rule(for: pasteTarget?.bundleID)
 
         switch appRule?.pasteBehavior ?? .appDefault {
         case .never:
@@ -548,7 +567,7 @@ class IndicatorViewModel: ObservableObject {
             break
         }
 
-        if prefs.autoPasteTranscription {
+        if prefs.autoPasteTranscription || pastesAsSpoken {
             let posted = if prefs.autoCopyToClipboard {
                 // Paste and keep in clipboard
                 ClipboardUtil.insertTextAndKeepInClipboard(payload, targetPID: pasteTarget?.pid)
@@ -595,6 +614,7 @@ class IndicatorViewModel: ObservableObject {
     }
 
     func cancelRecording() {
+        defer { onProgress?(.ended) }
         hideTimer?.invalidate()
         hideTimer = nil
         Self.cancel(takeLiveTranscription())

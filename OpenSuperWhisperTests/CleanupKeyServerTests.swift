@@ -272,8 +272,8 @@ final class CleanupKeyServerJourneyTests: CleanupKeyServerCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        a = try LoopbackServer()
-        b = try LoopbackServer()
+        a = try LoopbackServer(picturePort: 28471)
+        b = try LoopbackServer(picturePort: 28472)
         AppPreferences.shared.cleanupProviderID = CleanupProviderID.openAICompatible.rawValue
         AppPreferences.shared.openAICompatibleBaseURL = a.address
         suite = testSuiteName("CleanupKeyServerJourneyTests")
@@ -457,9 +457,12 @@ private final class LoopbackServer: @unchecked Sendable {
     /// Where every request is sent on to, when set.
     var redirect: String?
 
-    init() throws {
+    /// The saved pictures show the port, so a run that saves them uses
+    /// `picturePort`. Any other run takes a free one.
+    init(picturePort: NWEndpoint.Port) throws {
+        let savesPictures = ProcessInfo.processInfo.environment["WORKFLOW_RENDER_DIR"] != nil
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: savesPictures ? picturePort : .any)
         listener = try NWListener(using: parameters)
         let ready = DispatchSemaphore(value: 0)
         listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }

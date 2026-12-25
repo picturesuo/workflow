@@ -42,7 +42,7 @@ enum StillPicture {
         while true {
             let screen = open()
             let short = shortFields(in: view(screen))
-            if short.isEmpty || Date() > deadline { return screen }
+            if short.isEmpty || Date() >= deadline { return screen }
             print("Opened a screen again: \(short.joined(separator: ", "))")
             close(screen)
         }
@@ -137,17 +137,25 @@ final class StillPictureTests: XCTestCase {
     }
 
     func testAScreenWithAShortFieldIsOpenedAgain() {
-        var opened: [NSTextField] = []
-        var closed: [NSTextField] = []
-        let screen = StillPicture.open({ () -> NSTextField in
-            let field = NSTextField(string: "Never use em dashes")
-            field.setFrameSize(field.fittingSize)
-            if opened.count < 2 { field.frame.size.height -= 4 }
-            opened.append(field)
-            return field
-        }, view: { $0 }, close: { closed.append($0) })
-        XCTAssertEqual(opened.count, 3, "Two short ones, then one that fits")
-        XCTAssertEqual(closed, Array(opened.prefix(2)))
-        XCTAssertEqual(screen, opened.last)
+        func open(short: Int, within seconds: TimeInterval) -> (opened: [NSTextField], closed: [NSTextField], kept: NSTextField) {
+            var opened: [NSTextField] = []
+            var closed: [NSTextField] = []
+            let kept = StillPicture.open(within: seconds, { () -> NSTextField in
+                let field = NSTextField(string: "Never use em dashes")
+                field.setFrameSize(field.fittingSize)
+                if opened.count < short { field.frame.size.height -= 4 }
+                opened.append(field)
+                return field
+            }, view: { $0 }, close: { closed.append($0) })
+            return (opened, closed, kept)
+        }
+        let fits = open(short: 2, within: 30)
+        XCTAssertEqual(fits.opened.count, 3, "Two short ones, then one that fits")
+        XCTAssertEqual(fits.closed, Array(fits.opened.prefix(2)))
+        XCTAssertEqual(fits.kept, fits.opened.last)
+
+        let late = open(short: 2, within: 0)
+        XCTAssertEqual(late.opened, [late.kept], "No time to open another")
+        XCTAssertEqual(late.closed, [])
     }
 }

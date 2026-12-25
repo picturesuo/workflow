@@ -1999,7 +1999,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         let height = Int(size.height.rounded())
         let name = "\(Self.slug(screen))__\(Self.slug(state))__\(Self.schemeName(scheme))__\(width)x\(height).png"
         guard let bitmap = host.captureAtRest() else { return XCTFail("\(name): the screen never stopped changing") }
-        XCTAssertEqual(StillPicture.shortFields(in: host.hosting), [], "\(name): a field kept the height of a smaller font")
+        XCTAssertEqual(StillPicture.shortFields(in: host.hosting), [], "\(name): a field is too short for its text")
         let srgb = bitmap.converting(to: .sRGB, renderingIntent: .default) ?? bitmap
         let data = try XCTUnwrap(srgb.representation(using: .png, properties: [:]), "PNG encoding failed for \(name)")
         XCTAssertFalse(host.window.isVisible, "\(name): renders stay offscreen")
@@ -2153,7 +2153,6 @@ private final class CatalogHost {
     let window: NSWindow
     let hosting: NSView
     private let titled: Bool
-    private let setSizingOptions: (NSHostingSizingOptions) -> Void
 
     init<V: View>(_ root: V, size: CGSize, scheme: ColorScheme, titled: Bool) {
         let style: NSWindow.StyleMask = titled
@@ -2173,12 +2172,14 @@ private final class CatalogHost {
         // The catalog shows every surface as it looks on screen, in a window
         // that is never shown.
         let view = NSHostingView(rootView: root.environment(\.windowOnScreenOverride, true).stillPicture())
+        // By default the view also limits the window to its content's height,
+        // so a picture could shrink between being measured and being drawn.
+        if !titled { view.sizingOptions = [.intrinsicContentSize] }
         window.contentView = view
         view.frame = NSRect(origin: .zero, size: size)
         self.window = window
         self.hosting = view
         self.titled = titled
-        self.setSizingOptions = { view.sizingOptions = $0 }
         view.layoutSubtreeIfNeeded()
     }
 
@@ -2205,14 +2206,9 @@ private final class CatalogHost {
         hosting.layoutSubtreeIfNeeded()
     }
 
-    /// Makes the window as tall as its content. The view's sizing options
-    /// measure it, and left on they shrink the window later when a label
-    /// that wraps could be cut to one line instead.
     func fitHeight() {
-        setSizingOptions(.standardBounds)
         hosting.layoutSubtreeIfNeeded()
         let height = max(1, ceil(hosting.fittingSize.height))
-        setSizingOptions([])
         if abs(height - hosting.bounds.height) > 0.5 {
             resize(CGSize(width: hosting.bounds.width, height: height))
         }
@@ -2302,6 +2298,27 @@ private final class CatalogHost {
             layer.render(in: cg)
             cg.restoreGState()
         }
+    }
+}
+
+@MainActor
+final class CatalogHostTests: XCTestCase {
+    /// A picture is named by its height before it is drawn.
+    func testAScreenKeepsItsHeightWhenItsContentGetsShorter() {
+        final class Model: ObservableObject { @Published var height: CGFloat = 80 }
+        struct Bar: View {
+            @ObservedObject var model: Model
+            var body: some View { Color.black.frame(width: 100, height: model.height) }
+        }
+        let model = Model()
+        let host = CatalogHost(Bar(model: model), size: CGSize(width: 100, height: 300), scheme: .light, titled: false)
+        defer { host.close() }
+        host.settle(0.1)
+        host.fitHeight()
+        XCTAssertEqual(host.hosting.bounds.height, 80)
+        model.height = 40
+        host.settle(0.1)
+        XCTAssertEqual(host.hosting.bounds.height, 80)
     }
 }
 

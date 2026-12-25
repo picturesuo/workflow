@@ -988,7 +988,7 @@ final class SubjectSettingsRenderTests: XCTestCase {
     func testHistoryShowsWhyAutoUsedTheMathFilter() throws {
         let id = UUID()
         let row = Recording(
-            id: id, timestamp: Date(), fileName: "\(id).wav", transcription: "x² + 3x − 10 = 0, so (x + 5)(x − 2) = 0.",
+            id: id, timestamp: StillPicture.today(at: 9, 41), fileName: "\(id).wav", transcription: "x² + 3x − 10 = 0, so (x + 5)(x − 2) = 0.",
             duration: 4, status: .completed, progress: 1, sourceFileURL: nil, cleanupSource: .ollama, cleanupMode: .homework,
             cleanupFilterName: "Math & science", cleanupFilterReason: .subject(["equals", "squared", "plus or minus", "factor"])
         )

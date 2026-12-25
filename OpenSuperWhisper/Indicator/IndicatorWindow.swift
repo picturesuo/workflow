@@ -645,6 +645,7 @@ struct IndicatorWaveform: View {
     static let spacing: CGFloat = 2
     static let minHeight: CGFloat = 2
     static let maxHeight: CGFloat = 12
+    @WFReduceMotion private var reduceMotion
 
     static func width(bars: Int) -> CGFloat {
         CGFloat(bars) * barWidth + CGFloat(max(bars - 1, 0)) * spacing
@@ -665,6 +666,7 @@ struct IndicatorWaveform: View {
             }
         }
         .frame(width: Self.width(bars: levels.count), height: Self.maxHeight)
+        .animation(reduceMotion ? nil : WFMotion.level, value: levels)
         .accessibilityHidden(true)
     }
 }
@@ -675,11 +677,9 @@ struct LiveIndicatorWaveform: View {
     var fade: ClosedRange<Double> = CapsuleInk.neutralFade
     @ObservedObject private var meter = InputLevelMeter.shared
     @StateObject private var display = InputLevelDisplay()
-    @WFReduceMotion private var reduceMotion
 
     var body: some View {
         IndicatorWaveform(levels: meter.history, color: color, fade: fade)
-            .animation(WFMotion.unlessReduced(WFMotion.level, reduceMotion), value: meter.history)
     }
 }
 
@@ -703,8 +703,7 @@ struct IndicatorProcessingWave: View {
         if reduceMotion {
             IndicatorWaveform(levels: (0..<bars).map { CGFloat(0.2 + 0.1 * Double($0 % 3)) }, color: color, fade: fade)
         } else {
-            // A bar's height changes by at most half a point between frames.
-            TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+            TimelineView(.animation) { context in
                 IndicatorWaveform(levels: Self.levels(bars: bars, at: context.date.timeIntervalSinceReferenceDate), color: color, fade: fade)
             }
         }

@@ -2,14 +2,12 @@ import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
 
-/// A Settings request names a pane; Cmd+, reopens the last pane viewed. On
-/// a menu-bar-only launch the window, and so its listener, does not exist
-/// yet when the request is made.
+/// Cmd+, asks for Settings from outside the main window. On a menu-bar-only
+/// launch the window, and so its listener, does not exist yet when it asks.
 @MainActor
 final class SettingsRequestTests: XCTestCase {
     private final class Presentation: ObservableObject {
         @Published var isPresented = false
-        @Published var pane = SettingsPane.dictation
     }
 
     private struct Host: View {
@@ -17,7 +15,7 @@ final class SettingsRequestTests: XCTestCase {
         var body: some View {
             Color.clear
                 .frame(width: 40, height: 40)
-                .modifier(OpenSettingsRequests(isPresented: $presentation.isPresented, pane: $presentation.pane))
+                .modifier(OpenSettingsRequests(isPresented: $presentation.isPresented))
         }
     }
 
@@ -33,18 +31,17 @@ final class SettingsRequestTests: XCTestCase {
         for _ in 0..<20 { await Task.yield(); try? await Task.sleep(nanoseconds: 5_000_000) }
     }
 
-    func testRequestBeforeTheMainWindowExistsOpensItsPaneWhenItAppears() async {
-        SettingsRequest.open(pane: .ai)
+    func testRequestBeforeTheMainWindowExistsOpensSettingsWhenItAppears() async {
+        SettingsRequest.open()
         let presentation = Presentation()
         let (window, _) = host(presentation)
         await settle()
 
         XCTAssertTrue(presentation.isPresented, "Before the fix the request was lost on a menu-bar-only launch")
-        XCTAssertEqual(presentation.pane, .ai)
         XCTAssertFalse(window.isVisible, "Verified offscreen")
     }
 
-    func testRequestWhileTheWindowIsOpenStillOpensTheRequestedTab() async {
+    func testEachRequestWhileTheWindowIsOpenOpensSettingsOnce() async {
         let presentation = Presentation()
         let (window, _) = host(presentation)
         await settle()
@@ -53,20 +50,11 @@ final class SettingsRequestTests: XCTestCase {
         SettingsRequest.open()
         await settle()
         XCTAssertTrue(presentation.isPresented)
-        XCTAssertEqual(presentation.pane, .dictation)
 
-        presentation.isPresented = false
-        SettingsRequest.open(pane: .ai)
-        await settle()
-        XCTAssertTrue(presentation.isPresented)
-        XCTAssertEqual(presentation.pane, .ai)
-
-        // Cmd+, names no pane, so Settings reopens where the person left it.
         presentation.isPresented = false
         SettingsRequest.open()
         await settle()
         XCTAssertTrue(presentation.isPresented)
-        XCTAssertEqual(presentation.pane, .ai)
 
         // A handled request is not replayed by the next window.
         let next = Presentation()
@@ -74,5 +62,43 @@ final class SettingsRequestTests: XCTestCase {
         await settle()
         XCTAssertFalse(next.isPresented)
         XCTAssertFalse(window.isVisible || nextWindow.isVisible)
+    }
+
+    /// With two main windows, Settings opens in the one whose sidebar was
+    /// pressed, whichever opened first. A window that is never ordered in
+    /// builds its Settings sheet without showing it, so nothing appears and
+    /// the stored keys a window asks for say which one opened Settings.
+    func testTheSidebarOpensSettingsInTheWindowItWasPressedIn() throws {
+        let suite = "SettingsRequestTests-\(UUID().uuidString)"
+        let appStorage = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { appStorage.removePersistentDomain(forName: suite) }
+        let onScreen = NSApplication.shared.windows.filter(\.isVisible)
+
+        for pressed in 0..<2 {
+            var opened: Set<Int> = []
+            let windows = try (0..<2).map { index in
+                try MainWindowHost(
+                    recordings: [], size: MainWindowPanes.opening, scheme: .light, appStorage: appStorage,
+                    credentials: StoredCredentialStatus(
+                        bedrock: { opened.insert(index); return false },
+                        cleanup: { _ in false },
+                        chatGPTPlan: ChatGPTPlanStandIn.account(nil)
+                    )
+                )
+            }
+            defer { windows.forEach { $0.close() } }
+
+            let didPress = AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: windows[pressed].host) {
+                    HostedAction.read("accessibilityRole", of: $0) as? String == NSAccessibility.Role.button.rawValue
+                        && HostedAction.spokenText(of: $0) == "Settings"
+                }?.press()
+            }
+            XCTAssertEqual(didPress, true, "The sidebar has a Settings button")
+            windows[pressed].settle { !opened.isEmpty }
+
+            XCTAssertEqual(opened, [pressed])
+            XCTAssertTrue(NSApplication.shared.windows.allSatisfy { !$0.isVisible || onScreen.contains($0) }, "Nothing appears on screen")
+        }
     }
 }

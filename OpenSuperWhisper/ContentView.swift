@@ -690,6 +690,7 @@ struct ContentView: View {
     @State private var isSettingsPresented = false
     @ObservedObject private var finishedFolder: FinishedFolderSession
     @State private var settingsPane = SettingsPane.dictation
+    private let credentials: StoredCredentialStatus
     /// What the content column shows: History, or a filter or teaching page.
     @State private var page = MainWindowPage.history(.all)
     @State private var newFilterSeed: NewFilterSeed?
@@ -731,7 +732,9 @@ struct ContentView: View {
     /// Nil uses the shared services and live permission checks.
     @MainActor
     init(viewModel: ContentViewModel? = nil, permissionsManager: PermissionsManager? = nil,
-         finishedFolder: FinishedFolderSession? = nil, meetingController: MeetingSessionController? = nil) {
+         finishedFolder: FinishedFolderSession? = nil, meetingController: MeetingSessionController? = nil,
+         credentials: StoredCredentialStatus = .keychain) {
+        self.credentials = credentials
         _viewModel = StateObject(wrappedValue: viewModel ?? ContentViewModel())
         _meetingController = StateObject(wrappedValue: meetingController ?? .shared)
         _permissionsManager = StateObject(wrappedValue: permissionsManager ?? PermissionsManager())
@@ -804,7 +807,7 @@ struct ContentView: View {
         }
         .fileDropHandler()
         .sheet(isPresented: $isSettingsPresented) {
-            SettingsView(selection: $settingsPane)
+            SettingsView(selection: $settingsPane, credentials: credentials)
         }
         .confirmationDialog(
             "Delete All Recordings",
@@ -853,7 +856,7 @@ struct ContentView: View {
         } message: {
             Text(viewModel.historyDeletionError ?? "Please try again.")
         }
-        .modifier(OpenSettingsRequests(isPresented: $isSettingsPresented, pane: $settingsPane))
+        .modifier(OpenSettingsRequests(isPresented: $isSettingsPresented))
         .modifier(OpenMainWindowPageRequests(request: { request in
             show(request.page)
             if request.focusesMeetingName { meetingNameFocusRequested = true }
@@ -1116,7 +1119,8 @@ struct ContentView: View {
             if case .history = page { selectedID = nil }
             show(page)
         case .settings(let pane):
-            SettingsRequest.open(pane: pane)
+            if let pane { settingsPane = pane }
+            isSettingsPresented = true
         }
     }
 

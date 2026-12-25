@@ -140,7 +140,7 @@ final class FilterHomeTests: XCTestCase {
         let manage = try XCTUnwrap(menu.items.firstIndex { $0.title == "Manage Filters…" })
         menu.performActionForItem(at: manage)
         XCTAssertEqual(MainWindowRequest.takeRequest()?.page, .filters)
-        XCTAssertNil(SettingsRequest.take(), "Manage Filters no longer opens Settings")
+        XCTAssertFalse(SettingsRequest.take(), "Manage Filters no longer opens Settings")
     }
 
     // MARK: Uses

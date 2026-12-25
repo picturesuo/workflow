@@ -1156,16 +1156,12 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertEqual(onItsPage, [row.id])
     }
 
-    /// Asked for: "when only the AI cleanup step of a Regenerate fails, the
-    /// recording keeps its old cleaned text, filter and learned preferences and
-    /// the existing notice says why". Every way cleanup can end short of whole,
-    /// over every kind of finished row.
-    func testNoFailedCleanupReplacesAFinishedRow() async throws {
-        let provider = StoppingCleanup()
-        let engine = GatedSpeech()
-        engine.words = Array(repeating: "we agreed to ship the new version on friday", count: 150).joined(separator: " ")
-        XCTAssertGreaterThan(TranscriptChunker.chunks(engine.words).count, 1, "Sent in parts, so one can fail alone")
-        let queue = TranscriptionQueue(
+    private static func longSpeech(sentences: Int) -> String {
+        Array(repeating: "we agreed to ship the new version on friday", count: sentences).joined(separator: " ")
+    }
+
+    private func queue(_ engine: GatedSpeech, _ provider: StoppingCleanup) -> TranscriptionQueue {
+        TranscriptionQueue(
             transcriptionService: TranscriptionService(engine: engine), recordingStore: store,
             cleanupPipeline: TranscriptCleanupPipeline(
                 isEnabled: { true }, providerResolver: { provider }, vocabularyProvider: { [] }, appRuleProvider: { _ in nil },
@@ -1173,27 +1169,48 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
                 failureRecorder: { _ in }
             )
         )
+    }
+
+    /// Saves a row that had ended this way, then regenerates it with another filter.
+    private func regenerateFinished(
+        on queue: TranscriptionQueue, _ status: RecordingStatus, _ source: TranscriptCleanupOutcome.Source?,
+        disposition: CleanupDisposition? = nil
+    ) async throws -> (before: Recording, after: Recording) {
+        let id = UUID()
+        var row = Recording(
+            id: id, timestamp: Date(), fileName: "\(id).wav", transcription: "We agreed to ship on Friday.", duration: 4,
+            status: status, progress: 1, cleanupSource: source, cleanupRequested: source != nil && source != .disabled,
+            cleanupMode: .everyday, cleanupFilterName: Fixtures.plain.name, cleanupFilterInstructions: Fixtures.plain.instructions,
+            cleanupFilterReason: .manual, cleanupLearned: ["Use contractions."]
+        )
+        row.sourceFileURL = row.url.path
+        row.cleanupDisposition = disposition
+        try FileManager.default.createDirectory(at: Recording.recordingsDirectory, withIntermediateDirectories: true)
+        try Data("synthetic audio".utf8).write(to: row.url)
+        try await store.addRecordingSync(row)
+        let before = try await store.recording(id)
+        await queue.requeueRecording(row, with: .custom(Fixtures.spanish.id))
+        let newest = try await settled(queue)
+        XCTAssertEqual(newest.id, id)
+        let after = try await store.recording(id)
+        return (try XCTUnwrap(before), try XCTUnwrap(after))
+    }
+
+    /// Asked for: "when only the AI cleanup step of a Regenerate fails, the
+    /// recording keeps its old cleaned text, filter and learned preferences and
+    /// the existing notice says why". Every way cleanup can end short of whole,
+    /// over every kind of finished row.
+    func testNoFailedCleanupReplacesAFinishedRow() async throws {
+        let provider = StoppingCleanup()
+        let engine = GatedSpeech()
+        engine.words = Self.longSpeech(sentences: 150)
+        XCTAssertGreaterThan(TranscriptChunker.chunks(engine.words).count, 1, "Sent in parts, so one can fail alone")
+        let queue = queue(engine, provider)
         func regenerate(
             _ status: RecordingStatus, _ source: TranscriptCleanupOutcome.Source?
         ) async throws -> (before: Recording, after: Recording) {
-            let id = UUID()
-            var row = Recording(
-                id: id, timestamp: Date(), fileName: "\(id).wav", transcription: "We agreed to ship on Friday.", duration: 4,
-                status: status, progress: 1, cleanupSource: source, cleanupRequested: source != nil && source != .disabled,
-                cleanupMode: .everyday, cleanupFilterName: Fixtures.plain.name, cleanupFilterInstructions: Fixtures.plain.instructions,
-                cleanupFilterReason: .manual, cleanupLearned: ["Use contractions."]
-            )
-            row.sourceFileURL = row.url.path
-            try FileManager.default.createDirectory(at: Recording.recordingsDirectory, withIntermediateDirectories: true)
-            try Data("synthetic audio".utf8).write(to: row.url)
-            try await store.addRecordingSync(row)
-            let before = try await store.recording(id)
             provider.parts = 0
-            await queue.requeueRecording(row, with: .custom(Fixtures.spanish.id))
-            let newest = try await settled(queue)
-            XCTAssertEqual(newest.id, id)
-            let after = try await store.recording(id)
-            return (try XCTUnwrap(before), try XCTUnwrap(after))
+            return try await regenerateFinished(on: queue, status, source)
         }
 
         let failures: [(cleanedParts: Int, costStop: Bool, reason: String)] = [
@@ -1230,6 +1247,39 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
             XCTAssertEqual(after.status, .completed, failure.reason)
             XCTAssertTrue(after.transcription.hasPrefix("we agreed to ship the new version on friday"), failure.reason)
             XCTAssertFalse(queue.regenerationNotices.contains { $0.id == after.id }, failure.reason)
+        }
+    }
+
+    /// The choice made for a recording that is only Partly cleaned: "Save the
+    /// retry when a smaller share of its parts failed". Every way a retry sent
+    /// in four parts can end, over rows of one to four parts with any of them failed.
+    func testAPartlyCleanedRetryIsSavedOnlyWhenASmallerShareOfItFailed() async throws {
+        let provider = StoppingCleanup()
+        let engine = GatedSpeech()
+        engine.words = Self.longSpeech(sentences: 380)
+        XCTAssertEqual(TranscriptChunker.chunks(engine.words).count, 4)
+        let queue = queue(engine, provider)
+        for parts in 1...4 {
+            for failed in 0...parts {
+                for failedInRetry in 0...4 {
+                    provider.parts = 0
+                    provider.cleanedParts = 4 - failedInRetry
+                    let (before, after) = try await regenerateFinished(
+                        on: queue, .completed, failed == parts ? .rawFallback : .bedrock,
+                        disposition: CleanupDisposition(chunks: parts, failedChunks: failed, retries: 0, reason: .rejected)
+                    )
+                    let name = "\(failed) of \(parts) failed, then \(failedInRetry) of 4"
+                    let hasNotice = queue.regenerationNotices.contains { $0.id == after.id }
+                    if failedInRetry == 0 || failedInRetry * parts < failed * 4 {
+                        XCTAssertEqual(after.cleanupDisposition?.failedChunks, failedInRetry, name)
+                        XCTAssertEqual(after.cleanupFilterName, Fixtures.spanish.name, name)
+                        XCTAssertFalse(hasNotice, name)
+                    } else {
+                        XCTAssertTrue(after.hasSameContent(as: before), name)
+                        XCTAssertTrue(hasNotice, name)
+                    }
+                }
+            }
         }
     }
 

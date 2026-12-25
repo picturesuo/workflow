@@ -188,11 +188,12 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         cleanupRequested || (cleanupSource != nil && cleanupSource != .disabled)
     }
 
-    /// Whether AI cleanup wrote any of the text this row shows now.
-    var hasCleanedText: Bool {
+    /// How much of the text this row shows now AI cleanup left as spoken,
+    /// from 0 to 1. Rows cleaned before parts were counted read as whole.
+    var uncleanedShare: Double {
         switch cleanupSource {
-        case nil, .disabled, .rawFallback, .budgetLimited: false
-        default: true
+        case nil, .disabled, .rawFallback, .budgetLimited: 1
+        default: cleanupDisposition?.failedShare ?? 0
         }
     }
 

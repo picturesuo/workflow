@@ -11,20 +11,15 @@ struct RegenerationNotice: Identifiable, Equatable {
     static let noSpeech = "No speech was heard in its audio."
 
     /// Why this cleanup must not replace the row being regenerated, or nil when
-    /// it may. A partly cleaned text replaces a finished row only when none of
-    /// that row was cleaned. A row that had failed has no text to keep.
+    /// it may. One that failed in part replaces a finished row only when it
+    /// leaves less of the text as spoken than the row does now. A row that had
+    /// failed has no text to keep.
     static func cleanupFailure(_ cleanup: TranscriptCleanupOutcome, replacing row: Recording) -> String? {
         guard row.regeneration?.keepsText == true else { return nil }
         if cleanup.source == .budgetLimited { return "This month’s cost stop was reached." }
-        guard let disposition = cleanup.disposition else { return nil }
-        let failed: String
-        switch disposition.result {
-        case .cleaned: return nil
-        case .partlyCleaned:
-            guard row.hasCleanedText else { return nil }
-            failed = "Cleanup failed for part of it"
-        case .rawFallback: failed = "Cleanup failed"
-        }
+        guard let disposition = cleanup.disposition, disposition.result != .cleaned,
+              disposition.failedShare >= row.uncleanedShare else { return nil }
+        let failed = disposition.result == .partlyCleaned ? "Cleanup failed for part of it" : "Cleanup failed"
         guard let reason = disposition.reason, reason != .other else { return "\(failed)." }
         return "\(failed) because \(reason.label)."
     }

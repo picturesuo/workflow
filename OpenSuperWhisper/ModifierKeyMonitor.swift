@@ -275,7 +275,8 @@ class ModifierKeyMonitor {
     }
 
     /// Only that one happened matters: key codes are never read or stored.
-    static let otherInput: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+    static let otherInput: [CGEventType] = [.keyDown] + clicks
+    private static let clicks: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
     /// Runs the taps apart from the main thread, which drawing can hold for
     /// long enough that a shortcut's key would be gone before it was listened for.
     private static let keyLoop: CFRunLoop = {
@@ -316,6 +317,7 @@ class ModifierKeyMonitor {
     /// chord, within `shortcutWindow` of its press.
     var onChord: (() -> Void)?
     /// Whether a key pressed in that window leaves the press a dictation.
+    /// Asked on the key thread.
     var ignoresKey: () -> Bool = { false }
 
     /// Tests drive their own instance; the app uses `shared`.
@@ -453,13 +455,13 @@ class ModifierKeyMonitor {
     func handle(type: CGEventType, event: CGEvent) {
         let time = event.timestamp
         if type == .flagsChanged {
-            if let missed = unjudgedInput(), missed.upperBound < time { handleOtherInput(at: missed.lowerBound) }
+            if let missed = unjudgedInput(), missed.upperBound < time { handleMissedInput(missed) }
             var flags = event.flags
             if isDictation(at: time), case .chord = trigger { flags.subtract(ModifierChordTriggerState.otherModifiers) }
             handleFlagsChanged(
                 keyCode: UInt16(event.getIntegerValueField(.keyboardEventKeycode)), flags: flags, at: time)
-        } else if !(type == .keyDown && pressedAt != nil && ignoresKey()) {
-            handleOtherInput(at: time)
+        } else {
+            handleOtherInput(isKey: type == .keyDown, at: time)
         }
         updateInputTap(at: time)
     }
@@ -479,7 +481,7 @@ class ModifierKeyMonitor {
         // asked once. With a modifier change still to come, that one judges: it
         // may be the release, and only a key before it makes a shortcut.
         if let missed = unjudgedInput(), lastEvent([.flagsChanged]).lowerBound <= time {
-            handleOtherInput(at: missed.lowerBound)
+            handleMissedInput(missed)
             updateInputTap(at: missed.lowerBound)
         }
     }
@@ -488,6 +490,10 @@ class ModifierKeyMonitor {
         guard listensForOtherInput else { return nil }
         let last = lastEvent(Self.otherInput)
         return last.lowerBound > judgedUntil ? last : nil
+    }
+
+    private func handleMissedInput(_ missed: ClosedRange<CGEventTimestamp>) {
+        handleOtherInput(isKey: lastEvent(Self.clicks).upperBound < missed.lowerBound, at: missed.lowerBound)
     }
 
     private enum Output {
@@ -520,9 +526,11 @@ class ModifierKeyMonitor {
         }
     }
 
-    private func handleOtherInput(at time: CGEventTimestamp) {
+    private func handleOtherInput(isKey: Bool, at time: CGEventTimestamp) {
+        // An ignored key counts as judged too: by the release it may be up
+        // again, and would then no longer be ignored.
         judgedUntil = max(judgedUntil, time)
-        guard !isDictation(at: time) else { return }
+        guard !isDictation(at: time), !(isKey && pressedAt != nil && ignoresKey()) else { return }
         switch trigger {
         case .keys(var state):
             let transition = state.handleOtherInput()

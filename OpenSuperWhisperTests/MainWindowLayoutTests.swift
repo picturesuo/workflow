@@ -1220,7 +1220,7 @@ final class MainWindowHost: HostedControls {
         )
         for recording in recordings {
             if let source = sources.first(where: { $0.recordingID == recording.id }) {
-                Task { try await store.addRecordingSync(recording, source: source) }
+                Task { [store] in try await store.addRecordingSync(recording, source: source) }
             } else {
                 store.addRecording(recording)
             }

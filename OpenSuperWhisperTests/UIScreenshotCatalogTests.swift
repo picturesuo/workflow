@@ -2354,7 +2354,8 @@ private final class CatalogWindow {
         let database = try DatabaseQueue()
         let store = try RecordingStore(
             database: database, recordingsDirectory: Recording.recordingsDirectory,
-            cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
+            cancelQueuedRecording: { _ in }, stopPlayback: { _ in },
+            pasteboard: NSPasteboard(name: NSPasteboard.Name("UIScreenshotCatalog"))
         )
         return (database, store)
     }

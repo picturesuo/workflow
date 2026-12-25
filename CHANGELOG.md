@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dictate from another app's microphone button: one allowed app, named in `MicrophoneRequestCore.allowedApp`, can ask WorkFlow to start, stop or cancel a dictation while it is in front, and is told when WorkFlow listens, is done or is unavailable. The words are pasted into it as spoken, without AI cleanup, and never travel in those messages. Requests while any other app is in front do nothing.
 - Clean long dictations in short parts: WorkFlow cuts a dictation longer than about 105 words, or 160 on Claude Haiku 5.5, at the ends of sentences and cleans the parts side by side, so one word the model loses leaves only its own part as spoken, not the whole dictation. Each part carries the cleanup instructions, so a one-minute dictation costs about a third more to clean on Amazon Nova Micro. Claude Haiku 5.5 starts fewer new paragraphs in a long dictation.
 - Paste fewer of the cleanup model's own lines: an English introduction such as "Sure! Here's the rewritten transcript:" is removed from a good rewrite, and a common closing such as "Let me know if you'd like any changes." makes WorkFlow ask once more. The same line stays when you said it.
 - Keep the quotation marks of a dictation that opens and ends with a quote, such as "Stop," he said, "or I will call the police.", which lost its first and last mark, and keep "Uh oh", which became "Oh".

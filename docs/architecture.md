@@ -24,9 +24,10 @@ event sources            pure core                    effect runner             
 
 | Module | Holds | May import |
 |---|---|---|
-| `DictationCore` (package) | reducers, states, events, effects; pure decisions without a machine (`RecordingRecoveryCore`, `WAVLayoutCore`) | Foundation |
+| `DictationCore` (package) | reducers, states, events, effects (`MicrophoneRequestCore`); pure decisions without a machine (`RecordingRecoveryCore`, `WAVLayoutCore`) | Foundation |
 | App: runners (later a dictation session store) | state ownership, effect execution, OS calls | DictationCore, AVFoundation, AppKit |
 | App: triggers (`ShortcutManager`) | the press, hold, double-press and chord gestures | AppKit |
+| App: requests from another app (`MicrophoneRequests`) | runs `MicrophoneRequestCore`: which app may start, stop and cancel, and what it is told | DictationCore, AppKit |
 | App: recorder (`AudioRecorder`) | its own ownership and capture lifecycle, hardware calls | DictationCore, AVFoundation, AppKit |
 | App: services (engines, cleanup pipeline, `RecordingStore`) | work the effects ask for | no UI |
 | App: views and view models | rendering, user intent to events | SwiftUI |

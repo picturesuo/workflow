@@ -107,6 +107,14 @@ Escape cancels a dictation. Once a recording has run for 10 seconds, the first E
 
 If you sometimes press Escape accidentally, enable **Settings → Dictation → More options → Ignore Esc while recording**. Escape will then leave active dictations recording; use the configured recording shortcut to finish normally. Escape while a stopped dictation is still transcribing cancels its paste either way; the text stays in History.
 
+### A microphone button in another app
+
+One other app can have a button that starts and stops WorkFlow. The capsule shows as usual, and the shortcut and Escape work on that dictation too. Its words are pasted as spoken, with your Vocabulary spellings but no AI cleanup, even if pasting is off in Settings. For whoever builds the button:
+
+- Post the distributed notification `com.picturesuo.WorkFlow.dictation.request` with `start`, `stop` or `cancel` as its `object` string and no `userInfo`.
+- Listen for `com.picturesuo.WorkFlow.dictation.state`, whose `object` is `listening` once the microphone is on, `done` once the dictation is over, or `unavailable` if it could not start. The words can arrive a moment after `done`, or not at all if the paste failed. Cancel during transcription pastes nothing but keeps the text in History.
+- WorkFlow obeys only the app in `MicrophoneRequestCore.allowedApp`, and only while it is in front. Otherwise, or if WorkFlow isn't running, there is no answer.
+
 ## Custom filters
 
 Make cleanup write the way a class, job, or app wants:

@@ -14,6 +14,11 @@ concurrency:
 jobs:
   build:
     runs-on: macos-latest
+    env:
+      # Lets the tests that write WorkFlow's real Keychain item or paste into
+      # TextEdit run here, and only here: on a Mac in use they would replace a
+      # person's saved key or type into their work.
+      TEST_RUNNER_GITHUB_ACTIONS: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -32,10 +37,6 @@ jobs:
       # GitHub's macOS images turn Reduce Motion and Reduce Transparency on,
       # so a render test pins whichever of them its pixels depend on.
       - name: Run every headless app test
-        env:
-          # Lets the tests that write WorkFlow's real Keychain item run here, and
-          # only here: on a Mac in use they would replace a person's saved key.
-          TEST_RUNNER_GITHUB_ACTIONS: "true"
         run: ./Scripts/test.sh
       # The paste tests press Command-V in TextEdit, which macOS allows only an
       # app under Accessibility. This Mac is deleted after the run and has

@@ -13,7 +13,7 @@ Open an issue with what you did, what you expected, what happened, your macOS ve
 ## Bug-fix pull requests
 
 - Keep each one small and about one bug.
-- Make sure **Build Check** passes on your pull request. It runs every app test, including the ones that paste into TextEdit and switch the keyboard layout.
+- Make sure **Build Check** passes on your pull request. It runs the README's headless test command, then the paste, keyboard layout, capsule and clipboard tests that command leaves out.
 - Add or update a test that fails without your fix.
 - Say how you tested it, including whether you tried a real microphone, shortcut, or provider, or pasting into apps other than TextEdit, by hand, since the automated suite doesn't cover them.
 - Don't commit build output, downloaded models, keys, or personal History.

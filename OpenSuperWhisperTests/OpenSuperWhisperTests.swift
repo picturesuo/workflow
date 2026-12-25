@@ -241,29 +241,30 @@ extension ClipboardUtil {
             .map { string(kTISPropertyInputSourceID, of: $0) }
     }
 
-    /// Takes a whole identifier, or the last part of a macOS layout's.
-    /// GitHub's Mac starts with only the US layout on, so there this switches
-    /// the layout on first, and one that will not switch fails the test, which
-    /// a skip after it does not undo.
-    static func switchToInputSource(withID name: String) -> Bool {
+    /// Takes a whole identifier, or the last part of a macOS layout's. A layout
+    /// that is not switched on skips the test. GitHub's Mac starts with only
+    /// the US layout on, so there this switches the layout on first, and one
+    /// that will not switch fails the test.
+    static func switchToInputSource(withID name: String) throws {
         let id = name.contains(".") ? name : "com.apple.keylayout.\(name)"
-        guard let source = inputSources(kTISPropertyInputSourceID, id, installed: isGitHubMac).first else {
-            if isGitHubMac { XCTFail("macOS has no layout \(id)") }
-            return false
+        if let source = inputSources(kTISPropertyInputSourceID, id, installed: isGitHubMac).first {
+            if isGitHubMac {
+                // An input method's mode stays unlisted until its method is on too.
+                let method = inputSources(kTISPropertyInputSourceID, string(kTISPropertyBundleID, of: source), installed: true)
+                for each in method + [source] { TISEnableInputSource(each) }
+            }
+            TISSelectInputSource(source)
+            // Other apps hear of the new layout from macOS a moment later, and
+            // nothing says when.
+            usleep(200_000)
         }
-        if isGitHubMac {
-            // An input method's mode stays unlisted until its method is on too.
-            let method = inputSources(kTISPropertyInputSourceID, string(kTISPropertyBundleID, of: source), installed: true)
-            for each in method + [source] { TISEnableInputSource(each) }
+        guard getCurrentInputSourceID() == id else {
+            if isGitHubMac { throw LayoutDidNotSwitch(id: id) }
+            throw XCTSkip("\(id) is not switched on on this Mac")
         }
-        let status = TISSelectInputSource(source)
-        // Other apps hear of the new layout from macOS a moment later, and
-        // nothing says when.
-        usleep(200_000)
-        let switched = status == noErr && getCurrentInputSourceID() == id
-        if isGitHubMac, !switched { XCTFail("macOS would not switch to \(id) (\(status))") }
-        return switched
     }
+
+    private struct LayoutDidNotSwitch: Error { let id: String }
 
     private static func inputSources(_ property: CFString, _ value: String, installed: Bool) -> [TISInputSource] {
         TISCreateInputSourceList([property: value] as CFDictionary, installed)?.takeRetainedValue() as? [TISInputSource] ?? []
@@ -285,7 +286,7 @@ final class ClipboardUtilKeyboardLayoutTests: XCTestCase {
     
     override func tearDownWithError() throws {
         if let originalID = originalInputSourceID {
-            _ = ClipboardUtil.switchToInputSource(withID: originalID)
+            try ClipboardUtil.switchToInputSource(withID: originalID)
         }
     }
     
@@ -302,10 +303,7 @@ final class ClipboardUtilKeyboardLayoutTests: XCTestCase {
     }
     
     func testFindKeycodeForV_USLayout() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "US")
-        if !switched {
-            throw XCTSkip("US layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "US")
         
         let keycode = ClipboardUtil.findKeycodeForCharacter("v")
         XCTAssertNotNil(keycode, "Should find keycode for 'v' in US layout")
@@ -313,77 +311,53 @@ final class ClipboardUtilKeyboardLayoutTests: XCTestCase {
     }
     
     func testFindKeycodeForV_DvorakQwertyLayout() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "DVORAK-QWERTYCMD")
-        if !switched {
-            throw XCTSkip("Dvorak-QWERTY layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "DVORAK-QWERTYCMD")
         
         let keycode = ClipboardUtil.findKeycodeForCharacter("v")
         XCTAssertEqual(keycode, 47, "Keycode for 'v' in Dvorak-QWERTY")
     }
     
     func testFindKeycodeForV_DvorakLeftHand() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Dvorak-Left")
-        if !switched {
-            throw XCTSkip("Dvorak Left-Handed layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "Dvorak-Left")
         
         let keycode = ClipboardUtil.findKeycodeForCharacter("v")
         XCTAssertEqual(keycode, 9, "Keycode for 'v' in Dvorak Left-Handed")
     }
     
     func testFindKeycodeForV_DvorakRightHand() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Dvorak-Right")
-        if !switched {
-            throw XCTSkip("Dvorak Right-Handed layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "Dvorak-Right")
         
         let keycode = ClipboardUtil.findKeycodeForCharacter("v")
         XCTAssertEqual(keycode, 43, "Keycode for 'v' in Dvorak Right-Handed")
     }
     
     func testFindKeycodeForV_RussianLayout() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Russian")
-        if !switched {
-            throw XCTSkip("Russian layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "Russian")
         
         let keycode = ClipboardUtil.findKeycodeForCharacter("v")
         XCTAssertNil(keycode, "Should NOT find keycode for 'v' in Russian layout (no Latin 'v')")
     }
     
     func testIsQwertyCommandLayout_USLayout() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "US")
-        if !switched {
-            throw XCTSkip("US layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "US")
         
         XCTAssertTrue(ClipboardUtil.isQwertyCommandLayout(), "US layout should be detected as QWERTY command layout")
     }
     
     func testIsQwertyCommandLayout_DvorakQwerty() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "DVORAK-QWERTYCMD")
-        if !switched {
-            throw XCTSkip("Dvorak-QWERTY layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "DVORAK-QWERTYCMD")
         
         XCTAssertTrue(ClipboardUtil.isQwertyCommandLayout(), "Dvorak-QWERTY should be detected as QWERTY command layout")
     }
     
     func testIsQwertyCommandLayout_DvorakLeftHand() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Dvorak-Left")
-        if !switched {
-            throw XCTSkip("Dvorak Left-Handed layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "Dvorak-Left")
         
         XCTAssertFalse(ClipboardUtil.isQwertyCommandLayout(), "Dvorak Left-Handed should NOT be detected as QWERTY command layout")
     }
     
     func testIsQwertyCommandLayout_DvorakRightHand() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Dvorak-Right")
-        if !switched {
-            throw XCTSkip("Dvorak Right-Handed layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "Dvorak-Right")
         
         XCTAssertFalse(ClipboardUtil.isQwertyCommandLayout(), "Dvorak Right-Handed should NOT be detected as QWERTY command layout")
     }
@@ -545,7 +519,7 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
     override class func tearDown() {
         if let textEdit {
             textEdit.forceTerminate()
-            _ = ClipboardUtil.switchToInputSource(withID: "US")
+            try? ClipboardUtil.switchToInputSource(withID: "US")
         }
         super.tearDown()
     }
@@ -732,7 +706,7 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
         let page = try XCTUnwrap(focused, "TextEdit has no page to paste into")
         XCTAssertEqual(AXUIElementSetAttributeValue(page, kAXValueAttribute as CFString, "" as CFString), .success)
         waitUntil { text(on: page) == "" }
-        XCTAssertTrue(ClipboardUtil.switchToInputSource(withID: layoutID))
+        try ClipboardUtil.switchToInputSource(withID: layoutID)
 
         XCTAssertTrue(ClipboardUtil.insertText(testText, targetPID: namesTheApp ? pid : nil))
 
@@ -778,7 +752,7 @@ final class KeyboardLayoutProviderTests: XCTestCase {
     
     override func tearDownWithError() throws {
         if let originalID = originalInputSourceID {
-            _ = ClipboardUtil.switchToInputSource(withID: originalID)
+            try ClipboardUtil.switchToInputSource(withID: originalID)
         }
     }
     
@@ -802,8 +776,7 @@ final class KeyboardLayoutProviderTests: XCTestCase {
     }
     
     func testResolveLabels_USLayout_hasExpectedKeys() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "US")
-        if !switched { throw XCTSkip("US layout not available") }
+        try ClipboardUtil.switchToInputSource(withID: "US")
         
         let labels = provider.resolveLabels()
         XCTAssertNotNil(labels)
@@ -816,8 +789,7 @@ final class KeyboardLayoutProviderTests: XCTestCase {
     }
     
     func testResolveLabels_RussianLayout_hasCyrillicKeys() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Russian")
-        if !switched { throw XCTSkip("Russian layout not available") }
+        try ClipboardUtil.switchToInputSource(withID: "Russian")
         
         let labels = provider.resolveLabels()
         XCTAssertNotNil(labels)
@@ -830,8 +802,7 @@ final class KeyboardLayoutProviderTests: XCTestCase {
     // MARK: - resolveInfo (full validation)
     
     func testResolveInfo_USLayout_returnsInfo() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "US")
-        if !switched { throw XCTSkip("US layout not available") }
+        try ClipboardUtil.switchToInputSource(withID: "US")
         
         let info = provider.resolveInfo()
         if provider.detectPhysicalType() == .ansi {
@@ -840,8 +811,7 @@ final class KeyboardLayoutProviderTests: XCTestCase {
     }
     
     func testResolveInfo_RussianLayout_returnsInfo() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Russian")
-        if !switched { throw XCTSkip("Russian layout not available") }
+        try ClipboardUtil.switchToInputSource(withID: "Russian")
         
         let info = provider.resolveInfo()
         if provider.detectPhysicalType() == .ansi {
@@ -850,8 +820,7 @@ final class KeyboardLayoutProviderTests: XCTestCase {
     }
     
     func testResolveInfo_GermanLayout_returnsInfo() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "German")
-        if !switched { throw XCTSkip("German layout not available") }
+        try ClipboardUtil.switchToInputSource(withID: "German")
         
         let info = provider.resolveInfo()
         if provider.detectPhysicalType() == .ansi {

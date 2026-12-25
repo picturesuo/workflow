@@ -28,8 +28,6 @@ left_out=(
 
 if [[ "$*" == --left-out ]]; then
     set -- $left_out
-    # Passes GitHub's own mark on to the tests: only there may they paste.
-    export TEST_RUNNER_GITHUB_ACTIONS="${GITHUB_ACTIONS:-}"
 fi
 
 selection=(-only-testing:OpenSuperWhisperTests)

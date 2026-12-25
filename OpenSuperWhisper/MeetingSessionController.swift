@@ -82,7 +82,7 @@ final class MeetingSessionController: ObservableObject {
         }
 
         recorder.$isMeetingRecording.combineLatest(recorder.$isMeetingConnecting)
-            .receive(on: RunLoop.main)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self, let sessionID = self.activeSessionID,
                       self.recorder.ownsRecordingSession(sessionID) else { return }
@@ -99,7 +99,7 @@ final class MeetingSessionController: ObservableObject {
         // was unplugged or the disk filled, or an hour passed without speech:
         // the meeting ends there and keeps its audio.
         recorder.captureStopped
-            .receive(on: RunLoop.main)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] sessionID in
                 guard let self, self.activeSessionID == sessionID else { return }
                 let early: Issue = switch self.recorder.earlyEnd(of: sessionID) {

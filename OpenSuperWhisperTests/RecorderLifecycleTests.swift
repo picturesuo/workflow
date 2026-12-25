@@ -1638,6 +1638,29 @@ final class MeetingLifecycleTests: XCTestCase {
         meeting.cancel()
     }
 
+    /// Found in review: the question a quit asks is an alert, and an
+    /// unanswered one must not keep a forgotten meeting's microphone on.
+    /// Not async, since the main queue delivers nothing inside its own block.
+    func testAMeetingEndsWhileAnAlertIsOpen() {
+        func run(_ mode: RunLoop.Mode, until condition: () -> Bool) {
+            let deadline = Date().addingTimeInterval(5)
+            while !condition(), Date() < deadline {
+                RunLoop.main.run(mode: mode, before: Date().addingTimeInterval(0.01))
+            }
+        }
+        XCTAssertTrue(meeting.start(title: "Weekly sync"))
+        run(.default) { meeting.startedAt != nil }
+        XCTAssertNotNil(meeting.startedAt)
+        let capture = hardware.captures[0]
+        capture.feed(seconds: 3)
+
+        capture.endOnItsOwn()
+        run(.modalPanel) { meeting.state == .idle && !queued.isEmpty }
+        XCTAssertEqual(queued.map(\.title), ["Weekly sync"], "Saved before the alert is answered")
+        XCTAssertEqual(meeting.state, .idle)
+        XCTAssertEqual(capture.finishCount, 1, "The microphone is released")
+    }
+
     func testAMeetingWhoseMicrophoneStopsBeforeAnyAudioFailsAndKeepsNothing() async {
         XCTAssertTrue(meeting.start(title: "Short"))
         await wait("the meeting's clock to start") { meeting.startedAt != nil }

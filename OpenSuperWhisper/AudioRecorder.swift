@@ -89,6 +89,10 @@ class AudioRecorder: NSObject, ObservableObject {
     /// The owner ends it through its usual stop, which keeps the audio
     /// recorded until then; a capture still running keeps the microphone open
     /// until that stop.
+    ///
+    /// Owners receive this and the states above on `DispatchQueue.main`:
+    /// `RunLoop.main` delivers nothing while an alert is open, and an alert
+    /// nobody answers would keep the microphone on.
     let captureStopped = PassthroughSubject<UUID, Never>()
     /// Why `captureStopped` sent each session. Main queue only.
     private var earlyEnds: [UUID: EarlyCaptureEnd] = [:]

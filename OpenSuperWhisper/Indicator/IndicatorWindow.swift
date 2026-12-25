@@ -1111,31 +1111,3 @@ extension View {
         }
     }
 }
-
-struct IndicatorWindowPreview: View {
-    @StateObject private var recordingVM = {
-        let vm = IndicatorViewModel()
-//        vm.startRecording()
-        return vm
-    }()
-    
-    @StateObject private var decodingVM = {
-        let vm = IndicatorViewModel()
-        vm.state = .decoding
-        return vm
-    }()
-    
-    var body: some View {
-        VStack(spacing: 20) {
-            IndicatorWindow(viewModel: recordingVM)
-            IndicatorWindow(viewModel: decodingVM)
-        }
-        .padding()
-        .frame(height: 200)
-        .background(Color(.windowBackgroundColor))
-    }
-}
-
-#Preview {
-    IndicatorWindowPreview()
-}

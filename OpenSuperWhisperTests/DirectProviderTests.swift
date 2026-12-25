@@ -822,7 +822,6 @@ final class DirectProviderFactoryTests: XCTestCase {
             ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: self.reply(for: provider, draft)) }
             let env = environment()
             let session = FilterAssistantSession(
-                target: .new,
                 destination: CleanupProviderFactory.selectedDestination(),
                 chatResolver: { try CleanupProviderFactory.makeSelectedChat(environment: env) },
                 budgetProvider: { XCTFail("Only Bedrock reads the Bedrock stop"); return nil },
@@ -853,7 +852,6 @@ final class DirectProviderFactoryTests: XCTestCase {
             ProviderFixtureProtocol.handler = { _, _ in .http(status: 401, body: self.error(for: provider, status: 401)) }
             let env = environment()
             let session = FilterAssistantSession(
-                target: .new,
                 destination: CleanupProviderFactory.selectedDestination(),
                 chatResolver: { try CleanupProviderFactory.makeSelectedChat(environment: env) },
                 budgetProvider: { nil },

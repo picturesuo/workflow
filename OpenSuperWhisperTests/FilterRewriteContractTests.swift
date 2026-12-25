@@ -871,17 +871,16 @@ final class CustomFilterDigitsChoiceTests: XCTestCase {
             let extra = digits.map { #","digits":\#($0)"# } ?? ""
             return #"{"message":"ok","filter":{"name":"Lab","base_mode":"everyday","instructions":"Keep it short."\#(extra)}}"#
         }
-        XCTAssertEqual(try FilterAssistantPrompt.parse(reply(nil)).proposal?.writesDigits, false)
-        XCTAssertEqual(try FilterAssistantPrompt.parse(reply("true")).proposal?.writesDigits, true)
-        XCTAssertEqual(try FilterAssistantPrompt.parse(reply("false")).proposal?.writesDigits, false)
+        XCTAssertEqual(try FilterAssistantPrompt.parse(reply(nil)).writesDigits, false)
+        XCTAssertEqual(try FilterAssistantPrompt.parse(reply("true")).writesDigits, true)
+        XCTAssertEqual(try FilterAssistantPrompt.parse(reply("false")).writesDigits, false)
         for invalid in [#""yes""#, "1", "null"] {
             XCTAssertThrowsError(try FilterAssistantPrompt.parse(reply(invalid)), invalid)
         }
         XCTAssertTrue(FilterAssistantPrompt.systemPrompt.contains(#""digits": true | false"#))
         let refining = FilterAssistantPrompt.userMessage(
-            request: "Shorter.", example: nil, context: nil,
-            currentDraft: FilterAssistantProposal(name: "Lab", baseMode: .everyday, instructions: "Keep it short.", writesDigits: true),
-            existingFilter: nil
+            request: "Shorter.", example: nil,
+            currentDraft: FilterAssistantProposal(name: "Lab", baseMode: .everyday, instructions: "Keep it short.", writesDigits: true)
         )
         XCTAssertTrue(refining.contains("(name, base mode, digits, instructions):\n<<<\nLab\neveryday\ntrue\nKeep it short.\n>>>"))
     }

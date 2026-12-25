@@ -63,15 +63,8 @@ class MicrophoneService: ObservableObject {
     }
     
     func refreshAvailableMicrophones() {
-        let deviceTypes: [AVCaptureDevice.DeviceType]
-        if #available(macOS 14.0, *) {
-            deviceTypes = [.microphone, .external]
-        } else {
-            deviceTypes = [.microphone, .external, .builtInMicrophone]
-        }
-        
         let discoverySession = AVCaptureDevice.DiscoverySession(
-            deviceTypes: deviceTypes,
+            deviceTypes: [.microphone, .external],
             mediaType: .audio,
             position: .unspecified
         )
@@ -98,15 +91,9 @@ class MicrophoneService: ObservableObject {
     
     private func isBuiltInDevice(_ device: AVCaptureDevice) -> Bool {
         #if os(macOS)
-        if #available(macOS 14.0, *) {
-            if device.deviceType == .microphone {
-                let uniqueID = device.uniqueID.lowercased()
-                if uniqueID.contains("builtin") || uniqueID.contains("internal") {
-                    return true
-                }
-            }
-        } else {
-            if device.deviceType == .builtInMicrophone {
+        if device.deviceType == .microphone {
+            let uniqueID = device.uniqueID.lowercased()
+            if uniqueID.contains("builtin") || uniqueID.contains("internal") {
                 return true
             }
         }
@@ -304,91 +291,6 @@ class MicrophoneService: ObservableObject {
         )
         
         return status == noErr ? deviceID : nil
-    }
-    
-    func getInputVolume(for deviceID: AudioDeviceID) -> Float? {
-        var propertyAddress = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyVolumeScalar,
-            mScope: kAudioDevicePropertyScopeInput,
-            mElement: 1
-        )
-        
-        var hasProperty = AudioObjectHasProperty(deviceID, &propertyAddress)
-        
-        if !hasProperty {
-            propertyAddress.mElement = kAudioObjectPropertyElementMain
-            hasProperty = AudioObjectHasProperty(deviceID, &propertyAddress)
-        }
-        
-        guard hasProperty else {
-            return nil
-        }
-        
-        var volume: Float32 = 0.0
-        var propertySize = UInt32(MemoryLayout<Float32>.size)
-        
-        let status = AudioObjectGetPropertyData(
-            deviceID,
-            &propertyAddress,
-            0,
-            nil,
-            &propertySize,
-            &volume
-        )
-        
-        return status == noErr ? volume : nil
-    }
-    
-    func setInputVolume(_ volume: Float, for deviceID: AudioDeviceID) -> Bool {
-        var propertyAddress = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyVolumeScalar,
-            mScope: kAudioDevicePropertyScopeInput,
-            mElement: 1
-        )
-        
-        var hasProperty = AudioObjectHasProperty(deviceID, &propertyAddress)
-        
-        if !hasProperty {
-            propertyAddress.mElement = kAudioObjectPropertyElementMain
-            hasProperty = AudioObjectHasProperty(deviceID, &propertyAddress)
-        }
-        
-        guard hasProperty else {
-            return false
-        }
-        
-        var isSettable: DarwinBoolean = false
-        var status = AudioObjectIsPropertySettable(deviceID, &propertyAddress, &isSettable)
-        
-        guard status == noErr, isSettable.boolValue else {
-            return false
-        }
-        
-        var mutableVolume = max(0.0, min(1.0, volume))
-        status = AudioObjectSetPropertyData(
-            deviceID,
-            &propertyAddress,
-            0,
-            nil,
-            UInt32(MemoryLayout<Float32>.size),
-            &mutableVolume
-        )
-        
-        return status == noErr
-    }
-    
-    func getInputVolume(for device: AudioDevice) -> Float? {
-        guard let deviceID = getCoreAudioDeviceID(for: device) else {
-            return nil
-        }
-        return getInputVolume(for: deviceID)
-    }
-    
-    func setInputVolume(_ volume: Float, for device: AudioDevice) -> Bool {
-        guard let deviceID = getCoreAudioDeviceID(for: device) else {
-            return false
-        }
-        return setInputVolume(volume, for: deviceID)
     }
     
     func getInputChannelCount(for device: AudioDevice) -> Int {

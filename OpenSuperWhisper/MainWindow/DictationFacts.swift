@@ -54,7 +54,7 @@ struct DictationFacts {
               recording.cleanupMode != nil || recording.cleanupFilterName != nil else { return nil }
         let isPlainEveryday = recording.cleanupFilterName == nil && (recording.cleanupMode ?? .everyday) == .everyday
         if pickedByHand { return isPlainEveryday ? nil : filterName }
-        return "\(filterName) · \(WritingFilterPicker.autoTitle)"
+        return "\(filterName) · \(WritingFilterPreferences.autoTitle)"
     }
 
     /// Why the filter was used, for the inspector.

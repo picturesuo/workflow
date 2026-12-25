@@ -41,4 +41,25 @@ final class RecordingPresentationTests: XCTestCase {
         XCTAssertEqual(model.state, .decoding)
         XCTAssertNil(model.recordingStartedAt)
     }
+
+    /// The hotkey capsule shares this recorder. Its dictation must not turn
+    /// the main window's dock on or let its Stop take the audio.
+    func testARecordingStartedElsewhereLeavesTheMainWindowIdle() async {
+        let recorder = AudioRecorder.shared
+        let model = ContentViewModel()
+        defer { recorder.isRecording = false }
+
+        recorder.isRecording = true
+        // The model hears the recorder through the main run loop, in order, so
+        // it has handled the change once this later block runs.
+        await withCheckedContinuation { continuation in
+            RunLoop.main.perform { continuation.resume() }
+        }
+        XCTAssertFalse(model.isRecording, "The dock must not offer Stop for a recording it does not own")
+        XCTAssertEqual(model.state, .idle)
+        XCTAssertNil(model.recordingStartedAt)
+
+        model.startDecoding()
+        XCTAssertEqual(model.state, .idle, "Stop must not transcribe audio it does not own")
+    }
 }

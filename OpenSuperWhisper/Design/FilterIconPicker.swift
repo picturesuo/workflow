@@ -6,44 +6,48 @@ import SwiftUI
 struct FilterIconTile: View {
     let symbol: String
     var size: CGFloat = 30
-    var isSelected = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: size * 0.5, weight: FilterSymbol.weight))
-            .foregroundStyle(isSelected ? ThemePalette.onInk(colorScheme) : Color.primary)
+            .foregroundStyle(Color.primary)
             .frame(width: size, height: size)
             .background(
-                isSelected ? ThemePalette.ink(colorScheme) : ThemePalette.panelSurface(colorScheme),
+                ThemePalette.panelSurface(colorScheme),
                 in: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                    .strokeBorder(isSelected ? Color.clear : ThemePalette.panelBorder(colorScheme), lineWidth: 1)
+                    .strokeBorder(ThemePalette.panelBorder(colorScheme), lineWidth: 1)
             )
             .accessibilityHidden(true)
     }
 }
 
-/// Every icon a saved filter can pick, as a grid of tiles.
-struct FilterIconGrid: View {
-    let selection: String?
+/// A compact icon choice: the icon as a button whose menu lists the rest.
+struct FilterIconMenu: View {
+    let symbol: String
     let onPick: (String) -> Void
+    var size: CGFloat = 28
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 30, maximum: 34), spacing: 6)], alignment: .leading, spacing: 6) {
-            ForEach(FilterSymbol.choices, id: \.self) { symbol in
-                Button { onPick(symbol) } label: {
-                    FilterIconTile(symbol: symbol, size: 30, isSelected: symbol == selection)
-                        .contentShape(Rectangle())
+        Menu {
+            ForEach(FilterSymbol.choices, id: \.self) { choice in
+                Button { onPick(choice) } label: {
+                    Label(Self.name(choice).capitalized, systemImage: choice)
                 }
-                .buttonStyle(.plain)
-                .help(FilterIconGrid.name(symbol))
-                .accessibilityLabel("Icon: \(FilterIconGrid.name(symbol))")
-                .accessibilityAddTraits(symbol == selection ? [.isButton, .isSelected] : .isButton)
             }
+        } label: {
+            FilterIconTile(symbol: symbol, size: size)
         }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Change icon")
+        .accessibilityLabel("Change icon")
+        .accessibilityValue(Self.name(symbol))
     }
 
     /// What VoiceOver calls an icon: the symbol's own words.
@@ -59,31 +63,5 @@ struct FilterIconGrid: View {
         case "music.note": "music"
         default: symbol.replacingOccurrences(of: ".", with: " ")
         }
-    }
-}
-
-/// A compact icon choice: the icon as a button whose menu lists the rest.
-struct FilterIconMenu: View {
-    let symbol: String
-    let onPick: (String) -> Void
-    var size: CGFloat = 28
-
-    var body: some View {
-        Menu {
-            ForEach(FilterSymbol.choices, id: \.self) { choice in
-                Button { onPick(choice) } label: {
-                    Label(FilterIconGrid.name(choice).capitalized, systemImage: choice)
-                }
-            }
-        } label: {
-            FilterIconTile(symbol: symbol, size: size)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Change icon")
-        .accessibilityLabel("Change icon")
-        .accessibilityValue(FilterIconGrid.name(symbol))
     }
 }

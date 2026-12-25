@@ -12,10 +12,6 @@ class ClipboardUtil {
     static let clipboardRestoreDelay: TimeInterval = 1.5
 
     /// Copies text to clipboard without pasting or restoring
-    static func copyToClipboard(_ text: String) {
-        copyToClipboard(.plain(text))
-    }
-
     static func copyToClipboard(_ payload: ClipboardPayload, pasteboard: NSPasteboard = .general) {
         write(payload, to: pasteboard)
     }
@@ -38,11 +34,6 @@ class ClipboardUtil {
     }
 
     /// Pastes text and keeps it in clipboard (does not restore original clipboard)
-    @discardableResult
-    static func insertTextAndKeepInClipboard(_ text: String, targetPID: pid_t? = nil) -> Bool {
-        insertTextAndKeepInClipboard(.plain(text), targetPID: targetPID)
-    }
-
     @discardableResult
     static func insertTextAndKeepInClipboard(_ payload: ClipboardPayload, targetPID: pid_t? = nil) -> Bool {
         guard write(payload, to: .general) else { return false }

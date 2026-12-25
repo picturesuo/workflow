@@ -11,18 +11,10 @@ struct FilterAssistantProposal: Equatable {
     var triggers: [String] = []
 }
 
-/// One validated assistant turn: a short message and, unless the assistant
-/// needs to ask a question first, a complete proposal.
-struct FilterAssistantReply: Equatable {
-    let message: String
-    let proposal: FilterAssistantProposal?
-}
-
 enum FilterAssistantError: LocalizedError, Equatable {
     case emptyRequest
     case requestTooLong
     case exampleTooLong
-    case contextTooLong
     case conversationTooLong
     case budgetReached
     case malformedResponse
@@ -36,8 +28,6 @@ enum FilterAssistantError: LocalizedError, Equatable {
             "Keep the request to \(FilterAssistantPrompt.maximumRequestLength) characters or fewer."
         case .exampleTooLong:
             "Keep the example to \(FilterAssistantPrompt.maximumExampleLength) characters or fewer."
-        case .contextTooLong:
-            "Keep the class or assignment to \(FilterAssistantPrompt.maximumContextLength) characters or fewer."
         case .conversationTooLong:
             "This conversation reached its length limit. Save the draft or start over."
         case .budgetReached:
@@ -56,7 +46,6 @@ enum FilterAssistantError: LocalizedError, Equatable {
 enum FilterAssistantPrompt {
     static let maximumRequestLength = 1_000
     static let maximumExampleLength = 4_000
-    static let maximumContextLength = 200
     static let maximumUserTurns = 6
     static let maximumConversationLength = 24_000
     static let maximumMessageLength = 600
@@ -69,7 +58,7 @@ enum FilterAssistantPrompt {
 
     Reply with exactly one JSON object and nothing else, no code fences:
     {"message": "<one or two friendly sentences>", "filter": {"name": "<at most \(CustomCleanupFilterStore.maximumNameLength) characters>", "base_mode": "everyday" | "technical" | "homework" | "writing", "instructions": "<at most \(CustomCleanupFilterStore.maximumInstructionLength) characters>", "digits": true | false, "triggers": ["<short phrase>", "<short phrase>"]}}
-    Only when essential meaning is unclear, set "filter" to null and make "message" one short question for the person.
+    Always return a complete filter, never a question. When something is unclear, choose the most likely meaning.
 
     The filter:
     - "instructions" are reusable, plain-language style preferences for wording, punctuation, capitalization, hyphenation, and number or math notation. Write them as rules for future dictations, with a short example of each rule.
@@ -93,22 +82,9 @@ enum FilterAssistantPrompt {
     static func userMessage(
         request: String,
         example: String?,
-        context: String?,
-        currentDraft: FilterAssistantProposal?,
-        existingFilter: CustomCleanupFilter?
+        currentDraft: FilterAssistantProposal?
     ) -> String {
         var sections: [String] = []
-        if let existingFilter, currentDraft == nil {
-            sections.append("""
-            IMPROVE THIS SAVED FILTER (name, base mode, digits, instructions):
-            <<<
-            \(delimited(existingFilter.name))
-            \(existingFilter.baseMode.rawValue)
-            \(existingFilter.writesDigits)
-            \(delimited(existingFilter.instructions))
-            >>>
-            """ + triggerSection(existingFilter.triggers))
-        }
         if let currentDraft {
             sections.append("""
             CURRENT DRAFT, as the person last edited it (name, base mode, digits, instructions):
@@ -120,9 +96,6 @@ enum FilterAssistantPrompt {
             >>>
             """ + triggerSection(currentDraft.triggers))
         }
-        if let context = context?.trimmingCharacters(in: .whitespacesAndNewlines), !context.isEmpty {
-            sections.append("CLASS OR ASSIGNMENT:\n<<<\n\(delimited(context))\n>>>")
-        }
         if let example = example?.trimmingCharacters(in: .whitespacesAndNewlines), !example.isEmpty {
             sections.append("COMPLETED EXAMPLE, style evidence only:\n<<<\n\(delimited(example))\n>>>")
         }
@@ -131,7 +104,7 @@ enum FilterAssistantPrompt {
         return sections.joined(separator: "\n\n")
     }
 
-    /// Saved or drafted trigger phrases, so a refinement keeps them.
+    /// The draft's trigger phrases, so a refinement keeps them.
     private static func triggerSection(_ triggers: [String]) -> String {
         guard !triggers.isEmpty else { return "" }
         return "\nITS TRIGGER PHRASES:\n<<<\n\(delimited(FilterTriggers.joined(triggers)))\n>>>"
@@ -148,10 +121,10 @@ enum FilterAssistantPrompt {
 
     /// Accepts only a strict reply object. Overlong or invalid values are
     /// rejected rather than truncated, so a saved filter is exactly what the
-    /// user reviewed. `baseline` is the draft or saved filter being refined:
+    /// user reviewed. `baseline` is the draft being refined:
     /// a reply that leaves out "digits" or "triggers" keeps its values, while
     /// an explicit value, including an empty list, replaces them for review.
-    static func parse(_ raw: String, keeping baseline: FilterAssistantProposal? = nil) throws -> FilterAssistantReply {
+    static func parse(_ raw: String, keeping baseline: FilterAssistantProposal? = nil) throws -> FilterAssistantProposal {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.first == "{", text.last == "}",
               let data = text.data(using: .utf8),
@@ -163,12 +136,9 @@ enum FilterAssistantPrompt {
             throw FilterAssistantError.malformedResponse
         }
 
-        guard let filterValue = object["filter"], !(filterValue is NSNull) else {
-            return FilterAssistantReply(message: message, proposal: nil)
-        }
         // "digits" and "triggers" may be left out: a refinement keeps the
         // baseline's values, and a new filter gets false and none.
-        guard let filter = filterValue as? [String: Any],
+        guard let filter = object["filter"] as? [String: Any],
               Set(filter.keys).subtracting(["digits", "triggers"]) == ["name", "base_mode", "instructions"],
               let rawName = filter["name"] as? String,
               let rawMode = filter["base_mode"] as? String,
@@ -196,11 +166,8 @@ enum FilterAssistantPrompt {
                 "instructions must be 1–\(CustomCleanupFilterStore.maximumInstructionLength) characters"
             )
         }
-        return FilterAssistantReply(
-            message: message,
-            proposal: FilterAssistantProposal(
-                name: name, baseMode: mode, instructions: instructions, writesDigits: writesDigits, triggers: triggers
-            )
+        return FilterAssistantProposal(
+            name: name, baseMode: mode, instructions: instructions, writesDigits: writesDigits, triggers: triggers
         )
     }
 

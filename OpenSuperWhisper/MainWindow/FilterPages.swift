@@ -404,7 +404,7 @@ struct FiltersOverviewPage: View {
                 Button { onOpen(.auto) } label: {
                     HStack(spacing: 8) {
                         FilterIconTile(symbol: FilterSymbol.auto, size: 32)
-                        Text(WritingFilterPicker.autoTitle).font(.title3.weight(.semibold))
+                        Text(WritingFilterPreferences.autoTitle).font(.title3.weight(.semibold))
                         Image(systemName: "chevron.right").font(.body).foregroundStyle(.secondary)
                     }
                 }
@@ -1641,7 +1641,7 @@ struct NewFilterPage: View {
 
     private func draft() {
         guard !isFull else { return }
-        let current = session ?? FilterAssistantSession(target: .new, basedOn: basedOn, chatResolver: chatResolver, defaults: defaults)
+        let current = session ?? FilterAssistantSession(basedOn: basedOn, chatResolver: chatResolver, defaults: defaults)
         current.request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         current.example = example?.text ?? ""
         watched.session = current
@@ -1711,7 +1711,7 @@ private struct DraftCard: View {
                         .buttonStyle(.link)
                         .disabled(session.isGenerating)
                     Spacer()
-                    Button(session.saveTitle) {
+                    Button("Save filter") {
                         if let saved = session.save() { onSaved(saved) }
                     }
                     .buttonStyle(.borderedProminent)

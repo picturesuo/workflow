@@ -673,7 +673,7 @@ enum DictationModeMenu {
             case .custom(let id): filters.first { $0.id == id }?.name ?? CleanupMode.everyday.displayName
             }
         }()
-        let autoItem = NSMenuItem(title: WritingFilterPicker.autoTitle, action: selectAuto, keyEquivalent: "")
+        let autoItem = NSMenuItem(title: WritingFilterPreferences.autoTitle, action: selectAuto, keyEquivalent: "")
         autoItem.target = target
         autoItem.state = isAuto ? .on : .off
         let mathName: String? = FilterAutoSettings.currentSubjectConfig(filters: filters).map {

@@ -142,8 +142,8 @@ final class StopTailRecorderTests: XCTestCase {
         XCTAssertEqual(audio.releaseSeconds, 2.1, accuracy: 0.001)
     }
 
-    /// Meetings and voice input to the filter assistant start without the
-    /// adaptive tail: the decider is never asked and the whole tail runs.
+    /// Meetings start without the adaptive tail: the decider is never asked
+    /// and the whole tail runs.
     func testARecordingWithoutTheAdaptiveTailKeepsTheWholeTail() async throws {
         let decider = ScriptedStopTailDecider(answer: .skip)
         let recorder = AudioRecorder(hardware: hardware, temporaryDirectory: directory, stopTail: 0.4, stopTailDecider: decider)

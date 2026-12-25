@@ -212,7 +212,7 @@ struct ToolbarFilterChip: View {
     }
 
     var title: String {
-        writingFilter.isAuto ? WritingFilterPicker.autoTitle : writingFilter.name(of: writingFilter.selection)
+        writingFilter.isAuto ? WritingFilterPreferences.autoTitle : writingFilter.name(of: writingFilter.selection)
     }
 
     var symbol: String {

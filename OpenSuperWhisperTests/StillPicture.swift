@@ -28,7 +28,7 @@ enum StillPicture {
             guard field.frame.height < needed - 1 else { return [] }
             return ["“\(field.placeholderString ?? field.stringValue)” is \(field.frame.height) points tall and its text needs \(needed)"]
         }
-        return view.subviews.flatMap(shortFields)
+        return view.subviews.flatMap { shortFields(in: $0) }
     }
 }
 
@@ -111,7 +111,7 @@ final class StillPictureTests: XCTestCase {
             TextField("Add a rule", text: .constant("")).textFieldStyle(.roundedBorder).font(.title3),
             size: CGSize(width: 200, height: 60)
         )
-        func field(in view: NSView) -> NSTextField? { view as? NSTextField ?? view.subviews.lazy.compactMap(field).first }
+        func field(in view: NSView) -> NSTextField? { view as? NSTextField ?? view.subviews.lazy.compactMap { field(in: $0) }.first }
         let rule = try XCTUnwrap(field(in: host.host))
         rule.setFrameSize(CGSize(width: 200, height: 24))
         XCTAssertEqual(StillPicture.shortFields(in: host.host).count, 1, "24 points is a field of 13 point text; this one is 15")

@@ -28,8 +28,8 @@ struct FixedSettings {
     // Shortcut: hold to talk, while a quick tap keeps listening.
     var holdToRecord = true
     var doublePressToTrigger = false
-    var mouseButtonHotkey = MouseButton.none.rawValue
-    var modifierChordHotkey = ModifierChord.none.rawValue
+    var mouseButtonHotkey = "none"
+    var modifierChordHotkey = "none"
 
     // Recording and text
     var fluidAudioModelVersion = "v3"

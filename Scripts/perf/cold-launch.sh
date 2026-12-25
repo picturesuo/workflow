@@ -75,11 +75,12 @@ if defaults read "$BUNDLE_ID" >/dev/null 2>&1 || [[ -e "$HOME/Library/Applicatio
     print -u2 "cold-launch: identity $BUNDLE_ID already has data; refusing so nothing this run did not create is deleted"
     exit 2
 fi
-trap '"$SCRIPT_DIR/../remove-test-copy.sh" "$BUNDLE_ID"' EXIT
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/workflow-cold-launch.XXXXXX")
+# The folder goes first: if the other script fails, zsh skips the rest of the trap.
+trap 'rm -rf -- "$scratch"; "$SCRIPT_DIR/../remove-test-copy.sh" "$BUNDLE_ID"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/workflow-cold-launch.XXXXXX")
 visible_windows="$scratch/visible-windows"
 xcrun swiftc -O -o "$visible_windows" "$SCRIPT_DIR/visible-windows.swift"
 
@@ -147,4 +148,3 @@ PY
         launch_once "$run" 0
     done
 )
-rm -rf -- "$scratch"

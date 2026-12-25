@@ -107,6 +107,9 @@ enum SpokenNumberParser {
         ordinals[word.lowercased()] != nil
     }
 
+    /// Every cardinal number word, as alternatives for a pattern.
+    static let cardinalWords = ([units, teens, tens, scales].flatMap(\.keys) + ["hundred"]).joined(separator: "|")
+
     /// Whether a single word is a cardinal number word ("seven", "twenty", "hundred").
     static func isCardinalWord(_ word: String) -> Bool {
         let word = word.lowercased()

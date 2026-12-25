@@ -596,6 +596,79 @@ final class RewriteOnlyGuardTests: XCTestCase {
         rejects("Here's the lease, and I signed it.", source: "I signed the lease")
     }
 
+    /// Intent: "Here's a summary" is the model's own line for someone who said
+    /// "here's a plan", and a light rewording of "here's a plan" is not. The
+    /// "rewrite" and "version" lines are real, from Apple's on-device model.
+    func testAModelsNameForItsReplyIsNotTheSpeakersOpening() {
+        let plan = "here's a plan for friday we paint the kitchen and the movers come at two"
+        let rewrite = "We paint the kitchen on Friday and the movers come at two."
+        for line in [
+            "Here's a summary: ", "Here’s a summary\n\n", "**Here's a summary:**\n", "Here is a summary of Friday. ", "Here's a summary of the plan for Friday: ",
+            "Here is a formal and professional rewrite of the transcript:\n\n", "Here is a shorter and clearer version of the transcript: ",
+        ] {
+            rejects(line + rewrite, source: plan)
+        }
+        rejects("Okay, here's the summary: we paint the kitchen.", source: "okay so here's the plan we paint the kitchen")
+        for points in ["some key points", "some of the key points", "a list of the key points"] {
+            rejects("Here are \(points): bread was too expensive.", source: "here are some notes from class bread was too expensive")
+        }
+        // Only the openings are compared, not names further on.
+        rejects("Here's a summary: the plan for Friday, and Dana needs a summary by noon.", source: "here's a plan for friday and dana needs a summary by noon")
+        rejects("Here's a summary: we just paint the kitchen on Friday.", source: "here's a plan for friday at this point we just paint the kitchen")
+        rejects("Here's a summary: paint on Friday and the costs for Dana.", source: "here's a plan for friday we paint and here's a summary of the costs for dana")
+        rejects("Here's the plan for Friday.", source: "here's a plan for friday")
+        for (spoken, rewrite) in [
+            ("here's a plan for friday we paint the kitchen", "Here's a plan for Friday: we paint the kitchen."),
+            ("okay so here's a, uh, a really rough draft of the email", "Okay, so here's a rough draft of the email."),
+            ("here's a few things we need milk and eggs", "Here are a few items we need: milk and eggs."),
+            ("here's a jason file with the settings", "Here's a JSON file with the settings."),
+            ("here's the new one I think it works", "Here's the new version. I think it works."),
+            ("here are a few things to cover rent and heat", "Here are a few points to cover: rent and heat."),
+            ("here's a link to the thing dana wrote", "Here's a link to the summary Dana wrote."),
+            ("here's a photo of the thing dana wrote", "Here's a photo of the summary Dana wrote."),
+            ("here's a recap of the meeting dana will send the lease", "Here's a summary of the meeting: Dana will send the lease."),
+            ("here's a break down of the costs", "Here's a breakdown of the costs."),
+            ("here's a kind of rough summary of the meeting", "Here's a rough summary of the meeting."),
+            ("here's a, you know, quick summary of the meeting", "Here's a quick summary of the meeting."),
+            ("here's the I think final version of the lease", "Here's the final version of the lease."),
+            ("here's a bit of a recap of the meeting", "Here's a recap of the meeting."),
+            ("here's a couple of takeaways from class", "Here are a few takeaways from class."),
+            ("here are a lot of takeaways from class", "Here are a few takeaways from class."),
+            ("here's a quick summary of the call the main thing is price", "Here's a quick summary of the call. The main point is price."),
+            ("here's the main thing we are late", "Here's the main point: we are late."),
+            ("here are the main things bread was too expensive", "Here are the key points: bread was too expensive."),
+            ("here's the thing I got back", "Here's the response I got back."),
+            ("here's my number text me when you can", "Here's my number, reply when you can."),
+            ("here's the plan I'll go over on friday", "Here's the plan I'll recap on Friday."),
+        ] {
+            accepts(rewrite, source: spoken)
+        }
+    }
+
+    /// Intent: that holds whichever small word follows "here's", whatever the
+    /// model calls its reply and whichever names come later, and a speaker who
+    /// opened with the name keeps it.
+    func testEveryNameForAReplyIsRefusedUnlessTheSpeakerOpenedWithOne() {
+        func keeps(_ reply: String, _ spoken: String) -> Bool {
+            (try? CleanupGuard.postprocess(reply, source: spoken, mode: .everyday)) == reply
+        }
+        let names = ["summary", "recap", "overview", "outline", "breakdown", "rundown", "takeaway", "key points", "rewrite", "transcript", "transcription", "version"]
+        for small in ["a", "an", "the", "my", "some", "this"] {
+            for (index, name) in names.enumerated() {
+                let later = "the \(names[(index + 5) % names.count])"
+                for how in ["", "bit of a clear and friendly ", "short, to-the-point "] {
+                    let named = "\(small) \(how)\(name)"
+                    for (said, wrote) in [("", ""), (" and dana has \(later)", ""), (" and dana has it", " and Dana has \(later)")] {
+                        for end in [":", " of the plan:"] {
+                            XCTAssertFalse(keeps("Here's \(named)\(end) we paint the kitchen\(wrote).", "here's \(small) plan we paint the kitchen\(said)"), named + end + said + wrote)
+                        }
+                        XCTAssertTrue(keeps("Here's \(named): we paint the kitchen\(wrote).", "here's \(named) we paint the kitchen\(said)"), named + said + wrote)
+                    }
+                }
+            }
+        }
+    }
+
     /// Intent: a filter that writes digits keeps "Here are 15 reasons" for
     /// "here are fifteen reasons", however either of them writes the number.
     func testAnOpeningNumberInDigitsIsKept() {

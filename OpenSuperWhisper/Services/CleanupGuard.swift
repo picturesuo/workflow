@@ -267,14 +267,19 @@ enum CleanupGuard {
 
     /// A reply that opens as an assistant does ("Sure thing!", "Here is") is
     /// refused unless the speaker opened with those words and, after "Here
-    /// is", the next one: "Here's a summary" is not "here's what I want".
+    /// is", the next one: "Here's a summary" is not "here's what I want". Nor
+    /// is it "here's a plan", so a name for the model's own work is refused
+    /// unless the speaker's own "here's" went on to one too.
     /// Behind a "Sure!" the speaker said, or a "Done." they did not, the next
     /// sentence is judged too, against all they said.
     private static func opensWithChatter(_ cleaned: String, source: String) -> Bool {
         let heard = contentWords(in: source)
+        let spokenNames = matches(spokenNamePattern, in: source)
+            .map { openingWords(in: String(source[..<$0.lowerBound]), digits: false).count }
         for (index, sentence) in sentences(in: cleaned).prefix(introductionSentenceCount).enumerated() {
             var rest = sentence.text
             while let opening = matches(openingPattern, in: rest).first {
+                if !matches(ownWorkPattern, in: rest).isEmpty, !spokenNames.contains(where: { index > 0 || $0 < openingWordCount }) { return true }
                 let isAcknowledgement = opening.upperBound == rest.endIndex || rest[opening].last?.isLetter == false
                 // The next word is the reply's digits, or the one behind them:
                 // "Here's $20." may drop the "like" of "here's like twenty bucks".
@@ -291,6 +296,24 @@ enum CleanupGuard {
         }
         return false
     }
+
+    /// "Here's a", up to what it names: "Here's a photo of the summary" names a
+    /// photo, and "here's the plan I'll recap" a plan, but "a bit of a summary"
+    /// a summary. No character fits both a word and the gap behind it, or a line
+    /// of dashes takes minutes.
+    private static let untilNamed = #"here(?:['’]s| is| are)[^\w'’]+(?:(?:(?:kind|sort|type|bit|couple|few|some|lots?|bunch|handful|list|number|most|all|one|two|three) of|i (?:guess|mean|suppose|think)|you know|(?!(?:about|at|by|for|from|in|of|on|that|to|with|i|you|he|she|it|we|they|who|which|what|is|are|was|were|will|can)\b(?!-))[\w'’]+)[^\w'’]+){0,8}?"#
+    /// What a model calls the reply it wrote, in one word or in two, as a
+    /// recognizer may write "break down". Names a rewrite may put for the
+    /// speaker's own word are left out: "draft" for "first pass", "answer".
+    private static let ownWork = "summar(?:y|ies)|(?:re[ -]?cap|over[ -]?view|out[ -]?line|(?:break|run)[ -]?down|take[ -]?away|re[ -]?write|transcript(?:ion)?)s?"
+    /// A "point" or "version" may stand for the speaker's "thing" or "one",
+    /// unless it is "key points" or a "version of the text:".
+    private static let ownWorkPattern = try! NSRegularExpression(
+        pattern: #"^\W*\#(untilNamed)(?:\#(ownWork)|key points?|versions?(?= of\b|\W*:))\b"#, options: [.caseInsensitive]
+    )
+    private static let spokenNamePattern = try! NSRegularExpression(
+        pattern: #"\b\#(untilNamed)(?:\#(ownWork)|points?|versions?|(?:key|main) things?)\b"#, options: [.caseInsensitive]
+    )
 
     /// The words an opening is compared by, each with every form that writes
     /// it: "fifteen" is also "15", and the "a" of "a hundred" also "100".

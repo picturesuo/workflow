@@ -69,6 +69,14 @@ enum TypedRuleStore {
         save(values, to: defaults)
     }
 
+    /// A copy of a saved filter starts with the rules typed for it.
+    static func copyTarget(_ key: String, to newKey: String, in defaults: UserDefaults = .standard) {
+        var values = load(from: defaults)
+        guard let rules = values[key] else { return }
+        values[newKey] = rules
+        save(values, to: defaults)
+    }
+
     /// A rule as kept: one line with its spaces collapsed, free of the
     /// markers that delimit it in the cleanup prompt, cut to the length limit.
     static func cleanRule(_ typed: String) -> String? {

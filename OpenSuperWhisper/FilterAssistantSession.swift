@@ -1,8 +1,9 @@
 import Combine
 import Foundation
 
-/// One conversation that drafts a new filter. Saved filters and the global
-/// selection change only through `save`.
+/// One conversation that drafts a new filter, from nothing or as a copy of a
+/// saved one. Only `save` changes saved filters, and nothing here changes
+/// which filter dictations use or Auto: Use on the filter's page does.
 @MainActor
 final class FilterAssistantSession: ObservableObject {
     @Published var request = ""
@@ -10,7 +11,6 @@ final class FilterAssistantSession: ObservableObject {
     /// The editable proposal. Read-only while a request is in flight, so a
     /// late reply can never overwrite the user's own edits.
     @Published var proposal: FilterAssistantProposal?
-    @Published var selectAfterSaving = true
     /// The icon the saved filter gets. A draft suggests one from its words
     /// until the person picks one themselves.
     @Published private(set) var symbol: String?
@@ -18,6 +18,8 @@ final class FilterAssistantSession: ObservableObject {
     /// The built-in filter a new filter is asked to build on, from a
     /// built-in filter's page or New filter's Builds on.
     let basedOn: CleanupMode?
+    /// The saved filter this drafts a copy of.
+    let source: CustomCleanupFilter?
     @Published private(set) var isGenerating = false
     @Published private(set) var errorMessage: String?
 
@@ -30,19 +32,34 @@ final class FilterAssistantSession: ObservableObject {
     private var generationID: UUID?
     private var generationTask: Task<Void, Never>?
     private let newFilterID = UUID()
+    /// The copy as it opened; nil for a draft from nothing.
+    private let openingProposal: FilterAssistantProposal?
 
     init(
         basedOn: CleanupMode? = nil,
+        copying source: CustomCleanupFilter? = nil,
         destination: CleanupProviderDestination = CleanupProviderFactory.selectedDestination(),
         chatResolver: @escaping () throws -> any CleanupChatCompleting = { try CleanupProviderFactory.makeSelectedChat() },
         budgetProvider: @escaping () async -> BedrockBudgetStatus? = { await BedrockBudgetStatus.current() },
         defaults: UserDefaults = .standard
     ) {
         self.basedOn = basedOn
+        self.source = source
+        openingProposal = source.map { source in
+            // A phrase can pick only one filter, so Auto's words stay with
+            // the original.
+            FilterAssistantProposal(
+                name: CustomCleanupFilterStore.copyName(of: source.name, among: CustomCleanupFilterStore.load(from: defaults)),
+                baseMode: source.baseMode, instructions: source.instructions, writesDigits: source.writesDigits
+            )
+        }
         self.destination = destination
         self.chatResolver = chatResolver
         self.budgetProvider = budgetProvider
         self.defaults = defaults
+        proposal = openingProposal
+        symbol = source?.symbol
+        symbolIsPicked = source?.symbol != nil
     }
 
     func pickSymbol(_ name: String) {
@@ -50,11 +67,18 @@ final class FilterAssistantSession: ObservableObject {
         symbolIsPicked = symbol != nil
     }
 
+    /// Whether leaving would lose a draft, or one on its way. A copy nobody
+    /// changed can be made again.
+    var hasUnsavedWork: Bool {
+        isGenerating || proposal != openingProposal || symbol != source?.symbol
+    }
+
     var userTurnCount: Int { messages.filter { $0.role == .user }.count }
 
     /// Sends the composer to the selected provider. Nothing leaves the Mac
-    /// until this is called.
-    func send() {
+    /// until this is called. `onDraft` runs once the reply is the draft, never
+    /// after a failure or a stop.
+    func send(onDraft: @escaping () -> Void = {}) {
         guard !isGenerating else { return }
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         let example = example.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -110,6 +134,7 @@ final class FilterAssistantSession: ObservableObject {
                     )
                 }
                 self.request = ""
+                onDraft()
             case .failure(let message):
                 self.errorMessage = message
             }
@@ -176,7 +201,8 @@ final class FilterAssistantSession: ObservableObject {
         errorMessage = "Cancelled. Your draft is unchanged."
     }
 
-    /// Saves the reviewed proposal as a new filter.
+    /// Saves the reviewed proposal as a new filter. A copy also takes the
+    /// original's paste style and every rule kept outside its instructions.
     @discardableResult
     func save() -> CustomCleanupFilter? {
         guard let proposal, !isGenerating else { return nil }
@@ -187,12 +213,13 @@ final class FilterAssistantSession: ObservableObject {
             instructions: proposal.instructions,
             writesDigits: proposal.writesDigits,
             triggers: proposal.triggers,
-            symbol: symbol
+            symbol: symbol,
+            pasteStyle: source?.pasteStyle
         )
         do {
             try CustomCleanupFilterStore.upsert(filter, in: defaults)
-            if selectAfterSaving {
-                CustomCleanupFilterStore.select(.custom(newFilterID), in: defaults)
+            if let source {
+                CustomCleanupFilterStore.copyRules(of: source.id, to: newFilterID, in: defaults)
             }
             NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
             errorMessage = nil

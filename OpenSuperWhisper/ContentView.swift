@@ -710,6 +710,9 @@ struct ContentView: View {
     @State private var page = MainWindowPage.history(.all)
     @State private var newFilterSeed: NewFilterSeed?
     @State private var learnTarget: CleanupFilterSelection?
+    @State private var hasUnsavedFilterWork = false
+    /// Where the person was going when asked about unsaved work.
+    @State private var pendingLeave: (() -> Void)?
     /// Lives as long as the window, so a document loaded on Learn survives
     /// switching pages.
     @StateObject private var learningSession = CorrectionLearningSession(
@@ -820,6 +823,18 @@ struct ContentView: View {
         }
         .modifier(HistoryReload(reload: viewModel.refreshHistory))
         .tracksWindowOnScreen()
+        .onPreferenceChange(UnsavedFilterWork.self) { hasUnsavedFilterWork = $0 }
+        .confirmationDialog(
+            "Discard unsaved changes?",
+            isPresented: Binding(get: { pendingLeave != nil }, set: { if !$0 { pendingLeave = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingLeave
+        ) { go in
+            Button("Discard Changes", role: .destructive, action: go)
+            Button("Keep Editing", role: .cancel) {}
+        } message: { _ in
+            Text("This filter page has work you haven’t saved.")
+        }
         .fileDropHandler()
         .confirmationDialog(
             "Delete All Recordings",
@@ -870,8 +885,10 @@ struct ContentView: View {
         }
         .modifier(OpenSettingsRequests { open(.settings) })
         .modifier(OpenMainWindowPageRequests(request: { request in
-            show(request.page)
-            if request.focusesMeetingName { meetingNameFocusRequested = true }
+            leave {
+                show(request.page)
+                if request.focusesMeetingName { meetingNameFocusRequested = true }
+            }
         }))
         .onChange(of: meetingController.state) { old, new in
             // A saved meeting leaves its name behind; the next one gets a fresh default.
@@ -1033,12 +1050,9 @@ struct ContentView: View {
         case .history:
             EmptyView()
         case .filters:
-            FiltersOverviewPage(writingFilter: writingFilter) { page in
-                if case .newFilter = page { newFilterSeed = nil }
-                show(page)
-            }
+            FiltersOverviewPage(writingFilter: writingFilter, onOpen: { show($0) })
         case .auto:
-            AutoFilterPage(writingFilter: writingFilter, onOpen: show)
+            AutoFilterPage(writingFilter: writingFilter, onOpen: { show($0) })
         case .filter(let selection):
             FilterPage(
                 selection: selection,
@@ -1047,29 +1061,28 @@ struct ContentView: View {
                 learningSession: learningSession,
                 finishedFolder: finishedFolder,
                 training: trainingSession,
-                onOpen: show,
-                onMakeFilter: { mode in
-                    newFilterSeed = NewFilterSeed(request: "", basedOn: mode)
-                    show(.newFilter)
-                },
+                onOpen: { show($0) },
+                onMakeFilter: { seed in leave { show(.newFilter, seed: seed) } },
                 onLearn: {
-                    learnTarget = selection
-                    show(.learn)
+                    leave {
+                        learnTarget = selection
+                        show(.learn)
+                    }
                 }
             )
             .id(selection)
         case .newFilter:
             NewFilterPage(
                 writingFilter: writingFilter,
-                request: newFilterSeed?.request ?? "",
                 basedOn: newFilterSeed?.basedOn,
-                onOpen: show
+                copying: newFilterSeed?.copying,
+                onOpen: { show($0) }
             )
             .id(newFilterSeed?.id)
         case .words:
             WordsPage()
         case .learn:
-            LearnPage(finishedFolder: finishedFolder, training: trainingSession, teaches: learnTarget, onOpen: show)
+            LearnPage(finishedFolder: finishedFolder, training: trainingSession, teaches: learnTarget, onOpen: { show($0) })
         case .settings:
             SettingsView(
                 target: $settingsTarget, credentials: credentials, unsavedKeys: unsavedKeys
@@ -1096,10 +1109,12 @@ struct ContentView: View {
             onMore: { action in
                 switch action {
                 case .startMeeting:
-                    show(.history(.meetings))
-                    meetingNameFocusRequested = true
+                    leave {
+                        show(.history(.meetings))
+                        meetingNameFocusRequested = true
+                    }
                 case .open(let page):
-                    show(page)
+                    leave { show(page) }
                 case .settings:
                     open(.settings)
                 case .deleteAll:
@@ -1113,7 +1128,7 @@ struct ContentView: View {
             moreBadge: visibility.sidebar ? 0 : finishedFolder.badgeCount,
             filterChip: {
                 // Without the sidebar the window is narrow, so the chip shows only its symbol.
-                ToolbarFilterChip(showsTitle: visibility.sidebar) { show(.filters) }
+                ToolbarFilterChip(showsTitle: visibility.sidebar) { leave { show(.filters) } }
             },
             recordControl: {
                 ToolbarRecordControl(
@@ -1131,20 +1146,37 @@ struct ContentView: View {
     private func open(_ destination: SidebarDestination) {
         switch destination.route {
         case .page(let page):
-            if case .newFilter = page { newFilterSeed = nil }
-            if case .history = page { selectedID = nil }
-            show(page)
+            // The open page's own row goes nowhere, except from a copy to a
+            // blank New filter.
+            guard page != self.page || newFilterSeed != nil || page.historyScope != nil else { return }
+            leave {
+                if case .history = page { selectedID = nil }
+                show(page)
+            }
         case .settings(let group):
-            settingsTarget = group
-            show(.settings)
+            leave {
+                settingsTarget = group
+                show(.settings)
+            }
         }
     }
 
-    private func show(_ page: MainWindowPage) {
+    /// Goes at once, or once the person agrees to lose the open page's
+    /// unsaved filter work. A page's own Save and Delete need no question.
+    private func leave(_ go: @escaping () -> Void) {
+        if hasUnsavedFilterWork {
+            pendingLeave = go
+        } else {
+            go()
+        }
+    }
+
+    private func show(_ page: MainWindowPage, seed: NewFilterSeed? = nil) {
         if let scope = page.historyScope, scope != viewModel.scope {
             viewModel.show(scope)
         }
         if page != .learn { learnTarget = nil }
+        newFilterSeed = seed
         self.page = page
         if page == .history(.meetings) { refreshMeetingTitle(force: false) }
     }

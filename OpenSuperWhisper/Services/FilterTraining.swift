@@ -38,7 +38,7 @@ struct TrainedContribution: Codable, Equatable, Sendable {
 struct TrainedFile: Codable, Equatable, Identifiable, Sendable {
     var id = UUID()
     /// `LearningTarget.storageKey` of the filter it trains.
-    let targetKey: String
+    var targetKey: String
     let name: String
     let importedAt: Date
     let characters: Int
@@ -372,6 +372,20 @@ enum FilterTrainingStore {
         let files = load(from: defaults)
         guard files.contains(where: { $0.targetKey == key }) else { return }
         save(files.filter { $0.targetKey != key }, to: defaults)
+    }
+
+    /// A copy of a saved filter starts with its files and the rules approved
+    /// from them; suggestions still waiting stay with the original.
+    static func copyTarget(_ key: String, to newKey: String, in defaults: UserDefaults = .standard) {
+        let files = load(from: defaults)
+        let copies = files.filter { $0.targetKey == key }.map { file in
+            var copy = file
+            copy.id = UUID()
+            copy.targetKey = newKey
+            copy.rules = file.approvedRules.map { TrainedRule(text: $0.text, status: $0.status) }
+            return copy
+        }
+        if !copies.isEmpty { save(files + copies, to: defaults) }
     }
 
     /// What a yes to send finished work is remembered under: the provider,

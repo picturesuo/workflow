@@ -1172,6 +1172,26 @@ final class LayoutCountingHostingView<Content: View>: NSHostingView<Content> {
     }
 }
 
+/// Keeps a dialog attached without putting it, or this window, on screen:
+/// AppKit would order both in for a real sheet.
+private final class HeldSheetWindow: NSWindow {
+    private var held: (sheet: NSWindow, done: ((NSApplication.ModalResponse) -> Void)?)?
+
+    override var attachedSheet: NSWindow? { held?.sheet }
+
+    override func beginSheet(_ sheetWindow: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil) {
+        held = (sheetWindow, handler)
+    }
+
+    override func endSheet(_ sheetWindow: NSWindow) { endSheet(sheetWindow, returnCode: .stop) }
+
+    override func endSheet(_ sheetWindow: NSWindow, returnCode: NSApplication.ModalResponse) {
+        guard let ended = held, ended.sheet === sheetWindow else { return }
+        held = nil
+        ended.done?(returnCode)
+    }
+}
+
 /// A `ContentView` in an offscreen window shaped like the app's main window.
 @MainActor
 final class MainWindowHost: HostedControls {
@@ -1252,7 +1272,7 @@ final class MainWindowHost: HostedControls {
         .defaultAppStorage(appStorage)
         .stillPicture(isStill)
 
-        window = NSWindow(
+        window = HeldSheetWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,

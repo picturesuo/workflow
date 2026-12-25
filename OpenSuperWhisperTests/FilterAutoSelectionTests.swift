@@ -1101,8 +1101,9 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(requests.last).system.contains(plain.instructions), "The next Regenerate uses the filter the row kept")
     }
 
-    /// README's Privacy section: with AI cleanup off, no text goes to a
-    /// cleanup provider. Regenerate With is the person's own yes to one send.
+    /// README's Privacy section: with AI cleanup off, a dictation's text goes
+    /// out only when its app is set to Always clean or a filter is picked under
+    /// Regenerate With, which is the person's own yes to one send.
     func testRegenerateSendsNothingWhileCleanupIsOffAndRegenerateWithDoes() async throws {
         let engine = GatedSpeech()
         engine.words = "the meeting moved to friday"
@@ -1189,9 +1190,10 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
             let before = try await store.recording(id)
             provider.parts = 0
             await queue.requeueRecording(row, with: .custom(Fixtures.spanish.id))
-            let after = try await settled(queue)
-            XCTAssertEqual(after.id, id)
-            return (try XCTUnwrap(before), after)
+            let newest = try await settled(queue)
+            XCTAssertEqual(newest.id, id)
+            let after = try await store.recording(id)
+            return (try XCTUnwrap(before), try XCTUnwrap(after))
         }
 
         let failures: [(cleanedParts: Int, costStop: Bool, reason: String)] = [
@@ -1214,6 +1216,13 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
                 } else {
                     XCTAssertTrue(after.hasSameContent(as: before), name)
                     XCTAssertEqual(notice?.hasSuffix(". \(failure.reason) Its text is unchanged."), true, "\(name) \(notice ?? "No notice")")
+                    if source == .disabled {
+                        XCTAssertEqual(
+                            DictationFacts(recording: after).cleanupBadgeHelp,
+                            "AI cleanup was off, so this is the recognized text with your vocabulary applied.",
+                            "\(name) The text was sent, so nothing says it stayed on this Mac"
+                        )
+                    }
                 }
             }
             // A row that failed before has no text to keep, so it gets the words.

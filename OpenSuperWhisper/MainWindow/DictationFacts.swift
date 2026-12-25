@@ -170,7 +170,7 @@ struct DictationFacts {
         case .disabled where recording.cleanupRequested:
             return "AI cleanup didn’t run, so this is the recognized text with your vocabulary applied.\(hasAudio ? " Regenerate cleans it up while \(cleanupSwitch) is on." : "")"
         case .disabled:
-            return "\(cleanupSwitch) was off, so this is the recognized text with your vocabulary applied. It never left this Mac."
+            return "\(cleanupSwitch) was off, so this is the recognized text with your vocabulary applied."
         case nil:
             return "Cleanup source was not recorded for this older transcription."
         }

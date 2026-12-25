@@ -1436,7 +1436,7 @@ class RecordingStore: ObservableObject {
         (try? JSONEncoder().encode(value)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
-    /// Ends a row that could not be transcribed. A row regenerated from a
+    /// Ends a row whose transcription or cleanup failed. A row regenerated from a
     /// finished one goes back to how it was, and is returned. A row another
     /// WorkFlow finished meanwhile is left alone. Any other row becomes a
     /// failed one that says `message`. Throws when History refuses the change.

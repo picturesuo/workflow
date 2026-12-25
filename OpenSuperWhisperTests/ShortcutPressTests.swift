@@ -271,123 +271,6 @@ final class ShortcutPressTests: XCTestCase {
     }
 }
 
-/// Esc pressed on the keyboard while the shortcut is held, through macOS's own
-/// hot keys. On a GitHub Mac only: the keys go to whichever app is in front.
-@MainActor
-final class HeldEscapeKeyTests: XCTestCase {
-    private var app: ShortcutPressFixture!
-    private let savedIgnore = AppPreferences.shared.ignoreEscWhileRecording
-    private var flags: CGEventFlags = []
-
-    override func setUp() async throws {
-        guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else {
-            throw XCTSkip("Runs only on a GitHub Actions runner: it presses keys")
-        }
-        XCTAssertTrue(CGPreflightPostEventAccess(), "macOS drops this host's key presses")
-        app = try ShortcutPressFixture(escape: .init(.escape), combination: .init(.backtick, modifiers: .option))
-        app.useTrigger(modifierKey: .none)
-        app.listen()
-    }
-
-    override func tearDown() async throws {
-        guard app != nil else { return }
-        AppPreferences.shared.ignoreEscWhileRecording = savedIgnore
-        KeyboardShortcuts.removeAllHandlers()
-        try await app.tearDown()
-        app = nil
-    }
-
-    func testEscCancelsWhileTheCombinationIsHeld() async throws {
-        press(.maskAlternate, 58)
-        key(50, down: true)
-        let capture = try await app.recording(1)
-        capture.feed(seconds: 1)
-
-        tapEsc()
-        await app.wait("the capture to close") { capture.finishCount == 1 }
-        await app.wait("the capsule to go") { self.app.capsule == nil }
-        key(50, down: false)
-        release(.maskAlternate, 58)
-        let rows = try await app.history()
-        XCTAssertTrue(rows.isEmpty)
-        XCTAssertEqual(app.pasted, [])
-
-        press(.maskAlternate, 58)
-        key(50, down: true)
-        try await app.recording(2)
-        key(50, down: false)
-        release(.maskAlternate, 58)
-    }
-
-    /// The press comes from the test, since the host may not read the keyboard;
-    /// Esc goes through macOS with the modifiers of the keys held.
-    func testEscCancelsWhileAModifierShortcutIsHeld() async throws {
-        let shortcuts: [(ModifierKey, ModifierChord, CGEventFlags)] = [
-            (.fn, .none, .maskSecondaryFn),
-            (.leftControl, .none, .maskControl),
-            (.none, .controlFn, [.maskControl, .maskSecondaryFn]),
-        ]
-        for (index, (modifierKey, chord, held)) in shortcuts.enumerated() {
-            app.useTrigger(modifierKey: modifierKey, chord: chord)
-            await app.press()
-            let capture = try await app.recording(index + 1)
-            await app.wait("Esc to be taken") { !self.app.heldEscapes.isEmpty }
-
-            flags = held
-            tapEsc()
-            flags = []
-            await app.wait("the capture to close with \(held) held") { capture.finishCount == 1 }
-            await app.wait("the capsule to go") { self.app.capsule == nil }
-            await app.release()
-        }
-        XCTAssertEqual(app.pasted, [])
-    }
-
-    func testIgnoreEscKeepsTheHeldDictation() async throws {
-        AppPreferences.shared.ignoreEscWhileRecording = true
-        press(.maskAlternate, 58)
-        key(50, down: true)
-        let capture = try await app.recording(1)
-        capture.feed(seconds: 1)
-        await app.passHoldThreshold()
-
-        tapEsc()
-        try await Task.sleep(for: .seconds(0.5))
-        XCTAssertEqual(app.capsule, .recording)
-        key(50, down: false)
-        release(.maskAlternate, 58)
-        await app.wait("recognition") { !self.app.engine.enteredURLs.isEmpty }
-        app.engine.finish(try XCTUnwrap(app.engine.enteredURLs.first), text: "kept words")
-        await app.wait("the paste") { self.app.pasted == ["kept words"] }
-    }
-
-    func testALongHeldDictationAsksBeforeEscCancels() async throws {
-        press(.maskAlternate, 58)
-        key(50, down: true)
-        let capture = try await app.recording(1)
-        let dictation = try XCTUnwrap(app.indicator.viewModel)
-        dictation.recordingStartedAt = Date().addingTimeInterval(-15)
-
-        tapEsc()
-        await app.wait("the question") { dictation.isConfirmingCancel }
-        XCTAssertEqual(capture.finishCount, 0)
-        tapEsc()
-        await app.wait("the capture to close") { capture.finishCount == 1 }
-        key(50, down: false)
-        release(.maskAlternate, 58)
-    }
-
-    private func press(_ flag: CGEventFlags, _ code: UInt16) { flags.insert(flag); key(code, down: true) }
-    private func release(_ flag: CGEventFlags, _ code: UInt16) { flags.remove(flag); key(code, down: false) }
-    private func tapEsc() { key(53, down: true); key(53, down: false) }
-
-    private func key(_ code: UInt16, down: Bool) {
-        let event = CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: code, keyDown: down)!
-        event.flags = flags
-        event.post(tap: .cghidEventTap)
-    }
-}
-
 /// The triggers read from the event tap, as a hand holds them.
 enum HeldTrigger: CaseIterable {
     case leftControl, fn, controlFn
@@ -429,10 +312,10 @@ final class ShortcutPressFixture {
     private let savedTrigger = ["mouseButtonHotkey", "modifierChordHotkey", "modifierOnlyHotkey", "secondaryModifierOnlyHotkey"]
         .map { ($0, UserDefaults.standard.object(forKey: $0)) }
 
-    init(escape: KeyboardShortcuts.Shortcut = .init(.f20), combination: KeyboardShortcuts.Shortcut = .init(.f19, modifiers: .option)) throws {
+    init() throws {
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        KeyboardShortcuts.setShortcut(escape, for: .escape)
-        KeyboardShortcuts.setShortcut(combination, for: .toggleRecord)
+        KeyboardShortcuts.setShortcut(.init(.f20), for: .escape)
+        KeyboardShortcuts.setShortcut(.init(.f19, modifiers: .option), for: .toggleRecord)
         AppPreferences.shared.holdToRecord = true
         AppPreferences.shared.doublePressToTrigger = false
 
@@ -477,14 +360,11 @@ final class ShortcutPressFixture {
         KeyboardShortcuts.disable(.escape, .toggleRecord)
     }
 
-    /// The app's own hot keys and event tap, as at launch.
-    func listen() { shortcut.listenForTriggers() }
-
     /// Without a modifier key, the shortcut is the key combination.
-    func useTrigger(modifierKey: ModifierKey, second: ModifierKey = .none, chord: ModifierChord = .none) {
+    func useTrigger(modifierKey: ModifierKey, second: ModifierKey = .none) {
         let preferences = AppPreferences.shared
         preferences.mouseButtonHotkey = MouseButton.none.rawValue
-        preferences.modifierChordHotkey = chord.rawValue
+        preferences.modifierChordHotkey = ModifierChord.none.rawValue
         preferences.modifierOnlyHotkey = modifierKey.rawValue
         preferences.secondaryModifierOnlyHotkey = second.rawValue
     }

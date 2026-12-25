@@ -45,15 +45,15 @@ class ShortcutManager {
     private var pressConsumed = false
     private var pressStartedRecording = false
 
-    /// Registers no trigger until `listenForTriggers`: tests press through
-    /// `handleKeyDown` without taking a shortcut from the person using the Mac.
+    /// Registers no trigger: tests press through `handleKeyDown` without
+    /// taking a shortcut from the person using the Mac.
     @MainActor
     init(indicator: IndicatorWindowManager) {
         self.indicator = indicator
     }
 
     @MainActor
-    func listenForTriggers() {
+    private func listenForTriggers() {
         setupKeyboardShortcuts()
         setupRecordingTrigger()
 

@@ -179,6 +179,54 @@ final class HistoryOpeningTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["recordings.sqlite"])
     }
 
+    // MARK: Deleted text
+
+    /// The ask: deleted History text is wiped from the database file. A long
+    /// text fills pages of its own, which SQLite leaves as they were.
+    func testDeletedTextIsNotLeftInTheFile() async throws {
+        let store = store()
+        let short = dictation("the gate code is 4417")
+        let long = dictation(Self.longText)
+        for row in [short, long, dictation("water the plants")] { try await store.addRecordingSync(row) }
+        XCTAssertTrue(try file(history, contains: "4417"))
+        XCTAssertTrue(try file(history, contains: Self.longWords))
+
+        for row in [short, long] { try await store.deleteRecordingSync(row) }
+
+        XCTAssertFalse(try file(history, contains: "4417"))
+        XCTAssertFalse(try file(history, contains: Self.longWords))
+        XCTAssertTrue(try file(history, contains: "water the plants"))
+    }
+
+    /// Text deleted by an earlier version goes when History next opens, from
+    /// the copy an upgrade kept too.
+    func testTextAnEarlierVersionLeftBehindIsWiped() async throws {
+        try makeOlderHistory([Self.longText, "water the plants"])
+        let copy = folder.appendingPathComponent("recordings-before-v15_add_cleanup_disposition.sqlite")
+        try FileManager.default.copyItem(at: history, to: copy)
+        for file in [history, copy] {
+            let queue = try DatabaseQueue(path: file.path)
+            try await queue.write { try $0.execute(sql: "DELETE FROM recordings WHERE length(transcription) > 1000") }
+            try queue.close()
+            XCTAssertTrue(try self.file(file, contains: Self.longWords), "An earlier version left it in \(file.lastPathComponent)")
+        }
+
+        let texts = try await texts(store())
+
+        XCTAssertEqual(texts, ["water the plants"])
+        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
+            XCTAssertFalse(try file(folder.appendingPathComponent(name), contains: Self.longWords), name)
+        }
+        XCTAssertEqual(try stored(in: copy), ["water the plants"])
+    }
+
+    private static let longWords = "minutes of the board meeting"
+    private static let longText = String(repeating: longWords + ". ", count: 2_000)
+
+    private func file(_ file: URL, contains text: String) throws -> Bool {
+        try Data(contentsOf: file).range(of: Data(text.utf8)) != nil
+    }
+
     // MARK: Made-up files
 
     private func audio(_ name: String) throws {

@@ -230,10 +230,11 @@ class ClipboardUtil {
         return nil
     }
     
+    /// An empty clipboard is saved as contents with no types, and restoring
+    /// it empties the clipboard. Nil when what is there cannot be read.
     static func saveCurrentPasteboardContents(from pasteboard: NSPasteboard = .general) -> PasteboardContents? {
-        let types = pasteboard.types ?? []
-        
-        guard !types.isEmpty else { return nil }
+        guard let types = pasteboard.types else { return nil }
+        guard !types.isEmpty else { return ([:], []) }
         
         var savedContents: [NSPasteboard.PasteboardType: Any] = [:]
         

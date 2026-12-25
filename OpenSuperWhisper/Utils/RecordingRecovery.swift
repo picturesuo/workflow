@@ -3,14 +3,14 @@ import AVFoundation
 import DictationCore
 import Foundation
 
-/// Runs `RecordingRecoveryCore` at launch: recordings a WorkFlow left in the
-/// recorder's folder when it quit, crashed or was force-quit before they
-/// reached History become failed History rows that keep their audio and
-/// offer Regenerate. Nothing is transcribed, pasted or copied here. The
-/// 24-hour sweep runs after this pass and only when it ran, and leaves every
-/// recording the pass chose and could not save.
+/// Runs `RecordingRecoveryCore` at launch and daily: recordings a WorkFlow
+/// left in the recorder's folder when it quit, crashed or was force-quit
+/// before they reached History become failed History rows that keep their
+/// audio and offer Regenerate. Recovery transcribes, pastes, copies and
+/// deletes nothing. The 24-hour sweep runs after it and only when it ran, and
+/// leaves every recording it chose and could not save.
 ///
-/// Only recordings written after the first launch that ran this pass are
+/// Only recordings written after the first launch that ran recovery are
 /// adopted. Builds before it left a deleted queued row's audio in the folder,
 /// and that launch cannot tell such a file from a lost recording.
 ///
@@ -18,8 +18,8 @@ import Foundation
 /// sample on disk behind a header that declares none, because the recorder
 /// fills in the sizes only when it stops. `WAVLayoutCore` finds that audio,
 /// and the two size fields are rewritten in place so the engine can read it
-/// on Regenerate. Those eight bytes, in a file this pass adopts, are the only
-/// ones it ever writes.
+/// on Regenerate. Those eight bytes, in a file it adopts, are the only ones
+/// recovery ever writes.
 @MainActor
 enum RecordingRecovery {
     /// Why a recovered row has no transcript. Its description is the row's
@@ -45,24 +45,36 @@ enum RecordingRecovery {
         var unsaved: Set<String> = []
     }
 
-    /// The launch pass over the app's own folders and History.
-    static func recoverThenSweepAtLaunch() async {
+    /// The pass over the app's own folders and History, at launch and then
+    /// daily while the app stays open.
+    static func recoverThenSweep() async {
+        let launchedAt = PerfSignpost.processStartDate()
         await recoverThenSweep(
             in: [AudioRecorder.temporaryRecordingsDirectory, AudioRecorder.earlierRecordingsDirectory],
-            launchedAt: PerfSignpost.processStartDate(),
+            launchedAt: launchedAt,
             defaults: .standard,
             store: .shared,
             cleanupPipeline: .shared,
             anotherWorkFlowIsRunning: isAnotherWorkFlowRunning,
             keepAudio: AudioRecorder.shared.keepTemporaryRecording,
-            sweep: AudioRecorder.shared.sweepTemporaryRecordings(keeping:)
+            deleteExpired: {
+                let preferences = AppPreferences.shared
+                guard preferences.autoDeleteRecordingsEnabled else { return }
+                try? await RecordingStore.shared.deleteRecordings(olderThanDays: preferences.autoDeleteRecordingsAfterDays)
+            },
+            sweep: { AudioRecorder.shared.sweepTemporaryRecordings(launchedAt: launchedAt ?? .distantPast, keeping: $0) }
         )
     }
 
-    /// Recovery, then `sweep`, which deletes the stale temporary recordings
+    /// `deleteExpired` is the automatic delete of old recordings. It comes
+    /// first and is finished before recovery looks: it removes a row before
+    /// the row's audio, and recovery would take audio caught in between for
+    /// a lost recording.
+    ///
+    /// Then recovery, then `sweep`, which deletes the stale temporary recordings
     /// except the paths it is handed: the ones History still uses (queued, or
     /// kept after a failed move) and the ones recovery chose and could not
-    /// save. A launch whose recovery could not run sweeps nothing, because
+    /// save. A pass whose recovery could not run sweeps nothing, because
     /// nothing then says a stale file is not a lost recording.
     static func recoverThenSweep(
         in directories: [URL],
@@ -72,8 +84,10 @@ enum RecordingRecovery {
         cleanupPipeline: TranscriptCleanupPipeline,
         anotherWorkFlowIsRunning: () -> Bool,
         keepAudio: (URL, URL) -> URL?,
+        deleteExpired: () async -> Void,
         sweep: (Set<String>) -> Void
     ) async {
+        await deleteExpired()
         // Without the launch time, a file this process is recording cannot
         // be told from one an earlier process left.
         guard let launchedAt,

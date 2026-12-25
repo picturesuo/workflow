@@ -767,6 +767,59 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(LearnPage.pastedName(at: date, taken: [first, first + " (2)"]), first + " (3)")
     }
 
+    /// The ask: a list's page says in one line that a copy was set aside,
+    /// with one way to save it and one to delete it, only while one exists.
+    func testEachListsPageSaysACopyWasSetAside() async throws {
+        let finished = try await suggestingSession()
+        let savedCopies = [VocabularyStore.dataKey, CustomCleanupFilterStore.dataKey].map {
+            ($0 + ".unreadableCopies", UserDefaults.standard.object(forKey: $0 + ".unreadableCopies"))
+        }
+        defer { for (key, value) in savedCopies { UserDefaults.standard.set(value, forKey: key) } }
+        let pages: [(entries: String, key: String, defaults: UserDefaults, host: () -> OffscreenHost<AnyView>)] = [
+            ("words", VocabularyStore.dataKey, .standard, {
+                OffscreenHost(AnyView(WordsPage(findLookupKey: { true })), size: CGSize(width: 780, height: 700))
+            }),
+            ("filters", CustomCleanupFilterStore.dataKey, .standard, {
+                OffscreenHost(AnyView(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in })), size: CGSize(width: 780, height: 700))
+            }),
+            ("filter rules", TypedRuleStore.dataKey, defaults, {
+                self.filterPageHost(.builtIn(.everyday), finished: finished, drafter: Drafter(reply: ""))
+            }),
+        ]
+        for page in pages {
+            let line = "Some \(page.entries) could not be read. A copy of the list was set aside."
+            func shown(_ host: OffscreenHost<AnyView>) -> (line: Bool, buttons: [String]) {
+                settle(host)
+                return AccessibilityTree.withSwiftUITree {
+                    (AccessibilityTree.texts(in: host.host).contains(line),
+                     AccessibilityTree.labels(in: host.host, roles: [.button]).filter { $0.hasSuffix("the copy of your \(page.entries)") })
+                }
+            }
+            page.defaults.removeObject(forKey: page.key + ".unreadableCopies")
+            let host = page.host()
+            XCTAssertFalse(shown(host).line)
+            XCTAssertEqual(shown(host).buttons, [])
+            try capture(host, "copy-\(page.entries)-none")
+
+            // While the page is open, as a change to the list sets it aside.
+            page.defaults.set([Data("[{]".utf8)], forKey: page.key + ".unreadableCopies")
+            XCTAssertTrue(shown(host).line, page.entries)
+            XCTAssertEqual(shown(host).buttons, ["Save the copy of your \(page.entries)", "Delete the copy of your \(page.entries)"])
+            try capture(host, "copy-\(page.entries)-shown")
+
+            SetAsideCopies(of: [page.key], in: page.defaults)?.delete()
+            XCTAssertFalse(shown(host).line, page.entries)
+            withExtendedLifetime(host) {}
+        }
+    }
+
+    private func capture(_ host: OffscreenHost<AnyView>, _ name: String) throws {
+        guard ProcessInfo.processInfo.environment["WF_RENDER_DIR"] != nil else { return }
+        let bitmap = try XCTUnwrap(host.host.bitmapImageRepForCachingDisplay(in: host.host.bounds))
+        host.host.cacheDisplay(in: host.host.bounds, to: bitmap)
+        ShareReadyRenders.save(bitmap, name: name.replacingOccurrences(of: " ", with: "-"), in: self)
+    }
+
     /// Words has one add row: a heard-as and write-as phrase typed there
     /// and added become the newest word, and the row clears.
     func testWordsAddRowAddsTheTypedWord() {

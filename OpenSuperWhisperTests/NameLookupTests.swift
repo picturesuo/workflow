@@ -261,6 +261,37 @@ final class NameLookupTests: XCTestCase {
         XCTAssertTrue(log.isLimitReached(NameLookup.monthlyLimit), "Anthropic may have searched before the time ran out")
     }
 
+    /// The ask: Delete All also clears the looked-up names. The month's
+    /// count stays, because those lookups were paid for.
+    func testDeleteAllClearsTheLookedUpNamesAndNotTheMonthsCount() async throws {
+        // A log as the version before saved it.
+        defaults.set(Data(#"{"month":"2026-12","count":100,"checked":["versel","siobhan"]}"#.utf8), forKey: "nameLookupLog")
+        XCTAssertTrue(log.wasChecked("Versel"))
+
+        try await store.deleteAllRecordingsSync(lookups: log)
+
+        XCTAssertFalse(log.wasChecked("Versel"))
+        XCTAssertFalse(String(decoding: try XCTUnwrap(defaults.data(forKey: "nameLookupLog")), as: UTF8.self).contains("siobhan"))
+        XCTAssertTrue(log.isLimitReached(100, now: Date(timeIntervalSince1970: 1_797_000_000)))
+    }
+
+    /// The same ask, for a lookup still waiting for its answer.
+    func testALookupThatEndsAfterDeleteAllLeavesNoName() async throws {
+        ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: webSearchReply("<name>Vercel</name>")) }
+        let store = try XCTUnwrap(store), log = try XCTUnwrap(log)
+        let id = try await savedRow("Ask about Versel and Zqax.")
+
+        await lookup().check(outcome("Ask about Versel and Zqax."), recordingID: id, in: store, saved: Task {
+            while ProviderFixtureProtocol.requests.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
+            try? await store.deleteAllRecordingsSync(lookups: log)
+        })
+
+        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1, "The second name is not sent")
+        XCTAssertEqual(VocabularyStore.load(), [])
+        XCTAssertFalse(log.wasChecked("Versel"))
+        XCTAssertFalse(log.wasChecked("Zqax"))
+    }
+
     func testARowBeingRegeneratedKeepsItsText() async throws {
         let id = try await savedRow("Ask about Versel.", status: .transcribing)
         await store.correctName(VocabularyEntry(spoken: "Versel", replacement: "Vercel"), in: id)

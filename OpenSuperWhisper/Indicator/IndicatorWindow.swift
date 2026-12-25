@@ -383,7 +383,8 @@ class IndicatorViewModel: ObservableObject {
                 let cleanup = await self.cleanupPipeline.finalize(
                     rawText,
                     targetBundleID: self.pasteTarget?.bundleID,
-                    cleanupOverride: self.pastesAsSpoken ? false : nil,
+                    // Esc before now: the words are saved as heard, and none are sent.
+                    cleanupOverride: self.pastesAsSpoken || self.isDeliveryCancelled ? false : nil,
                     filterPlan: plan
                 )
                 PerfSignpost.end(.cleanup, id: cleanupInterval)

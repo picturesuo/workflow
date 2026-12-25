@@ -94,6 +94,7 @@ struct WordsPage: View {
 
     var body: some View {
         WritingPage(intro: Self.intro) {
+            SetAsideCopyLine(entries: "words", listKeys: [VocabularyStore.dataKey])
             vocabularyCard
             PersonalizationBackupCard {
                 vocabulary = VocabularyStore.load()

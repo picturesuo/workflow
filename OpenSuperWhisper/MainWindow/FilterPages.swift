@@ -400,6 +400,7 @@ struct FiltersOverviewPage: View {
 
     var body: some View {
         WritingPage(intro: "") {
+            SetAsideCopyLine(entries: "filters", listKeys: [CustomCleanupFilterStore.dataKey])
             HStack(spacing: WFSpace.md) {
                 Button { onOpen(.auto) } label: {
                     HStack(spacing: 8) {
@@ -586,6 +587,12 @@ struct FilterPage: View {
     private func page(_ listing: FilterListing) -> some View {
         WritingPage(intro: "") {
             header(listing)
+            // Every filter's rules and trained files are saved together.
+            SetAsideCopyLine(
+                entries: "filter rules",
+                listKeys: [LearnedPreferenceStore.dataKey, TypedRuleStore.dataKey, FilterTrainingStore.dataKey],
+                defaults: defaults
+            )
             if let filter, isEditing {
                 FilterPanel {
                     FilterPanelTitle("Edit \(filter.name)").accessibilityAddTraits(.isHeader)

@@ -266,27 +266,34 @@ class AudioRecorder: NSObject, ObservableObject {
         }
     }
     
-    /// Removes stale temporary recordings except those History still uses.
-    static func sweepTemporaryRecordings(in directory: URL, olderThan maxAge: TimeInterval, keeping referencedPaths: Set<String>) {
-        cleanupOldTemporaryFiles(in: directory, olderThan: maxAge, keeping: referencedPaths)
+    /// Removes stale temporary recordings except those History still uses
+    /// and those written since `launchedAt`, which recovery has not judged.
+    static func sweepTemporaryRecordings(
+        in directory: URL, olderThan maxAge: TimeInterval, launchedAt: Date = .distantFuture, keeping referencedPaths: Set<String>
+    ) {
+        cleanupOldTemporaryFiles(in: directory, olderThan: maxAge, launchedAt: launchedAt, keeping: referencedPaths)
     }
 
-    /// Runs the sweep on the recorder's queue once the launch pass has said
-    /// which temporary recordings to keep.
-    func sweepTemporaryRecordings(keeping referencedPaths: Set<String>) {
+    /// Runs the sweep on the recorder's queue once recovery has said which
+    /// temporary recordings to keep.
+    func sweepTemporaryRecordings(launchedAt: Date, keeping referencedPaths: Set<String>) {
         workQueue.async { [temporaryDirectory] in
-            Self.sweepTemporaryRecordings(in: temporaryDirectory, olderThan: Self.temporaryFileMaxAge, keeping: referencedPaths)
+            Self.sweepTemporaryRecordings(
+                in: temporaryDirectory, olderThan: Self.temporaryFileMaxAge, launchedAt: launchedAt, keeping: referencedPaths
+            )
         }
     }
 
-    static func cleanupOldTemporaryFiles(in directory: URL, olderThan maxAge: TimeInterval, keeping referencedPaths: Set<String> = []) {
+    static func cleanupOldTemporaryFiles(
+        in directory: URL, olderThan maxAge: TimeInterval, launchedAt: Date = .distantFuture, keeping referencedPaths: Set<String> = []
+    ) {
         let fileManager = FileManager.default
         guard let files = try? fileManager.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.contentModificationDateKey]
         ) else { return }
         
-        let cutoff = Date().addingTimeInterval(-maxAge)
+        let cutoff = min(Date().addingTimeInterval(-maxAge), launchedAt)
         for file in files where !referencedPaths.contains(file.standardizedFileURL.path) {
             let values = try? file.resourceValues(forKeys: [.contentModificationDateKey])
             if let modified = values?.contentModificationDate, modified < cutoff {

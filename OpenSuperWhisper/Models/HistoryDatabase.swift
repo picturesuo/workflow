@@ -193,7 +193,7 @@ final class HistoryDatabase: @unchecked Sendable {
     /// Deleted recordings leave the copies made before an upgrade too.
     func forget(_ ids: [UUID]) {
         for copy in files(Self.copyPrefix) where copy.pathExtension == "sqlite" {
-            try? DatabaseQueue(path: copy.path).write { db in
+            try? Self.open(copy).write { db in
                 for id in ids {
                     try db.execute(sql: "DELETE FROM recordings WHERE id = ?", arguments: [id])
                 }
@@ -210,7 +210,10 @@ final class HistoryDatabase: @unchecked Sendable {
 
     /// Files beside History whose names start with `prefix`, journals included.
     private func files(_ prefix: String) -> [URL] {
-        guard let folder else { return [] }
+        folder.map { Self.files(prefix, in: $0) } ?? []
+    }
+
+    private static func files(_ prefix: String, in folder: URL) -> [URL] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         return names.filter { $0.hasPrefix(prefix) }.map(folder.appendingPathComponent)
     }
@@ -229,6 +232,9 @@ final class HistoryDatabase: @unchecked Sendable {
         var configuration = Configuration()
         // Another app reading the file for a moment is not a failure.
         configuration.busyMode = .timeout(2)
+        // Apple's SQLite wipes a deleted row's page by default, but not the
+        // extra pages a long text fills.
+        configuration.prepareDatabase { try $0.execute(sql: "PRAGMA secure_delete = ON") }
         return try DatabaseQueue(path: file.path, configuration: configuration)
     }
 
@@ -250,7 +256,20 @@ final class HistoryDatabase: @unchecked Sendable {
             _ = try Row.fetchAll(db, Recording.order(Recording.Columns.timestamp.desc).limit(100))
             _ = try Row.fetchAll(db, sql: "SELECT * FROM dictation_sources ORDER BY rowid DESC LIMIT 100")
         }
+        for file in [history] + files(copyPrefix, in: folder).filter({ $0.pathExtension == "sqlite" }).compactMap({ try? open($0) }) {
+            try? wipeEarlierDeletions(in: file)
+        }
         return history
+    }
+
+    /// Text deleted before `secure_delete` was on is still in the file's
+    /// unused pages. Rebuilding the file drops them, once per file: its
+    /// `user_version` says it was done. A failure, such as a full disk, is
+    /// tried again at the next opening.
+    private static func wipeEarlierDeletions(in file: DatabaseQueue) throws {
+        guard try file.read({ try Int.fetchOne($0, sql: "PRAGMA user_version") }) == 0 else { return }
+        try file.vacuum()
+        try file.write { try $0.execute(sql: "PRAGMA user_version = 1") }
     }
 
     private static func copyBeforeUpgrade(_ history: DatabaseQueue, to copy: URL) throws {
@@ -260,8 +279,9 @@ final class HistoryDatabase: @unchecked Sendable {
         let unfinished = copy.appendingPathExtension("unfinished")
         try? FileManager.default.removeItem(at: unfinished)
         do {
-            let destination = try DatabaseQueue(path: unfinished.path)
+            let destination = try open(unfinished)
             try history.backup(to: destination)
+            try? wipeEarlierDeletions(in: destination)
             try destination.close()
             try FileManager.default.moveItem(at: unfinished, to: copy)
         } catch {
@@ -285,18 +305,30 @@ final class HistoryDatabase: @unchecked Sendable {
         Self.removeWaiting(in: folder)
     }
 
-    private static func copyRows(from waiting: Database, to history: DatabaseQueue) throws {
-        try history.write { db in
-            // Evidence rows refer to their recording, so recordings go first.
-            for table in [Recording.databaseTableName, DictationSource.databaseTableName] {
-                for row in try Row.fetchAll(waiting, sql: "SELECT * FROM \(table)") {
-                    let names = row.columnNames.map { "\"\($0)\"" }.joined(separator: ", ")
-                    let marks = databaseQuestionMarks(count: row.count)
-                    try db.execute(
-                        sql: "INSERT OR IGNORE INTO \(table) (\(names)) VALUES (\(marks))",
-                        arguments: StatementArguments(row.databaseValues)
-                    )
-                }
+    /// Adds the rows of the History an old app folder left, in one
+    /// transaction. `file` is a copy of it, and is upgraded here.
+    func add(oldHistory file: URL) throws {
+        let old = try Self.open(file)
+        try RecordingStore.migrator().migrate(old)
+        try old.read { old in try write { try Self.copyRows(from: old, to: $0) } }
+        // The rows are in, so a failure from here on must not say otherwise.
+        try? old.close()
+    }
+
+    private static func copyRows(from other: Database, to history: DatabaseQueue) throws {
+        try history.write { try copyRows(from: other, to: $0) }
+    }
+
+    private static func copyRows(from other: Database, to history: Database) throws {
+        // Evidence rows refer to their recording, so recordings go first.
+        for table in [Recording.databaseTableName, DictationSource.databaseTableName] {
+            for row in try Row.fetchAll(other, sql: "SELECT * FROM \(table)") {
+                let names = row.columnNames.map { "\"\($0)\"" }.joined(separator: ", ")
+                let marks = databaseQuestionMarks(count: row.count)
+                try history.execute(
+                    sql: "INSERT OR IGNORE INTO \(table) (\(names)) VALUES (\(marks))",
+                    arguments: StatementArguments(row.databaseValues)
+                )
             }
         }
     }

@@ -603,6 +603,66 @@ final class RecordingRecoveryTests: XCTestCase {
         }
     }
 
+    // MARK: - The daily pass
+
+    /// The ask: leftover temporary audio is cleared daily too, but never a
+    /// file with no History row until recovery has run on it. Every case of
+    /// when a file was last written, whether a row uses it, whether another
+    /// WorkFlow is open and whether History can answer.
+    func testTheDailyPassDeletesOnlyWhatRecoveryHasJudged() async throws {
+        let day: TimeInterval = 86_400
+        // WorkFlow has been open for three days.
+        let opened = Date().addingTimeInterval(-3 * day)
+        let recoverySince = opened.addingTimeInterval(-10 * day)
+        enum Fate { case kept, deleted, inHistory }
+        // Last written, by which its fate is decided when nothing else holds it.
+        let files: [(name: String, written: Date, fate: Fate)] = [
+            ("left before recovery existed", recoverySince.addingTimeInterval(-day), .deleted),
+            ("lost by an earlier WorkFlow", opened.addingTimeInterval(-2 * day), .inHistory),
+            ("lost just before this one opened", opened.addingTimeInterval(-60), .inHistory),
+            ("written by this one two days ago", opened.addingTimeInterval(day), .kept),
+            ("written by this one just now", Date(), .kept),
+        ]
+        for file in files {
+            for (hasRow, anotherIsOpen, historyAnswers) in [
+                (false, false, true), (false, false, false), (false, true, true), (false, true, false),
+                (true, false, true), (true, false, false), (true, true, true), (true, true, false),
+            ] {
+                let name = "\(file.name), row \(hasRow), another open \(anotherIsOpen), History answers \(historyAnswers)"
+                defaults.set(recoverySince, forKey: RecordingRecovery.activeSinceKey)
+                let database = try DatabaseQueue()
+                let store = try makeStore(database)
+                let audio = try makeRecording(seconds: 1, modified: file.written)
+                if hasRow {
+                    try await store.addRecordingSync(Recording(
+                        id: UUID(), timestamp: file.written, fileName: AudioRecorder.recordingFileName(), transcription: "", duration: 1,
+                        status: .pending, progress: 0, sourceFileURL: audio.path
+                    ))
+                }
+                if !historyAnswers { try await database.write { try $0.execute(sql: "ALTER TABLE recordings RENAME TO unreadable") } }
+
+                await RecordingRecovery.recoverThenSweep(
+                    in: directory, launchedAt: opened, defaults: defaults, store: store, cleanupPipeline: makeLocalPipeline(),
+                    anotherWorkFlowIsRunning: { anotherIsOpen }, keepAudio: AudioRecorder.shared.keepTemporaryRecording,
+                    sweep: {
+                        AudioRecorder.sweepTemporaryRecordings(
+                            in: self.directory, olderThan: AudioRecorder.temporaryFileMaxAge, launchedAt: opened, keeping: $0
+                        )
+                    }
+                )
+
+                let fate = hasRow || anotherIsOpen || !historyAnswers ? .kept : file.fate
+                XCTAssertEqual(FileManager.default.fileExists(atPath: audio.path), fate == .kept, name)
+                if historyAnswers {
+                    let rows = try await rows(in: store)
+                    XCTAssertEqual(rows.count, hasRow || fate == .inHistory ? 1 : 0, name)
+                    if fate == .inHistory { XCTAssertNotNil(rows.first?.playableAudioURL, name) }
+                }
+                try? FileManager.default.removeItem(at: audio)
+            }
+        }
+    }
+
     // MARK: - Another WorkFlow
 
     func testOnlyAnotherWorkFlowProcessCountsAsSharingTheFolder() {

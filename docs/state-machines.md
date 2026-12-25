@@ -103,6 +103,7 @@ Explicit model (one session):
 | processing(transcribing) | failed | notice(transcriptionFailed) if still newest | keepAudio |
 | processing(refining) | text, newest and not cancelled | delivering | save, deliver |
 | processing(refining) | text, stale or cancelled | finished | save only |
+| processing(transcribing) | text, already cancelled | finished | save only; nothing is sent to the cleanup provider |
 | processing(any) | cancel | processing(same, delivery cancelled) | hide |
 | delivering | paste failed | notice(pasteFailed or clipboardFailed) | scheduleDismiss |
 | notice | dismiss timeout | finished | hide |
@@ -123,7 +124,7 @@ Finding 6, the three timing windows after a stop. A new press:
 
 The recorder writes to `temp_recordings` beside History in Application Support (`AudioRecorder.temporaryRecordingsDirectory`). Builds before that wrote to macOS's temporary folder, which macOS empties at every restart, so a restart or power cut lost whatever had not reached History. Launch still reads that earlier folder, so a recording such a build left is recovered.
 
-Launch adopts that audio before the sweep runs (`RecordingRecovery.recoverThenSweepAtLaunch`, called from `applicationDidFinishLaunching`). The decision is the pure `RecordingRecoveryCore.filesToAdopt` in `DictationCore`; the runner only reads the folders, asks History what it references, and adds the rows.
+WorkFlow adopts that audio before the sweep runs, at launch and then daily while it stays open (`RecordingRecovery.recoverThenSweep`). The automatic delete of old recordings finishes first in the same pass, so recovery never sees audio whose row was just deleted. The sweep deletes no file written since this WorkFlow opened, because recovery leaves those to the next launch. The decision is the pure `RecordingRecoveryCore.filesToAdopt` in `DictationCore`; the runner only reads the folders, asks History what it references, and adds the rows.
 
 | Fact about a file in either folder | Adopted | Left in place because |
 |---|---|---|
@@ -151,8 +152,8 @@ A header counts its audio in 32 bits, so a recording over 4 GB (about 18.6 hours
 Evidence: a child process writing a synthetic tone through `AVAudioFile` with `SpeechFileWriter`'s settings (the voice-processed capture's writer) was killed with SIGKILL after 0.5 s, 2 s and 5 s. Each file held every buffer written, RIFF size 4088 and `data` size 0, and `AVAudioFile` opened it as 0 frames; after the two fields were written it read back in full. `AVAudioRecorder`, the standard capture, was not observed: recording with it needs microphone access, which would have raised a permission prompt. Its files grow the same way (`GrowingWAVReader` reads them mid-capture on that basis), but what a kill leaves is inferred, not shown.
 
 Invariants (tested in `RecordingRecoveryTests`, `RecordingRecoveryCoreTests` and `WAVLayoutCoreTests`):
-- The pass never deletes a file. A file it does not adopt is not moved, rewritten or redated, and the 24-hour sweep remains the only thing that removes it. The sweep covers only the recorder's own folder, and never a file History uses or one the pass chose and could not save. The only bytes it writes are the two size fields of an unfinished recording it adopts.
-- The whole pass is skipped while another WorkFlow process runs, because an unreferenced file may be one the other process is still transcribing: a build with the same identifier shares the recorder's own folder, and older builds share the temporary one. The sweep is skipped with it, as it is when the launch time or History's references cannot be read, because nothing then says a file is not a lost recording. "Another WorkFlow" is a running application, other than this process, whose bundle identifier is this build's, `com.picturesuo.WorkFlow`, or a legacy identity (`RecordingRecovery.isAnotherWorkFlowRunning`).
+- Recovery never deletes a file. A file it does not adopt is not moved, rewritten or redated, and the 24-hour sweep remains the only thing that removes it. The sweep covers only the recorder's own folder, and never a file History uses, one written since this WorkFlow opened, or one recovery chose and could not save. The only bytes it writes are the two size fields of an unfinished recording it adopts.
+- Recovery is skipped while another WorkFlow process runs, because an unreferenced file may be one the other process is still transcribing: a build with the same identifier shares the recorder's own folder, and older builds share the temporary one. The sweep is skipped with it, as it is when the launch time or History's references cannot be read, because nothing then says a file is not a lost recording. "Another WorkFlow" is a running application, other than this process, whose bundle identifier is this build's, `com.picturesuo.WorkFlow`, or a legacy identity (`RecordingRecovery.isAnotherWorkFlowRunning`).
 - If History cannot say what it references, or cannot save the row, nothing is adopted: a failed save puts the audio back where it was found, for the next launch.
 - Only a file last modified after the stored "recovery active since" date is adopted; a file modified exactly at that date is not. The launch that stores the date adopts nothing, later launches do not move it, and a missing or unreadable date is stored again without adopting anything (`testTheFirstLaunchAdoptsNothingAndLaterLaunchesAdoptOnlyNewerRecordings`, `testAMissingOrUnreadableDateIsSetAgainAndNothingIsAdopted`, `testOnlyFilesLastModifiedAfterRecoveryBecameActiveAreAdopted`).
 - A second pass adopts nothing: adopted audio has left the folder, or is referenced by its row when it could not move.
@@ -185,9 +186,9 @@ Limits, by decision:
 - A recording the user meant to discard by force-quitting comes back as a recovered row; they delete it from History like any other.
 - An older WorkFlow build still being used alongside this one can leave a discarded file that this build then recovers, because that build does not delete a deleted row's temporary audio. The "recovery active since" date covers only what was left before this build first launched.
 - A recording lost before the first launch of a build that recovers is not recovered; it is deleted by the sweep at 24 hours, as before this change.
-- A launch where History's own file cannot open skips both the pass and the sweep, since only that file's rows can say which recordings are still used.
-- Only one WorkFlow of an identity runs at a time (`SingleInstance`), so another one is an older build or an earlier identity. When a launch skips the pass because another WorkFlow is running, its files wait for the next launch that runs alone.
-- A recording that no launch can save (its header cannot be finished, or History refuses its row every time) stays in the recorder's folder without a word in the app, because nothing else would keep it.
+- A launch where History's own file cannot open skips both recovery and the sweep, since only that file's rows can say which recordings are still used.
+- Only one WorkFlow of an identity runs at a time (`SingleInstance`), so another one is an older build or an earlier identity. While one is running, a launch or daily pass adopts nothing and sweeps nothing, and the files wait for the next pass that finds no other one open.
+- A recording that no pass can save (its header cannot be finished, or History refuses its row every time) stays in the recorder's folder without a word in the app, because nothing else would keep it.
 
 ## 7. Transcription queue and engine reservation (suspected only)
 

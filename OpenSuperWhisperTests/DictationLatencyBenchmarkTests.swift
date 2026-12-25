@@ -164,7 +164,7 @@ final class DictationLatencyBenchmarkTests: XCTestCase {
                 let t2 = ContinuousClock.now
                 let direct = try await engine.transcribeAudio(url: file, settings: Settings())
                 let t3 = ContinuousClock.now
-                let cleanup = await pipeline.finalize(raw, targetBundleID: nil, filterPlan: pipeline.selectedPlan())
+                let cleanup = await pipeline.finalize(raw, filterPlan: pipeline.selectedPlan())
                 let t4 = ContinuousClock.now
                 XCTAssertEqual(raw, direct)
                 write(Sample(cell: "stages", fixture: file.deletingPathExtension().lastPathComponent,

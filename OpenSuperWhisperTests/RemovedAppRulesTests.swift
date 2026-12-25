@@ -42,7 +42,7 @@ final class RemovedAppRulesTests: XCTestCase {
         AppPreferences.migrateOldPreferences(in: defaults)
 
         XCTAssertFalse(cleanupIsOn, "Cleanup was on by default, and Notes was kept out of it")
-        XCTAssertEqual(RemovedAppRules.pending(in: defaults), RemovedAppRules(keptFromCleanup: ["Notes"], styles: []))
+        XCTAssertEqual(RemovedAppRules.pending(in: defaults), RemovedAppRules(keptFromCleanup: ["Notes"], styles: [], ended: ["Mail"]))
 
         AppPreferences.migrateOldPreferences(in: defaults)
         XCTAssertNotNil(RemovedAppRules.pending(in: defaults), "Quitting before reading it keeps the notice")
@@ -55,10 +55,25 @@ final class RemovedAppRulesTests: XCTestCase {
     }
 
     func testRulesWithNothingToSaySayNothing() throws {
-        try save([rule("com.apple.Notes", "Notes", paste: "copyOnly"), rule("com.apple.mail", "Mail", cleanup: "enabled", style: "  ")])
+        try save([rule("com.apple.Notes", "Notes"), rule("com.apple.mail", "Mail", cleanup: "enabled", style: "  ")])
         AppPreferences.migrateOldPreferences(in: defaults)
         XCTAssertTrue(cleanupIsOn)
         XCTAssertNil(RemovedAppRules.pending(in: defaults))
+    }
+
+    /// Review finding: a rule that kept dictations from pasting into an app,
+    /// or cleaned them with AI cleanup off, must not end in silence.
+    func testRulesWhoseAppsNowActDifferentlyAreNamed() throws {
+        try save([rule("com.tinyspeck.slackmacgap", "Slack", paste: "copyOnly"), rule("com.apple.Terminal", "Terminal", paste: "never"),
+                  rule("com.apple.mail", "Mail", cleanup: "enabled")])
+        AppPreferences.migrateOldPreferences(in: defaults)
+        XCTAssertTrue(cleanupIsOn)
+        XCTAssertEqual(RemovedAppRules.pending(in: defaults)?.ended, ["Slack", "Terminal"], "Mail is still cleaned up")
+
+        defaults.set(false, forKey: "bedrockCleanupEnabled")
+        try save([rule("com.apple.mail", "Mail", cleanup: "enabled")])
+        AppPreferences.migrateOldPreferences(in: defaults)
+        XCTAssertEqual(RemovedAppRules.pending(in: defaults)?.ended, ["Mail"])
     }
 
     /// An entry that cannot be read must not hide one that kept an app out of cleanup.
@@ -108,13 +123,15 @@ final class RemovedAppRulesTests: XCTestCase {
     func testTheNoticeGivesBackEachStyleAndGoesForGood() throws {
         let long = String(String(repeating: "Short sentences, no jargon, dates first. ", count: 13).prefix(499)) + "!"
         try save([rule("com.apple.Notes", "Notes", cleanup: "disabled", style: "Keep bullet points short."),
-                  rule("com.apple.mail", "Mail", style: long)])
+                  rule("com.apple.mail", "Mail", style: long),
+                  rule("com.tinyspeck.slackmacgap", "Slack", paste: "copyOnly")])
         AppPreferences.migrateOldPreferences(in: defaults)
 
         var copied: [String] = []
         let host = OffscreenHost(RemovedAppRulesNotice(defaults: defaults) { copied.append($0) }, size: CGSize(width: 780, height: 420))
         let texts = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
         XCTAssertTrue(texts.contains { $0.hasPrefix("A rule kept Notes out of AI cleanup.") }, "\(texts)")
+        XCTAssertTrue(texts.contains("Dictations into Slack now paste and are cleaned up as in every other app."), "\(texts)")
         XCTAssertTrue(texts.contains("Notes: Keep bullet points short."), "\(texts)")
         XCTAssertTrue(texts.contains("Mail: \(long)"), "The whole 500 characters: \(texts)")
 

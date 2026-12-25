@@ -11,6 +11,9 @@ struct RemovedAppRules: Codable, Equatable {
     /// Apps whose rule turned AI cleanup off.
     let keptFromCleanup: [String]
     let styles: [Style]
+    /// Apps where the next dictation pastes, or skips AI cleanup, because
+    /// the rule that said otherwise is gone.
+    let ended: [String]
 
     static let key = "removedAppRules"
     private static let rulesKey = "targetAppRulesData"
@@ -27,15 +30,20 @@ struct RemovedAppRules: Codable, Equatable {
     static func migrate(in defaults: UserDefaults) {
         guard let data = defaults.data(forKey: rulesKey) else { return }
         let rules = SavedList.read(ReadableEntries<SavedRule>.self, from: data).list?.values ?? []
+        let keptFromCleanup = rules.filter { $0.cleanupBehavior == "disabled" }.map(\.name)
+        if !keptFromCleanup.isEmpty { defaults.set(false, forKey: "bedrockCleanupEnabled") }
+        let cleanupIsOff = defaults.object(forKey: "bedrockCleanupEnabled") as? Bool == false
         let removed = RemovedAppRules(
-            keptFromCleanup: rules.filter { $0.cleanupBehavior == "disabled" }.map(\.name),
+            keptFromCleanup: keptFromCleanup,
             styles: rules.compactMap { rule in
                 let text = (rule.cleanupInstruction ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 return text.isEmpty ? nil : Style(app: rule.name, text: text)
-            }
+            },
+            ended: rules.filter {
+                ["copyOnly", "never"].contains($0.pasteBehavior) || ($0.cleanupBehavior == "enabled" && cleanupIsOff)
+            }.map(\.name)
         )
-        if !removed.keptFromCleanup.isEmpty { defaults.set(false, forKey: "bedrockCleanupEnabled") }
-        if !removed.keptFromCleanup.isEmpty || !removed.styles.isEmpty {
+        if !(removed.keptFromCleanup + removed.ended).isEmpty || !removed.styles.isEmpty {
             defaults.set(try? JSONEncoder().encode(removed), forKey: key)
         }
         defaults.removeObject(forKey: rulesKey)
@@ -45,6 +53,7 @@ struct RemovedAppRules: Codable, Equatable {
         let bundleID: String
         let appName: String?
         let cleanupBehavior: String?
+        let pasteBehavior: String?
         let cleanupInstruction: String?
 
         var name: String { appName.flatMap { $0.isEmpty ? nil : $0 } ?? bundleID }

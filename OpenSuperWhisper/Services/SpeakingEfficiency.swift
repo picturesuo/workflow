@@ -102,37 +102,40 @@ enum SpeakingEfficiency {
     /// regenerated row counts once, by the text and active speech of its
     /// original capture, so a later retry never changes or doubles its figures.
     static func classify(_ recording: Recording, source: DictationSource?) -> SpeakingEligibility {
-        if recording.mode == .meeting { return .excluded(.meeting) }
-        if recording.isPending { return .excluded(.pending) }
-        if recording.status == .failed { return .excluded(.failed) }
-        guard let source,
-              let recognizerText = source.recognizerText,
-              let emittedText = source.emittedText else { return .excluded(.legacy) }
-        switch source.captureOrigin {
+        classify(SpeakingColumns(recording, source: source))
+    }
+
+    static func classify(_ row: SpeakingColumns) -> SpeakingEligibility {
+        if row.mode == .meeting { return .excluded(.meeting) }
+        if row.status.isPending { return .excluded(.pending) }
+        if row.status == .failed { return .excluded(.failed) }
+        guard let recognizerText = row.recognizerText,
+              let emittedText = row.emittedText else { return .excluded(.legacy) }
+        switch row.captureOrigin {
         case .imported: return .excluded(.imported)
         case nil: return .excluded(.legacy)
         case .live: break
         }
-        guard recording.duration.isFinite, recording.duration > 0 else { return .excluded(.invalidDuration) }
+        guard row.duration.isFinite, row.duration > 0 else { return .excluded(.invalidDuration) }
         // Same order as before; only rows that reach the sample are word-counted.
         guard hasWord(recognizerText), hasWord(emittedText) else { return .excluded(.emptyText) }
         let active: TimeInterval
-        switch source.speechActivity {
+        switch row.speechActivity {
         case nil: return .excluded(.speechNotMeasured)
         case .measuring: return .excluded(.measuringSpeech)
         case .unavailable: return .excluded(.speechUnavailable)
         case .measured:
             // A measured row without a positive figure is unusable, never zero.
-            guard let seconds = source.activeSpeechSeconds, seconds.isFinite, seconds > 0 else {
+            guard let seconds = row.activeSpeechSeconds, seconds.isFinite, seconds > 0 else {
                 return .excluded(.speechUnavailable)
             }
             active = seconds
         }
         let spoken = wordCount(recognizerText)
         let produced = wordCount(emittedText)
-        let processing = source.processingSeconds.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        let processing = row.processingSeconds.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         return .eligible(SpeakingSample(
-            recordingSeconds: recording.duration,
+            recordingSeconds: row.duration,
             activeSpeechSeconds: active,
             spokenWords: spoken,
             producedWords: produced,

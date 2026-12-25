@@ -8,6 +8,10 @@ enum RecordingStatus: String, Codable {
     case transcribing
     case completed
     case failed
+
+    var isPending: Bool {
+        self == .pending || self == .converting || self == .transcribing
+    }
 }
 
 enum RecordingMode: String, Codable {
@@ -189,9 +193,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         cleanup.source == .disabled && usesCleanup
     }
 
-    var isPending: Bool {
-        status == .pending || status == .converting || status == .transcribing
-    }
+    var isPending: Bool { status.isPending }
     
     /// The name of the file an imported row came from. Nil for a meeting and
     /// for a row known to be a dictation, whose `sourceFileURL` is only ever
@@ -651,6 +653,12 @@ class RecordingStore: ObservableObject {
             }
         }
 
+        // Search looks for text anywhere in a transcript, which an index
+        // cannot serve, so this one only kept a second copy of every text.
+        migrator.registerMigration("v19_drop_transcription_index") { db in
+            try db.execute(sql: "DROP INDEX IF EXISTS recordings_on_transcription")
+        }
+
         return migrator
     }
 
@@ -758,9 +766,7 @@ class RecordingStore: ObservableObject {
 
     nonisolated func bedrockUsage(since startDate: Date) async throws -> BedrockUsageSummary {
         let recentRecordings = try await dbQueue.read { db in
-            try Recording
-                .filter(Recording.Columns.timestamp >= startDate)
-                .fetchAll(db)
+            try CleanupUsageColumns.request(since: startDate).fetchAll(db)
         }
 
         return recentRecordings.reduce(into: BedrockUsageSummary()) { summary, recording in
@@ -818,11 +824,9 @@ class RecordingStore: ObservableObject {
     /// Each row is counted once and every excluded row is counted by reason.
     nonisolated func speakingSummary(since startDate: Date) async throws -> SpeakingSummary {
         try await dbQueue.read { db in
-            let recordings = try Self.attachEvidence(
-                Recording.filter(Recording.Columns.timestamp >= startDate).fetchAll(db),
-                db: db
+            SpeakingEfficiency.summarize(
+                try SpeakingColumns.request(since: startDate).fetchAll(db).map(SpeakingEfficiency.classify)
             )
-            return SpeakingEfficiency.summarize(recordings.compactMap(\.speaking))
         }
     }
 
@@ -1161,17 +1165,7 @@ class RecordingStore: ObservableObject {
     /// never inserted into a document.
     nonisolated func learningCandidates(limit: Int = RecordingStore.learningCandidateLimit) async throws -> [CorrectionCandidate] {
         try await dbQueue.read { db in
-            let recordings = try Recording
-                .filter(Recording.Columns.mode == RecordingMode.dictation.rawValue)
-                .filter(Recording.Columns.status == RecordingStatus.completed.rawValue)
-                .order(Recording.Columns.timestamp.desc)
-                .limit(limit)
-                .fetchAll(db)
-            let sources = try DictationSource
-                .filter(keys: recordings.map(\.id))
-                .fetchAll(db)
-            let sourcesByID = Dictionary(sources.map { ($0.recordingID, $0) }, uniquingKeysWith: { first, _ in first })
-            return recordings.compactMap { CorrectionCandidate(recording: $0, source: sourcesByID[$0.id]) }
+            try LearningColumns.request(limit: limit).fetchAll(db).compactMap(CorrectionCandidate.init)
         }
     }
 
@@ -1179,7 +1173,7 @@ class RecordingStore: ObservableObject {
     nonisolated func existingRecordingIDs(_ ids: [UUID]) async throws -> Set<UUID> {
         guard !ids.isEmpty else { return [] }
         return try await dbQueue.read { db in
-            Set(try Recording.filter(keys: ids).fetchAll(db).map(\.id))
+            try Recording.filter(keys: ids).select(Recording.Columns.id, as: UUID.self).fetchSet(db)
         }
     }
     

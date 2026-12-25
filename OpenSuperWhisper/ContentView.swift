@@ -445,14 +445,17 @@ class ContentViewModel: ObservableObject {
 
     func handleProgressUpdate(id: UUID, transcription: String?, progress: Float, status: RecordingStatus, isRegeneration: Bool?) {
         if let index = recordings.firstIndex(where: { $0.id == id }) {
+            // Every write to the list publishes and regroups it.
+            var updated = recordings[index]
             if let transcription = transcription {
-                recordings[index].transcription = transcription
+                updated.transcription = transcription
             }
-            recordings[index].progress = progress
-            recordings[index].status = status
+            updated.progress = progress
+            updated.status = status
             if let isRegeneration = isRegeneration {
-                recordings[index].isRegeneration = isRegeneration
+                updated.isRegeneration = isRegeneration
             }
+            recordings[index] = updated
         }
     }
     
@@ -682,6 +685,26 @@ class ContentViewModel: ObservableObject {
     }
 }
 
+/// Reloads History when a recording changes. While the window is hidden a
+/// change is only noted, and one reload runs when the window shows again.
+private struct HistoryReload: ViewModifier {
+    let reload: () -> Void
+    @Environment(\.isWindowOnScreen) private var isWindowOnScreen
+    @State private var isStale = false
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: RecordingStore.recordingsDidUpdateNotification)) { _ in
+                if isWindowOnScreen { reload() } else { isStale = true }
+            }
+            .onChange(of: isWindowOnScreen) { _, isOnScreen in
+                guard isOnScreen, isStale else { return }
+                isStale = false
+                reload()
+            }
+    }
+}
+
 struct ContentView: View {
     @StateObject private var viewModel: ContentViewModel
     @StateObject private var permissionsManager: PermissionsManager
@@ -802,9 +825,8 @@ struct ContentView: View {
                 isRegeneration: isRegeneration
             )
         }
-        .onReceive(NotificationCenter.default.publisher(for: RecordingStore.recordingsDidUpdateNotification)) { _ in
-            viewModel.refreshHistory()
-        }
+        .modifier(HistoryReload(reload: viewModel.refreshHistory))
+        .tracksWindowOnScreen()
         .fileDropHandler()
         .sheet(isPresented: $isSettingsPresented) {
             SettingsView(selection: $settingsPane, credentials: credentials)

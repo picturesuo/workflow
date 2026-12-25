@@ -1,4 +1,5 @@
 import AppKit
+import GRDB
 import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
@@ -42,6 +43,7 @@ final class HistoryDeleteImportTests: XCTestCase {
 
     func testDeletingARowAsksFirstAndCancelKeepsIt() throws {
         let rows = MainWindowFixtures.history()
+        try saveAudio(for: rows[1])
         let window = try open(rows)
         let dialogs = CapturedDialogs()
         defer { dialogs.stop() }
@@ -57,17 +59,20 @@ final class HistoryDeleteImportTests: XCTestCase {
         dialog.press("Cancel")
         window.settle()
         XCTAssertEqual(stored(window), rows.count, "Cancel keeps the recording")
+        XCTAssertTrue(exists(rows[1].url), "and its audio")
 
         XCTAssertTrue(deleteRow(rows[1], in: window))
         window.settle { dialogs.shown.count == 2 }
         try XCTUnwrap(dialogs.shown.last).press("Delete")
-        window.settle { stored(window) == rows.count - 1 }
+        window.settle { stored(window) == rows.count - 1 && !exists(rows[1].url) }
         XCTAssertFalse(window.viewModel.recordings.contains { $0.id == rows[1].id }, "Delete deletes that recording")
+        XCTAssertFalse(exists(rows[1].url), "and its audio")
         XCTAssertEqual(stored(window), rows.count - 1, "and no other")
     }
 
     func testTheInspectorsDeleteAsksToo() throws {
         let rows = MainWindowFixtures.history()
+        try saveAudio(for: rows[0])
         let window = try open(rows)
         let dialogs = CapturedDialogs()
         defer { dialogs.stop() }
@@ -75,8 +80,10 @@ final class HistoryDeleteImportTests: XCTestCase {
         XCTAssertTrue(press("Delete Recording", in: window.host))
         window.settle { !dialogs.shown.isEmpty }
         XCTAssertEqual(stored(window), rows.count, "Nothing is deleted before the answer")
+        XCTAssertTrue(exists(rows[0].url))
         try XCTUnwrap(dialogs.shown.last, "The inspector's Delete asks first").press("Delete")
-        window.settle { stored(window) == rows.count - 1 }
+        window.settle { stored(window) == rows.count - 1 && !exists(rows[0].url) }
+        XCTAssertFalse(exists(rows[0].url), "Its audio is deleted")
         XCTAssertFalse(window.viewModel.recordings.contains { $0.id == rows[0].id }, "The shown recording is deleted")
     }
 
@@ -92,10 +99,16 @@ final class HistoryDeleteImportTests: XCTestCase {
         XCTAssertTrue(press("Delete replacement from mary lou to Marylou", in: page.host))
         spin()
         XCTAssertEqual(VocabularyStore.load(), [words[0], words[2]])
+        XCTAssertTrue(press("Delete replacement from work flow to WorkFlow", in: page.host))
+        spin()
+        XCTAssertEqual(VocabularyStore.load(), [words[2]])
         save(try XCTUnwrap(bitmap(page.host)), "word-deleted")
         XCTAssertTrue(press("Undo", in: page.host), "A deleted word can be undone")
         spin()
-        XCTAssertEqual(VocabularyStore.load(), words, "It is back in its place")
+        XCTAssertEqual(VocabularyStore.load(), [words[0], words[2]], "The newest comes back first")
+        XCTAssertTrue(press("Undo", in: page.host), "So can the one before it")
+        spin()
+        XCTAssertEqual(VocabularyStore.load(), words, "Both are back in their places")
         XCTAssertNil(element("Undo", in: page.host))
     }
 
@@ -191,6 +204,27 @@ final class HistoryDeleteImportTests: XCTestCase {
         XCTAssertEqual(row.status, .completed)
     }
 
+    func testDeletingAnImportLeavesThePersonsFile() throws {
+        let engine = ControlledTranscriptionEngine { _ in }
+        let window = try open([], engine: engine)
+        let original = try audio("Interview.wav")
+        let dialogs = CapturedDialogs()
+        defer { dialogs.stop() }
+        add([original], in: window)
+        window.settle(timeout: 10) { engine.enteredURLs.count == 1 }
+        engine.finish(try XCTUnwrap(engine.enteredURLs.first), text: "the interview")
+        window.settle(timeout: 5) { window.viewModel.recordings.first?.status == .completed }
+        let row = try XCTUnwrap(window.viewModel.recordings.first)
+        XCTAssertTrue(exists(row.url), "History has its own copy")
+
+        XCTAssertTrue(deleteRow(row, in: window))
+        window.settle { !dialogs.shown.isEmpty }
+        try XCTUnwrap(dialogs.shown.last, "Deleting an import asks first").press("Delete")
+        window.settle { stored(window) == 0 && !exists(row.url) }
+        XCTAssertFalse(exists(row.url), "History's copy is deleted")
+        XCTAssertEqual(try? Data(contentsOf: original), try Data(contentsOf: jfk), "The person's file is untouched")
+    }
+
     func testAFileThatCannotBeImportedSaysSo() throws {
         let window = try open([])
         add([scratch.appendingPathComponent("Interview.mp3")], in: window)
@@ -198,6 +232,48 @@ final class HistoryDeleteImportTests: XCTestCase {
         save(try window.render(), "import-failed")
         XCTAssertNotNil(element(containing: "Couldn’t import “Interview.mp3”", in: window.host))
         XCTAssertEqual(stored(window), 0, "No row is left that can never be transcribed")
+    }
+
+    /// Such as two albums' first tracks.
+    func testTwoFailedFilesWithOneNameAreBothNamed() throws {
+        let window = try open([])
+        let files = ["First album", "Second album"].map { scratch.appendingPathComponent("\($0)/Track 1.mp3") }
+        add(files, in: window)
+        window.settle(timeout: 5) { element(containing: "Couldn’t import 2 files.", in: window.host) != nil }
+        XCTAssertNotNil(element(containing: "Couldn’t import 2 files.", in: window.host), "Neither failure hides the other")
+
+        add([files[0]], in: window)
+        window.settle(timeout: 1) { false }
+        XCTAssertNotNil(element(containing: "Couldn’t import 2 files.", in: window.host), "The same file tried again is still one failure")
+    }
+
+    /// The database's own words quote its SQL statement.
+    func testAnImportHistoryRefusesSaysSoInPlainWords() async throws {
+        let database = try DatabaseQueue()
+        let store = try RecordingStore(
+            database: database, recordingsDirectory: Recording.recordingsDirectory,
+            cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
+        )
+        try await database.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER refuse_rows BEFORE INSERT ON \(Recording.databaseTableName)
+                BEGIN SELECT RAISE(ABORT, 'refused in this test'); END
+                """)
+        }
+        let queue = TranscriptionQueue(
+            transcriptionService: TranscriptionService(engine: ControlledTranscriptionEngine { _ in }),
+            recordingStore: store, cleanupPipeline: BesideQueueFixtures.localPipeline()
+        )
+        let files = { Set((try? FileManager.default.contentsOfDirectory(atPath: Recording.recordingsDirectory.path)) ?? []) }
+        let before = files()
+        let original = try audio("Interview.wav")
+        await queue.addFileToQueue(url: original)
+
+        XCTAssertEqual(ImportFailure.message(queue.importFailures), "Couldn’t import “Interview.wav”: History couldn’t save it.")
+        XCTAssertEqual(files(), before, "No copy without a row is left")
+        XCTAssertTrue(exists(original))
+        let full = DatabaseError(resultCode: .SQLITE_FULL, message: "database or disk is full", sql: "INSERT INTO recordings")
+        XCTAssertEqual(ImportFailure(name: "Interview.wav", error: full).reason, "the disk is full")
     }
 
     func testADroppedItemThatIsNotAFileSaysSo() throws {
@@ -270,6 +346,16 @@ final class HistoryDeleteImportTests: XCTestCase {
     }
 
     private func stored(_ window: MainWindowHost) -> Int { window.viewModel.recordings.count }
+
+    private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+
+    /// Gives a made-up row the audio file its name points at.
+    private func saveAudio(for recording: Recording) throws {
+        try FileManager.default.createDirectory(at: Recording.recordingsDirectory, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: recording.url)
+        try FileManager.default.copyItem(at: jfk, to: recording.url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: recording.url) }
+    }
 
     /// Presses Delete Recording among a row's own actions, as VoiceOver and
     /// the row's menus do.

@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import GRDB
 
 /// Says a Regenerate failed and that the recording was left as it was.
 struct RegenerationNotice: Identifiable, Equatable {
@@ -32,6 +33,8 @@ extension Recording {
 struct ImportFailure: Equatable {
     let name: String
     let reason: String
+    /// Which file it was; nil when macOS gave none.
+    var file: URL?
 
     static let notAudio = "not an audio file"
     static let notAFile = "save it as a file first, then drop that file here"
@@ -41,8 +44,11 @@ struct ImportFailure: Equatable {
         self.reason = reason
     }
 
-    init(name: String, error: Error) {
+    init(name: String, error: Error, file: URL? = nil) {
         let reason = switch (error as? CocoaError)?.code {
+        // GRDB's own words quote the SQL statement.
+        case nil where (error as? DatabaseError)?.resultCode == .SQLITE_FULL: "the disk is full"
+        case nil where error is DatabaseError: "History couldn’t save it"
         case .fileReadNoSuchFile, .fileNoSuchFile: "the file is no longer there"
         // Foundation's own words name the folder beside the file it could not read.
         case .fileReadNoPermission, .fileWriteNoPermission: "macOS didn’t allow WorkFlow to copy it"
@@ -50,6 +56,7 @@ struct ImportFailure: Equatable {
         default: error.localizedDescription.trimmingCharacters(in: CharacterSet(charactersIn: "."))
         }
         self.init(name: name, reason: reason)
+        self.file = file
     }
 
     /// One notice for every file still to be read about; nil for none.
@@ -70,7 +77,8 @@ class TranscriptionQueue: ObservableObject {
     @Published private(set) var currentRecordingId: UUID?
     /// Failed regenerations the person has not dismissed, oldest first.
     @Published private(set) var regenerationNotices: [RegenerationNotice] = []
-    /// Files that could not be imported, oldest first, until dismissed.
+    /// Files that could not be imported, oldest first, until dismissed or
+    /// until the same file is imported again.
     @Published private(set) var importFailures: [ImportFailure] = []
 
     private let transcriptionService: TranscriptionService
@@ -229,7 +237,7 @@ class TranscriptionQueue: ObservableObject {
             var url = url
             var title = title
             if isImport {
-                importFailures.removeAll { $0.name == original.lastPathComponent }
+                importFailures.removeAll { $0.file == original }
                 title = title ?? original.lastPathComponent
                 if !original.pathExtension.isEmpty {
                     fileName = "\(id.uuidString).\(original.pathExtension.lowercased())"
@@ -310,7 +318,7 @@ class TranscriptionQueue: ObservableObject {
                     try? FileManager.default.removeItem(at: importedCopy)
                 }.value
             }
-            importFailed(ImportFailure(name: original.lastPathComponent, error: error))
+            importFailed(ImportFailure(name: original.lastPathComponent, error: error, file: original))
             return false
         }
     }

@@ -288,7 +288,7 @@ final class BrandLayoutTests: XCTestCase {
         defer { for (key, value) in saved { UserDefaults.standard.set(value, forKey: key) } }
         for scheme in [ColorScheme.light, .dark] {
             let main = try MainWindowHost(recordings: history.recordings, sources: history.sources, size: MainWindowPanes.opening,
-                                          scheme: scheme, appStorage: defaults)
+                                          scheme: scheme, appStorage: defaults, inFront: true)
             defer { main.close() }
             let copy = try look(of: "inspector.copy", in: main)
             XCTAssertLessThanOrEqual(distance(copy.behind, resolved(ThemePalette.controlTint, scheme)), 2, "A filled button keeps its fill, \(scheme)")
@@ -304,6 +304,7 @@ final class BrandLayoutTests: XCTestCase {
             }
             .workFlowControlColors()
             .background(ThemePalette.windowBackground(scheme))
+            .environment(\.appearsActive, true)
             .environment(\.colorScheme, scheme), size: CGSize(width: 640, height: 480))
             cards.window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             working["Setup's Download"] = try look(of: "Download", in: cards)
@@ -314,7 +315,7 @@ final class BrandLayoutTests: XCTestCase {
             }
 
             let unheard = try MainWindowHost(recordings: [MainWindowFixtures.history()[2]], size: MainWindowPanes.opening,
-                                             scheme: scheme, appStorage: defaults)
+                                             scheme: scheme, appStorage: defaults, inFront: true)
             defer { unheard.close() }
             let off = try look(of: "Copy Heard", in: unheard)
             let trash = try look(of: "Delete Recording", in: unheard)
@@ -337,7 +338,8 @@ final class BrandLayoutTests: XCTestCase {
 
     /// A button as it is drawn: the most common color is what its words sit
     /// on, and the words are the color furthest from it that covers more than
-    /// a stray edge.
+    /// a stray edge. At 1x a thin symbol is all edge, so it is drawn at 2x on
+    /// every screen.
     private func look(of name: String, in host: some HostedControls) throws -> (words: NSColor, behind: NSColor, isEnabled: Bool) {
         let window = try XCTUnwrap(host.host.window)
         let button = try XCTUnwrap(action(name, in: host) { button in
@@ -345,14 +347,22 @@ final class BrandLayoutTests: XCTestCase {
         }, "No button \(name)")
         let frame = host.host.convert(window.convertFromScreen(button.frame), from: nil).insetBy(dx: 2, dy: 2)
         XCTAssertTrue(host.host.bounds.contains(frame) && frame.width > 6, "\(name) is not whole in the window: \(frame)")
-        let drawn = try XCTUnwrap(host.host.bitmapImageRepForCachingDisplay(in: host.host.bounds))
+        let scale: CGFloat = 2
+        let size = host.host.bounds.size
+        let drawn = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale), bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        drawn.size = size
         host.host.cacheDisplay(in: host.host.bounds, to: drawn)
         let bitmap = try XCTUnwrap(drawn.converting(to: .sRGB, renderingIntent: .default))
-        let scale = CGFloat(bitmap.pixelsWide) / host.host.bounds.width
         var counts: [NSColor: Int] = [:]
         for y in Int(frame.minY * scale)..<Int(frame.maxY * scale) {
             for x in Int(frame.minX * scale)..<Int(frame.maxX * scale) {
-                if let color = bitmap.colorAt(x: x, y: y) { counts[color, default: 0] += 1 }
+                // `colorAt` labels the bitmap's sRGB numbers Generic RGB, which
+                // `contrast` would convert once more.
+                guard let read = bitmap.colorAt(x: x, y: y) else { continue }
+                counts[NSColor(srgbRed: read.redComponent, green: read.greenComponent, blue: read.blueComponent, alpha: 1), default: 0] += 1
             }
         }
         let behind = try XCTUnwrap(counts.max { $0.value < $1.value }?.key)

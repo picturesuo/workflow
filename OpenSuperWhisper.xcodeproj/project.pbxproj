@@ -23,19 +23,11 @@
 			remoteGlobalIDString = CE57B0272D52C7BB00929AF3;
 			remoteInfo = OpenSuperWhisper;
 		};
-		CE57B0442D52C7BC00929AF3 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = CE57B0202D52C7BB00929AF3 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = CE57B0272D52C7BB00929AF3;
-			remoteInfo = OpenSuperWhisper;
-		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		CE57B0282D52C7BB00929AF3 /* WorkFlow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WorkFlow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CE57B0392D52C7BC00929AF3 /* OpenSuperWhisperTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OpenSuperWhisperTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		CE57B0432D52C7BC00929AF3 /* OpenSuperWhisperUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OpenSuperWhisperUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		CE84DF752D5577D200C54EA6 /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
 		CE84DF792D5578BE00C54EA6 /* jfk.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = jfk.wav; sourceTree = "<group>"; };
 		1EC0A0032F10000000000003 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
@@ -66,11 +58,6 @@
 			path = OpenSuperWhisperTests;
 			sourceTree = "<group>";
 		};
-		CE57B0462D52C7BC00929AF3 /* OpenSuperWhisperUITests */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = OpenSuperWhisperUITests;
-			sourceTree = "<group>";
-		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -86,13 +73,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		CE57B0362D52C7BC00929AF3 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		CE57B0402D52C7BC00929AF3 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -115,7 +95,6 @@
 			children = (
 				CE57B02A2D52C7BB00929AF3 /* OpenSuperWhisper */,
 				CE57B03C2D52C7BC00929AF3 /* OpenSuperWhisperTests */,
-				CE57B0462D52C7BC00929AF3 /* OpenSuperWhisperUITests */,
 				CE37B60E2D54F274009D6564 /* Frameworks */,
 				CE57B0292D52C7BB00929AF3 /* Products */,
 				CE84DF792D5578BE00C54EA6 /* jfk.wav */,
@@ -129,7 +108,6 @@
 			children = (
 				CE57B0282D52C7BB00929AF3 /* WorkFlow.app */,
 				CE57B0392D52C7BC00929AF3 /* OpenSuperWhisperTests.xctest */,
-				CE57B0432D52C7BC00929AF3 /* OpenSuperWhisperUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -186,29 +164,6 @@
 			productReference = CE57B0392D52C7BC00929AF3 /* OpenSuperWhisperTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
-		CE57B0422D52C7BC00929AF3 /* OpenSuperWhisperUITests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = CE57B0532D52C7BC00929AF3 /* Build configuration list for PBXNativeTarget "OpenSuperWhisperUITests" */;
-			buildPhases = (
-				CE57B03F2D52C7BC00929AF3 /* Sources */,
-				CE57B0402D52C7BC00929AF3 /* Frameworks */,
-				CE57B0412D52C7BC00929AF3 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				CE57B0452D52C7BC00929AF3 /* PBXTargetDependency */,
-			);
-			fileSystemSynchronizedGroups = (
-				CE57B0462D52C7BC00929AF3 /* OpenSuperWhisperUITests */,
-			);
-			name = OpenSuperWhisperUITests;
-			packageProductDependencies = (
-			);
-			productName = OpenSuperWhisperUITests;
-			productReference = CE57B0432D52C7BC00929AF3 /* OpenSuperWhisperUITests.xctest */;
-			productType = "com.apple.product-type.bundle.ui-testing";
-		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -223,10 +178,6 @@
 						CreatedOnToolsVersion = 16.1;
 					};
 					CE57B0382D52C7BC00929AF3 = {
-						CreatedOnToolsVersion = 16.1;
-						TestTargetID = CE57B0272D52C7BB00929AF3;
-					};
-					CE57B0422D52C7BC00929AF3 = {
 						CreatedOnToolsVersion = 16.1;
 						TestTargetID = CE57B0272D52C7BB00929AF3;
 					};
@@ -254,7 +205,6 @@
 			targets = (
 				CE57B0272D52C7BB00929AF3 /* OpenSuperWhisper */,
 				CE57B0382D52C7BC00929AF3 /* OpenSuperWhisperTests */,
-				CE57B0422D52C7BC00929AF3 /* OpenSuperWhisperUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -270,13 +220,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		CE57B0372D52C7BC00929AF3 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		CE57B0412D52C7BC00929AF3 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -300,13 +243,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		CE57B03F2D52C7BC00929AF3 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -314,11 +250,6 @@
 			isa = PBXTargetDependency;
 			target = CE57B0272D52C7BB00929AF3 /* OpenSuperWhisper */;
 			targetProxy = CE57B03A2D52C7BC00929AF3 /* PBXContainerItemProxy */;
-		};
-		CE57B0452D52C7BC00929AF3 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = CE57B0272D52C7BB00929AF3 /* OpenSuperWhisper */;
-			targetProxy = CE57B0442D52C7BC00929AF3 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -578,38 +509,6 @@
 			};
 			name = Release;
 		};
-		CE57B0542D52C7BC00929AF3 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 19;
-				DEAD_CODE_STRIPPING = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.6.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.picturesuo.WorkFlowUITests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 5.0;
-				TEST_TARGET_NAME = OpenSuperWhisper;
-			};
-			name = Debug;
-		};
-		CE57B0552D52C7BC00929AF3 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 19;
-				DEAD_CODE_STRIPPING = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.6.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.picturesuo.WorkFlowUITests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 5.0;
-				TEST_TARGET_NAME = OpenSuperWhisper;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -636,15 +535,6 @@
 			buildConfigurations = (
 				CE57B0512D52C7BC00929AF3 /* Debug */,
 				CE57B0522D52C7BC00929AF3 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		CE57B0532D52C7BC00929AF3 /* Build configuration list for PBXNativeTarget "OpenSuperWhisperUITests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				CE57B0542D52C7BC00929AF3 /* Debug */,
-				CE57B0552D52C7BC00929AF3 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

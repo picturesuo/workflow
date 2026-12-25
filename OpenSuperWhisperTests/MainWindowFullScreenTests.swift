@@ -67,7 +67,7 @@ final class MainWindowFullScreenTests: XCTestCase {
         let frame = main.window.frame
         let top = try XCTUnwrap(NSScreen.screens.first).frame.maxY
         let rect = CGRect(x: frame.minX, y: top - frame.maxY, width: frame.width, height: frame.height)
-        let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(CapsuleColorOnScreenTests.captureOwnWindows(in: rect), "No capture for \(name)"))
+        let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(Self.captureOwnWindows(in: rect), "No capture for \(name)"))
         try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
             .write(to: out.appendingPathComponent("\(name).png"), options: .atomic)
 
@@ -80,5 +80,16 @@ final class MainWindowFullScreenTests: XCTestCase {
             }
         }
         return Double(light) / Double(scale * scale)
+    }
+
+    /// CGWindowListCreateImage is unavailable to Swift in the macOS 15 and
+    /// later SDKs but still exported, and unlike ScreenCaptureKit it captures
+    /// the caller's own windows without the Screen Recording grant.
+    private static func captureOwnWindows(in rect: CGRect) -> CGImage? {
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let create = unsafeBitCast(symbol, to: CreateImage.self)
+        // kCGWindowListOptionOnScreenOnly, no window, kCGWindowImageDefault.
+        return create(rect, 1, 0, 0)?.takeRetainedValue()
     }
 }

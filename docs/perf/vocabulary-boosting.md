@@ -62,4 +62,4 @@ The process footprint did not change consistently when the model loaded: across 
 
 ## Reproduce
 
-See `Scripts/dictation-benchmark/README.md` under `VocabularyBoostingBenchmarkTests` for the corpus, environment and scoring commands.
+The benchmark was removed once these results settled the default. Commit 10b9edd is the last with `VocabularyBoostingBenchmarkTests`, `score_vocabulary.py` and the commands to run them, in `Scripts/dictation-benchmark/README.md`.

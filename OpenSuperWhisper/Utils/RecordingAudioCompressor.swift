@@ -6,8 +6,9 @@ import Foundation
 /// file, about a fifth of the size.
 ///
 /// AAC ships only while Parakeet v3 makes no more word errors on AAC copies
-/// than on the originals; `Scripts/dictation-benchmark`'s `segmented-aac`
-/// variant measures that.
+/// than on the originals. The benchmark that compared them, the
+/// `segmented-aac` variant of `LongFormPathComparisonTests`, is last in
+/// commit 10b9edd.
 enum RecordingAudioCompressor {
     /// Per channel. At 32 kbps Parakeet v3 made one more word error on the
     /// held-out corpus than on the original WAVs; 48 kbps is the highest

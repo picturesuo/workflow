@@ -111,12 +111,13 @@ for label in sorted(rows):
 # zsh has a `log` builtin, so call the system tool by path.
 if [[ -n $watch ]]; then
     capture=$(mktemp "${TMPDIR:-/tmp}/workflow-field-report.XXXXXX")
-    trap 'rm -f -- "$capture"' EXIT
-    /usr/bin/log stream --signpost --style ndjson --predicate "$predicate" > "$capture" 2>/dev/null &
-    stream_pid=$!
-    sleep "$watch"
-    kill -INT $stream_pid 2>/dev/null || true
-    wait $stream_pid 2>/dev/null || true
+    # The log tool ends first: while it starts, it would make a deleted file again.
+    trap 'pkill -P $$ || true; rm -f -- "$capture"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    # In the background: zsh runs these traps at once during `wait`, but only after a foreground command ends.
+    /usr/bin/log stream --timeout "$watch" --signpost --style ndjson --predicate "$predicate" > "$capture" &
+    wait $!
     report < "$capture"
 else
     /usr/bin/log show --last "$duration" --signpost --style ndjson --predicate "$predicate" | report

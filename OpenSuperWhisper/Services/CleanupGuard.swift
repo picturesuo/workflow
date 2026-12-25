@@ -869,22 +869,26 @@ enum CleanupGuard {
     ]
 
     /// The sentence ends that are safe to cut a dictation at. After the others
-    /// comes a correction ("Friday. No, Monday"), a restart, or the rest of a
-    /// sentence that a pause cut in two ("I went to the. Store"), and cleanup
-    /// can replace or join them only when it reads both in one request.
+    /// comes a correction ("Friday. No, wait. Monday"), a restart, or the rest
+    /// of a sentence that a pause cut in two ("I went to the. Store"), and
+    /// cleanup can replace or join them only when it reads both in one request.
     fileprivate static func completeSentenceEnds(_ ends: [String.Index], in text: String) -> [String.Index] {
         let words = words(in: text).filter { !hesitationSounds.contains($0.text) }
         let takes = repeatedTakes(in: text)
         var next = 0
+        var correctionFollows = false
         return ends.filter { end in
+            let endsCorrection = correctionFollows
+            correctionFollows = false
             while next < words.count, words[next].range.lowerBound < end { next += 1 }
             guard next > 0, next < words.count else { return true }
             let before = words[next - 1].text
             let after = words[next]
-            return !joiningWords.contains(before) && !determiners.contains(before)
+            correctionFollows = isCorrected(end..<after.range.lowerBound, in: text)
+            return !endsCorrection && !correctionFollows
+                && !joiningWords.contains(before) && !determiners.contains(before)
                 && !joiningWords.contains(after.text)
                 && text[end...].first { !$0.isWhitespace }?.isLowercase != true
-                && !isCorrected(end..<after.range.lowerBound, in: text)
                 && !takes.contains { $0.first.upperBound <= end && end <= $0.second.lowerBound }
         }
     }
@@ -1166,10 +1170,10 @@ struct TranscriptChunk: Equatable {
 }
 
 enum TranscriptChunker {
-    /// About 160 words. The longer the text, the likelier a small model loses
+    /// About 105 words. The longer the text, the likelier a small model loses
     /// a negation, a number or a question from it, and one loss keeps the
     /// whole part as spoken.
-    static let defaultCharacterLimit = 900
+    static let defaultCharacterLimit = 600
 
     /// Cuts a long text into parts of about equal length, since the slowest
     /// part sets the wait. Joined with their separators, the parts are `value`

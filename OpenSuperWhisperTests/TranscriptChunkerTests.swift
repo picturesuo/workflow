@@ -39,6 +39,7 @@ final class TranscriptChunkerTests: XCTestCase {
         for (first, second) in [
             ("Let's meet on Friday.", "No, Monday works better."),
             ("Let's meet on Friday.", "Um, sorry, Monday."),
+            ("Let's meet on Friday. No, wait.", "Monday works better."),
             ("The draft costs forty dollars.", "I mean fifty dollars."),
             ("I can't.", "I can't make it this week."),
             ("What's the?", "Uh, what's the status of the launch?"),

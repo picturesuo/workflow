@@ -9,7 +9,7 @@ Every dictation that asks a cleanup provider saves how that ended in the `cleanu
 | Field | Meaning |
 |---|---|
 | `result` | `cleaned` (every part came back), `partly_cleaned` (some parts came back, the rest kept the words as spoken) or `original_kept` (nothing came back, so the whole dictation kept the words as spoken) |
-| `chunks` | Parts the transcript was sent in. A dictation longer than 900 characters, about 160 words, is cut into parts of about equal length, at sentence ends where it has any, and up to 6 of them are sent side by side. |
+| `chunks` | Parts the transcript was sent in. A dictation longer than 600 characters, about 105 words, is cut into parts of about equal length, at sentence ends where it has any, and up to 8 of them are sent side by side. |
 | `failedChunks` | Parts kept as spoken: each part that failed, plus any part not sent yet when another failed in a way that would fail it too (a rejected key, a used-up allowance, a timeout) |
 | `retries` | Second tries spent. A request that timed out used its whole timeout and is never retried. Each part gets at most one, on HTTP 429, a 5xx, a dropped connection or an unusable reply (asked for again in other words), and only when at least 0.5 s of the provider's timeout is left after a short random wait (0.1 to 0.3 s, or the server's Retry-After). |
 | `reason` | Why the first failed part failed: `rate_limited`, `server_error`, `timed_out`, `network`, `rejected`, `usage_limit`, `not_set_up`, `unusable_reply` (cut short, refused, empty, malformed, or a rewrite the guard refused) or `other`. Absent when nothing failed. |

@@ -528,21 +528,21 @@ final class CleanupChunkFallbackTests: XCTestCase {
         XCTAssertEqual(recorded, [TranscriptCleanupPipeline.partialFailureMessage])
     }
 
-    /// Up to six parts are on their way at once, and the text keeps the
+    /// Up to eight parts are on their way at once, and the text keeps the
     /// spoken order although the last part answers first.
     func testPartsGoOutSideBySideAndComeBackInOrder() async {
-        let (source, chunks) = source(parts: 8)
+        let (source, chunks) = source(parts: 10)
         let provider = PartProvider { provider, part in
-            try await provider.waitUntil { provider.calls.count >= 6 }
+            try await provider.waitUntil { provider.calls.count >= 8 }
             let index = chunks.firstIndex { $0.text == part }!
             try await Task.sleep(nanoseconds: UInt64(chunks.count - index) * 20_000_000)
         }
         let outcome = await pipeline(provider).finalize(source)
 
         XCTAssertEqual(outcome.text, text(chunks, raw: []))
-        XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 8, failedChunks: 0, retries: 0, reason: nil))
-        XCTAssertEqual(provider.mostAtOnce, 6)
-        XCTAssertEqual(provider.calls.count, 8)
+        XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 10, failedChunks: 0, retries: 0, reason: nil))
+        XCTAssertEqual(provider.mostAtOnce, 8)
+        XCTAssertEqual(provider.calls.count, 10)
     }
 
     /// The second part's first reply is refused while the first part's
@@ -577,7 +577,7 @@ final class CleanupChunkFallbackTests: XCTestCase {
     /// A failure that would fail every part, or one that used a whole
     /// timeout, sends no part that was still waiting its turn.
     func testRejectedKeyAndTimeoutStopSendingTheRest() async {
-        let (source, chunks) = source(parts: 9)
+        let (source, chunks) = source(parts: 10)
         for (error, reason) in [
             (OpenAIChatCleanupError.requestFailed(statusCode: 401, message: "x") as Error, CleanupFailureReason.rejected),
             (URLError(.timedOut), .timedOut),
@@ -585,26 +585,26 @@ final class CleanupChunkFallbackTests: XCTestCase {
             let provider = PartProvider(failing: Set(chunks.map(\.text)), error: error)
             let outcome = await pipeline(provider).finalize(source)
 
-            XCTAssertEqual(provider.calls.count, 6)
+            XCTAssertEqual(provider.calls.count, 8)
             XCTAssertEqual(outcome.text, source)
             XCTAssertEqual(outcome.source, .rawFallback)
-            XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 9, failedChunks: 9, retries: 0, reason: reason))
+            XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 10, failedChunks: 10, retries: 0, reason: reason))
         }
     }
 
     /// Cancelling ends the parts on their way and sends no other.
     func testCancelledDictationSendsNoOtherPart() async throws {
-        let (source, _) = source(parts: 9)
+        let (source, _) = source(parts: 10)
         let provider = PartProvider { _, _ in try await Task.sleep(nanoseconds: 60_000_000_000) }
         let pipeline = pipeline(provider)
         let cleanup = Task { await pipeline.finalize(source) }
-        try await provider.waitUntil { provider.calls.count == 6 }
+        try await provider.waitUntil { provider.calls.count == 8 }
         cleanup.cancel()
         let outcome = await cleanup.value
 
-        XCTAssertEqual(provider.calls.count, 6)
+        XCTAssertEqual(provider.calls.count, 8)
         XCTAssertEqual(outcome.text, source)
-        XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 9, failedChunks: 9, retries: 0, reason: .other))
+        XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 10, failedChunks: 10, retries: 0, reason: .other))
     }
 
     /// Nothing is sent without a key; the outcome says cleanup wasn't set up.

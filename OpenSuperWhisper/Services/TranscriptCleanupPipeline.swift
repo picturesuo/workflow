@@ -398,10 +398,10 @@ final class TranscriptCleanupPipeline {
         }
     }
 
-    /// The most parts on their way at once. Together they hold about 5,000
+    /// The most parts on their way at once. Together they hold at most 4,800
     /// characters, so a provider that takes one request at a time, such as
     /// Ollama, still has a whole dictation's timeout for no more text than that.
-    private static let partsAtOnce = 6
+    private static let partsAtOnce = 8
 
     /// How one part ended. All nil for a part that was never sent.
     private struct Part: Sendable {

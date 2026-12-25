@@ -335,11 +335,16 @@ final class LiveTranscriptionTests: XCTestCase {
 
     /// The bug: the growing file was read every 250 ms from the start,
     /// though a dictation under 14.9 s has no piece to recognize ahead.
-    func testAFileTooShortForAPieceIsNotRead() async throws {
+    func testTheFileIsNotReadAgainBeforeItCanHoldAPiece() async throws {
         let url = directory.appendingPathComponent("short.wav")
+        var writer: AVAudioFile? = try AVAudioFile(forWriting: url, settings: GrowingWAVReaderTests.writerSettings(),
+                                                   commonFormat: .pcmFormatFloat32, interleaved: false)
         let reader = GrowingWAVReader(url: url)
         let subject = LiveTranscription(reader: reader, transcriber: Recognizer().transcriber(), engine: engine, language: "en")
-        try await record(audio(seconds: 14), to: url, during: subject)
+        await subject.start()
+        try await Task.sleep(for: .seconds(1))
+        try writer?.write(from: GrowingWAVReaderTests.buffer(audio(seconds: 2)))
+        writer = nil
         try await Task.sleep(for: LiveTranscription.pollInterval * 3)
         _ = try await subject.finish(finalAudio: url, engine: engine, language: "en")
         XCTAssertEqual(reader.samplesRead, 0)
@@ -411,8 +416,8 @@ final class LiveTranscriptionTests: XCTestCase {
     func testUnsupportedRecordingFallsBack() async throws {
         let url = directory.appendingPathComponent("stereo.wav")
         var writer: AVAudioFile? = try AVAudioFile(forWriting: url, settings: GrowingWAVReaderTests.writerSettings(channels: 2))
-        let buffer = AVAudioPCMBuffer(pcmFormat: writer!.processingFormat, frameCapacity: 16 * 16_000)!
-        buffer.frameLength = 16 * 16_000
+        let buffer = AVAudioPCMBuffer(pcmFormat: writer!.processingFormat, frameCapacity: 16_000)!
+        buffer.frameLength = 16_000
         try writer?.write(from: buffer)
         let subject = live(url, recognizer: Recognizer())
         await subject.start()

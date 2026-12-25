@@ -13,7 +13,8 @@ final class ModifierKeyMonitorOrderTests: XCTestCase {
     private enum Heard: Equatable { case press, release, shortcut }
 
     /// Every order of six events from both trigger keys, Shift and a key, 50 ms
-    /// and 400 ms apart, with WorkFlow handling each at once or up to two events late.
+    /// and 400 ms apart, handled at once or late: by up to six events with one
+    /// key typed, and by one with more, since macOS remembers only the last.
     func testEveryOrderOfKeysIsJudgedAsTyped() {
         let macOS = EventClock()
         var heard: [Heard] = []
@@ -26,7 +27,7 @@ final class ModifierKeyMonitorOrderTests: XCTestCase {
         for isChord in [false, true] {
             for order in Self.orders(of: 6) {
                 for gap in [50_000_000, 400_000_000] as [CGEventTimestamp] {
-                    for delay in 0...2 {
+                    for delay in 0...(order.count(where: { $0 == .key }) > 1 ? 1 : 6) {
                         now += 10_000_000_000
                         let typed = Self.typed(order, from: now, every: gap, isChord: isChord)
                         now = typed.last!.time
@@ -52,7 +53,7 @@ final class ModifierKeyMonitorOrderTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(cases, 2 * 4_096 * 2 * 3)
+        XCTAssertEqual(cases, 2 * 2 * (4_096 * 2 + 2_187 * 5))
         XCTAssertGreaterThan(shortcuts, 1_000)
     }
 

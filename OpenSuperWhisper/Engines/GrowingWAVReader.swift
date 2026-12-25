@@ -40,13 +40,6 @@ final class GrowingWAVReader {
         try? handle?.close()
     }
 
-    /// The most samples `readAvailable` could return now, from the file's
-    /// size alone: it counts the header and every channel.
-    func unreadSamplesAtMost() throws -> Int {
-        let size = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0
-        return size / 2 - samplesRead
-    }
-
     /// The samples not read yet of the finished recording at `finished`, or
     /// nil unless it is the very file read so far and holds nothing else. A
     /// recorder only adds to its file, so what was read of it stands.

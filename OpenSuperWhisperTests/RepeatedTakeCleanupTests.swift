@@ -261,12 +261,10 @@ final class RepeatedTakeDictationTests: XCTestCase {
             ])
             return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, body)
         }
-        let service = BedrockCleanupService(session: session)
+        let service = BedrockCleanupService(apiKey: "synthetic-test-key", configuration: .init(), session: session)
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { true },
-            providerResolver: {
-                BedrockCleanupProvider(service: service, apiKey: "synthetic-test-key", configuration: .init())
-            },
+            providerResolver: { service },
             vocabularyProvider: { [] }, appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
             filterProvider: { [unowned self] in .builtIn(mode) }, autoConfigProvider: { nil },
             failureRecorder: { [unowned self] in failures.append($0) }

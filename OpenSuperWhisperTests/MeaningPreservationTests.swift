@@ -211,11 +211,11 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
         }
     }
 
-    private var bedrock: BedrockCleanupProvider {
-        BedrockCleanupProvider(
-            service: BedrockCleanupService(session: session),
+    private var bedrock: BedrockCleanupService {
+        BedrockCleanupService(
             apiKey: "bedrock-test",
-            configuration: BedrockCleanupConfiguration()
+            configuration: BedrockCleanupConfiguration(),
+            session: session
         )
     }
 

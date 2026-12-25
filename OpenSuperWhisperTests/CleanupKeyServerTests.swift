@@ -74,7 +74,7 @@ class CleanupKeyServerCase: XCTestCase {
     /// One dictation through the production pipeline and factory.
     fileprivate func dictate(session: URLSession? = nil) async -> TranscriptCleanupOutcome {
         var environment = CleanupProviderFactory.Environment.saved(in: memory.keychain)
-        environment.session = session
+        if let session { environment.session = session }
         environment.loadBedrockKey = { nil }
         return await TranscriptCleanupPipeline(
             isEnabled: { true },
@@ -148,19 +148,23 @@ final class CleanupKeyServerTests: CleanupKeyServerCase {
         prefs.openAICompatibleBaseURL = "https://a.example/v1"
         memory[.azureOpenAI] = SavedCleanupKey(value: "made-up-a", server: "https://a.example")
         memory[.openAICompatible] = SavedCleanupKey(value: "made-up-a", server: "https://a.example")
-        for (provider, header, sent) in [(CleanupProviderID.azureOpenAI, "api-key", "made-up-a"),
-                                         (.openAICompatible, "Authorization", "Bearer made-up-a")] {
+        memory[.anthropic] = SavedCleanupKey(value: "made-up-a")
+        for (provider, host, header, sent) in [(CleanupProviderID.azureOpenAI, "a.example", "api-key", "made-up-a"),
+                                               (.openAICompatible, "a.example", "Authorization", "Bearer made-up-a"),
+                                               (.anthropic, "api.anthropic.com", "x-api-key", "made-up-a")] {
             prefs.cleanupProviderID = provider.rawValue
-            for (target, key) in [("https://b.example/chat", nil), ("https://a.example/moved", sent)] {
+            let reply = provider == .anthropic
+                ? ProviderFixtureReplies.anthropicText("Send the report.") : ProviderFixtureReplies.openAI("Send the report.")
+            for (target, key) in [("https://b.example/chat", nil), ("https://\(host)/moved", sent)] {
                 ProviderFixtureProtocol.reset()
                 ProviderFixtureProtocol.handler = { request, _ in
                     request.url?.absoluteString == target
-                        ? .http(status: 200, body: ProviderFixtureReplies.openAI("Send the report."))
+                        ? .http(status: 200, body: reply)
                         : .redirect(to: target)
                 }
                 _ = await dictate(session: session)
                 let keys = ProviderFixtureProtocol.requests.map { [$0.request.url?.host, $0.request.value(forHTTPHeaderField: header)] }
-                XCTAssertEqual(keys, [["a.example", sent], [URL(string: target)?.host, key]])
+                XCTAssertEqual(keys, [[host, sent], [URL(string: target)?.host, key]])
             }
         }
     }

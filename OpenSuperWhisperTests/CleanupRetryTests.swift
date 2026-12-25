@@ -56,52 +56,17 @@ private enum RetryReplies {
 /// and sent through the production pipeline.
 @MainActor
 final class CleanupRetryTransportTests: ProviderPressureCase {
-    private let extraKeys = [
-        "azureOpenAIEndpoint", "azureOpenAIDeployment", "azureOpenAITimeoutSeconds", "azureOpenAIReasoningDeployment",
-        "ollamaBaseURL", "ollamaModelID", "ollamaTimeoutSeconds", "claudePlanModelID", "claudePlanTimeoutSeconds",
-    ]
-    private var savedExtra: [String: Any] = [:]
     private let providers: [CleanupProviderID] = [.bedrock, .openAI, .anthropic, .claudePlan, .azureOpenAI, .openAICompatible, .ollama]
     private let spoken = "remind the team that the launch moved to tuesday"
     private let written = "Remind the team that the launch moved to tuesday."
-
-    override func setUp() async throws {
-        try await super.setUp()
-        for key in extraKeys {
-            if let value = UserDefaults.standard.object(forKey: key) { savedExtra[key] = value }
-        }
-    }
-
-    override func tearDown() async throws {
-        for key in extraKeys {
-            if let value = savedExtra[key] { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-        }
-        savedExtra = [:]
-        try await super.tearDown()
-    }
 
     override var environment: CleanupProviderFactory.Environment {
         let session = session!
         return CleanupProviderFactory.Environment(
             loadBedrockKey: { RetryKeys.bedrock },
             loadCleanupKey: { SavedCleanupKey(value: RetryKeys.other, server: CleanupProviderFactory.server(for: $0)) },
-            session: session,
-            bedrockService: BedrockCleanupService(session: session)
+            session: session
         )
-    }
-
-    private func choose(_ provider: CleanupProviderID) {
-        select(provider, timeout: 5)
-        let prefs = AppPreferences.shared
-        prefs.azureOpenAIEndpoint = "https://retry-fixture.openai.azure.com"
-        prefs.azureOpenAIDeployment = "retry-deployment"
-        prefs.azureOpenAITimeoutSeconds = 5
-        prefs.azureOpenAIReasoningDeployment = false
-        prefs.ollamaBaseURL = "http://localhost:11434"
-        prefs.ollamaModelID = "llama3.2:3b"
-        prefs.ollamaTimeoutSeconds = 5
-        prefs.claudePlanModelID = "claude-haiku-5-5"
-        prefs.claudePlanTimeoutSeconds = 5
     }
 
     /// Goal: "a 429 then success yields cleaned text", for every provider,
@@ -111,7 +76,7 @@ final class CleanupRetryTransportTests: ProviderPressureCase {
             for status in [429, 503] {
                 PressureProviderProtocol.reset()
                 failures = []
-                choose(provider)
+                select(provider)
                 let written = written
                 PressureProviderProtocol.handler = { _ in
                     PressureProviderProtocol.sent.count == 1
@@ -134,7 +99,7 @@ final class CleanupRetryTransportTests: ProviderPressureCase {
         for provider in providers {
             PressureProviderProtocol.reset()
             failures = []
-            choose(provider)
+            select(provider)
             PressureProviderProtocol.handler = { _ in .http(status: 401, body: RetryReplies.failure(provider, status: 401)) }
             let outcome = await makePipeline().finalize(spoken)
             XCTAssertEqual(outcome.text, spoken, "\(provider)")
@@ -149,7 +114,7 @@ final class CleanupRetryTransportTests: ProviderPressureCase {
     func testSecondFailureKeepsTheOriginalAndRecordsWhy() async {
         for provider in providers {
             PressureProviderProtocol.reset()
-            choose(provider)
+            select(provider)
             PressureProviderProtocol.handler = { _ in .http(status: 429, body: RetryReplies.failure(provider, status: 429)) }
             let outcome = await makePipeline().finalize(spoken)
             XCTAssertEqual(outcome.text, spoken, "\(provider)")
@@ -168,7 +133,7 @@ final class CleanupRetryTransportTests: ProviderPressureCase {
     /// The replies in order, then a 500 for any request beyond them.
     private func answer(_ provider: CleanupProviderID, _ replies: [PressureProviderProtocol.Reply]) {
         PressureProviderProtocol.reset()
-        choose(provider)
+        select(provider)
         PressureProviderProtocol.handler = { _ in
             let index = PressureProviderProtocol.sent.count - 1
             return index < replies.count ? replies[index] : .http(status: 500, body: "{}")
@@ -246,7 +211,6 @@ final class CleanupRetryTransportTests: ProviderPressureCase {
     /// Holds an unusable first reply for `delay`, then gives `second`.
     private func answerLate(after delay: TimeInterval, timeout: TimeInterval, then second: PressureProviderProtocol.Reply) {
         PressureProviderProtocol.reset()
-        choose(.bedrock)
         select(.bedrock, timeout: timeout)
         let first = RetryReplies.cleaned(.bedrock, negationLost)
         PressureProviderProtocol.handler = { _ in
@@ -294,8 +258,7 @@ final class ChatGPTPlanRetryTests: XCTestCase {
             defaults: defaults, session: session, now: { now }
         )
         let environment = CleanupProviderFactory.Environment(
-            loadBedrockKey: { nil }, loadCleanupKey: { _ in nil }, session: session,
-            bedrockService: BedrockCleanupService(session: session), chatGPTPlan: account
+            loadBedrockKey: { nil }, loadCleanupKey: { _ in nil }, session: session, chatGPTPlan: account
         )
         return TranscriptCleanupPipeline(
             isEnabled: { true },

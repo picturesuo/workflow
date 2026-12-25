@@ -603,10 +603,10 @@ final class CustomFilterProviderTransportTests: XCTestCase {
             XCTAssertTrue(system.contains("Write every number as digits."))
             return Self.response(request, #"{"output":{"message":{"content":[{"text":"\#(cleaned)"}]}},"usage":{"inputTokens":40,"outputTokens":6}}"#)
         }
-        let provider = BedrockCleanupProvider(
-            service: BedrockCleanupService(session: session),
+        let provider = BedrockCleanupService(
             apiKey: "bedrock-test",
-            configuration: BedrockCleanupConfiguration()
+            configuration: BedrockCleanupConfiguration(),
+            session: session
         )
         let result = await pipeline(provider).finalize(source)
         XCTAssertEqual(result.source, .bedrock)

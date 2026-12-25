@@ -97,7 +97,7 @@ final class CleanupWarmLiveTests: XCTestCase {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data("{}".utf8)
         let metrics = Metrics()
-        let session = CleanupConnectionWarmer.session(for: provider)
+        let session = URLSession.cleanup
         let started = Date()
         let (_, response) = try await session.data(for: request, delegate: metrics)
         let firstByte = Date().timeIntervalSince(started) * 1_000

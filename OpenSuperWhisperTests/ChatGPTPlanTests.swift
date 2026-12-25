@@ -685,7 +685,6 @@ final class ChatGPTPlanTransportTests: XCTestCase {
             loadBedrockKey: { XCTFail("Bedrock's key must not be read"); return nil },
             loadCleanupKey: { keys[$0].map { SavedCleanupKey(value: $0) } },
             session: session,
-            bedrockService: BedrockCleanupService(session: session),
             chatGPTPlan: account
         )
     }
@@ -752,6 +751,18 @@ final class ChatGPTPlanTransportTests: XCTestCase {
                       "background", "conversation", "prompt_cache_retention", "safety_identifier"] {
             XCTAssertNil(json[field], "\(field) is refused for plan usage")
         }
+    }
+
+    /// "All 8 providers stay": the plan's Test in Settings still reaches it.
+    @MainActor
+    func testSettingsTestReachesThePlanAndReportsItsTokens() async {
+        ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: Self.stream("This is a WorkFlow connection test."),
+                                                          headers: ["Content-Type": "text/event-stream"]) }
+        let model = ChatGPTPlanSettingsModel(account: account(), models: [], session: session)
+        await model.test()
+
+        XCTAssertEqual(model.status, "Connected · 50 tokens from your plan for this test.")
+        XCTAssertEqual(ProviderFixtureProtocol.requests.map { $0.request.url?.absoluteString }, ["https://api.openai.com/v1/responses"])
     }
 
     func testNotSentReasoningOmitsTheField() throws {
@@ -914,7 +925,6 @@ final class ChatGPTPlanTransportTests: XCTestCase {
             loadBedrockKey: { XCTFail("Bedrock's key must not be read"); return nil },
             loadCleanupKey: { read.append($0); return SavedCleanupKey(value: $0 == .claudePlan ? planKey : "another-provider-key") },
             session: session,
-            bedrockService: BedrockCleanupService(session: session),
             chatGPTPlan: account()
         )
         ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: ProviderFixtureReplies.anthropicText("Send the report.")) }

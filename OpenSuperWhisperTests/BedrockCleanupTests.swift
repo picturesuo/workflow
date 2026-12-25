@@ -49,6 +49,11 @@ final class BedrockCleanupServiceTests: XCTestCase {
         super.tearDown()
     }
 
+    private func clean(_ transcript: String, configuration: BedrockCleanupConfiguration = .init()) async throws -> CleanupProviderResult {
+        try await BedrockCleanupService(apiKey: "secret-test-key", configuration: configuration, session: session)
+            .clean(transcript: transcript, systemPrompt: CleanupPromptBuilder.baseSystemPrompt)
+    }
+
     func testConverseRequestReturnsCleanedTextAndUsage() async throws {
         BedrockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "POST")
@@ -77,11 +82,7 @@ final class BedrockCleanupServiceTests: XCTestCase {
             )
         }
 
-        let result = try await BedrockCleanupService(session: session).clean(
-            transcript: "Um, send the report tomorrow.",
-            apiKey: "secret-test-key",
-            configuration: BedrockCleanupConfiguration()
-        )
+        let result = try await clean("Um, send the report tomorrow.")
 
         XCTAssertEqual(result.text, "Send the report tomorrow.")
         XCTAssertEqual(result.inputTokens, 91)
@@ -119,11 +120,7 @@ final class BedrockCleanupServiceTests: XCTestCase {
             )
         }
 
-        let result = try await BedrockCleanupService(session: session).clean(
-            transcript: "um uh",
-            apiKey: "secret-test-key",
-            configuration: BedrockCleanupConfiguration()
-        )
+        let result = try await clean("um uh")
 
         XCTAssertEqual(result.text, "")
     }
@@ -140,11 +137,7 @@ final class BedrockCleanupServiceTests: XCTestCase {
         }
 
         do {
-            _ = try await BedrockCleanupService(session: session).clean(
-                transcript: "Answer this",
-                apiKey: "secret-test-key",
-                configuration: BedrockCleanupConfiguration()
-            )
+            _ = try await clean("Answer this")
             XCTFail("Expected an unsafe rewrite error")
         } catch let error as BedrockCleanupError {
             XCTAssertEqual(error, .unsafeRewrite)
@@ -161,22 +154,14 @@ final class BedrockCleanupServiceTests: XCTestCase {
             )
         }
 
-        let result = try await BedrockCleanupService(session: session).clean(
-            transcript: "\"Ship it now.\"",
-            apiKey: "secret-test-key",
-            configuration: BedrockCleanupConfiguration()
-        )
+        let result = try await clean("\"Ship it now.\"")
 
         XCTAssertEqual(result.text, "\"Ship it now.\"")
     }
 
     func testRejectsRegionThatCouldChangeTheBedrockHost() async throws {
         do {
-            _ = try await BedrockCleanupService(session: session).clean(
-                transcript: "Keep this private.",
-                apiKey: "secret-test-key",
-                configuration: BedrockCleanupConfiguration(region: "us-east-1.example.com")
-            )
+            _ = try await clean("Keep this private.", configuration: BedrockCleanupConfiguration(region: "us-east-1.example.com"))
             XCTFail("Expected an invalid configuration error")
         } catch let error as BedrockCleanupError {
             XCTAssertEqual(error, .invalidConfiguration)
@@ -199,10 +184,15 @@ final class TranscriptCleanupPipelineTests: XCTestCase {
         }
 
         let pipeline = TranscriptCleanupPipeline(
-            service: BedrockCleanupService(session: session),
             isEnabled: { true },
-            credentialProvider: { "secret-test-key" },
-            configurationProvider: { BedrockCleanupConfiguration(timeout: 0.5) }
+            providerResolver: {
+                BedrockCleanupService(apiKey: "secret-test-key", configuration: .init(timeout: 0.5), session: session)
+            },
+            vocabularyProvider: { [] },
+            appRuleProvider: { _ in nil },
+            bedrockBudgetProvider: { nil },
+            trainedRulesProvider: { _ in [] },
+            typedRulesProvider: { _ in [] }
         )
         let result = await pipeline.finalize("Um, keep this exact raw transcript.")
 

@@ -1038,8 +1038,7 @@ final class CorrectionLearningSessionTests: XCTestCase {
         let environment = CleanupProviderFactory.Environment(
             loadBedrockKey: { nil },
             loadCleanupKey: { [.openAI: "sk-proj-synthetic", .anthropic: "sk-ant-synthetic"][$0].map { SavedCleanupKey(value: $0) } },
-            session: fixture,
-            bedrockService: BedrockCleanupService(session: fixture)
+            session: fixture
         )
 
         var suites: [String] = []

@@ -46,14 +46,7 @@ enum OpenAIReasoningEffort: String, CaseIterable, Identifiable {
     var reasons: Bool { self == .minimal || self == .low }
 }
 
-final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCompleting {
-    static let sharedSession: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.waitsForConnectivity = false
-        configuration.httpMaximumConnectionsPerHost = 2
-        return URLSession(configuration: configuration)
-    }()
-
+final class OpenAIChatCleanupService: CleanupJSONRequesting {
     let providerID: CleanupProviderID
     let baseURL: String
     let modelID: String
@@ -65,7 +58,7 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
     let usesReasoningParameters: Bool
     /// Direct OpenAI only.
     let reasoningEffort: OpenAIReasoningEffort
-    private let session: URLSession
+    let session: URLSession
 
     static let reasoningTokenHeadroom = 1_024
     /// How long Ollama keeps the model loaded after a cleanup. Its default
@@ -86,7 +79,7 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
         timeout: TimeInterval,
         usesReasoningParameters: Bool = false,
         reasoningEffort: OpenAIReasoningEffort = .notSent,
-        session: URLSession? = nil
+        session: URLSession = .cleanup
     ) {
         self.providerID = providerID
         self.baseURL = baseURL
@@ -95,7 +88,7 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
         self.timeout = timeout
         self.usesReasoningParameters = usesReasoningParameters
         self.reasoningEffort = reasoningEffort
-        self.session = session ?? Self.sharedSession
+        self.session = session
     }
 
     static func isLocalBaseURL(_ value: String) -> Bool {
@@ -106,88 +99,33 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
         return ["localhost", "127.0.0.1", "::1"].contains(host)
     }
 
-    func clean(
-        transcript: String,
-        systemPrompt: String,
-        filter: CleanupFilterSnapshot = .builtIn(.everyday)
-    ) async throws -> CleanupProviderResult {
-        let cleanupMode = filter.mode
-        let raw = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty else {
-            return CleanupProviderResult(text: "", inputTokens: 0, outputTokens: 0, modelID: modelID)
-        }
-
-        let (result, stopReason) = try await send(
-            ProviderChatRequest(
-                systemPrompt: systemPrompt,
-                messages: [ProviderChatMessage(role: .user, content: CleanupPromptBuilder.userMessage(transcript: raw))],
-                maxOutputTokens: CleanupTokenBudget.outputTokenLimit(for: raw, mode: cleanupMode)
-            )
-        )
-        // A reply cut off at the token limit or by a content filter reads as
-        // a valid but shorter rewrite and would drop the end of the dictation.
-        guard !Self.incompleteStopReasons.contains(stopReason ?? "") else {
-            throw OpenAIChatCleanupError.incompleteResponse
-        }
-
-        do {
-            let cleaned = try CleanupGuard.postprocess(
-                result.text,
-                source: raw,
-                mode: cleanupMode,
-                allowsNumberFormatting: filter.allowsNumberFormatting
-            )
-            return CleanupProviderResult(
-                text: cleaned,
-                inputTokens: result.inputTokens,
-                outputTokens: result.outputTokens,
-                modelID: result.modelID
-            )
-        } catch CleanupGuardError.emptyResponse {
-            throw OpenAIChatCleanupError.emptyResponse
-        } catch CleanupGuardError.unsafeRewrite {
-            throw OpenAIChatCleanupError.unsafeRewrite
-        }
-    }
-
     /// Whether a request without a key is refused before anything is sent.
     private var requiresKey: Bool { providerID == .azureOpenAI || providerID == .openAI }
 
     /// OpenAI and Azure report `finish_reason`; Ollama reports `done_reason`.
     static let incompleteStopReasons: Set<String> = ["length", "content_filter"]
 
-    func complete(_ chat: ProviderChatRequest) async throws -> CleanupProviderResult {
-        try await send(chat).result
-    }
-
-    private func send(_ chat: ProviderChatRequest) async throws -> (result: CleanupProviderResult, stopReason: String?) {
-        let model = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+    func request(for chat: ProviderChatRequest) throws -> URLRequest {
         guard !model.isEmpty else {
             throw OpenAIChatCleanupError.invalidConfiguration(
                 providerID == .azureOpenAI ? "Enter a deployment name first." : "Enter a model name first."
             )
         }
-        let endpoint = try endpointURL()
-        let timeout = max(timeout, chat.minimumTimeout)
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.timeoutInterval = max(0.5, timeout)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let apiKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !apiKey.isEmpty {
-            if providerID == .azureOpenAI {
-                request.setValue(apiKey, forHTTPHeaderField: "api-key")
-            } else {
-                request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-            }
-        } else if requiresKey {
+        let endpoint = try Self.endpointURL(providerID: providerID, baseURL: baseURL)
+        let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !key.isEmpty || !requiresKey else {
             throw CleanupProviderError.missingCredential(providerID.displayName)
         }
+        let authorization = providerID == .azureOpenAI ? ["api-key": key] : ["Authorization": "Bearer \(key)"]
+        return post(chat, to: endpoint, headers: key.isEmpty ? [:] : authorization, body: try body(for: chat))
+    }
 
+    private func body(for chat: ProviderChatRequest) throws -> Data {
         let messages = [ChatMessage(role: "system", content: chat.systemPrompt)]
             + chat.messages.map { ChatMessage(role: $0.role.rawValue, content: $0.content) }
         let maxTokens = chat.maxOutputTokens
         if providerID == .ollama {
-            request.httpBody = try JSONEncoder().encode(
+            return try JSONEncoder().encode(
                 OllamaRequest(
                     model: model,
                     messages: messages,
@@ -196,92 +134,51 @@ final class OpenAIChatCleanupService: TranscriptCleanupProviding, CleanupChatCom
                     options: .init(temperature: 0, numPredict: maxTokens)
                 )
             )
-        } else if providerID == .azureOpenAI {
+        }
+        var request = ChatCompletionsRequest(model: model, messages: messages)
+        switch providerID {
+        case .azureOpenAI:
             // The v1 API takes the deployment name as `model`. `max_tokens` is
             // deprecated there and rejected by reasoning models.
-            request.httpBody = try JSONEncoder().encode(
-                AzureOpenAIRequest(
-                    model: model,
-                    messages: messages,
-                    temperature: usesReasoningParameters ? nil : 0,
-                    maxCompletionTokens: usesReasoningParameters
-                        ? maxTokens + Self.reasoningTokenHeadroom
-                        : maxTokens,
-                    reasoningEffort: usesReasoningParameters ? "low" : nil
-                )
-            )
-        } else if providerID == .openAI {
+            request.temperature = usesReasoningParameters ? nil : 0
+            request.maxCompletionTokens = usesReasoningParameters ? maxTokens + Self.reasoningTokenHeadroom : maxTokens
+            request.reasoningEffort = usesReasoningParameters ? "low" : nil
+        case .openAI:
             // Chat Completions: `max_tokens` is deprecated in favor of
             // `max_completion_tokens`, which also bounds reasoning tokens.
-            request.httpBody = try JSONEncoder().encode(
-                OpenAIDirectRequest(
-                    model: model,
-                    messages: messages,
-                    temperature: reasoningEffort == .notSent ? 0 : nil,
-                    maxCompletionTokens: reasoningEffort.reasons ? maxTokens + Self.reasoningTokenHeadroom : maxTokens,
-                    reasoningEffort: reasoningEffort == .notSent ? nil : reasoningEffort.rawValue
-                )
-            )
-        } else {
-            request.httpBody = try JSONEncoder().encode(
-                OpenAIRequest(
-                    model: model,
-                    messages: messages,
-                    temperature: 0,
-                    maxTokens: maxTokens
-                )
-            )
+            request.temperature = reasoningEffort == .notSent ? 0 : nil
+            request.maxCompletionTokens = reasoningEffort.reasons ? maxTokens + Self.reasoningTokenHeadroom : maxTokens
+            request.reasoningEffort = reasoningEffort == .notSent ? nil : reasoningEffort.rawValue
+        default:
+            request.temperature = 0
+            request.maxTokens = maxTokens
         }
+        return try JSONEncoder().encode(request)
+    }
 
-        let session = session
-        let preparedRequest = request
-        CleanupConnectionWarmer.cancelWarmUp(before: preparedRequest.url)
-        let result = try await CleanupRetry.data(
-            for: preparedRequest, session: session, seconds: timeout, delegate: KeyStaysWithItsServer.shared
-        )
-        guard let httpResponse = result.response as? HTTPURLResponse else {
-            throw OpenAIChatCleanupError.invalidResponse
-        }
-        guard (200..<300).contains(httpResponse.statusCode) else {
-            let message = (try? JSONDecoder().decode(ServiceErrorEnvelope.self, from: result.data))?.error.message
-            throw OpenAIChatCleanupError.requestFailed(
-                statusCode: httpResponse.statusCode,
-                message: ProviderErrorText.describe(statusCode: httpResponse.statusCode, providerMessage: message)
-            )
-        }
-
+    func read(_ body: Data) throws -> CleanupReply? {
         if providerID == .ollama {
-            guard let decoded = try? JSONDecoder().decode(OllamaResponse.self, from: result.data) else {
-                throw OpenAIChatCleanupError.invalidResponse
-            }
-            let reply = CleanupProviderResult(
-                text: decoded.message.content ?? "",
-                inputTokens: decoded.promptEvalCount,
-                outputTokens: decoded.evalCount,
-                modelID: model
-            )
-            return (reply, decoded.doneReason)
+            guard let decoded = try? JSONDecoder().decode(OllamaResponse.self, from: body) else { return nil }
+            return reply(decoded.message.content, decoded.promptEvalCount, decoded.evalCount, stopReason: decoded.doneReason)
         }
-        guard let decoded = try? JSONDecoder().decode(OpenAIResponse.self, from: result.data),
-              let choice = decoded.choices.first else {
-            throw OpenAIChatCleanupError.invalidResponse
-        }
+        guard let decoded = try? JSONDecoder().decode(OpenAIResponse.self, from: body),
+              let choice = decoded.choices.first else { return nil }
         // `content` is null when the model refuses; the refusal text itself
         // is not shown, since it can quote the transcript.
         if let refusal = choice.message.refusal, !refusal.isEmpty, (choice.message.content ?? "").isEmpty {
             throw OpenAIChatCleanupError.refused
         }
-        let reply = CleanupProviderResult(
-            text: choice.message.content ?? "",
-            inputTokens: decoded.usage?.promptTokens,
-            outputTokens: decoded.usage?.completionTokens,
-            modelID: model
+        return reply(
+            choice.message.content, decoded.usage?.promptTokens, decoded.usage?.completionTokens,
+            stopReason: choice.finishReason
         )
-        return (reply, choice.finishReason)
     }
 
-    private func endpointURL() throws -> URL {
-        try Self.endpointURL(providerID: providerID, baseURL: baseURL)
+    private func reply(_ text: String?, _ inputTokens: Int?, _ outputTokens: Int?, stopReason: String?) -> CleanupReply {
+        CleanupReply(
+            result: CleanupProviderResult(text: text ?? "", inputTokens: inputTokens, outputTokens: outputTokens, modelID: model),
+            isComplete: !Self.incompleteStopReasons.contains(stopReason ?? "")
+        )
     }
 
     /// Where `providerID`'s requests go for the saved `baseURL`; throws for
@@ -376,8 +273,8 @@ extension OpenAIChatCleanupService {
 }
 
 /// A redirect to another server carries the request's headers along, so this
-/// removes both that can hold a key, whatever URLSession drops by itself.
-private final class KeyStaysWithItsServer: NSObject, URLSessionTaskDelegate {
+/// removes each that can hold a key, whatever URLSession drops by itself.
+final class KeyStaysWithItsServer: NSObject, URLSessionTaskDelegate {
     static let shared = KeyStaysWithItsServer()
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -385,7 +282,7 @@ private final class KeyStaysWithItsServer: NSObject, URLSessionTaskDelegate {
         var request = request
         let original = task.originalRequest?.url.map(OpenAIChatCleanupService.server(of:))
         if original == nil || request.url.map(OpenAIChatCleanupService.server(of:)) != original {
-            for header in ["Authorization", "api-key"] { request.setValue(nil, forHTTPHeaderField: header) }
+            for header in ["Authorization", "api-key", "x-api-key"] { request.setValue(nil, forHTTPHeaderField: header) }
         }
         completionHandler(request)
     }
@@ -401,41 +298,17 @@ private struct ReplyMessage: Decodable {
     let refusal: String?
 }
 
-private struct OpenAIDirectRequest: Encodable {
+private struct ChatCompletionsRequest: Encodable {
     let model: String
     let messages: [ChatMessage]
-    let temperature: Double?
-    let maxCompletionTokens: Int
-    let reasoningEffort: String?
-
-    enum CodingKeys: String, CodingKey {
-        case model, messages, temperature
-        case maxCompletionTokens = "max_completion_tokens"
-        case reasoningEffort = "reasoning_effort"
-    }
-}
-
-private struct OpenAIRequest: Encodable {
-    let model: String
-    let messages: [ChatMessage]
-    let temperature: Double
-    let maxTokens: Int
+    var temperature: Double?
+    var maxTokens: Int?
+    var maxCompletionTokens: Int?
+    var reasoningEffort: String?
 
     enum CodingKeys: String, CodingKey {
         case model, messages, temperature
         case maxTokens = "max_tokens"
-    }
-}
-
-private struct AzureOpenAIRequest: Encodable {
-    let model: String
-    let messages: [ChatMessage]
-    let temperature: Double?
-    let maxCompletionTokens: Int
-    let reasoningEffort: String?
-
-    enum CodingKeys: String, CodingKey {
-        case model, messages, temperature
         case maxCompletionTokens = "max_completion_tokens"
         case reasoningEffort = "reasoning_effort"
     }
@@ -495,9 +368,4 @@ private struct OllamaResponse: Decodable {
         case evalCount = "eval_count"
         case doneReason = "done_reason"
     }
-}
-
-private struct ServiceErrorEnvelope: Decodable {
-    struct ServiceError: Decodable { let message: String }
-    let error: ServiceError
 }

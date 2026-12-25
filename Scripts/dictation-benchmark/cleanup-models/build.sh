@@ -9,7 +9,7 @@ for name in \
   Design/{FilterChips,WorkFlowDesign} \
   Models/{CustomCleanupFilter,PasteStyle,TargetAppRule,VocabularyEntry} \
   Services/{AnthropicCleanupService,BedrockCleanupService,BedrockPricing,ChatGPTPlanAuth,ChatGPTPlanCleanupService} \
-  Services/{CleanupConnectionWarmer,CleanupDeadline,CleanupDisposition,CleanupGuard,CleanupProvider,CleanupRetry} \
+  Services/{CleanupConnectionWarmer,CleanupDeadline,CleanupDisposition,CleanupGuard,CleanupProvider,CleanupRequesting,CleanupRetry} \
   Services/{CorrectionLearning,FilterAssistant,FilterAutoSelector,FilterTraining,FilterUseIn,HesitationFilter,HomeworkNumberFormatter} \
   Services/{LoopbackCallbackListener,MathNotationGuard,OpenAIChatCleanupService,ProviderErrorText,SpokenNumberParser} Utils/SavedList \
   Services/{SubjectSignals,TranscriptCleanupPipeline,TypedRules} \

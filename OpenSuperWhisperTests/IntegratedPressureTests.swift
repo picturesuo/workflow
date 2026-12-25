@@ -5,9 +5,9 @@ import XCTest
 
 // Integrated pressure tests across the share-ready features: an existing
 // History and preferences upgrading through every later migration and
-// relaunch, the native and compatible providers reached through the
-// production factory from the production queue, Learn and regeneration, and
-// burst or late replies through the production queue and indicator.
+// relaunch, every provider reached through the production factory from the
+// production queue, Learn and regeneration, and burst or late replies through
+// the production queue and indicator.
 // Recognizer words and provider replies are synthetic and every key is a
 // runtime-built placeholder, so these prove wiring, persistence, and guards,
 // not real speech, paste, or model quality. Nothing reaches a microphone,
@@ -20,14 +20,21 @@ private enum PressureKeys {
     static let anthropic = ["sk", "ant", "api03", "PRESSUREfixture" + String(repeating: "7", count: 23)].joined(separator: "-")
     static let compatible = ["compatible", "pressure", "fixture"].joined(separator: "-")
     static let bedrock = ["bedrock", "pressure", "fixture"].joined(separator: "-")
-    static let all = [openAI, anthropic, compatible, bedrock]
+    static let azure = ["azure", "pressure", "fixture"].joined(separator: "-")
+    static let claudePlan = ["sk", "ant", "api03", "CREDITSfixture" + String(repeating: "7", count: 23)].joined(separator: "-")
+    static let chatGPTPlan = ["plan", "access", "pressure", "fixture"].joined(separator: "-")
+    static let all = [openAI, anthropic, compatible, bedrock, azure, claudePlan, chatGPTPlan]
 
     static func key(for provider: CleanupProviderID) -> String {
         switch provider {
         case .openAI: openAI
         case .anthropic: anthropic
         case .bedrock: bedrock
-        default: compatible
+        case .openAICompatible: compatible
+        case .azureOpenAI: azure
+        case .claudePlan: claudePlan
+        case .chatGPTPlan: chatGPTPlan
+        case .ollama: "none, Ollama takes no key"
         }
     }
 }
@@ -164,13 +171,20 @@ private enum PressureReplies {
 
     static func body(_ provider: CleanupProviderID, _ text: String, thinking: String? = nil) -> String {
         switch provider {
-        case .anthropic:
+        case .anthropic, .claudePlan:
             var blocks: [[String: Any]] = []
             if let thinking { blocks.append(["type": "thinking", "thinking": thinking, "signature": "fixture-signature"]) }
             blocks.append(["type": "text", "text": text])
             return ProviderFixtureReplies.anthropic(blocks)
         case .bedrock:
             return bedrock([["text": text]])
+        case .ollama:
+            return encode([
+                "message": ["role": "assistant", "content": text],
+                "done": true, "done_reason": "stop", "prompt_eval_count": 30, "eval_count": 6
+            ])
+        case .chatGPTPlan:
+            return ChatGPTPlanTransportTests.stream(text)
         default:
             return ProviderFixtureReplies.openAI(text)
         }
@@ -270,15 +284,6 @@ private final class ScriptedSpeech: TranscriptionEngine {
     }
 }
 
-/// A local cleanup provider that capitalizes and adds a period.
-private struct CapitalizingCleanup: TranscriptCleanupProviding {
-    let providerID = CleanupProviderID.ollama
-
-    func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
-        CleanupProviderResult(text: PressureReplies.cleaned(transcript), inputTokens: 10, outputTokens: 10, modelID: "local")
-    }
-}
-
 /// Shared setup: the test host's own preferences are saved and restored, and
 /// every provider is the production factory's, with placeholder keys and the
 /// in-process fixture session.
@@ -288,6 +293,9 @@ class ProviderPressureCase: XCTestCase {
         "cleanupProviderID", "openAIModelID", "openAIReasoningEffort", "openAITimeoutSeconds",
         "anthropicModelID", "anthropicTimeoutSeconds", "openAICompatibleModelID", "openAICompatibleBaseURL",
         "openAICompatibleTimeoutSeconds", "bedrockRegion", "bedrockModelID", "bedrockTimeoutSeconds", "targetAppRulesData",
+        "azureOpenAIEndpoint", "azureOpenAIDeployment", "azureOpenAITimeoutSeconds", "azureOpenAIReasoningDeployment",
+        "ollamaBaseURL", "ollamaModelID", "ollamaTimeoutSeconds", "claudePlanModelID", "claudePlanTimeoutSeconds",
+        "chatGPTPlanModelID", "chatGPTPlanReasoningEffort", "chatGPTPlanTimeoutSeconds",
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey,
         LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey, LearnedPreferenceStore.reviewedKey,
@@ -333,11 +341,12 @@ class ProviderPressureCase: XCTestCase {
                 case .openAI: SavedCleanupKey(value: PressureKeys.openAI)
                 case .anthropic: SavedCleanupKey(value: PressureKeys.anthropic)
                 case .openAICompatible: SavedCleanupKey(value: PressureKeys.compatible, server: "https://compatible.example")
-                case .azureOpenAI, .claudePlan: nil
+                case .azureOpenAI: SavedCleanupKey(value: PressureKeys.azure, server: "https://pressure-fixture.openai.azure.com")
+                case .claudePlan: SavedCleanupKey(value: PressureKeys.claudePlan)
                 }
             },
             session: session,
-            bedrockService: BedrockCleanupService(session: session)
+            chatGPTPlan: ChatGPTPlanStandIn.account(ChatGPTPlanStandIn.session(accessToken: PressureKeys.chatGPTPlan), session: session)
         )
     }
 
@@ -355,6 +364,18 @@ class ProviderPressureCase: XCTestCase {
         prefs.bedrockRegion = "us-east-1"
         prefs.bedrockModelID = BedrockCleanupConfiguration.defaultModelID
         prefs.bedrockTimeoutSeconds = timeout
+        prefs.azureOpenAIEndpoint = "https://pressure-fixture.openai.azure.com"
+        prefs.azureOpenAIDeployment = "pressure-deployment"
+        prefs.azureOpenAITimeoutSeconds = timeout
+        prefs.azureOpenAIReasoningDeployment = false
+        prefs.ollamaBaseURL = "http://localhost:11434"
+        prefs.ollamaModelID = "llama3.2:3b"
+        prefs.ollamaTimeoutSeconds = timeout
+        prefs.claudePlanModelID = "claude-haiku-5-5"
+        prefs.claudePlanTimeoutSeconds = timeout
+        prefs.chatGPTPlanModelID = "gpt-6-mini"
+        prefs.chatGPTPlanReasoningEffort = OpenAIReasoningEffort.none.rawValue
+        prefs.chatGPTPlanTimeoutSeconds = timeout
     }
 
     func makeStore(detector: any SpeechDetecting = SileroSpeechDetector.shared) throws -> RecordingStore {
@@ -427,7 +448,7 @@ class ProviderPressureCase: XCTestCase {
             XCTAssertEqual(url, "https://api.openai.com/v1/chat/completions", file: file, line: line)
             XCTAssertEqual(sent.request.value(forHTTPHeaderField: "Authorization"), "Bearer \(key)", file: file, line: line)
             XCTAssertNil(sent.request.value(forHTTPHeaderField: "x-api-key"), file: file, line: line)
-        case .anthropic:
+        case .anthropic, .claudePlan:
             XCTAssertEqual(url, "https://api.anthropic.com/v1/messages", file: file, line: line)
             XCTAssertEqual(sent.request.value(forHTTPHeaderField: "x-api-key"), key, file: file, line: line)
             XCTAssertNotNil(sent.request.value(forHTTPHeaderField: "anthropic-version"), file: file, line: line)
@@ -436,7 +457,17 @@ class ProviderPressureCase: XCTestCase {
             XCTAssertEqual(sent.request.url?.host, "bedrock-runtime.us-east-1.amazonaws.com", file: file, line: line)
             XCTAssertTrue(url.hasSuffix("/converse"), url, file: file, line: line)
             XCTAssertEqual(sent.request.value(forHTTPHeaderField: "Authorization"), "Bearer \(key)", file: file, line: line)
-        default:
+        case .azureOpenAI:
+            XCTAssertEqual(url, "https://pressure-fixture.openai.azure.com/openai/v1/chat/completions", file: file, line: line)
+            XCTAssertEqual(sent.request.value(forHTTPHeaderField: "api-key"), key, file: file, line: line)
+            XCTAssertNil(sent.request.value(forHTTPHeaderField: "Authorization"), file: file, line: line)
+        case .chatGPTPlan:
+            XCTAssertEqual(url, "https://api.openai.com/v1/responses", file: file, line: line)
+            XCTAssertEqual(sent.request.value(forHTTPHeaderField: "Authorization"), "Bearer \(key)", file: file, line: line)
+        case .ollama:
+            XCTAssertEqual(url, "http://localhost:11434/api/chat", file: file, line: line)
+            XCTAssertNil(sent.request.value(forHTTPHeaderField: "Authorization"), file: file, line: line)
+        case .openAICompatible:
             XCTAssertEqual(url, "https://compatible.example/v1/chat/completions", file: file, line: line)
             XCTAssertEqual(sent.request.value(forHTTPHeaderField: "Authorization"), "Bearer \(key)", file: file, line: line)
         }
@@ -594,8 +625,18 @@ final class UpgradeChainPressureTests: XCTestCase {
                 // now a saved filter.
                 let engine = ScriptedSpeech()
                 engine.say("check the replica lag first then deploy", in: queuedAudio)
+                PressureProviderProtocol.reset()
+                PressureProviderProtocol.handler = { sent in
+                    .http(status: 200, body: PressureReplies.body(.bedrock, PressureReplies.cleaned(sent.transcript ?? "")))
+                }
+                let session = PressureProviderProtocol.session()
+                defer {
+                    session.invalidateAndCancel()
+                    PressureProviderProtocol.reset()
+                }
+                let provider = BedrockCleanupService(apiKey: "placeholder-key", configuration: BedrockCleanupConfiguration(), session: session)
                 let pipeline = TranscriptCleanupPipeline(
-                    isEnabled: { true }, providerResolver: { CapitalizingCleanup() }, vocabularyProvider: { [] },
+                    isEnabled: { true }, providerResolver: { provider }, vocabularyProvider: { [] },
                     appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
                 )
                 let queue = TranscriptionQueue(
@@ -612,6 +653,9 @@ final class UpgradeChainPressureTests: XCTestCase {
                 XCTAssertEqual(resumed?.transcription, "Check the replica lag first then deploy.")
                 XCTAssertEqual(resumed?.cleanupMode, .technical, "It keeps the filter captured before the upgrade")
                 XCTAssertNil(resumed?.cleanupFilterName)
+                XCTAssertEqual(PressureProviderProtocol.sent.count, 1)
+                XCTAssertTrue(PressureProviderProtocol.sent.first?.text.contains("Technical mode:") == true,
+                              "The provider is asked with the filter the old version queued")
                 if let resumed { try? FileManager.default.removeItem(at: resumed.url) }
             } else {
                 for row in rows where row.id != queuedID {
@@ -664,19 +708,17 @@ final class UpgradeChainPressureTests: XCTestCase {
     }
 }
 
-// MARK: - Native and compatible providers through the production factory
+// MARK: - Every provider through the production factory
 
 @MainActor
 final class NativeProviderJourneyTests: ProviderPressureCase {
-    private let providers: [CleanupProviderID] = [.openAI, .anthropic, .bedrock, .openAICompatible]
-
     /// A queued dictation and a hand-picked regeneration, from the queue
     /// through the factory to each provider's own endpoint and back to History.
     func testEveryProviderCarriesAQueuedDictationAndARegenerationToHistory() async throws {
         let standup = CustomCleanupFilter(name: "Standup notes", baseMode: .writing, instructions: "Write short standup sentences.")
         try CustomCleanupFilterStore.upsert(standup)
         let spoken = "send the weekly report to the design team by friday"
-        for provider in providers {
+        for provider in CleanupProviderID.allCases {
             PressureProviderProtocol.reset()
             failures = []
             select(provider)
@@ -801,7 +843,7 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
             "PRIVATE-BETA The pediatrician moved our appointment to the third week of March."
         ]
         let reply = #"{"preferences": [{"kind": "semicolon_join", "edits": [1]}]}"#
-        for provider in [CleanupProviderID.openAI, .anthropic, .bedrock, .openAICompatible] {
+        for provider in CleanupProviderID.allCases {
             PressureProviderProtocol.reset()
             select(provider)
             PressureProviderProtocol.handler = { _ in

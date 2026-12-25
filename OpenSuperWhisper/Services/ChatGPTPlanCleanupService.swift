@@ -22,14 +22,7 @@ struct ChatGPTPlanModel: Decodable, Equatable, Identifiable {
 /// usage: `store` false, a streamed reply, instructions in `instructions`,
 /// history resent in `input`, and none of the fields plan usage rejects
 /// (`max_output_tokens`, `temperature`, `metadata`, `user` and the rest).
-final class ChatGPTPlanCleanupService: TranscriptCleanupProviding, CleanupChatCompleting {
-    static let sharedSession: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.waitsForConnectivity = false
-        configuration.httpMaximumConnectionsPerHost = 2
-        return URLSession(configuration: configuration)
-    }()
-
+final class ChatGPTPlanCleanupService: CleanupRequesting {
     let providerID: CleanupProviderID = .chatGPTPlan
     let modelID: String
     let timeout: TimeInterval
@@ -43,57 +36,20 @@ final class ChatGPTPlanCleanupService: TranscriptCleanupProviding, CleanupChatCo
         timeout: TimeInterval,
         reasoningEffort: OpenAIReasoningEffort,
         account: ChatGPTPlanAccount,
-        session: URLSession? = nil
+        session: URLSession = .cleanup
     ) {
         self.modelID = modelID
         self.timeout = timeout
         self.reasoningEffort = reasoningEffort
         self.account = account
-        self.session = session ?? Self.sharedSession
+        self.session = session
         self.now = { account.currentDate }
-    }
-
-    func clean(
-        transcript: String,
-        systemPrompt: String,
-        filter: CleanupFilterSnapshot = .builtIn(.everyday)
-    ) async throws -> CleanupProviderResult {
-        let raw = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty else {
-            return CleanupProviderResult(text: "", inputTokens: 0, outputTokens: 0, modelID: modelID)
-        }
-        let result = try await complete(
-            ProviderChatRequest(
-                systemPrompt: systemPrompt,
-                messages: [ProviderChatMessage(role: .user, content: CleanupPromptBuilder.userMessage(transcript: raw))],
-                maxOutputTokens: CleanupTokenBudget.outputTokenLimit(for: raw, mode: filter.mode)
-            )
-        )
-        do {
-            let cleaned = try CleanupGuard.postprocess(
-                result.text,
-                source: raw,
-                mode: filter.mode,
-                allowsNumberFormatting: filter.allowsNumberFormatting
-            )
-            return CleanupProviderResult(
-                text: cleaned,
-                inputTokens: result.inputTokens,
-                outputTokens: result.outputTokens,
-                modelID: result.modelID
-            )
-        } catch CleanupGuardError.emptyResponse {
-            throw OpenAIChatCleanupError.emptyResponse
-        } catch CleanupGuardError.unsafeRewrite {
-            throw OpenAIChatCleanupError.unsafeRewrite
-        }
     }
 
     /// Plan usage takes no output token limit, so `maxOutputTokens` is not
     /// sent; a reply OpenAI ends early arrives as `response.incomplete`
     /// and is refused, and cleanup's guard checks the length of the rest.
-    func complete(_ chat: ProviderChatRequest) async throws -> CleanupProviderResult {
-        let model = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+    func reply(to chat: ProviderChatRequest) async throws -> CleanupReply {
         guard !model.isEmpty else {
             throw OpenAIChatCleanupError.invalidConfiguration("Choose a ChatGPT model in Settings › AI.")
         }
@@ -101,9 +57,9 @@ final class ChatGPTPlanCleanupService: TranscriptCleanupProviding, CleanupChatCo
             throw ChatGPTPlanError.usageLimitReached
         }
         do {
-            let result = try await sendRetryingRefusedToken(chat, model: model)
+            let result = try await sendRetryingRefusedToken(chat)
             if account.attention.current != nil { account.attention.set(nil) }
-            return result
+            return CleanupReply(result: result)
         } catch let error as ChatGPTPlanError {
             switch error {
             case .usageLimitReached: account.attention.set(.usageLimitReached(since: now()))
@@ -116,14 +72,14 @@ final class ChatGPTPlanCleanupService: TranscriptCleanupProviding, CleanupChatCo
 
     /// A refused access token gets one refresh and one retry; a refresh
     /// that fails for good, or a second refusal, signs out.
-    private func sendRetryingRefusedToken(_ chat: ProviderChatRequest, model: String) async throws -> CleanupProviderResult {
+    private func sendRetryingRefusedToken(_ chat: ProviderChatRequest) async throws -> CleanupProviderResult {
         let token = try await account.validAccessToken()
         do {
-            return try await send(chat, model: model, token: token)
+            return try await send(chat, token: token)
         } catch ChatGPTPlanError.signInAgain {
             let refreshed = try await account.refreshAfterRejection(of: token)
             do {
-                return try await send(chat, model: model, token: refreshed)
+                return try await send(chat, token: refreshed)
             } catch ChatGPTPlanError.signInAgain {
                 try? account.signOutLocally(needsSignIn: true)
                 throw ChatGPTPlanError.signInAgain
@@ -144,22 +100,18 @@ final class ChatGPTPlanCleanupService: TranscriptCleanupProviding, CleanupChatCo
         )
     }
 
-    private func send(_ chat: ProviderChatRequest, model: String, token: String) async throws -> CleanupProviderResult {
-        let timeout = max(timeout, chat.minimumTimeout)
-        var request = URLRequest(url: ChatGPTPlan.responsesURL)
-        request.httpMethod = "POST"
-        request.timeoutInterval = max(0.5, timeout)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try Self.requestBody(chat, model: model, reasoningEffort: reasoningEffort)
-
+    private func send(_ chat: ProviderChatRequest, token: String) async throws -> CleanupProviderResult {
         let session = session
-        let preparedRequest = request
-        CleanupConnectionWarmer.cancelWarmUp(before: preparedRequest.url)
+        let request = post(
+            chat,
+            to: ChatGPTPlan.responsesURL,
+            headers: ["Accept": "text/event-stream", "Authorization": "Bearer \(token)"],
+            body: try Self.requestBody(chat, model: model, reasoningEffort: reasoningEffort)
+        )
+        CleanupConnectionWarmer.cancelWarmUp(before: request.url)
         let reply = try await CleanupRetry.run(
-            seconds: timeout,
-            operation: { try await Self.stream(preparedRequest, session: session) },
+            seconds: seconds(for: chat),
+            operation: { try await Self.stream(request, session: session) },
             decide: { outcome in
                 guard case .failure(let error) = outcome else { return .stop }
                 return Self.isRetryable(error) ? .retry(serverWait: nil) : .stop

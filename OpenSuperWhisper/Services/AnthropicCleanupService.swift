@@ -3,14 +3,7 @@ import Foundation
 /// Cleanup and bounded chat through Anthropic's Messages API with the user's
 /// own Anthropic API key, either a pay-per-use key or one from the Console
 /// organization a Claude plan's monthly API credits go to.
-final class AnthropicCleanupService: TranscriptCleanupProviding, CleanupChatCompleting {
-    static let sharedSession: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.waitsForConnectivity = false
-        configuration.httpMaximumConnectionsPerHost = 2
-        return URLSession(configuration: configuration)
-    }()
-
+final class AnthropicCleanupService: CleanupJSONRequesting {
     static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
     /// The current dated API version. It removes `temperature`, `top_p`, and
     /// `top_k`, which WorkFlow does not send.
@@ -22,23 +15,25 @@ final class AnthropicCleanupService: TranscriptCleanupProviding, CleanupChatComp
     let modelID: String
     let apiKey: String
     let timeout: TimeInterval
-    private let session: URLSession
+    let session: URLSession
 
     init(
         providerID: CleanupProviderID = .anthropic,
         modelID: String,
         apiKey: String,
         timeout: TimeInterval,
-        session: URLSession? = nil
+        session: URLSession = .cleanup
     ) {
         self.providerID = providerID
         self.modelID = modelID
         self.apiKey = apiKey
         self.timeout = timeout
-        self.session = session ?? Self.sharedSession
+        self.session = session
     }
 
-    /// Stop reasons that mean the reply is the whole answer.
+    /// Stop reasons that mean the reply is the whole answer. `max_tokens`,
+    /// `model_context_window_exceeded`, `pause_turn`, and `tool_use` all
+    /// leave a reply that reads as a shorter rewrite.
     static let completeStopReasons: Set<String> = ["end_turn", "stop_sequence"]
 
     /// Claude Haiku 5.5 documents that extended thinking can be turned off; the
@@ -49,55 +44,7 @@ final class AnthropicCleanupService: TranscriptCleanupProviding, CleanupChatComp
         model == recommendedModelID
     }
 
-    func clean(
-        transcript: String,
-        systemPrompt: String,
-        filter: CleanupFilterSnapshot = .builtIn(.everyday)
-    ) async throws -> CleanupProviderResult {
-        let raw = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty else {
-            return CleanupProviderResult(text: "", inputTokens: 0, outputTokens: 0, modelID: modelID)
-        }
-
-        let (result, stopReason) = try await send(
-            ProviderChatRequest(
-                systemPrompt: systemPrompt,
-                messages: [ProviderChatMessage(role: .user, content: CleanupPromptBuilder.userMessage(transcript: raw))],
-                maxOutputTokens: CleanupTokenBudget.outputTokenLimit(for: raw, mode: filter.mode)
-            )
-        )
-        // `max_tokens`, `model_context_window_exceeded`, `pause_turn`, and
-        // `tool_use` all leave a reply that reads as a shorter rewrite.
-        guard Self.completeStopReasons.contains(stopReason ?? "") else {
-            throw OpenAIChatCleanupError.incompleteResponse
-        }
-
-        do {
-            let cleaned = try CleanupGuard.postprocess(
-                result.text,
-                source: raw,
-                mode: filter.mode,
-                allowsNumberFormatting: filter.allowsNumberFormatting
-            )
-            return CleanupProviderResult(
-                text: cleaned,
-                inputTokens: result.inputTokens,
-                outputTokens: result.outputTokens,
-                modelID: result.modelID
-            )
-        } catch CleanupGuardError.emptyResponse {
-            throw OpenAIChatCleanupError.emptyResponse
-        } catch CleanupGuardError.unsafeRewrite {
-            throw OpenAIChatCleanupError.unsafeRewrite
-        }
-    }
-
-    func complete(_ chat: ProviderChatRequest) async throws -> CleanupProviderResult {
-        try await send(chat).result
-    }
-
-    private func send(_ chat: ProviderChatRequest) async throws -> (result: CleanupProviderResult, stopReason: String?) {
-        let model = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+    func request(for chat: ProviderChatRequest) throws -> URLRequest {
         guard !model.isEmpty else {
             throw OpenAIChatCleanupError.invalidConfiguration("Enter a model name first.")
         }
@@ -105,15 +52,8 @@ final class AnthropicCleanupService: TranscriptCleanupProviding, CleanupChatComp
         guard !key.isEmpty else {
             throw CleanupProviderError.missingCredential(providerID.displayName)
         }
-
-        let timeout = max(timeout, chat.minimumTimeout)
-        var request = URLRequest(url: Self.endpoint)
-        request.httpMethod = "POST"
-        request.timeoutInterval = max(0.5, timeout)
-        request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.setValue(key, forHTTPHeaderField: "x-api-key")
-        request.setValue(Self.apiVersion, forHTTPHeaderField: "anthropic-version")
-        request.httpBody = try JSONEncoder().encode(
+        let headers = ["x-api-key": key, "anthropic-version": Self.apiVersion]
+        return post(chat, to: Self.endpoint, headers: headers, body: try JSONEncoder().encode(
             MessagesRequest(
                 model: model,
                 maxTokens: chat.maxOutputTokens,
@@ -121,26 +61,11 @@ final class AnthropicCleanupService: TranscriptCleanupProviding, CleanupChatComp
                 messages: chat.messages.map { .init(role: $0.role.rawValue, content: $0.content) },
                 thinking: Self.disablesThinking(for: model) ? .init(type: "disabled") : nil
             )
-        )
+        ))
+    }
 
-        let session = session
-        let preparedRequest = request
-        CleanupConnectionWarmer.cancelWarmUp(before: preparedRequest.url)
-        let result = try await CleanupRetry.data(for: preparedRequest, session: session, seconds: timeout)
-        guard let httpResponse = result.response as? HTTPURLResponse else {
-            throw OpenAIChatCleanupError.invalidResponse
-        }
-        guard (200..<300).contains(httpResponse.statusCode) else {
-            let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: result.data))?.error.message
-            throw OpenAIChatCleanupError.requestFailed(
-                statusCode: httpResponse.statusCode,
-                message: ProviderErrorText.describe(statusCode: httpResponse.statusCode, providerMessage: message)
-            )
-        }
-
-        guard let decoded = try? JSONDecoder().decode(MessagesResponse.self, from: result.data) else {
-            throw OpenAIChatCleanupError.invalidResponse
-        }
+    func read(_ body: Data) throws -> CleanupReply? {
+        guard let decoded = try? JSONDecoder().decode(MessagesResponse.self, from: body) else { return nil }
         if decoded.stopReason == "refusal" {
             throw OpenAIChatCleanupError.refused
         }
@@ -155,13 +80,15 @@ final class AnthropicCleanupService: TranscriptCleanupProviding, CleanupChatComp
             guard let input = usage.inputTokens else { return nil }
             return input + (usage.cacheCreationInputTokens ?? 0) + (usage.cacheReadInputTokens ?? 0)
         }
-        let reply = CleanupProviderResult(
-            text: text,
-            inputTokens: inputTokens,
-            outputTokens: usage?.outputTokens,
-            modelID: model
+        return CleanupReply(
+            result: CleanupProviderResult(
+                text: text,
+                inputTokens: inputTokens,
+                outputTokens: usage?.outputTokens,
+                modelID: model
+            ),
+            isComplete: Self.completeStopReasons.contains(decoded.stopReason ?? "")
         )
-        return (reply, decoded.stopReason)
     }
 }
 
@@ -215,9 +142,4 @@ private struct MessagesResponse: Decodable {
         case content, usage
         case stopReason = "stop_reason"
     }
-}
-
-private struct ErrorEnvelope: Decodable {
-    struct Detail: Decodable { let message: String }
-    let error: Detail
 }

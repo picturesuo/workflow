@@ -278,14 +278,16 @@ class SettingsViewModel: ObservableObject {
                 return
             }
 
-            let result = try await BedrockCleanupService.shared.clean(
-                transcript: "Um, this is a \(AppIdentity.productName) connection test.",
+            let result = try await BedrockCleanupService(
                 apiKey: token,
                 configuration: BedrockCleanupConfiguration(
                     region: bedrockRegion,
                     modelID: bedrockModelID,
                     timeout: bedrockTimeoutSeconds
                 )
+            ).clean(
+                transcript: "Um, this is a \(AppIdentity.productName) connection test.",
+                systemPrompt: CleanupPromptBuilder.baseSystemPrompt
             )
             if !enteredKey.isEmpty {
                 try BedrockCredentialStore.saveAPIKey(enteredKey)

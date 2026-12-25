@@ -66,6 +66,9 @@ final class NumericPreservationGuardTests: XCTestCase {
             ("it takes two days, no, one day", "It takes a day."),
             ("I need three copies, no, one copy", "I need one copy."),
             ("it takes two hours, no, one and a half hours", "It takes an hour and a half."),
+            ("it takes two hours, no, one", "It takes an hour."),
+            ("it takes two hours, no, oh, three hours", "It takes three hours."),
+            ("meet me at two o'clock, no, one o'clock", "Meet me at 1:00."),
             ("it's a ten minute walk, no, a fifteen minute walk", "It's a fifteen minute walk."),
             ("it's a two-day trip, no, a one-day trip", "It's a one-day trip."),
             ("send a thirty second clip, no, a forty second clip", "Send a forty second clip."),
@@ -100,8 +103,10 @@ final class NumericPreservationGuardTests: XCTestCase {
             ("it rained for ten days, actually, one day it snowed", "One day it snowed."),
             ("send a thirty second clip, actually, forty second takes are fine", "Forty second takes are fine."),
             ("it takes two days, no, one day", "It takes ages."),
+            ("it takes two hours, no, one hour", "It takes hours."),
             ("it takes two hours, no, one and a half hours", "It takes ages."),
             ("it's a two-hour call, no, a one-hour call", "It's a call."),
+            ("it takes three hours, no, one to two hours", "It takes two hours."),
             ("wait ten minutes, wait five minutes, then flip it", "Wait five minutes, then flip it."),
             ("it rained for ten days, no two days were alike", "No two days were alike."),
         ] {
@@ -132,6 +137,16 @@ final class NumericPreservationGuardTests: XCTestCase {
                             XCTAssertFalse(keeps("We need \(digits) people.", other), other)
                         }
                     }
+                }
+                for (first, one, a, several) in [
+                    ("two hours", "one hour", "an hour", "hours"), ("three copies", "one copy", "a copy", "copies"), ("fifty cents", "one dollar", "a dollar", "dollars"),
+                ] {
+                    let toOne = "it takes \(first)\(before)\(correction)\(after)\(one)"
+                    for (reply, isKept) in [(one, true), (a, true), (several, false), ("half \(a)", false)] {
+                        XCTAssertEqual(keeps("It takes \(reply) for seven of them.", "\(toOne) for seven of them"), isKept, "\(reply): \(toOne)")
+                    }
+                    let again = "\(toOne)\(before)\(correction)\(after)thirty \(several)"
+                    XCTAssertTrue(keeps("It takes 30 \(several).", again), again)
                 }
             }
         }

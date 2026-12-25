@@ -618,14 +618,25 @@ enum CleanupGuard {
         guard let unit = sign ?? percent ?? part("unit"), !joiningWords.contains(unit), !determiners.contains(unit), let again = part("again"), let number = part("number")?.trimmingCharacters(in: .whitespaces),
               again.isEmpty ? !before.hasSuffix(" from ") : before.hasSuffix(" " + again) else { return false }
         let instead = part("sign") ?? part("instead").flatMap { $0 == "of" || !joiningWords.contains($0) ? $0 : nil }
-        // No other check requires a lone "one": "one hour" may become "an hour", not "ages".
-        if number == "one" || number.hasPrefix("one-") || number.hasPrefix("one and a "), !numericTokens(in: cleaned).contains("1"),
-           !words(in: cleaned).contains(where: { $0.text == "one" || unitStem($0.text) == instead.map(unitStem) }) { return false }
+        // No other check requires a lone "one": the reply must say it, unless it was taken back too.
+        if let start = Range(match.range(withName: "number"), in: following)?.lowerBound,
+           let one = SpokenNumberParser.occurrences(in: following).first(where: { $0.range.lowerBound == start }), one.words == ["one"],
+           !saysOne(one, of: instead ?? unit, in: cleaned), !isNumberCorrected(one.range, in: following, cleaned: cleaned) { return false }
         guard let instead else { return true }
         let isSame = unitStem(unit) == unitStem(instead)
         // "Wait, one second" and "one day it snowed" name no amount.
         if ["one", "1"].contains(number), ["second", "minute", "day"].contains(instead) { return isSame && following[matched.upperBound...].first != " " }
         return isSame || measures.contains { $0.isSuperset(of: [unitStem(unit), unitStem(instead)]) }
+    }
+
+    /// Whether the reply says "one hour" as "one", "1:00" or "an hour", which
+    /// "hours" and "half an hour" do not.
+    private static func saysOne(_ one: SpokenNumberOccurrence, of unit: String, in cleaned: String) -> Bool {
+        if one.isWritten(in: numericTokens(in: cleaned).union(SpokenNumberParser.parse(cleaned).values)) { return true }
+        let said = words(in: cleaned).map(\.text)
+        return said.indices.dropFirst().contains {
+            ["a", "an"].contains(said[$0 - 1]) && unitStem(said[$0]) == unitStem(unit) && ($0 < 2 || !["half", "of"].contains(said[$0 - 2]))
+        }
     }
 
     /// Every number the speaker said, as digits or words, must still be in

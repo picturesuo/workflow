@@ -292,6 +292,7 @@ final class RecordingMeterCostTests: XCTestCase {
         }
         await waitUntil { !hardware.captures.isEmpty }
         let capture = try XCTUnwrap(hardware.captures.first)
+        XCTAssertFalse(InputLevelMeter.shared.isShown.value, "An earlier test left a level on show")
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(capture.levelReadings, 0, "Nothing shows the level")
 

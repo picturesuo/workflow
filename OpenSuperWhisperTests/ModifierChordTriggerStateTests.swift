@@ -3,10 +3,10 @@ import KeyboardShortcuts
 import XCTest
 @testable import OpenSuperWhisper
 
-/// At rest WorkFlow listens for modifier keys only. The rule
-/// that must survive it: a key or click makes a held trigger a shortcut only
-/// if it came during the hold and within its first second, whether WorkFlow
-/// heard it or only macOS recorded it.
+/// At rest WorkFlow listens for modifier keys only. The rule that must survive
+/// it: a key or click makes a held trigger a shortcut only if it came during
+/// the hold and within its first second, whether WorkFlow heard it or only
+/// macOS recorded it.
 final class ModifierKeyMonitorOrderTests: XCTestCase {
     private enum Step: CaseIterable { case first, second, otherModifier, key }
     private struct Typed { let step: Step, type: CGEventType, code: UInt16, flags: CGEventFlags, time: CGEventTimestamp }

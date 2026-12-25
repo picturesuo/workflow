@@ -56,7 +56,8 @@ final class BrandPaletteTests: XCTestCase {
             let onInk = resolved(ThemePalette.onInk(scheme), scheme)
             let link = resolved(ThemePalette.linkText(scheme), scheme)
             let tint = resolved(ThemePalette.controlTint, scheme)
-            for (name, color) in [("card", card), ("window", window), ("ink", ink), ("onInk", onInk), ("link", link), ("tint", tint)] {
+            let action = resolved(ThemePalette.actionTint, scheme)
+            for (name, color) in [("card", card), ("window", window), ("ink", ink), ("onInk", onInk), ("link", link), ("tint", tint), ("action", action)] {
                 assertNotPurple(color, "\(name) \(scheme)")
             }
             // Surfaces carry no tint of their own; the brand's ivory and
@@ -74,6 +75,7 @@ final class BrandPaletteTests: XCTestCase {
             let success = resolved(ThemePalette.success(scheme), scheme)
             for (name, surface) in [("card", card), ("window", window), ("content", content)] {
                 XCTAssertGreaterThanOrEqual(contrast(success, surface), 4.5, "success text on \(name) \(scheme)")
+                XCTAssertGreaterThanOrEqual(contrast(action, surface), 7, "a plain button's words on \(name) \(scheme)")
             }
             XCTAssertGreaterThanOrEqual(contrast(ink, card), 7, "ink on card \(scheme)")
             XCTAssertGreaterThanOrEqual(contrast(ink, window), 7, "ink on window \(scheme)")
@@ -83,6 +85,8 @@ final class BrandPaletteTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(contrast(tint, card), 3, "tinted control against card \(scheme)")
         }
         XCTAssertNotEqual(resolved(ThemePalette.controlTint, .light), resolved(ThemePalette.controlTint, .dark))
+        XCTAssertEqual(resolved(ThemePalette.actionTint, .light), resolved(ThemePalette.controlTint, .light),
+                       "Light mode's buttons keep the one color they had")
     }
 
     func testMarkIsTheBundledWhiteWaveOnBlackAppIcon() throws {
@@ -276,6 +280,92 @@ final class BrandLayoutTests: XCTestCase {
         }
     }
 
+    /// Regression: in dark mode a working button without a fill had its words
+    /// in the gray meant for fills, 3.3:1 to 3.7:1, and looked switched off.
+    func testWorkingButtonsDoNotLookSwitchedOff() throws {
+        let history = MainWindowFixtures.readmeHistory()
+        let saved = Self.setupKeys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        defer { for (key, value) in saved { UserDefaults.standard.set(value, forKey: key) } }
+        for scheme in [ColorScheme.light, .dark] {
+            let main = try MainWindowHost(recordings: history.recordings, sources: history.sources, size: MainWindowPanes.opening,
+                                          scheme: scheme, appStorage: defaults)
+            defer { main.close() }
+            let copy = try look(of: "inspector.copy", in: main)
+            XCTAssertLessThanOrEqual(distance(copy.behind, resolved(ThemePalette.controlTint, scheme)), 2, "A filled button keeps its fill, \(scheme)")
+            var working = ["Copy Heard": try look(of: "Copy Heard", in: main), "Trash": try look(of: "Delete Recording", in: main)]
+            XCTAssertEqual(action("Everyday", in: main) { $0.press() }, true)
+            main.settle()
+            working["A filter's menu"] = try look(of: "More for Everyday", in: main)
+
+            let cards = OffscreenHost(VStack {
+                OnboardingUnifiedModelItemView(model: .constant(OnboardingUnifiedModels.availableModels[0]), viewModel: OnboardingViewModel())
+                PasteStyleCard(filter: CustomCleanupFilter(name: "Class answers", baseMode: .everyday, instructions: "Answer in full sentences.",
+                                                           pasteStyle: PasteStyleCard.starter), defaults: defaults)
+            }
+            .workFlowControlColors()
+            .background(ThemePalette.windowBackground(scheme))
+            .environment(\.colorScheme, scheme), size: CGSize(width: 640, height: 480))
+            cards.window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            working["Setup's Download"] = try look(of: "Download", in: cards)
+            working["Paste style's Clear"] = try look(of: "Leave the color to the app", in: cards)
+            for (name, button) in working {
+                XCTAssertTrue(button.isEnabled, name)
+                XCTAssertGreaterThanOrEqual(contrast(button.words, button.behind), 7, "\(name) \(scheme)")
+            }
+
+            let unheard = try MainWindowHost(recordings: [MainWindowFixtures.history()[2]], size: MainWindowPanes.opening,
+                                             scheme: scheme, appStorage: defaults)
+            defer { unheard.close() }
+            let off = try look(of: "Copy Heard", in: unheard)
+            let trash = try look(of: "Delete Recording", in: unheard)
+            XCTAssertFalse(off.isEnabled)
+            XCTAssertLessThan(contrast(off.words, off.behind), contrast(trash.words, trash.behind) / 2,
+                              "A disabled button looks weaker than the working one beside it, \(scheme)")
+        }
+    }
+
+    /// What a first start writes to the preferences when setup's model is made.
+    private static let setupKeys = ["whisperLanguage", "modifierOnlyHotkey"]
+
+    private func action<T>(_ name: String, in host: some HostedControls, _ body: (HostedAction) -> T) -> T? {
+        AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: host.host) {
+                HostedAction.read("accessibilityIdentifier", of: $0) as? String == name || HostedAction.spokenText(of: $0) == name
+            }.map(body)
+        }
+    }
+
+    /// A button as it is drawn: the most common color is what its words sit
+    /// on, and the words are the color furthest from it that covers more than
+    /// a stray edge.
+    private func look(of name: String, in host: some HostedControls) throws -> (words: NSColor, behind: NSColor, isEnabled: Bool) {
+        let window = try XCTUnwrap(host.host.window)
+        let button = try XCTUnwrap(action(name, in: host) { button in
+            (isEnabled: button.isEnabled, frame: (button.node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero)
+        }, "No button \(name)")
+        let frame = host.host.convert(window.convertFromScreen(button.frame), from: nil).insetBy(dx: 2, dy: 2)
+        XCTAssertTrue(host.host.bounds.contains(frame) && frame.width > 6, "\(name) is not whole in the window: \(frame)")
+        let drawn = try XCTUnwrap(host.host.bitmapImageRepForCachingDisplay(in: host.host.bounds))
+        host.host.cacheDisplay(in: host.host.bounds, to: drawn)
+        let bitmap = try XCTUnwrap(drawn.converting(to: .sRGB, renderingIntent: .default))
+        let scale = CGFloat(bitmap.pixelsWide) / host.host.bounds.width
+        var counts: [NSColor: Int] = [:]
+        for y in Int(frame.minY * scale)..<Int(frame.maxY * scale) {
+            for x in Int(frame.minX * scale)..<Int(frame.maxX * scale) {
+                if let color = bitmap.colorAt(x: x, y: y) { counts[color, default: 0] += 1 }
+            }
+        }
+        let behind = try XCTUnwrap(counts.max { $0.value < $1.value }?.key)
+        var seen = 0
+        let words = counts.sorted { contrast($0.key, behind) > contrast($1.key, behind) }.first { seen += $0.value; return seen >= 6 }
+        return (try XCTUnwrap(words?.key), behind, button.isEnabled)
+    }
+
+    /// The largest difference in any channel, in steps of 255.
+    private func distance(_ a: NSColor, _ b: NSColor) -> CGFloat {
+        max(abs(a.redComponent - b.redComponent), abs(a.greenComponent - b.greenComponent), abs(a.blueComponent - b.blueComponent)) * 255
+    }
+
     func testIndicatorMessagesFitTheCardAndStayOnBrand() throws {
         let viewModel = IndicatorViewModel(
             latestDictationGate: LatestDictationGate(),
@@ -300,7 +390,7 @@ final class BrandLayoutTests: XCTestCase {
     private func render(_ view: AnyView, name: String, width: CGFloat, scheme: ColorScheme) throws -> NSBitmapImageRep {
         let content = view
             .frame(width: width)
-            .tint(ThemePalette.controlTint)
+            .workFlowControlColors()
             .environment(\.colorScheme, scheme)
             .defaultAppStorage(defaults)
         let host = NSHostingView(rootView: content)

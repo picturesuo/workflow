@@ -624,7 +624,7 @@ enum ShareReadyRenders {
     static func render(_ view: AnyView, size: CGSize, scheme: ColorScheme) throws -> NSBitmapImageRep {
         let content = view
             .frame(width: size.width, height: size.height)
-            .tint(ThemePalette.controlTint)
+            .workFlowControlColors()
             .environment(\.colorScheme, scheme)
         let host = NSHostingView(rootView: content)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)

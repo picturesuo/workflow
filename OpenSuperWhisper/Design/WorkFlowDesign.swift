@@ -329,11 +329,38 @@ enum ThemePalette {
     /// light mode and a neutral gray in dark mode. White labels stay readable
     /// on it (17:1 light, 4.7:1 dark), and setting it explicitly keeps a
     /// user-chosen system accent from recoloring the app.
-    static let controlTint = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 116 / 255, green: 116 / 255, blue: 118 / 255, alpha: 1)
-            : NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 28 / 255, alpha: 1)
-    })
+    static let controlTint = controlColor(dark: NSColor(srgbRed: 116 / 255, green: 116 / 255, blue: 118 / 255, alpha: 1))
+
+    /// Words and symbols of a button without a fill, which are drawn in the
+    /// tint itself. In dark mode `controlTint` has to be dim enough to sit
+    /// behind white words, so words drawn in it read 3.7:1, like a disabled
+    /// button's; these are the ivory. Light mode has one color for both.
+    static let actionTint = controlColor(dark: NSColor(BrandPalette.ivory))
+
+    private static func controlColor(dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? dark
+                : NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 28 / 255, alpha: 1)
+        })
+    }
+}
+
+private struct ActionButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration).tint(ThemePalette.actionTint)
+    }
+}
+
+extension View {
+    /// The colors of every control in a window, set once at its root: fills
+    /// take `controlTint`, and buttons that name no style take `actionTint`.
+    /// The root cannot reach a button or an icon-only menu that names its own
+    /// style: a `.borderless` one sets `.tint(ThemePalette.actionTint)` itself.
+    /// A `Link` names `.link`, or it is drawn as a button here.
+    func workFlowControlColors() -> some View {
+        buttonStyle(ActionButtonStyle()).tint(ThemePalette.controlTint)
+    }
 }
 
 // MARK: - Brand mark

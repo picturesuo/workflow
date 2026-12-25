@@ -32,7 +32,7 @@ struct OpenSuperWhisperApp: App {
             .frame(minWidth: MainWindowPanes.minimum.width, idealWidth: MainWindowPanes.opening.width,
                    minHeight: MainWindowPanes.minimum.height)
             .environmentObject(appState)
-            .tint(ThemePalette.controlTint)
+            .workFlowControlColors()
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(MainWindowPanes.opening)

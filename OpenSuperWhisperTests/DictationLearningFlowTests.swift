@@ -244,7 +244,7 @@ final class DictationLearningFlowTests: XCTestCase {
     private func render(_ view: AnyView, name: String, width: CGFloat, scheme: ColorScheme) throws {
         let content = view
             .frame(width: width)
-            .tint(ThemePalette.controlTint)
+            .workFlowControlColors()
             .environment(\.colorScheme, scheme)
             .defaultAppStorage(defaults)
         let host = NSHostingView(rootView: content)

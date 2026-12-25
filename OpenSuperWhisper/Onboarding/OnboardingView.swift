@@ -461,6 +461,7 @@ struct OnboardingUnifiedModelItemView: View {
                     if let pageURL = model.huggingFacePageURL,
                        let owner = huggingFaceOwner(fromPageURL: pageURL) {
                         Link(owner, destination: pageURL)
+                            .buttonStyle(.link)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .help("View on Hugging Face")
@@ -490,7 +491,6 @@ struct OnboardingUnifiedModelItemView: View {
                 Button("Cancel") {
                     viewModel.cancelDownload()
                 }
-                .buttonStyle(.bordered)
                 .controlSize(.small)
             } else if model.isDownloaded {
                 if isSelected {
@@ -521,7 +521,6 @@ struct OnboardingUnifiedModelItemView: View {
                 }) {
                     Label("Download", systemImage: "arrow.down.circle")
                 }
-                .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(viewModel.isDownloading)
             }

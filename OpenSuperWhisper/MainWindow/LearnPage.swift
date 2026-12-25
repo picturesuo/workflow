@@ -430,6 +430,7 @@ struct LearnPage: View {
             if remembered {
                 Button("Ask Before Sending") { training.askBeforeSending() }
                     .buttonStyle(.borderless)
+                    .tint(ThemePalette.actionTint)
                     .fixedSize()
                     .help("Ask again before finished writing goes to \(destination.summary)")
                     .accessibilityLabel("Ask before sending finished writing to \(destination.summary)")

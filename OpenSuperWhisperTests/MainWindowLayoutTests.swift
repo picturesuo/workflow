@@ -1245,7 +1245,7 @@ final class MainWindowHost: HostedControls {
             meetingController: meetingController,
             credentials: credentials
         )
-        .tint(ThemePalette.controlTint)
+        .workFlowControlColors()
         .environment(\.colorScheme, scheme)
         .environment(\.transcriptPasteboard, pasteboard)
         // The window is never shown. Renders draw it as it looks on screen;

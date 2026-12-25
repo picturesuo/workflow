@@ -4,17 +4,18 @@ import XCTest
 @testable import OpenSuperWhisper
 
 /// The ask: a failed count of old recordings never turns automatic delete on
-/// silently. Turning it on, or choosing another time once it is on, first
+/// silently. Choosing a time in the Delete old recordings menu first
 /// counts what would be deleted and asks; a count History could not give was
 /// read as nothing to delete.
 ///
-/// These work the controls of the real settings pane, offscreen. They are
+/// These work the controls of the real Storage group, offscreen. They are
 /// synchronous because they turn the run loop, which an async test may not.
 @MainActor
 final class AutoDeleteSwitchTests: XCTestCase {
     private let history = try! DatabaseQueue()
     private let preferences = AppPreferences.shared
     private var saved = (isOn: false, days: 0)
+    private let notice = "Couldn’t change Delete old recordings"
 
     // Async, so both run on the main actor with the rest of the class.
     override func setUp() async throws {
@@ -27,22 +28,18 @@ final class AutoDeleteSwitchTests: XCTestCase {
         preferences.autoDeleteRecordingsAfterDays = saved.days
     }
 
-    func testTheSwitchStaysOffAndSaysWhyUntilHistoryCanCountWhatWouldBeDeleted() throws {
+    func testNeverStaysAndThePageSaysWhyUntilHistoryCanCountWhatWouldBeDeleted() throws {
         preferences.autoDeleteRecordingsEnabled = false
         try withPane { pane in
-            let toggle = try XCTUnwrap(
-                pane.allViews().compactMap { $0 as? NSSwitch }.max { pane.frameInHost($0).minY < pane.frameInHost($1).minY },
-                "Delete old recordings is the pane's last switch"
-            )
-            let notice = "Couldn’t turn on Delete old recordings"
+            let menu = try menu(in: pane)
 
             try historyCanBeRead(false)
             for attempt in 1...2 {
-                toggle.performClick(nil)
-                turn(pane) { says(notice, pane) && toggle.state == .off }
-                XCTAssertFalse(preferences.autoDeleteRecordingsEnabled, "Click \(attempt) turned automatic delete on without asking")
-                XCTAssertTrue(says(notice, pane), "Click \(attempt): the pane says so")
-                XCTAssertEqual(toggle.state, .off, "Click \(attempt): the switch shows it is still off")
+                pick("After 30 days", in: menu)
+                turn(pane) { says(notice, pane) && menu.titleOfSelectedItem == "Never" }
+                XCTAssertFalse(preferences.autoDeleteRecordingsEnabled, "Choice \(attempt) turned automatic delete on without asking")
+                XCTAssertTrue(says(notice, pane), "Choice \(attempt): the page says so")
+                XCTAssertEqual(menu.titleOfSelectedItem, "Never", "Choice \(attempt): the menu shows it is still off")
             }
             for scheme in [ColorScheme.light, .dark] {
                 pane.window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
@@ -53,7 +50,7 @@ final class AutoDeleteSwitchTests: XCTestCase {
             }
 
             try historyCanBeRead(true)
-            toggle.performClick(nil)
+            pick("After 30 days", in: menu)
             turn(pane) { preferences.autoDeleteRecordingsEnabled && !says(notice, pane) }
             XCTAssertTrue(preferences.autoDeleteRecordingsEnabled, "Counted, and nothing is old enough to ask about")
             XCTAssertFalse(says(notice, pane), "The notice goes")
@@ -63,21 +60,19 @@ final class AutoDeleteSwitchTests: XCTestCase {
     func testAShorterTimeIsNotTakenUntilHistoryCanCountWhatWouldBeDeleted() throws {
         preferences.autoDeleteRecordingsEnabled = true
         try withPane { pane in
-            pane.popUps.forEach { $0.fillSwiftUIItems() }
-            let days = try XCTUnwrap(pane.popUps.first { $0.itemTitles.contains("After 7 days") }, "The pane's menu of times")
-            let notice = "Couldn’t change Delete old recordings"
+            let menu = try menu(in: pane)
 
             try historyCanBeRead(false)
             for attempt in 1...2 {
-                days.menu?.performActionForItem(at: days.indexOfItem(withTitle: "After 7 days"))
-                turn(pane) { says(notice, pane) && days.titleOfSelectedItem == "After 30 days" }
+                pick("After 7 days", in: menu)
+                turn(pane) { says(notice, pane) && menu.titleOfSelectedItem == "After 30 days" }
                 XCTAssertEqual(preferences.autoDeleteRecordingsAfterDays, 30, "Choice \(attempt) was taken without asking")
-                XCTAssertTrue(says(notice, pane), "Choice \(attempt): the pane says so")
-                XCTAssertEqual(days.titleOfSelectedItem, "After 30 days", "Choice \(attempt): the menu shows the time still set")
+                XCTAssertTrue(says(notice, pane), "Choice \(attempt): the page says so")
+                XCTAssertEqual(menu.titleOfSelectedItem, "After 30 days", "Choice \(attempt): the menu shows the time still set")
             }
 
             try historyCanBeRead(true)
-            days.menu?.performActionForItem(at: days.indexOfItem(withTitle: "After 7 days"))
+            pick("After 7 days", in: menu)
             turn(pane) { preferences.autoDeleteRecordingsAfterDays == 7 && !says(notice, pane) }
             XCTAssertEqual(preferences.autoDeleteRecordingsAfterDays, 7, "Counted, and nothing is old enough to ask about")
             XCTAssertFalse(says(notice, pane), "The notice goes")
@@ -108,7 +103,7 @@ final class AutoDeleteSwitchTests: XCTestCase {
         XCTAssertEqual(reopened.count, 0)
     }
 
-    // MARK: The pane
+    // MARK: The Storage group
 
     /// SwiftUI builds its accessibility tree for views made while a client is
     /// attached, so the pane is made and read inside it.
@@ -117,16 +112,28 @@ final class AutoDeleteSwitchTests: XCTestCase {
             database: history, recordingsDirectory: Recording.recordingsDirectory,
             cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
         )
+        let model = SettingsViewModel(
+            credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),
+            speechModelRoots: SpeechModelStorage.Roots(
+                parakeetFolders: [], whisperDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("no-models-\(UUID())"))
+        )
         try AccessibilityTree.withSwiftUITree {
             try body(OffscreenHost(
-                AnyView(SettingsGroup(title: "History storage") {
-                    RecordingStorageSettingsView(store: store, compaction: RecordingCompaction(store: store, preferences: preferences))
-                }
+                AnyView(StorageSettingsSection(viewModel: model, store: store)
                 .frame(width: 560)
                 .padding(20)),
                 size: CGSize(width: 600, height: 380)
             ))
         }
+    }
+
+    private func menu(in pane: OffscreenHost<AnyView>) throws -> NSPopUpButton {
+        pane.popUps.forEach { $0.fillSwiftUIItems() }
+        return try XCTUnwrap(pane.popUps.first { $0.itemTitles.contains("After 7 days") }, "The menu of times")
+    }
+
+    private func pick(_ title: String, in menu: NSPopUpButton) {
+        menu.menu?.performActionForItem(at: menu.indexOfItem(withTitle: title))
     }
 
     private func historyCanBeRead(_ canBeRead: Bool) throws {

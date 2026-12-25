@@ -192,7 +192,7 @@ final class FixedSettingsTests: XCTestCase {
         let chat = try CleanupProviderFactory.make(provider, environment: CleanupProviderFactory.Environment(
             loadBedrockKey: { "made-up" },
             loadCleanupKey: { SavedCleanupKey(value: "made-up", server: CleanupProviderFactory.server(for: $0)) },
-            session: session, bedrockService: BedrockCleanupService(session: session)
+            session: session
         ))
         _ = try? await chat.complete(ProviderChatRequest(
             systemPrompt: "Clean this up.", messages: [.init(role: .user, content: "um send the report")], maxOutputTokens: 50))

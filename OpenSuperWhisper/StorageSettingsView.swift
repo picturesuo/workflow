@@ -21,18 +21,17 @@ struct StorageSettingsSection: View {
     /// The folders the confirmation names; Remove acts on exactly these.
     @State private var foldersToRemove: OldAppFolders.Leftover?
     @State private var folderProblem: String?
-    @State private var problem: Problem?
+    @State private var removalProblem: String?
+    /// How many choices in a row History could not count the recordings for.
+    /// Each one changes it, so the group is drawn again: a menu whose refused
+    /// choice changed nothing would go on showing that choice.
+    @State private var failedCounts = 0
 
     /// What a new choice would delete at once.
     struct PendingDeletion: Equatable {
         var days = 0
         var count = 0
         var oldest: Date?
-    }
-
-    private struct Problem {
-        let title: String
-        let detail: String
     }
 
     /// The picker's value for never deleting.
@@ -51,6 +50,7 @@ struct StorageSettingsSection: View {
             if days == Self.never {
                 isDeleting = false
                 AppPreferences.shared.autoDeleteRecordingsEnabled = false
+                failedCounts = 0
             } else {
                 requestDeletion(days: days)
             }
@@ -71,6 +71,12 @@ struct StorageSettingsSection: View {
                 ForEach(Self.choices(inUse: isDeleting ? retentionDays : nil), id: \.self) { days in
                     Text(days == Self.never ? "Never" : "After \(countLabel(days, singular: "day", plural: "days"))").tag(days)
                 }
+            }
+            if failedCounts > 0 {
+                SettingsPageNotice(
+                    title: "Couldn’t change Delete old recordings",
+                    detail: "History couldn’t count the recordings that would be deleted. Try again."
+                ) { EmptyView() }
             }
             if !viewModel.unusedSpeechModels.isEmpty {
                 SettingsPageRow("Unused speech models", hint: Self.modelList(viewModel.unusedSpeechModels)) {
@@ -127,13 +133,13 @@ struct StorageSettingsSection: View {
             Text(problem)
         }
         .alert(
-            problem?.title ?? "",
-            isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } }),
-            presenting: problem
+            "A model could not be removed",
+            isPresented: Binding(get: { removalProblem != nil }, set: { if !$0 { removalProblem = nil } }),
+            presenting: removalProblem
         ) { _ in
             Button("OK", role: .cancel) {}
         } message: { problem in
-            Text(problem.detail)
+            Text(problem)
         }
     }
 
@@ -150,14 +156,18 @@ struct StorageSettingsSection: View {
     private func requestDeletion(days: Int) {
         Task { @MainActor in
             do {
-                if let pending = try await Self.deletionToConfirm(days: days, in: store) {
+                let pending = try await Self.deletionToConfirm(days: days, in: store)
+                failedCounts = 0
+                if let pending {
                     pendingDeletion = pending
                     showsDeletion = true
                 } else {
                     startDeleting(days: days)
                 }
             } catch {
-                problem = Problem(title: "Old recordings could not be counted", detail: "Nothing was deleted or changed. Please try again.")
+                // A count that failed is not a count of none: nothing may be
+                // deleted without the question, so nothing changes.
+                failedCounts += 1
             }
         }
     }
@@ -236,7 +246,7 @@ struct StorageSettingsSection: View {
             do {
                 try await viewModel.removeUnusedSpeechModels(models)
             } catch {
-                problem = Problem(title: "A model could not be removed", detail: error.localizedDescription)
+                removalProblem = error.localizedDescription
             }
         }
     }

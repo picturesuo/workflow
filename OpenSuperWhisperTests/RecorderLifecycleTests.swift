@@ -1009,7 +1009,9 @@ final class RecorderLifecycleTests: XCTestCase {
 
     func testAMeetingNeverUsesVoiceProcessing() async {
         AppPreferences.shared.reduceBackgroundAudio = true
-        let (id, _) = await startLive(purpose: .meeting)
+        let id = UUID()
+        XCTAssertTrue(recorder.startRecording(sessionID: id, purpose: .meeting))
+        await wait("the recorder to publish recording") { recorder.isMeetingRecording }
         XCTAssertFalse(hardware.events.contains("makeVoiceEngine"))
         recorder.cancelRecording(sessionID: id)
         await settle()

@@ -725,6 +725,9 @@ final class RewriteOnlyGuardTests: XCTestCase {
             ("here's Dana's, I mean Sam's address", "Here's Sam's address."),
             ("here's a, uh, the plan for friday", "Here's the plan for Friday."),
             ("here's a plan for friday, no, the summary of the call", "Here's the summary of the call."),
+            ("here's I guess my answer the deck looks good", "Here's my guess: the deck looks good."),
+            ("here's like the web site", "Here's the website."),
+            ("here's like the thing we need milk", "Here's the thing: we need milk."),
         ] {
             accepts(rewrite, source: spoken)
         }
@@ -739,37 +742,44 @@ final class RewriteOnlyGuardTests: XCTestCase {
         rejects("Here are 16 key points: reasons to go.", source: "here are fifteen, no, sixteen reasons to go")
         rejects("Here are 15 reasons to go.", source: "here are fifteen, no, sixteen reasons to go")
         rejects("Here's the plan for Friday.", source: "here's like a plan for friday")
+        // None of these names something the speaker said.
+        rejects("Here's a polished take: we paint the kitchen on Friday.", source: "here's like a plan for friday we paint the kitchen")
+        rejects("Here's what you asked for: we paint the kitchen.", source: "here's my list, no, what we need we paint the kitchen")
+        rejects("Here's the gist: the landlord called.", source: "here's what I need. No, the landlord called")
         // Said inside a sentence, without a pause, "make it" corrects nothing.
-        rejects("Here's a polished take: we paint the kitchen.", source: "here's how we make it a good week we paint the kitchen")
+        rejects("Here's a good week: we paint the kitchen.", source: "here's how we make it a good week we paint the kitchen")
     }
 
     /// Intent: that holds for every filler, for any two in a row and for every
-    /// way to correct a word or a number.
+    /// way to correct a word or a number. Behind "um" alone nothing was dropped,
+    /// so there, as after "here's the plan", only a summary is refused.
     func testEveryFillerAndCorrectionMayGoAndTheModelsLineIsStillRefused() {
         func keeps(_ reply: String, _ spoken: String) -> Bool {
             (try? CleanupGuard.postprocess(reply, source: spoken, mode: .homework, allowsNumberFormatting: true)) == reply
         }
-        func check(_ spoken: String, _ opening: String) {
+        func check(_ spoken: String, _ opening: String, refuses owns: [String] = ["summary", "polished take"]) {
             XCTAssertTrue(keeps("\(opening) plan: we paint the kitchen.", spoken), spoken)
-            XCTAssertFalse(keeps("\(opening) summary: we paint the kitchen.", spoken), spoken)
+            for own in owns {
+                XCTAssertFalse(keeps("\(opening) \(own): we paint the kitchen.", spoken), "\(own): \(spoken)")
+            }
         }
-        let fillers = [
-            "um", "uh", "like", "so", "well", "just", "really", "basically", "literally", "honestly", "actually", "okay",
+        let sounds = ["um", "uh"], fillers = sounds + [
+            "like", "so", "well", "just", "really", "basically", "literally", "honestly", "actually", "okay",
             "you know", "I mean", "I guess", "I think", "kind of", "sort of", "pretty much",
         ]
         for first in fillers {
-            check("here's, \(first), the plan we paint the kitchen", "Here's the")
-            for second in fillers + [""] {
-                check("here's \(first) \(second) the plan we paint the kitchen", "Here's the")
+            for (said, dropped) in [(", \(first),", [first]), (" \(first)", [first])] + fillers.map({ (" \(first) \($0)", [first, $0]) }) {
+                let owns = dropped.allSatisfy(sounds.contains) ? ["summary"] : ["summary", "polished take"]
+                check("here's\(said) the plan we paint the kitchen", "Here's the", refuses: owns)
             }
         }
         for correction in ["no", "sorry", "wait", "no wait", "actually", "I mean", "rather", "or rather", "scratch that", "correction", "make that", "make it"] {
             for (wrong, right, digits) in [("fifteen", "sixteen", "16"), ("twenty five", "one hundred", "100"), ("two hundred", "nine", "9"), ("15", "16", "16")] {
                 for said in ["\(wrong) \(correction) \(right)", "\(wrong), \(correction), \(right)", "\(wrong). \(correction). \(right)"] {
-                    check("here's \(said) step plan we paint the kitchen", "Here's \(digits) step")
+                    check("here's \(said) plan we paint the kitchen", "Here's \(digits)")
                 }
             }
-            for wrong in ["a list", "my", "the list for friday", "what we did with dana on friday night"] {
+            for wrong in ["a list", "my", "my list for friday", "what we did with dana on friday night"] {
                 for said in ["\(wrong), \(correction), the", "\(wrong). \(correction). the"] {
                     check("here's \(said) plan we paint the kitchen", "Here's the")
                 }

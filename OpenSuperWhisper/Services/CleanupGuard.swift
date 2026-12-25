@@ -270,11 +270,14 @@ enum CleanupGuard {
     /// is", the next one: "Here's a summary" is not "here's what I want". Nor
     /// is it "here's a plan", so a name for the model's own work is refused
     /// unless the speaker's own "here's" went on to one too.
+    /// The next word may also be the one behind what cleanup drops there. The
+    /// sentence must then name something the speaker said: "Here's a polished
+    /// take" is not "here's like a plan".
     /// Behind a "Sure!" the speaker said, or a "Done." they did not, the next
     /// sentence is judged too, against all they said.
     private static func opensWithChatter(_ cleaned: String, source: String) -> Bool {
         var said = source
-        while opensWithChatter(cleaned, said: said) {
+        while opensWithChatter(cleaned, said: said, of: source) {
             let shorter = droppedPattern.stringByReplacingMatches(in: said, range: NSRange(said.startIndex..., in: said), withTemplate: "$1")
             guard shorter != said else { return true }
             said = shorter
@@ -297,8 +300,9 @@ enum CleanupGuard {
         )
     }()
 
-    private static func opensWithChatter(_ cleaned: String, said source: String) -> Bool {
-        let heard = contentWords(in: source)
+    /// `source` is `dictation`, or what is left of it without the dropped words.
+    private static func opensWithChatter(_ cleaned: String, said source: String, of dictation: String) -> Bool {
+        let heard = contentWords(in: dictation)
         let spokenNames = matches(spokenNamePattern, in: source)
             .map { openingWords(in: String(source[..<$0.lowerBound]), digits: false).count }
         for (index, sentence) in sentences(in: cleaned).prefix(introductionSentenceCount).enumerated() {
@@ -307,7 +311,7 @@ enum CleanupGuard {
                 if !matches(ownWorkPattern, in: rest).isEmpty, !spokenNames.contains(where: { index > 0 || $0 < openingWordCount }) { return true }
                 let isAcknowledgement = opening.upperBound == rest.endIndex || rest[opening].last?.isLetter == false
                 // The next word is the reply's digits, or the one behind them:
-                // "Here's $20." may drop the "like" of "here's like twenty bucks".
+                // "Here's $20." may drop the "maybe" of "here's maybe twenty bucks".
                 guard [false, true].contains(where: { digits in
                     let said = openingWords(in: source, digits: digits)
                     let opened = index == 0 ? said.prefix(openingWordCount) : said[...]
@@ -316,6 +320,9 @@ enum CleanupGuard {
                     return opened.indices.contains { opened[$0...].starts(with: chatter) { !$0.isDisjoint(with: $1) } }
                 }) else { return true }
                 rest.removeSubrange(..<opening.upperBound)
+                let named = contentWords(in: rest)
+                if source != dictation, !named.isEmpty,
+                   !named.contains(where: { word in heard.contains { isSameWord($0, word) } }) { return true }
             }
             guard !contentWords(in: rest).contains(where: heard.contains) else { return false }
         }

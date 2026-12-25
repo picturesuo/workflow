@@ -161,9 +161,10 @@ final class FilterWorkKeptTests: XCTestCase {
         host = try MainWindowHost(recordings: [], size: MainWindowPanes.opening, scheme: .light, appStorage: .standard)
     }
 
-    /// What cleanup is asked for with this filter, without its name.
+    /// What cleanup is asked for with this filter, apart from the copy's name.
     private func requestInstructions(_ id: UUID) -> [String]? {
-        FilterPage.requestInstructions(for: .custom(id), in: .standard)?.map(\.text)
+        FilterPage.requestInstructions(for: .custom(id), in: .standard)?
+            .map { $0.text.replacingOccurrences(of: "Lab report copy", with: "Lab report") }
     }
 
     private func button(_ label: String) -> HostedAction? {

@@ -500,7 +500,10 @@ final class FilterAssistantSessionTests: XCTestCase {
                 LearnedPreferenceStore.setLearningEnabled(has(5), in: defaults)
                 let label = "\(mode), parts \(String(parts, radix: 2))"
                 func asks(_ id: UUID) -> [String]? {
-                    FilterPage.requestInstructions(for: .custom(id), in: defaults)?.map { "\($0.source): \($0.text)" }
+                    // The request names the filter, the one thing that differs.
+                    FilterPage.requestInstructions(for: .custom(id), in: defaults)?.map {
+                        "\($0.source): \($0.text.replacingOccurrences(of: "Lab report copy", with: "Lab report"))"
+                    }
                 }
                 let asked = try XCTUnwrap(asks(original.id))
                 // Without the parts there would be nothing to lose.

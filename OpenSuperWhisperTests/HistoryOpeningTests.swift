@@ -185,17 +185,23 @@ final class HistoryOpeningTests: XCTestCase {
     /// text fills pages of its own, which SQLite leaves as they were.
     func testDeletedTextIsNotLeftInTheFile() async throws {
         let store = store()
-        let short = dictation("the gate code is 4417")
-        let long = dictation(Self.longText)
-        for row in [short, long, dictation("water the plants")] { try await store.addRecordingSync(row) }
-        XCTAssertTrue(try file(history, contains: "4417"))
-        XCTAssertTrue(try file(history, contains: Self.longWords))
+        for deletesAll in [false, true] {
+            let short = dictation("the gate code is 4417")
+            let long = dictation(Self.longText)
+            for row in [short, long, dictation("water the plants")] { try await store.addRecordingSync(row) }
+            XCTAssertTrue(try file(history, contains: "4417"))
+            XCTAssertTrue(try file(history, contains: Self.longWords))
 
-        for row in [short, long] { try await store.deleteRecordingSync(row) }
+            if deletesAll {
+                try await store.deleteAllRecordingsSync()
+            } else {
+                for row in [short, long] { try await store.deleteRecordingSync(row) }
+            }
 
-        XCTAssertFalse(try file(history, contains: "4417"))
-        XCTAssertFalse(try file(history, contains: Self.longWords))
-        XCTAssertTrue(try file(history, contains: "water the plants"))
+            XCTAssertFalse(try file(history, contains: "4417"), "Delete All: \(deletesAll)")
+            XCTAssertFalse(try file(history, contains: Self.longWords), "Delete All: \(deletesAll)")
+            XCTAssertEqual(try file(history, contains: "water the plants"), !deletesAll)
+        }
     }
 
     /// Text deleted by an earlier version goes when History next opens, from

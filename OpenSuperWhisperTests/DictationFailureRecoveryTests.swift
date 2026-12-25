@@ -286,9 +286,11 @@ final class DictationFailureRecoveryTests: XCTestCase {
     // The ask: Esc after a stop, before cleanup starts, sends nothing to the
     // AI provider, and the words heard on this Mac are still saved, with
     // Words applied. The row keeps its filter and says cleanup did not run,
-    // so Regenerate can still clean it up.
+    // so Regenerate can still clean it up. Esc once the provider has the
+    // words only stops the paste, as before.
     func testEscBeforeCleanupSendsNothingToTheProvider() async throws {
-        for pressesEsc in [true, false] {
+        enum Esc { case transcribing, cleaning, never }
+        for esc in [Esc.transcribing, .cleaning, .never] {
             let audio = try makeAudio()
             let entered = expectation(description: "Transcription started")
             let engine = ControlledTranscriptionEngine { _ in entered.fulfill() }
@@ -304,11 +306,13 @@ final class DictationFailureRecoveryTests: XCTestCase {
                 await fixture.viewModel.finishDictation(audioAt: audio, generation: generation, recordingStartedAt: nil)
             }
             await fulfillment(of: [entered], timeout: 2)
-            if pressesEsc { fixture.viewModel.cancelRecording() }
+            if esc == .transcribing { fixture.viewModel.cancelRecording() }
+            if esc == .cleaning { provider.whileAnswering = { fixture.viewModel.cancelRecording() } }
             engine.finish(audio, text: "Send the draft to versel")
             await finishing.value
 
-            XCTAssertEqual(provider.sent.count, pressesEsc ? 0 : 1, "Without Esc the provider cleans it")
+            XCTAssertEqual(provider.sent.count, esc == .transcribing ? 0 : 1, "\(esc)")
+            XCTAssertEqual(fixture.delivery.texts, esc == .never ? ["Send the draft to Vercel"] : [], "\(esc)")
             let rows = try await fixture.rows(count: 1)
             defer { rows.forEach { try? FileManager.default.removeItem(at: $0.url) } }
             XCTAssertEqual(rows.map(\.transcription), ["Send the draft to Vercel"])
@@ -318,7 +322,7 @@ final class DictationFailureRecoveryTests: XCTestCase {
             XCTAssertEqual(row.cleanupFilterName, "Work mail")
             XCTAssertEqual(row.cleanupFilterInstructions, "Sign with my name.")
             XCTAssertTrue(TranscriptionQueue.regenerateUsesCleanup(row, pipeline: pipeline))
-            if pressesEsc {
+            if esc == .transcribing {
                 XCTAssertEqual(DictationFacts(recording: row).cleanupBadgeLabel, "Not cleaned up")
             }
             fixture.viewModel.cleanup()
@@ -408,9 +412,11 @@ private func makeIsolatedStore() throws -> RecordingStore {
 private final class SentTranscripts: TranscriptCleanupProviding {
     let providerID: CleanupProviderID = .bedrock
     var sent: [String] = []
+    var whileAnswering: @MainActor () -> Void = {}
 
     func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
         sent.append(transcript)
+        await whileAnswering()
         return CleanupProviderResult(text: transcript, inputTokens: 1, outputTokens: 1, modelID: "fixture")
     }
 }

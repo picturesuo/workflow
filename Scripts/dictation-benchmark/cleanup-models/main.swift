@@ -89,10 +89,14 @@ final class Recorder: TranscriptCleanupProviding, @unchecked Sendable {
     private static var spentUSD = 0.0
 
     let model: Model
+    let partCharacterLimit: Int
     private var recorded: [String: Part] = [:]
     private var stopped = false
 
-    init(_ model: Model) { self.model = model }
+    init(_ model: Model, partSize: Int) {
+        self.model = model
+        partCharacterLimit = partSize
+    }
 
     var providerID: CleanupProviderID { model.provider.providerID }
     var timeout: TimeInterval { model.timeout }
@@ -138,7 +142,8 @@ final class Recorder: TranscriptCleanupProviding, @unchecked Sendable {
     }
 }
 
-func run(cases path: String, results: String, partSizes: [Int]) async throws {
+/// A nil part size is the model's own, as in the app.
+func run(cases path: String, results: String, partSizes: [Int?]) async throws {
     let environment = ProcessInfo.processInfo.environment
     guard let amazon = environment["AWS_BEARER_TOKEN_BEDROCK"], let anthropic = environment["ANTHROPIC_API_KEY"] else {
         fail("Set AWS_BEARER_TOKEN_BEDROCK and ANTHROPIC_API_KEY for this process.")
@@ -165,9 +170,9 @@ func run(cases path: String, results: String, partSizes: [Int]) async throws {
     guard FileManager.default.createFile(atPath: results, contents: nil, attributes: [.posixPermissions: 0o600]),
           let output = FileHandle(forWritingAtPath: results) else { fail("Cannot write \(results)") }
 
-    let setups = models.flatMap { model in partSizes.map { (model: model, partSize: $0) } }
+    let setups = models.flatMap { model in partSizes.map { (model: model, partSize: $0 ?? model.provider.partCharacterLimit) } }
     for (index, item) in file.cases.enumerated() {
-        // Each setup goes first on half the cases.
+        // The order reverses on every other case, so no setup is always first.
         for (model, partSize) in index.isMultiple(of: 2) ? setups : setups.reversed() {
             // The app opens the connection as a dictation starts.
             if let origin = CleanupConnectionWarmer.origin(for: model.provider.providerID, preferences: .shared) {
@@ -177,7 +182,7 @@ func run(cases path: String, results: String, partSizes: [Int]) async throws {
                     }
                 }
             }
-            let recorder = Recorder(model)
+            let recorder = Recorder(model, partSize: partSize)
             let pipeline = TranscriptCleanupPipeline(
                 isEnabled: { true },
                 providerResolver: { recorder },
@@ -188,8 +193,7 @@ func run(cases path: String, results: String, partSizes: [Int]) async throws {
                 typedRulesProvider: { _ in item.typed },
                 autoConfigProvider: { nil },
                 languageProvider: { "en" },
-                failureRecorder: { _ in },
-                partCharacterLimit: partSize
+                failureRecorder: { _ in }
             )
             let clock = ContinuousClock()
             let start = clock.now
@@ -289,11 +293,9 @@ case "prepare" where arguments.count >= 4:
         count: arguments.count > 4 ? Int(arguments[4]) ?? 30 : 30, failed: arguments.last == "failed"
     )
 case "run" where arguments.count >= 4:
-    let partSizes = arguments.dropFirst(4).compactMap(Int.init)
-    try await run(
-        cases: arguments[2], results: arguments[3],
-        partSizes: partSizes.isEmpty ? [TranscriptChunker.defaultCharacterLimit] : partSizes
-    )
+    let sizes = arguments.count > 4 ? Array(arguments[4...]) : ["own"]
+    guard sizes.allSatisfy({ $0 == "own" || Int($0) != nil }) else { fail("A part size is a number of characters or own.") }
+    try await run(cases: arguments[2], results: arguments[3], partSizes: sizes.map { Int($0) })
 default:
     fail("usage: compare-cleanup prepare <History file> <cases.json> [count] [failed] | run <cases.json> <results.jsonl> [part size ...]")
 }

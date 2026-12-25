@@ -433,6 +433,7 @@ final class CleanupRetryDeadlineTests: XCTestCase {
 /// cleaned part is told apart from a raw one.
 private final class PartProvider: TranscriptCleanupProviding, @unchecked Sendable {
     let providerID: CleanupProviderID = .bedrock
+    var partCharacterLimit = TranscriptChunker.defaultCharacterLimit
     private let lock = NSLock()
     private var sent: [String] = []
     private var waiting = 0
@@ -545,6 +546,25 @@ final class CleanupChunkFallbackTests: XCTestCase {
         XCTAssertEqual(provider.calls.count, 10)
     }
 
+    /// Claude Haiku 5.5 is sent longer parts than any other model, and the
+    /// pipeline cuts by the limit its provider gives.
+    func testTheModelSetsThePartSize() async {
+        func limit(_ model: String) -> Int {
+            AnthropicCleanupService(modelID: model, apiKey: "synthetic", timeout: 1).partCharacterLimit
+        }
+        XCTAssertEqual(limit("claude-haiku-5-5"), 900)
+        XCTAssertEqual(limit("claude-sonnet-5-6"), 600)
+
+        let (source, _) = source(parts: 4)
+        let provider = PartProvider(failing: [], error: URLError(.unknown))
+        provider.partCharacterLimit = 900
+        let outcome = await pipeline(provider).finalize(source)
+
+        XCTAssertEqual(outcome.text, source.uppercased())
+        XCTAssertEqual(Set(provider.calls), Set(TranscriptChunker.chunks(source, characterLimit: 900).map(\.text)))
+        XCTAssertEqual(provider.calls.count, 3)
+    }
+
     /// The second part's first reply is refused while the first part's
     /// second try is already on its way, and it still gets its own.
     func testEveryPartGetsItsOwnSecondTry() async {
@@ -566,7 +586,10 @@ final class CleanupChunkFallbackTests: XCTestCase {
     /// out of time.
     func testLatePartKeepsOnlyItsOwnWords() async {
         let (source, chunks) = source(parts: 4)
-        let provider = PartProvider(failing: [chunks[0].text], error: URLError(.timedOut))
+        let provider = PartProvider { _, part in
+            if part == chunks[0].text { throw URLError(.timedOut) }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
         let outcome = await pipeline(provider).finalize(source)
 
         XCTAssertEqual(outcome.text, text(chunks, raw: [0]))

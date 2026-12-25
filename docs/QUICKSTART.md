@@ -240,7 +240,7 @@ The README's headline is a thought experiment: you talk without stopping for 30 
 - **Words:** 30 days × 24 hours × 60 minutes × 150 words a minute is 6.48 million words, about 8.6 million tokens at 1.33 tokens a word.
 - **Output:** cleanup about as long as what you said, so about 8.6 million tokens, or $1.21.
 - **Input:** the same 8.6 million transcript tokens ($0.30), plus WorkFlow's cleanup instructions with every request: about 410 tokens in Everyday up to 555 in Homework, by WorkFlow's own local token estimate. Nova's count may differ, and custom filters, learned preferences, and app rules add to it.
-- **Requests:** a dictation goes out in parts of up to 600 characters. Long recordings make about 71,700 requests, for **$2.54-$2.90** in all. One-minute dictations go out in two parts each, 86,400 requests, for **$2.75-$3.19**.
+- **Requests:** on Nova Micro a dictation goes out in parts of up to 600 characters. Long recordings make about 71,700 requests, for **$2.54-$2.90** in all. One-minute dictations go out in two parts each, 86,400 requests, for **$2.75-$3.19**.
 
 That assumes every request completes. A part whose request times out keeps its original transcript. Homework can write more than you said, which raises the output charge. At this pace the default $0.25 stop pauses Bedrock cleanup after about 2-3 days.
 

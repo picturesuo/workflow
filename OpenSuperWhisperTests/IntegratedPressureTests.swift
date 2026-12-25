@@ -783,7 +783,7 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
                 ? "We don't ship the window frames before the supplier answers our letter from last week."
                 : "The \(subject) group is gonna read the plan for the \(subject) room and write back with their questions."
         }.joined(separator: " ")
-        for provider in [CleanupProviderID.bedrock, .anthropic] {
+        for (provider, partSize) in [(CleanupProviderID.bedrock, 600), (.anthropic, 900)] {
             PressureProviderProtocol.reset()
             failures = []
             select(provider)
@@ -801,11 +801,12 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
             engine.say(spoken, in: url)
             async let queued: Void = queue.addFileToQueue(url: url, cleanupRequested: true, captureOrigin: .live)
 
-            let count = TranscriptChunker.chunks(spoken).count
+            let count = TranscriptChunker.chunks(spoken, characterLimit: partSize).count
             XCTAssertGreaterThan(count, 2)
             try await waitUntil({ PressureProviderProtocol.sent.count == count }, "\(provider): every part is sent before any reply")
-            let parts = PressureProviderProtocol.sent.compactMap(\.transcript)
-                .sorted { spoken.range(of: $0)!.lowerBound < spoken.range(of: $1)!.lowerBound }
+            func place(_ part: String) -> String.Index { spoken.range(of: part)?.lowerBound ?? spoken.endIndex }
+            let parts = PressureProviderProtocol.sent.compactMap(\.transcript).sorted { place($0) < place($1) }
+            XCTAssertEqual(parts.joined(separator: " "), spoken, "\(provider): every word is sent once")
             for part in parts.reversed() {
                 PressureProviderProtocol.release(part)
                 try await Task.sleep(nanoseconds: 30_000_000)

@@ -147,7 +147,6 @@ final class TranscriptCleanupPipeline {
     /// Opens the provider's connection ahead of a request. Only the shared
     /// pipeline reaches the network; others do nothing.
     private let connectionWarmer: (CleanupProviderID) -> Void
-    private let partCharacterLimit: Int
     /// The provider the latest cleanup reached with a key and budget, so a
     /// warm-up never needs the Keychain; nil until one did, or after a
     /// cleanup found no key or a spent budget.
@@ -181,8 +180,7 @@ final class TranscriptCleanupPipeline {
             AppPreferences.shared.bedrockLastErrorMessage = message
             AppPreferences.shared.bedrockLastErrorDate = message == nil ? nil : Date()
         },
-        connectionWarmer: @escaping (CleanupProviderID) -> Void = { _ in },
-        partCharacterLimit: Int = TranscriptChunker.defaultCharacterLimit
+        connectionWarmer: @escaping (CleanupProviderID) -> Void = { _ in }
     ) {
         self.isEnabled = isEnabled
         self.providerResolver = providerResolver
@@ -196,7 +194,6 @@ final class TranscriptCleanupPipeline {
         self.languageProvider = languageProvider
         self.failureRecorder = failureRecorder
         self.connectionWarmer = connectionWarmer
-        self.partCharacterLimit = partCharacterLimit
     }
 
     /// The filter a dictation stopped now would use, captured once per
@@ -318,7 +315,7 @@ final class TranscriptCleanupPipeline {
                 trained: trainedRulesProvider(filter),
                 typed: typedRulesProvider(filter)
             )
-            let chunks = TranscriptChunker.chunks(localTranscript, characterLimit: partCharacterLimit)
+            let chunks = TranscriptChunker.chunks(localTranscript, characterLimit: provider.partCharacterLimit)
             let parts = await Self.clean(chunks, with: provider, systemPrompt: systemPrompt, filter: filter)
             var cleanedTranscript = ""
             for (chunk, part) in zip(chunks, parts) {
@@ -375,7 +372,7 @@ final class TranscriptCleanupPipeline {
             // Only finding the provider throws here: nothing was sent.
             print(Self.safeFailureMessage)
             recordFailure(Self.safeFailureMessage)
-            let chunkCount = TranscriptChunker.chunks(localTranscript, characterLimit: partCharacterLimit).count
+            let chunkCount = TranscriptChunker.chunks(localTranscript).count
             return TranscriptCleanupOutcome(
                 text: fallbackText,
                 source: .rawFallback,
@@ -398,9 +395,9 @@ final class TranscriptCleanupPipeline {
         }
     }
 
-    /// The most parts on their way at once. Together they hold at most 4,800
-    /// characters, so a provider that takes one request at a time, such as
-    /// Ollama, still has a whole dictation's timeout for no more text than that.
+    /// The most parts on their way at once. In parts of 600 they hold at most
+    /// 4,800 characters, so a provider that takes one request at a time, such
+    /// as Ollama, still has one timeout for no more text than that.
     private static let partsAtOnce = 8
 
     /// How one part ended. All nil for a part that was never sent.

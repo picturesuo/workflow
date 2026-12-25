@@ -485,6 +485,7 @@ class IndicatorViewModel: ObservableObject {
                     processingSeconds: processingSeconds,
                     speechActivity: .measuring
                 )
+                let nameDeletions = nameLookup.deletions
                 // Saved after delivery, which never waits for History.
                 let saved = await recordingStore.saveDictation(
                     newRecording,
@@ -505,7 +506,7 @@ class IndicatorViewModel: ObservableObject {
                 }
 
                 let (nameLookup, recordingStore) = (nameLookup, recordingStore)
-                Task { await nameLookup.check(cleanup, recordingID: recordingId, in: recordingStore) }
+                Task { await nameLookup.check(cleanup, recordingID: recordingId, in: recordingStore, deletions: nameDeletions) }
 
                 guard saved else {
                     showAutoDismissingMessage(.notSaved)

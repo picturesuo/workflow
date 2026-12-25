@@ -53,6 +53,7 @@ final class NameLookupTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suite = ""
     private var savedWords: Any?
+    private var database: DatabaseQueue!
     private var store: RecordingStore!
     private var log: NameLookupLog!
 
@@ -64,8 +65,9 @@ final class NameLookupTests: XCTestCase {
         log = NameLookupLog(defaults: defaults)
         savedWords = UserDefaults.standard.object(forKey: "personalVocabularyData")
         VocabularyStore.save([])
+        database = try DatabaseQueue()
         store = try RecordingStore(
-            database: DatabaseQueue(), recordingsDirectory: Recording.recordingsDirectory,
+            database: database, recordingsDirectory: Recording.recordingsDirectory,
             cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
         )
     }
@@ -78,10 +80,11 @@ final class NameLookupTests: XCTestCase {
     }
 
     private func lookup(
-        enabled: Bool = true, language: String = "en", key: String? = lookupKey, now: Date = Date()
+        enabled: Bool = true, language: String = "en", key: String? = lookupKey, now: Date = Date(),
+        onKeyRead: @escaping @Sendable () -> Void = {}
     ) -> NameLookup {
         NameLookup(
-            isEnabled: { enabled }, language: { language }, loadKey: { key },
+            isEnabled: { enabled }, language: { language }, loadKey: { onKeyRead(); return key },
             search: AnthropicNameSearch(session: session, timeout: 2),
             isDictionaryWord: { dictionary.contains($0) }, log: log, now: { now }
         )
@@ -107,7 +110,7 @@ final class NameLookupTests: XCTestCase {
     @discardableResult
     private func check(_ text: String, with lookup: NameLookup, source: TranscriptCleanupOutcome.Source = .bedrock) async throws -> String? {
         let id = try await savedRow(text)
-        await lookup.check(outcome(text, source: source), recordingID: id, in: store)
+        await lookup.check(outcome(text, source: source), recordingID: id, in: store, deletions: lookup.deletions)
         return try await store.recording(id)?.transcription
     }
 
@@ -116,11 +119,12 @@ final class NameLookupTests: XCTestCase {
         return try XCTUnwrap((body["messages"] as? [[String: Any]])?.first?["content"] as? String)
     }
 
-    func testANewNameIsFixedInHistoryAndRightInTheNextDictation() async throws {
-        ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: webSearchReply("Vercel fits. <name>Vercel</name>")) }
+    /// The app's own end of a dictation, given the words instead of speech.
+    private func dictation(
+        with lookup: NameLookup, onPaste: @escaping (String) -> Void = { _ in }
+    ) -> (dictate: (String) async throws -> Void, close: () -> Void) {
         let engine = SpokenNameEngine()
         let gate = LatestDictationGate()
-        var pasted: [String] = []
         let viewModel = IndicatorViewModel(
             latestDictationGate: gate,
             transcriptionService: TranscriptionService(engine: engine),
@@ -130,17 +134,23 @@ final class NameLookupTests: XCTestCase {
                 appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
                 filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in }
             ),
-            delivery: { pasted.append($0); return .pasteSent },
-            nameLookup: lookup()
+            delivery: { onPaste($0); return .pasteSent },
+            nameLookup: lookup
         )
-        defer { viewModel.cleanup() }
-
-        func dictate(_ words: String) async throws {
+        return ({ words in
             engine.spoken = words
             let audio = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
             try Data("synthetic audio".utf8).write(to: audio)
             await viewModel.finishDictation(audioAt: audio, generation: gate.begin(), recordingStartedAt: Date())
-        }
+        }, { viewModel.cleanup() })
+    }
+
+    func testANewNameIsFixedInHistoryAndRightInTheNextDictation() async throws {
+        ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: webSearchReply("Vercel fits. <name>Vercel</name>")) }
+        var pasted: [String] = []
+        let (dictate, close) = dictation(with: lookup()) { pasted.append($0) }
+        defer { close() }
+
         func history(until isReady: ([Recording]) -> Bool) async throws -> [Recording] {
             var rows: [Recording] = []
             for _ in 0..<300 {
@@ -304,7 +314,8 @@ final class NameLookupTests: XCTestCase {
         let id = try await savedRow("Ask about Versel and Zqax.")
         let names = outcome("Ask about Versel and Zqax.")
 
-        let looked = Task { await lookup.check(names, recordingID: id, in: store) }
+        let deletions = lookup.deletions
+        let looked = Task { await lookup.check(names, recordingID: id, in: store, deletions: deletions) }
         while ProviderFixtureProtocol.requests.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
         try await store.deleteAllRecordingsSync(lookups: log)
         isDeleted.signal()
@@ -314,6 +325,78 @@ final class NameLookupTests: XCTestCase {
         XCTAssertEqual(VocabularyStore.load(), [])
         XCTAssertFalse(log.wasChecked("Versel"))
         XCTAssertFalse(log.wasChecked("Zqax"))
+    }
+
+    /// The ask: once Delete All is done, a dictation it deleted sends nothing
+    /// more and adds nothing to Words. Tried at every point between the save
+    /// and the lookup's end where the main thread is free for Delete All.
+    func testDeleteAllStopsALookupAtEveryPointAfterTheSave() async throws {
+        enum Point: CaseIterable { case saved, keyRead, firstAnswer, firstCorrection, secondAnswer, secondCorrection }
+        let database = try XCTUnwrap(database), log = try XCTUnwrap(log)
+
+        for point in Point.allCases {
+            ProviderFixtureProtocol.reset()
+            VocabularyStore.save([])
+            log.deleteNames()
+            var deleted: [Recording] = []
+            var atDeletion: (requests: Int, words: [VocabularyEntry])?
+            // Delete All's two steps without its waits, so that it is done at
+            // exactly this point: its rows are gone, then its names.
+            func reach(_ reached: Point) {
+                guard reached == point, atDeletion == nil else { return }
+                do {
+                    deleted = try database.write { db in
+                        let rows = try Recording.fetchAll(db)
+                        try Recording.deleteAll(db)
+                        return rows
+                    }
+                } catch { XCTFail("\(error)") }
+                log.deleteNames()
+                atDeletion = (ProviderFixtureProtocol.requests.count, VocabularyStore.load())
+            }
+            @Sendable func onMain(_ work: @MainActor () -> Void) {
+                DispatchQueue.main.sync { MainActor.assumeIsolated(work) }
+            }
+            let observer = NotificationCenter.default.addObserver(
+                forName: RecordingStore.recordingsDidUpdateNotification, object: nil, queue: nil
+            ) { _ in
+                MainActor.assumeIsolated {
+                    let text = try? database.read { try Recording.fetchOne($0)?.transcription }
+                    guard let text else { return }
+                    reach(text.contains("Anthropic") ? .secondCorrection : text.contains("Vercel") ? .firstCorrection : .saved)
+                }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            ProviderFixtureProtocol.handler = { _, body in
+                let request = String(decoding: body, as: UTF8.self)
+                let isFirst = request.contains("Heard name: Versel"), isSecond = request.contains("Heard name: Antropic")
+                if isFirst || isSecond { onMain { reach(isFirst ? .firstAnswer : .secondAnswer) } }
+                return .http(status: 200, body: webSearchReply("<name>\(isFirst ? "Vercel" : isSecond ? "Anthropic" : "NONE")</name>"))
+            }
+            let (dictate, close) = dictation(with: lookup(onKeyRead: { onMain { reach(.keyRead) } }))
+            defer { close() }
+
+            try await dictate("Ask about Versel. Tell Antropic that works.")
+            for _ in 0..<1_000 where atDeletion == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+            let expected = try XCTUnwrap(atDeletion, "\(point) was never reached")
+
+            // The next dictation's lookup is sent, and only after the deleted
+            // one had time to send more.
+            try await dictate("Ask about Zqax.")
+            func wasSent() -> Bool {
+                ProviderFixtureProtocol.requests.contains { String(decoding: $0.body, as: UTF8.self).contains("Heard name: Zqax") }
+            }
+            for _ in 0..<1_000 where !wasSent() { try await Task.sleep(nanoseconds: 5_000_000) }
+            XCTAssertTrue(wasSent(), "\(point): a dictation after Delete All is looked up")
+            XCTAssertEqual(ProviderFixtureProtocol.requests.count, expected.requests + 1, "\(point): the deleted dictation sends nothing more")
+            XCTAssertEqual(VocabularyStore.load(), expected.words, "\(point): the deleted dictation adds nothing to Words")
+            XCTAssertFalse(log.wasChecked("Versel"), "\(point)")
+            XCTAssertFalse(log.wasChecked("Antropic"), "\(point)")
+
+            let later = try await store.fetchRecordings(limit: 10, offset: 0)
+            XCTAssertEqual(later.map(\.transcription), ["Ask about Zqax."], "\(point)")
+            for row in deleted + later { try? FileManager.default.removeItem(at: row.url) }
+        }
     }
 
     func testARowBeingRegeneratedKeepsItsText() async throws {

@@ -11,9 +11,9 @@ for name in \
   Services/{AnthropicCleanupService,BedrockCleanupService,BedrockPricing,ChatGPTPlanAuth,ChatGPTPlanCleanupService} \
   Services/{CleanupConnectionWarmer,CleanupDeadline,CleanupDisposition,CleanupGuard,CleanupProvider,CleanupRetry} \
   Services/{CorrectionLearning,FilterAssistant,FilterAutoSelector,FilterTraining,FilterUseIn,HesitationFilter,HomeworkNumberFormatter} \
-  Services/{LoopbackCallbackListener,MathNotationGuard,OpenAIChatCleanupService,ProviderErrorText,SpokenNumberParser} \
+  Services/{LoopbackCallbackListener,MathNotationGuard,OpenAIChatCleanupService,ProviderErrorText,SpokenNumberParser} Utils/SavedList \
   Services/{SubjectSignals,TranscriptCleanupPipeline,TypedRules} \
-  Utils/{AppIdentity,AppPreferences,BedrockCredentialStore,BrandPalette,CleanupCredentialStore,SavedList}; do
+  Utils/{AppIdentity,AppPreferences,BedrockCredentialStore,BrandPalette,CleanupCredentialStore}; do
   sources+=("$app/$name.swift")
 done
 xcrun swiftc -swift-version 5 "$here/main.swift" "$here/AppStandIns.swift" "${sources[@]}" -o "$1"

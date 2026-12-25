@@ -33,7 +33,8 @@ extension Recording {
 struct ImportFailure: Equatable {
     let name: String
     let reason: String
-    /// Which file it was; nil when macOS gave none.
+    /// The file, once it reached the queue: importing it again clears this
+    /// failure. Without one, the failure stays until dismissed.
     var file: URL?
 
     static let notAudio = "not an audio file"
@@ -77,8 +78,8 @@ class TranscriptionQueue: ObservableObject {
     @Published private(set) var currentRecordingId: UUID?
     /// Failed regenerations the person has not dismissed, oldest first.
     @Published private(set) var regenerationNotices: [RegenerationNotice] = []
-    /// Files that could not be imported, oldest first, until dismissed or
-    /// until the same file is imported again.
+    /// Files that could not be imported, oldest first, until dismissed. One
+    /// that reached the queue also goes when that file is imported again.
     @Published private(set) var importFailures: [ImportFailure] = []
 
     private let transcriptionService: TranscriptionService

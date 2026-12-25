@@ -45,7 +45,7 @@ final class NameLookup {
     nonisolated static func savedKey() -> String? {
         guard !OpenSuperWhisperApp.isRunningTests else { return nil }
         for account in [CleanupCredentialAccount.anthropic, .claudePlan] {
-            if let key = try? CleanupCredentialStore.loadAPIKey(for: account),
+            if let key = try? CleanupCredentialStore.loadAPIKey(for: account)?.value,
                !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return key
             }

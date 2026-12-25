@@ -10,6 +10,8 @@ Include the affected version, macOS version, reproduction steps, and impact. Do 
 
 WorkFlow stores Bedrock, OpenAI, Anthropic, Claude plan credits, Azure OpenAI, and OpenAI-compatible API keys in separate macOS Keychain items and never intentionally writes them to logs, preferences, recordings, exports, or the repository. A report that shows otherwise is high priority.
 
+An Azure OpenAI or OpenAI-compatible key is kept with the scheme, host and port it was saved for and is sent nowhere else, including through a redirect. After the address changes to another server, WorkFlow asks for that server's key.
+
 Sign in with ChatGPT keeps its access, refresh, and ID tokens in one Keychain item under the same rule; they never appear in logs or preferences, and Disconnect revokes the refresh token with OpenAI and deletes the item. Preferences hold only the install's host ID, the client ID OpenAI issued it, and the account's email as a sign-in hint. During a sign-in, WorkFlow listens on 127.0.0.1 only, for one callback, for at most five minutes; it accepts a reply only with the attempt's own state, exchanges the code with its PKCE verifier, and checks the ID token's signature, issuer, audience, expiry, and nonce before keeping anything.
 
 Diagnostic logs contain operational status only. They do not include transcript text, dropped-file paths, or provider response bodies.

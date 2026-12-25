@@ -114,12 +114,16 @@ extension TranscriptCleanupProviding {
 
 enum CleanupProviderError: LocalizedError, Equatable {
     case missingCredential(String)
+    /// The saved key belongs to `server`, not to the address in use.
+    case keyForAnotherServer(server: String)
     case invalidConfiguration(String)
 
     var errorDescription: String? {
         switch self {
         case .missingCredential(let provider):
             "No \(provider) API key is stored."
+        case .keyForAnotherServer(let server):
+            "The saved key is only for \(CleanupProviderFactory.serverName(server)). Enter this server’s key in Settings › AI."
         case .invalidConfiguration(let message):
             message
         }
@@ -170,18 +174,22 @@ enum CleanupProviderFactory {
     /// synthetic keys and a fixture session so no real key or network is used.
     struct Environment {
         var loadBedrockKey: () throws -> String?
-        var loadCleanupKey: (CleanupCredentialAccount) throws -> String?
+        var loadCleanupKey: (CleanupCredentialAccount) throws -> SavedCleanupKey?
         var session: URLSession?
         var bedrockService: BedrockCleanupService
         var chatGPTPlan: ChatGPTPlanAccount = .shared
 
-        static let keychain = Environment(
-            loadBedrockKey: { try BedrockCredentialStore.loadAPIKey() },
-            loadCleanupKey: { try CleanupCredentialStore.loadAPIKey(for: $0) },
-            session: nil,
-            bedrockService: .shared,
-            chatGPTPlan: .shared
-        )
+        static let keychain = saved(in: .system)
+
+        static func saved(in keychain: CleanupKeychain) -> Environment {
+            Environment(
+                loadBedrockKey: { try BedrockCredentialStore.loadAPIKey() },
+                loadCleanupKey: { try CleanupCredentialStore.loadAPIKey(for: $0, in: keychain) },
+                session: nil,
+                bedrockService: .shared,
+                chatGPTPlan: .shared
+            )
+        }
     }
 
     static func makeSelected(environment: Environment = .keychain) throws -> any TranscriptCleanupProviding {
@@ -264,24 +272,33 @@ enum CleanupProviderFactory {
                 session: environment.session
             )
         case .openAICompatible:
-            let apiKey = try environment.loadCleanupKey(.openAICompatible)
-            guard (apiKey?.isEmpty == false) || OpenAIChatCleanupService.isLocalBaseURL(prefs.openAICompatibleBaseURL) else {
-                throw CleanupProviderError.missingCredential("OpenAI-compatible")
+            // Read once, so the address checked against the key is the one
+            // the key goes to even while Settings changes it.
+            let baseURL = prefs.openAICompatibleBaseURL
+            // A server on this Mac may need no key, so there another server's
+            // key is left out instead of refused.
+            let apiKey: String?
+            do {
+                apiKey = try requiredKey(.openAICompatible, sentTo: baseURL, environment: environment)
+            } catch let error as CleanupProviderError {
+                guard OpenAIChatCleanupService.isLocalBaseURL(baseURL) else { throw error }
+                apiKey = nil
             }
             return OpenAIChatCleanupService(
                 providerID: .openAICompatible,
-                baseURL: prefs.openAICompatibleBaseURL,
+                baseURL: baseURL,
                 modelID: prefs.openAICompatibleModelID,
                 apiKey: apiKey,
                 timeout: prefs.openAICompatibleTimeoutSeconds,
                 session: environment.session
             )
         case .azureOpenAI:
+            let endpoint = prefs.azureOpenAIEndpoint
             return OpenAIChatCleanupService(
                 providerID: .azureOpenAI,
-                baseURL: prefs.azureOpenAIEndpoint,
+                baseURL: endpoint,
                 modelID: prefs.azureOpenAIDeployment,
-                apiKey: try requiredKey(.azureOpenAI, environment: environment),
+                apiKey: try requiredKey(.azureOpenAI, sentTo: endpoint, environment: environment),
                 timeout: prefs.azureOpenAITimeoutSeconds,
                 usesReasoningParameters: prefs.azureOpenAIReasoningDeployment,
                 session: environment.session
@@ -323,13 +340,45 @@ enum CleanupProviderFactory {
         }
     }
 
-    private static func requiredKey(_ providerID: CleanupProviderID, environment: Environment) throws -> String {
+    /// `baseURL` is the address the person typed, for a provider that has one.
+    private static func requiredKey(
+        _ providerID: CleanupProviderID,
+        sentTo baseURL: String? = nil,
+        environment: Environment
+    ) throws -> String {
         guard let account = providerID.credentialAccount,
-              let apiKey = try environment.loadCleanupKey(account)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !apiKey.isEmpty else {
+              let key = try environment.loadCleanupKey(account) else {
             throw CleanupProviderError.missingCredential(providerID.displayName)
         }
+        let apiKey = key.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !apiKey.isEmpty else { throw CleanupProviderError.missingCredential(providerID.displayName) }
+        if let baseURL {
+            // Throws for an address cleanup refuses, before any key is used.
+            let server = try OpenAIChatCleanupService.server(providerID: providerID, baseURL: baseURL)
+            guard key.server == server else {
+                throw CleanupProviderError.keyForAnotherServer(server: key.server ?? SavedCleanupKey.unknownServer)
+            }
+        }
         return apiKey
+    }
+
+    /// The server the account's saved address points at now; nil for a
+    /// provider with a fixed address and for an address cleanup refuses.
+    static func server(for account: CleanupCredentialAccount) -> String? {
+        switch account {
+        case .openAICompatible:
+            try? OpenAIChatCleanupService.server(providerID: .openAICompatible, baseURL: AppPreferences.shared.openAICompatibleBaseURL)
+        case .azureOpenAI:
+            try? OpenAIChatCleanupService.server(providerID: .azureOpenAI, baseURL: AppPreferences.shared.azureOpenAIEndpoint)
+        case .openAI, .anthropic, .claudePlan:
+            nil
+        }
+    }
+
+    /// How a key's server reads in Settings: its host, and its port if given.
+    static func serverName(_ server: String) -> String {
+        guard let url = URL(string: server), let host = url.host else { return "another server" }
+        return url.port.map { "\(host):\($0)" } ?? host
     }
 }
 

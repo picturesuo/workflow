@@ -1037,7 +1037,7 @@ final class CorrectionLearningSessionTests: XCTestCase {
         try await dictateTrainingCorpus()
         let environment = CleanupProviderFactory.Environment(
             loadBedrockKey: { nil },
-            loadCleanupKey: { [.openAI: "sk-proj-synthetic", .anthropic: "sk-ant-synthetic"][$0] },
+            loadCleanupKey: { [.openAI: "sk-proj-synthetic", .anthropic: "sk-ant-synthetic"][$0].map { SavedCleanupKey(value: $0) } },
             session: fixture,
             bedrockService: BedrockCleanupService(session: fixture)
         )

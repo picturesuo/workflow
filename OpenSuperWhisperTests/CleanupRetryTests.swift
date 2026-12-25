@@ -84,7 +84,7 @@ final class CleanupRetryTransportTests: ProviderPressureCase {
         let session = session!
         return CleanupProviderFactory.Environment(
             loadBedrockKey: { RetryKeys.bedrock },
-            loadCleanupKey: { _ in RetryKeys.other },
+            loadCleanupKey: { SavedCleanupKey(value: RetryKeys.other, server: CleanupProviderFactory.server(for: $0)) },
             session: session,
             bedrockService: BedrockCleanupService(session: session)
         )

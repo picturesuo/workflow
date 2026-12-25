@@ -917,6 +917,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 "cleanupProviderID": CleanupProviderID.openAICompatible.rawValue,
                 "openAICompatibleBaseURL": "https://api.example.com/v1", "openAICompatibleModelID": "fixture-model",
             ]),
+            CatalogSettingsVariant(.ai, "openai-compatible-key-for-another-server", defaults: [
+                "cleanupProviderID": CleanupProviderID.openAICompatible.rawValue,
+                "openAICompatibleBaseURL": "https://api.example.com/v1", "openAICompatibleModelID": "fixture-model",
+            ], credentials: Catalog.credentials(cleanup: [.openAICompatible], otherServer: "https://openrouter.example")),
             CatalogSettingsVariant(.ai, "azure-openai-stored-key", defaults: [
                 "cleanupProviderID": CleanupProviderID.azureOpenAI.rawValue,
                 "azureOpenAIEndpoint": "https://fixture-resource.openai.azure.com", "azureOpenAIDeployment": "fixture-deployment",
@@ -3344,7 +3348,7 @@ private enum Catalog {
         return #"{"preferences": [{"kind": "semicolon_join", "edits": \#(edits)}]}"#
     }
 
-    static func credentials(bedrock: Bool = true, cleanup: Set<CleanupCredentialAccount> = [], failing: Bool = false,
+    static func credentials(bedrock: Bool = true, cleanup: Set<CleanupCredentialAccount> = [], otherServer: String? = nil, failing: Bool = false,
                             chatGPTSession: ChatGPTPlanSession? = nil) -> StoredCredentialStatus {
         StoredCredentialStatus(
             bedrock: {
@@ -3352,6 +3356,7 @@ private enum Catalog {
                 return bedrock
             },
             cleanup: { cleanup.contains($0) },
+            cleanupServer: { otherServer ?? CleanupProviderFactory.server(for: $0) },
             chatGPTPlan: ChatGPTPlanStandIn.account(chatGPTSession)
         )
     }

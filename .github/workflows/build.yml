@@ -36,6 +36,10 @@ jobs:
       # GitHub's macOS images turn Reduce Motion and Reduce Transparency on,
       # so a render test pins whichever of them its pixels depend on.
       - name: Run every headless app test
+        env:
+          # Lets the tests that write WorkFlow's real Keychain item run here, and
+          # only here: on a Mac in use they would replace a person's saved key.
+          TEST_RUNNER_GITHUB_ACTIONS: "true"
         run: ./Scripts/test.sh
 
   # Started by hand only: it builds Release a second time. It runs the

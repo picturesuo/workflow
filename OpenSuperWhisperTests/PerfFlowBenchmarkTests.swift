@@ -450,7 +450,7 @@ final class PerfFlowBenchmarkTests: XCTestCase {
         }
         let environment = CleanupProviderFactory.Environment(
             loadBedrockKey: { nil },
-            loadCleanupKey: { _ in "perf-bench-placeholder" },
+            loadCleanupKey: { _ in SavedCleanupKey(value: "perf-bench-placeholder") },
             session: session,
             bedrockService: BedrockCleanupService(session: session)
         )

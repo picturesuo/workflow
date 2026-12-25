@@ -115,12 +115,13 @@ enum CleanupRetry {
     static func data(
         for request: URLRequest,
         session: URLSession,
-        seconds: TimeInterval
+        seconds: TimeInterval,
+        delegate: (any URLSessionTaskDelegate)? = nil
     ) async throws -> CleanupHTTPResponse {
         try await run(
             seconds: seconds,
             operation: {
-                let (data, response) = try await session.data(for: request)
+                let (data, response) = try await session.data(for: request, delegate: delegate)
                 return CleanupHTTPResponse(data: data, response: response)
             },
             decide: { outcome in

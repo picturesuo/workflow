@@ -3024,8 +3024,7 @@ private enum Catalog {
     static let onboardingSizes: [(size: CGSize, label: String)] = [
         (CGSize(width: 980, height: 680), "the window's default size"),
         (CGSize(width: 440, height: 460), "the window's minimum size"),
-        (CGSize(width: 440, height: 720), "the narrowest width, tall enough to show the shortcut cards"),
-        (CGSize(width: 720, height: 720), "a wide window"),
+        (CGSize(width: 440, height: 720), "the narrowest width, tall enough to show the model list"),
     ]
 
     static let longText = """

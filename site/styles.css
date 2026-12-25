@@ -211,7 +211,7 @@ footer {
 }
 footer p { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-/* The guide is a single reading column that reuses the site's type and table styles. */
+/* The guide is a single reading column that reuses the site's type styles. */
 .guide article { max-width: 720px; margin: 0 auto; padding: 0 28px; }
 .guide-head { padding-top: 48px; }
 .guide h1 { font-size: clamp(36px, 5vw, 56px); }

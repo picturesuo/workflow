@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import Foundation
 import GRDB
@@ -284,6 +285,8 @@ class RecordingStore: ObservableObject {
     @Published private(set) var recordings: [Recording] = []
     /// Why History's own file is not in use, nil when it is.
     @Published var historyProblem: HistoryProblem?
+    /// What became of the last thing History could not save, until dismissed.
+    @Published var saveFailure: String?
     private let dbQueue: HistoryDatabase
     private let recordingsDirectory: URL
     /// Where the recorder writes; a deleted row's audio still here goes with it.
@@ -297,6 +300,8 @@ class RecordingStore: ObservableObject {
     private nonisolated let beforeCompressionSwap: (@Sendable () async -> Void)?
     /// Measures each new live dictation's active speech on this Mac.
     private nonisolated let speechDetector: any SpeechDetecting
+    /// Takes the text of what History could not save.
+    private let pasteboard: NSPasteboard
 
     private convenience init() {
         let applicationSupport = FileManager.default.urls(
@@ -338,7 +343,8 @@ class RecordingStore: ObservableObject {
         stopPlayback: @escaping ([URL]) -> Void,
         isPlaying: @escaping (URL) -> Bool = { _ in false },
         speechDetector: any SpeechDetecting = SileroSpeechDetector.shared,
-        beforeCompressionSwap: (@Sendable () async -> Void)? = nil
+        beforeCompressionSwap: (@Sendable () async -> Void)? = nil,
+        pasteboard: NSPasteboard = .general
     ) throws {
         self.init(
             history: try HistoryDatabase(database),
@@ -348,7 +354,8 @@ class RecordingStore: ObservableObject {
             stopPlayback: stopPlayback,
             isPlaying: isPlaying,
             speechDetector: speechDetector,
-            beforeCompressionSwap: beforeCompressionSwap
+            beforeCompressionSwap: beforeCompressionSwap,
+            pasteboard: pasteboard
         )
     }
 
@@ -360,7 +367,8 @@ class RecordingStore: ObservableObject {
         stopPlayback: @escaping ([URL]) -> Void,
         isPlaying: @escaping (URL) -> Bool = { _ in false },
         speechDetector: any SpeechDetecting = SileroSpeechDetector.shared,
-        beforeCompressionSwap: (@Sendable () async -> Void)? = nil
+        beforeCompressionSwap: (@Sendable () async -> Void)? = nil,
+        pasteboard: NSPasteboard = .general
     ) {
         self.dbQueue = history
         self.recordingsDirectory = recordingsDirectory.standardizedFileURL
@@ -370,6 +378,7 @@ class RecordingStore: ObservableObject {
         self.isPlaying = isPlaying
         self.speechDetector = speechDetector
         self.beforeCompressionSwap = beforeCompressionSwap
+        self.pasteboard = pasteboard
         historyProblem = history.problem
     }
 
@@ -851,11 +860,13 @@ class RecordingStore: ObservableObject {
         }
     }
 
-    func getNextPendingRecording() -> Recording? {
+    /// The oldest row waiting for the queue, leaving out `skipped`.
+    func getNextPendingRecording(excluding skipped: Set<UUID> = []) -> Recording? {
         do {
             return try dbQueue.read { db in
                 try Recording
                     .filter([RecordingStatus.pending.rawValue, RecordingStatus.converting.rawValue, RecordingStatus.transcribing.rawValue].contains(Recording.Columns.status))
+                    .filter(!skipped.contains(Recording.Columns.id))
                     .order(Recording.Columns.timestamp.asc)
                     .limit(1)
                     .fetchOne(db)
@@ -898,11 +909,11 @@ class RecordingStore: ObservableObject {
     /// Keeps a dictation the recognizer failed on as a failed row with its
     /// audio, the way the queue keeps its failures, so Regenerate can retry
     /// it. `keepAudio` moves the audio into History and returns where it is
-    /// left. Returns whether History saved the row.
+    /// left. If History refuses the row, the audio goes back to `tempURL` for
+    /// a later launch and `saveFailure` says so. Returns whether History
+    /// saved the row.
     ///
-    /// A recording recovered at launch passes its file's date as `timestamp`
-    /// and sets `keepAudioIfUnsaved`, so a failed save puts the audio back at
-    /// `tempURL` for a later launch instead of deleting it.
+    /// A recording recovered at launch passes its file's date as `timestamp`.
     func addFailedDictation(
         audioAt tempURL: URL,
         error: Error,
@@ -914,7 +925,6 @@ class RecordingStore: ObservableObject {
         cleanupRequested: Bool,
         targetBundleID: String?,
         recordingStartedAt: Date?,
-        keepAudioIfUnsaved: Bool = false,
         keepAudio: (URL, URL) -> URL?
     ) async -> Bool {
         let filter = cleanupRequested ? selectedFilter : nil
@@ -959,37 +969,52 @@ class RecordingStore: ObservableObject {
             measureSpeechActivityInBackground(for: id)
             return true
         } catch {
-            // No History row owns this audio.
-            if let audioURL {
-                if !keepAudioIfUnsaved {
-                    try? FileManager.default.removeItem(at: audioURL)
-                } else if audioURL != tempURL {
-                    try? FileManager.default.moveItem(at: audioURL, to: tempURL)
-                }
-            }
             print("Failed to save the failed dictation to History.")
+            putBack(audioURL, at: tempURL)
+            reportUnsaved("A recording wasn’t transcribed, and History couldn’t save it. Its audio is kept, and \(AppIdentity.productName) adds it to History the next time it opens.")
             return false
         }
     }
 
-    /// Saves a dictation with its original evidence in one transaction, then
-    /// measures its active speech in the background when the evidence asks.
-    /// The returned task ends once the row is saved, or could not be.
-    @discardableResult
-    func addRecording(_ recording: Recording, source: DictationSource) -> Task<Void, Never> {
-        Task {
-            do {
-                try await insertRecording(recording, source: source)
-                await MainActor.run {
-                    NotificationCenter.default.post(name: Self.recordingsDidUpdateNotification, object: nil)
-                }
-                if source.speechActivity == .measuring {
-                    measureSpeechActivityInBackground(for: recording.id)
-                }
-            } catch {
-                print("Failed to add recording.")
-            }
+    /// Saves a finished dictation with its original evidence in one
+    /// transaction, then measures its active speech in the background when
+    /// the evidence asks. `audioURL` is where its audio is now, `tempURL`
+    /// where it was recorded. If History refuses it, the audio goes back
+    /// there, the text goes on the clipboard and `saveFailure` says so.
+    /// Returns whether History saved it.
+    func saveDictation(
+        _ recording: Recording,
+        source: DictationSource,
+        audioAt audioURL: URL?,
+        recordedAt tempURL: URL,
+        clipboard: @autoclosure () -> ClipboardPayload
+    ) async -> Bool {
+        do {
+            try await addRecordingSync(recording, source: source)
+        } catch {
+            print("Failed to save a dictation to History.")
+            putBack(audioURL, at: tempURL)
+            reportUnsaved("History couldn’t save a dictation. Its text is on the clipboard. Its audio is kept, and \(AppIdentity.productName) adds it to History the next time it opens.", text: clipboard())
+            return false
         }
+        if source.speechActivity == .measuring {
+            measureSpeechActivityInBackground(for: recording.id)
+        }
+        return true
+    }
+
+    /// Returns audio no row owns to where it was recorded, the only place
+    /// launch recovery looks for it.
+    private func putBack(_ audioURL: URL?, at tempURL: URL) {
+        guard let audioURL, audioURL != tempURL else { return }
+        try? FileManager.default.moveItem(at: audioURL, to: tempURL)
+    }
+
+    /// Says History could not save something, and puts its finished text, if
+    /// it has any, on the clipboard.
+    func reportUnsaved(_ message: String, text: ClipboardPayload? = nil) {
+        if let text { ClipboardUtil.keepOnClipboard(text, pasteboard: pasteboard) }
+        saveFailure = message
     }
 
     func addRecordingSync(_ recording: Recording, source: DictationSource) async throws {
@@ -1305,7 +1330,9 @@ class RecordingStore: ObservableObject {
         }
     }
 
-    func completeRecording(_ id: UUID, transcription: String, cleanup: TranscriptCleanupOutcome) async {
+    /// Returns false when History refused the finished text.
+    @discardableResult
+    func completeRecording(_ id: UUID, transcription: String, cleanup: TranscriptCleanupOutcome) async -> Bool {
         do {
             try await dbQueue.write { db in
                 guard let row = try Recording.fetchOne(db, key: id) else { return }
@@ -1351,8 +1378,10 @@ class RecordingStore: ObservableObject {
                 cleanup: cleanup
             )
             NotificationCenter.default.post(name: Self.recordingsDidUpdateNotification, object: nil)
+            return true
         } catch {
             print("Failed to complete recording.")
+            return false
         }
     }
 
@@ -1363,41 +1392,36 @@ class RecordingStore: ObservableObject {
     /// Ends a row that could not be transcribed. A row regenerated from a
     /// finished one goes back to how it was, and is returned. A row another
     /// WorkFlow finished meanwhile is left alone. Any other row becomes a
-    /// failed one that says `message`.
-    func failRecording(_ id: UUID, message: String) async -> Recording? {
-        do {
-            let row = try await dbQueue.write { db -> Recording? in
-                guard var row = try Self.unfinished(id).fetchOne(db) else { return nil }
-                if row.regeneration?.keepsText == true {
-                    row.status = .completed
-                    row.progress = 1
-                } else {
-                    row.transcription = message
-                    row.status = .failed
-                    row.progress = 0
-                }
-                try Recording.filter(Recording.Columns.id == id).updateAll(db, [
-                    Recording.Columns.transcription.set(to: row.transcription),
-                    Recording.Columns.progress.set(to: row.progress),
-                    Recording.Columns.status.set(to: row.status.rawValue),
-                    Recording.Columns.regeneration.set(to: nil)
-                ])
-                row.regeneration = nil
-                return try Self.attachEvidence([row], db: db).first
+    /// failed one that says `message`. Throws when History refuses the change.
+    func failRecording(_ id: UUID, message: String) async throws -> Recording? {
+        let row = try await dbQueue.write { db -> Recording? in
+            guard var row = try Self.unfinished(id).fetchOne(db) else { return nil }
+            if row.regeneration?.keepsText == true {
+                row.status = .completed
+                row.progress = 1
+            } else {
+                row.transcription = message
+                row.status = .failed
+                row.progress = 0
             }
-            guard let row else { return nil }
-            applyLocalProgressUpdate(
-                id, transcription: row.transcription, progress: row.progress, status: row.status, isRegeneration: false
-            )
-            if let index = recordings.firstIndex(where: { $0.id == id }) {
-                recordings[index].regeneration = nil
-            }
-            NotificationCenter.default.post(name: Self.recordingsDidUpdateNotification, object: nil)
-            return row.status == .completed ? row : nil
-        } catch {
-            print("Failed to save a failed transcription.")
-            return nil
+            try Recording.filter(Recording.Columns.id == id).updateAll(db, [
+                Recording.Columns.transcription.set(to: row.transcription),
+                Recording.Columns.progress.set(to: row.progress),
+                Recording.Columns.status.set(to: row.status.rawValue),
+                Recording.Columns.regeneration.set(to: nil)
+            ])
+            row.regeneration = nil
+            return try Self.attachEvidence([row], db: db).first
         }
+        guard let row else { return nil }
+        applyLocalProgressUpdate(
+            id, transcription: row.transcription, progress: row.progress, status: row.status, isRegeneration: false
+        )
+        if let index = recordings.firstIndex(where: { $0.id == id }) {
+            recordings[index].regeneration = nil
+        }
+        NotificationCenter.default.post(name: Self.recordingsDidUpdateNotification, object: nil)
+        return row.status == .completed ? row : nil
     }
 
     /// Points a row at other audio, usually History's own copy. The path this

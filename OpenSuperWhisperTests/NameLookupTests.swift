@@ -107,7 +107,7 @@ final class NameLookupTests: XCTestCase {
     @discardableResult
     private func check(_ text: String, with lookup: NameLookup, source: TranscriptCleanupOutcome.Source = .bedrock) async throws -> String? {
         let id = try await savedRow(text)
-        await lookup.check(outcome(text, source: source), recordingID: id, in: store, saved: Task {})
+        await lookup.check(outcome(text, source: source), recordingID: id, in: store)
         return try await store.recording(id)?.transcription
     }
 
@@ -295,14 +295,20 @@ final class NameLookupTests: XCTestCase {
 
     /// The same ask, for a lookup still waiting for its answer.
     func testALookupThatEndsAfterDeleteAllLeavesNoName() async throws {
-        ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: webSearchReply("<name>Vercel</name>")) }
-        let store = try XCTUnwrap(store), log = try XCTUnwrap(log)
+        let isDeleted = DispatchSemaphore(value: 0)
+        ProviderFixtureProtocol.handler = { _, _ in
+            _ = isDeleted.wait(timeout: .now() + 10)
+            return .http(status: 200, body: webSearchReply("<name>Vercel</name>"))
+        }
+        let store = try XCTUnwrap(store), lookup = lookup()
         let id = try await savedRow("Ask about Versel and Zqax.")
+        let names = outcome("Ask about Versel and Zqax.")
 
-        await lookup().check(outcome("Ask about Versel and Zqax."), recordingID: id, in: store, saved: Task {
-            while ProviderFixtureProtocol.requests.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
-            try? await store.deleteAllRecordingsSync(lookups: log)
-        })
+        let looked = Task { await lookup.check(names, recordingID: id, in: store) }
+        while ProviderFixtureProtocol.requests.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+        try await store.deleteAllRecordingsSync(lookups: log)
+        isDeleted.signal()
+        await looked.value
 
         XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1, "The second name is not sent")
         XCTAssertEqual(VocabularyStore.load(), [])

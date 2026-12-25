@@ -16,6 +16,15 @@ class ClipboardUtil {
         write(payload, to: pasteboard)
     }
 
+    /// Leaves this text on the pasteboard for good: a paste still waiting to
+    /// restore the user's clipboard no longer does. Text already there is not
+    /// written again, since the app being pasted into may still be reading it.
+    static func keepOnClipboard(_ payload: ClipboardPayload, pasteboard: NSPasteboard) {
+        if pendingRestore?.pasteboard == pasteboard.name { pendingRestore = nil }
+        guard pasteboard.string(forType: .string) != payload.plain else { return }
+        write(payload, to: pasteboard)
+    }
+
     /// Puts the plain text on the pasteboard, with the styled RTF and HTML
     /// beside it when the payload has them. RTF is declared before HTML:
     /// Word and Pages read the first rich type they know, and their RTF

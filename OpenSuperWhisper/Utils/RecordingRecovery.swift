@@ -181,7 +181,6 @@ enum RecordingRecovery {
                     cleanupRequested: cleanupRequested,
                     targetBundleID: nil,
                     recordingStartedAt: nil,
-                    keepAudioIfUnsaved: true,
                     keepAudio: keepAudio
                 )
             }

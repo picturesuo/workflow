@@ -574,7 +574,7 @@ class ContentViewModel: ObservableObject {
             self.live.set(nil)
             return
         } catch {
-            print("Audio-file transcription failed; the audio is kept in History.")
+            print("Audio-file transcription failed; the audio is kept.")
             let plan = cleanupPipeline.selectedPlan()
             let saved = await recordingStore.addFailedDictation(
                 audioAt: tempURL,
@@ -587,85 +587,74 @@ class ContentViewModel: ObservableObject {
                 recordingStartedAt: nil,
                 keepAudio: recorder.keepTemporaryRecording
             )
-            recordingError = saved
-                ? "WorkFlow couldn’t transcribe this recording. Its audio is saved in History, so you can select Regenerate to try again."
-                : "The recording could not be transcribed or saved. Please try again."
+            // The store's own notice says what became of an unsaved one.
+            if saved {
+                recordingError = "WorkFlow couldn’t transcribe this recording. Its audio is saved in History, so you can select Regenerate to try again."
+            }
             state = .idle
             self.live.set(nil)
             return
         }
 
-        do {
-            let cleanup = await cleanupPipeline.finalize(rawText)
-            let text = cleanup.text
+        let cleanup = await cleanupPipeline.finalize(rawText)
+        let text = cleanup.text
 
-            if text.isEmpty {
-                try? FileManager.default.removeItem(at: tempURL)
-                print("No speech detected, dictation discarded")
-            } else {
-                let processingSeconds = stoppedAt.map { SpeakingEfficiency.seconds($0.duration(to: .now)) }
-                let timestamp = Date()
-                let recordingId = UUID()
-                let fileName = AudioRecorder.recordingFileName(id: recordingId)
-                var newRecording = Recording(
-                    id: recordingId,
-                    timestamp: timestamp,
-                    fileName: fileName,
-                    transcription: text,
-                    duration: duration,
-                    status: .completed,
-                    progress: 1.0,
-                    sourceFileURL: nil,
-                    cleanupSource: cleanup.source,
-                    cleanupInputTokens: cleanup.inputTokens,
-                    cleanupOutputTokens: cleanup.outputTokens,
-                    cleanupModelID: cleanup.modelID,
-                    cleanupRequested: cleanup.source != .disabled,
-                    cleanupMode: cleanup.cleanupMode,
-                    cleanupFilterName: cleanup.customFilterName,
-                    cleanupFilterInstructions: cleanup.customFilterInstructions,
-                    cleanupFilterWritesDigits: cleanup.customFilterWritesDigits,
-                    cleanupFilterEveryQuantityAsDigits: cleanup.everyQuantityAsDigits,
-                    cleanupFilterReason: cleanup.filterReason,
-                    rawTokenEstimate: cleanup.rawTokenEstimate,
-                    finalTokenEstimate: cleanup.finalTokenEstimate,
-                    tokenEstimatorID: cleanup.tokenEstimatorID,
-                    cleanupDisposition: cleanup.disposition
-                )
-
-                // A failed move must not lose the transcript: it is still
-                // saved, with whatever audio is left.
-                let audioURL = recorder.keepTemporaryRecording(tempURL, at: newRecording.url)
-                if audioURL != newRecording.url {
-                    newRecording.sourceFileURL = audioURL?.path
-                }
-                let source = DictationSource(
-                    recordingID: recordingId,
-                    recognizerText: rawText,
-                    cleanup: cleanup,
-                    fallbackFilter: cleanupPipeline.selectedFilter(),
-                    disposition: .notInserted,
-                    captureOrigin: .live,
-                    processingSeconds: processingSeconds,
-                    speechActivity: .measuring
-                )
-
-                do {
-                    try await self.recordingStore.addRecordingSync(newRecording, source: source)
-                } catch {
-                    // No history row owns this audio.
-                    if let audioURL { try? FileManager.default.removeItem(at: audioURL) }
-                    throw error
-                }
-                self.recordingStore.measureSpeechActivityInBackground(for: recordingId)
-                // The live row gives way to the saved row once History shows it.
-                self.live.await(recordingId, in: self.history.recordings)
-
-            }
-        } catch {
-            self.recordingError = "The recording could not be saved to History. Please try again."
-            print("Saving the recording failed.")
+        if text.isEmpty {
             try? FileManager.default.removeItem(at: tempURL)
+            print("No speech detected, dictation discarded")
+        } else {
+            let processingSeconds = stoppedAt.map { SpeakingEfficiency.seconds($0.duration(to: .now)) }
+            let timestamp = Date()
+            let recordingId = UUID()
+            let fileName = AudioRecorder.recordingFileName(id: recordingId)
+            var newRecording = Recording(
+                id: recordingId,
+                timestamp: timestamp,
+                fileName: fileName,
+                transcription: text,
+                duration: duration,
+                status: .completed,
+                progress: 1.0,
+                sourceFileURL: nil,
+                cleanupSource: cleanup.source,
+                cleanupInputTokens: cleanup.inputTokens,
+                cleanupOutputTokens: cleanup.outputTokens,
+                cleanupModelID: cleanup.modelID,
+                cleanupRequested: cleanup.source != .disabled,
+                cleanupMode: cleanup.cleanupMode,
+                cleanupFilterName: cleanup.customFilterName,
+                cleanupFilterInstructions: cleanup.customFilterInstructions,
+                cleanupFilterWritesDigits: cleanup.customFilterWritesDigits,
+                cleanupFilterEveryQuantityAsDigits: cleanup.everyQuantityAsDigits,
+                cleanupFilterReason: cleanup.filterReason,
+                rawTokenEstimate: cleanup.rawTokenEstimate,
+                finalTokenEstimate: cleanup.finalTokenEstimate,
+                tokenEstimatorID: cleanup.tokenEstimatorID,
+                cleanupDisposition: cleanup.disposition
+            )
+
+            // A failed move must not lose the transcript: it is still
+            // saved, with whatever audio is left.
+            let audioURL = recorder.keepTemporaryRecording(tempURL, at: newRecording.url)
+            if audioURL != newRecording.url {
+                newRecording.sourceFileURL = audioURL?.path
+            }
+            let source = DictationSource(
+                recordingID: recordingId,
+                recognizerText: rawText,
+                cleanup: cleanup,
+                fallbackFilter: cleanupPipeline.selectedFilter(),
+                disposition: .notInserted,
+                captureOrigin: .live,
+                processingSeconds: processingSeconds,
+                speechActivity: .measuring
+            )
+
+            let saved = await recordingStore.saveDictation(
+                newRecording, source: source, audioAt: audioURL, recordedAt: tempURL, clipboard: .plain(text)
+            )
+            // The live row gives way to the saved row once History shows it.
+            if saved { self.live.await(recordingId, in: history.recordings) }
         }
 
         await MainActor.run {
@@ -928,6 +917,7 @@ struct ContentView: View {
                 }
 
                 HistoryProblemNotice(store: viewModel.recordingStore)
+                SaveFailureNotice(store: viewModel.recordingStore)
                 RegenerationNotices(queue: viewModel.transcriptionQueue)
 
                 if page == .history(.meetings) {
@@ -1276,6 +1266,19 @@ struct RegenerationNotices: View {
         if let notice = queue.regenerationNotices.last {
             NoticeBanner(message: notice.message, button: "Dismiss", buttonLabel: "Dismiss") {
                 queue.dismissRegenerationNotice(notice.id)
+            }
+        }
+    }
+}
+
+/// Says what became of the last thing History could not save.
+struct SaveFailureNotice: View {
+    @ObservedObject var store: RecordingStore
+
+    var body: some View {
+        if let message = store.saveFailure {
+            NoticeBanner(message: message, button: "Dismiss", buttonLabel: "Dismiss") {
+                store.saveFailure = nil
             }
         }
     }

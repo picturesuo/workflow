@@ -203,11 +203,12 @@ final class RecordingRecoveryTests: XCTestCase {
         _ = try await onlyRow(in: store)
     }
 
-    func testAFailedSaveStillDeletesAnOrdinaryFailedDictationsAudio() async throws {
+    func testAFailedSavePutsAFailedDictationsAudioBack() async throws {
         let database = try DatabaseQueue()
         let store = try makeStore(database)
         try await refuseRows(in: database)
         let recorded = try makeRecording(seconds: 1)
+        let before = try Snapshot(of: recorded)
         var historyURL: URL?
 
         let saved = await store.addFailedDictation(
@@ -224,7 +225,7 @@ final class RecordingRecoveryTests: XCTestCase {
         }
 
         XCTAssertFalse(saved)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: recorded.path), "Only recovery asks for the audio back")
+        XCTAssertEqual(try Snapshot(of: recorded), before, "The audio is back where the next launch looks for it")
         XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(historyURL).path))
     }
 

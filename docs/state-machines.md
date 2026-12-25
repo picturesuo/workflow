@@ -107,6 +107,7 @@ Explicit model (one session):
 | processing(transcribing) | text, already cancelled | finished | save only; nothing is sent to the cleanup provider |
 | processing(any) | cancel | processing(same, delivery cancelled) | hide |
 | delivering | paste failed | notice(pasteFailed or clipboardFailed) | scheduleDismiss |
+| delivering | History refused the row | notice(notSaved) if still newest | text on the clipboard, audio put back, scheduleDismiss |
 | notice | dismiss timeout | finished | hide |
 
 Illegal today:
@@ -172,7 +173,8 @@ Queued imports were already recovered and still are, because they get a pending 
 | Too short, no speech, or cleanup returned nothing | deleted (`AudioRecorder.stopRecording`, `finishDictation`) |
 | Ended by a full disk that left its header unfinished | stays for launch recovery (`AudioRecorder.discardTooShort`), which nothing else owns |
 | Refused with "Processing…" at the press | nothing was recorded |
-| Recognizer failed | failed row (`RecordingStore.addFailedDictation`), deleted if the row cannot be saved |
+| Recognizer failed | failed row (`RecordingStore.addFailedDictation`) |
+| History refused the row, recognized or not | put back where it was recorded, for launch recovery (`RecordingStore.putBack`) |
 | Transcription cancelled | deleted (`finishDictation`) |
 | Main-window recording, each of the above | same owners (`ContentViewModel.finishRecording`) |
 | Meeting stopped | pending row; cancelled or too short: deleted |
@@ -189,9 +191,20 @@ Limits, by decision:
 - A recording lost before the first launch of a build that recovers is not recovered; it is deleted by the sweep at 24 hours, as before this change.
 - A launch where History's own file cannot open skips both recovery and the sweep, since only that file's rows can say which recordings are still used.
 - Only one WorkFlow of an identity runs at a time (`SingleInstance`), so another one is an older build or an earlier identity. While one is running, a launch or daily pass adopts nothing and sweeps nothing, and the files wait for the next pass that finds no other one open.
-- A recording that no pass can save (its header cannot be finished, or History refuses its row every time) stays in the recorder's folder without a word in the app, because nothing else would keep it.
+- A recording that no launch can save stays in the recorder's folder, because nothing else would keep it. When History refuses its row, each launch says so in the main window; when its header cannot be finished, nothing does.
 
 ## 7. Transcription queue and engine reservation (suspected only)
+
+**When History refuses a write.** No audio is deleted, finished text goes on the clipboard, and the person is told (`UnsavedHistoryTests`):
+
+| What was refused | Audio | Said where |
+|---|---|---|
+| a finished dictation or window recording, recognized or not | back where it was recorded, so the next launch adds it | the main window's notice (`RecordingStore.saveFailure`), and the capsule for a shortcut dictation |
+| a stopped meeting's row | stays where it was recorded, so the next launch adds it | the meeting's alert and menu bar title |
+| an added file's row | the file is untouched | the main window's notice |
+| a waiting row's result | with the row | the main window's notice |
+
+A waiting row whose result is refused stays pending. The queue leaves it out until the next launch (`unsavedRecordingIds`), so it is transcribed once, not over and over, and the rows behind it still run.
 
 A row another process finished meanwhile keeps its audio and transcript: the queue stops when it finds the row completed, and progress or a failure is never written over a finished row (`SharedHistoryTests`).
 

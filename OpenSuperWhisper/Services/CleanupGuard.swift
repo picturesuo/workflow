@@ -269,16 +269,17 @@ enum CleanupGuard {
     /// refused unless the speaker opened with those words and, after "Here
     /// is", the next one: "Here's a summary" is not "here's what I want". Nor
     /// is it "here's a plan", so a name for the model's own work is refused
-    /// when the reply says such names more often than the speaker did.
+    /// unless the speaker's own "here's" went on to one too.
     /// Behind a "Sure!" the speaker said, or a "Done." they did not, the next
     /// sentence is judged too, against all they said.
     private static func opensWithChatter(_ cleaned: String, source: String) -> Bool {
         let heard = contentWords(in: source)
-        let namesOwnWork = matches(ownWorkPattern, in: cleaned).count > matches(ownWorkPattern, in: source).count
+        let spokenNames = matches(spokenNamePattern, in: source)
+            .map { openingWords(in: String(source[..<$0.lowerBound]), digits: false).count }
         for (index, sentence) in sentences(in: cleaned).prefix(introductionSentenceCount).enumerated() {
             var rest = sentence.text
             while let opening = matches(openingPattern, in: rest).first {
-                if namesOwnWork, !matches(ownWorkOpeningPattern, in: rest).isEmpty { return true }
+                if !matches(ownWorkPattern, in: rest).isEmpty, !spokenNames.contains(where: { index > 0 || $0 < openingWordCount }) { return true }
                 let isAcknowledgement = opening.upperBound == rest.endIndex || rest[opening].last?.isLetter == false
                 // The next word is the reply's digits, or the one behind them:
                 // "Here's $20." may drop the "like" of "here's like twenty bucks".
@@ -296,18 +297,21 @@ enum CleanupGuard {
         return false
     }
 
+    /// "Here's a", up to what it names: "Here's a link to the summary" names a
+    /// link, and "here's the plan I'll recap" a plan. No character fits both a
+    /// word and the gap behind it, or a line of dashes takes minutes.
+    private static let untilNamed = #"here(?:['’]s| is| are)[^\w'’]+(?:(?:(?:kind|sort) of|i guess|i mean|you know|(?!(?:about|at|by|for|from|in|of|on|that|to|with|i|you|he|she|it|we|they|who|which|what|is|are|was|were|will|can)\b(?!-))[\w'’]+)[^\w'’]+){0,8}?"#
     /// What a model calls the reply it wrote, in one word or in two, as a
     /// recognizer may write "break down". Names a rewrite may put for the
-    /// speaker's own word are left out: "draft" for "first pass".
-    private static let ownWork = "summar(?:y|ies)|(?:re[ -]?cap|over[ -]?view|out[ -]?line|(?:break|run)[ -]?down|take[ -]?away|re[ -]?write|transcript(?:ion)?|answer|response)s?|repl(?:y|ies)"
-    private static let ownWorkPattern = try! NSRegularExpression(pattern: #"\b(?:\#(ownWork)|points?|versions?)\b"#, options: [.caseInsensitive])
-    /// "Here's a quick summary", not "Here's a link to the summary". A "point"
-    /// or "version" may be the speaker's "thing" or "one", unless the model
-    /// makes it "key points" or a "version of the text:". No character fits
-    /// both a word and the gap behind it, or a line of dashes takes minutes.
-    private static let ownWorkOpeningPattern = try! NSRegularExpression(
-        pattern: #"^\W*here(?:['’]s| is| are)\s+(?:(?!(?:about|at|by|for|from|in|of|on|that|to|with)\b(?!-))[\w'’]+[^\w'’]+){0,8}?(?:\#(ownWork)|(?:key|main) points?|versions?(?= of\b|\W*:))\b"#,
-        options: [.caseInsensitive]
+    /// speaker's own word are left out: "draft" for "first pass", "answer".
+    private static let ownWork = "summar(?:y|ies)|(?:re[ -]?cap|over[ -]?view|out[ -]?line|(?:break|run)[ -]?down|take[ -]?away|re[ -]?write|transcript(?:ion)?)s?"
+    /// A "point" or "version" may stand for the speaker's "thing" or "one",
+    /// unless it is "key points" or a "version of the text:".
+    private static let ownWorkPattern = try! NSRegularExpression(
+        pattern: #"^\W*\#(untilNamed)(?:\#(ownWork)|key points?|versions?(?= of\b|\W*:))\b"#, options: [.caseInsensitive]
+    )
+    private static let spokenNamePattern = try! NSRegularExpression(
+        pattern: #"\b\#(untilNamed)(?:\#(ownWork)|points?|versions?|(?:key|main) things?)\b"#, options: [.caseInsensitive]
     )
 
     /// The words an opening is compared by, each with every form that writes

@@ -610,7 +610,10 @@ final class RewriteOnlyGuardTests: XCTestCase {
         }
         rejects("Okay, here's the summary: we paint the kitchen.", source: "okay so here's the plan we paint the kitchen")
         rejects("Here are some key points: bread was too expensive.", source: "here are some notes from class bread was too expensive")
+        // Only the openings are compared, not names further on.
         rejects("Here's a summary: the plan for Friday, and Dana needs a summary by noon.", source: "here's a plan for friday and dana needs a summary by noon")
+        rejects("Here's a summary: we just paint the kitchen on Friday.", source: "here's a plan for friday at this point we just paint the kitchen")
+        rejects("Here's a summary: paint on Friday and the costs for Dana.", source: "here's a plan for friday we paint and here's a summary of the costs for dana")
         rejects("Here's the plan for Friday.", source: "here's a plan for friday")
         for (spoken, rewrite) in [
             ("here's a plan for friday we paint the kitchen", "Here's a plan for Friday: we paint the kitchen."),
@@ -622,28 +625,38 @@ final class RewriteOnlyGuardTests: XCTestCase {
             ("here's a link to the thing dana wrote", "Here's a link to the summary Dana wrote."),
             ("here's a recap of the meeting dana will send the lease", "Here's a summary of the meeting: Dana will send the lease."),
             ("here's a break down of the costs", "Here's a breakdown of the costs."),
+            ("here's a kind of rough summary of the meeting", "Here's a rough summary of the meeting."),
+            ("here's a, you know, quick summary of the meeting", "Here's a quick summary of the meeting."),
+            ("here's a quick summary of the call the main thing is price", "Here's a quick summary of the call. The main point is price."),
+            ("here's the main thing we are late", "Here's the main point: we are late."),
+            ("here are the main things bread was too expensive", "Here are the key points: bread was too expensive."),
+            ("here's the thing I got back", "Here's the response I got back."),
+            ("here's my number text me when you can", "Here's my number, reply when you can."),
+            ("here's the plan I'll go over on friday", "Here's the plan I'll recap on Friday."),
         ] {
             accepts(rewrite, source: spoken)
         }
     }
 
-    /// Intent: that holds whichever small word follows "here's" and whatever
-    /// the model calls its reply, and a speaker who said the name keeps it.
-    func testEveryNameForAReplyIsRefusedUnlessTheSpeakerSaidIt() {
+    /// Intent: that holds whichever small word follows "here's", whatever the
+    /// model calls its reply and whichever names come later, and a speaker who
+    /// opened with the name keeps it.
+    func testEveryNameForAReplyIsRefusedUnlessTheSpeakerOpenedWithOne() {
         func keeps(_ reply: String, _ spoken: String) -> Bool {
             (try? CleanupGuard.postprocess(reply, source: spoken, mode: .everyday)) == reply
         }
-        for small in ["a", "an", "the", "my", "your", "our", "some", "this"] {
-            for name in [
-                "summary", "recap", "overview", "outline", "breakdown", "rundown", "takeaway", "key points", "main point", "rewrite",
-                "transcript", "transcription", "answer", "response", "reply", "version",
-            ] {
-                for how in ["", "quick ", "clear and friendly ", "short, to-the-point "] {
+        let names = ["summary", "recap", "overview", "outline", "breakdown", "rundown", "takeaway", "key points", "rewrite", "transcript", "transcription", "version"]
+        for small in ["a", "an", "the", "my", "some", "this"] {
+            for (index, name) in names.enumerated() {
+                let later = "the \(names[(index + 5) % names.count])"
+                for how in ["", "clear and friendly ", "short, to-the-point "] {
                     let named = "\(small) \(how)\(name)"
-                    for end in [":", " of the plan:"] {
-                        XCTAssertFalse(keeps("Here's \(named)\(end) we paint the kitchen.", "here's \(small) plan we paint the kitchen"), named + end)
+                    for (said, wrote) in [("", ""), (" and dana has \(later)", ""), (" and dana has it", " and Dana has \(later)")] {
+                        for end in [":", " of the plan:"] {
+                            XCTAssertFalse(keeps("Here's \(named)\(end) we paint the kitchen\(wrote).", "here's \(small) plan we paint the kitchen\(said)"), named + end + said + wrote)
+                        }
+                        XCTAssertTrue(keeps("Here's \(named): we paint the kitchen\(wrote).", "here's \(named) we paint the kitchen\(said)"), named + said + wrote)
                     }
-                    XCTAssertTrue(keeps("Here's \(named): we paint the kitchen.", "here's \(named) we paint the kitchen"), named)
                 }
             }
         }

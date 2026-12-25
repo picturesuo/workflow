@@ -917,7 +917,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
     }
 
     private func settingsPage(_ credentials: StoredCredentialStatus?) -> some View {
-        SettingsView(permissionsManager: PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true), credentials: credentials ?? Catalog.credentials(),
+        SettingsView(credentials: credentials ?? Catalog.credentials(),
                      unsavedKeys: UnsavedKeys())
     }
 
@@ -927,7 +927,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             settingsPage(credentials),
             screen: "settings", state: state, scheme: scheme, size: size,
             background: nil, family: CatalogFamily.settings, view: "SettingsView",
-            method: "SettingsView(permissionsManager:credentials:unsavedKeys:) with synthetic preferences and a credential stub",
+            method: "SettingsView(credentials:unsavedKeys:) with synthetic preferences and a credential stub",
             note: note, settle: 0.6
         )
     }

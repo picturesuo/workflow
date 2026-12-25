@@ -373,7 +373,6 @@ final class CleanupKeyServerJourneyTests: CleanupKeyServerCase {
     private func openSettings() throws {
         let size = CGSize(width: 720, height: 2000)
         let view = NSHostingView(rootView: SettingsView(
-            permissionsManager: PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
             credentials: memory.credentials(), unsavedKeys: UnsavedKeys()
         )
             .environment(\.colorScheme, .light)

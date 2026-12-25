@@ -338,7 +338,7 @@ final class NameLookupTests: XCTestCase {
         XCTAssertNil(WordsPage.lookupNotice(isEnabled: true, hasKey: true, log: log))
         XCTAssertNil(WordsPage.lookupNotice(isEnabled: false, hasKey: false, log: log))
         XCTAssertEqual(WordsPage.lookupNotice(isEnabled: true, hasKey: false, log: log),
-                       "Needs a Claude key. Save one under Claude plan credits in Settings → AI.")
+                       "Needs a Claude key. In Settings → AI, pick Claude plan credits, save the key, then pick your own provider again.")
         useUp(100)
         XCTAssertEqual(WordsPage.lookupNotice(isEnabled: true, hasKey: true, log: log), "This month’s 100 lookups are used.")
     }

@@ -196,7 +196,7 @@ If this version cannot read an entry of Words, your filters or their rules, such
 
 Turn on **Look up new names** there and WorkFlow finds spellings by itself. After a dictation is pasted, each capitalized word that is in neither the dictionary nor Words is sent to Claude with its sentence, never the rest of the dictation, for one web search. When Claude is sure, the spelling is written into that dictation in History and added to Words, so the next dictation has it right. Text already pasted does not change. If a spelling is wrong, fix or delete it in Words; WorkFlow does not look that name up again, unless you choose **Delete All Recordings…**, which also clears its list of names already looked up.
 
-It is off by default. It uses a Claude key saved in **Settings → AI**, under **Claude plan credits** or **Anthropic**, even when another provider does your cleanup. Each name costs about $0.01 and is looked up once, at most 100 names a month, about $1.20. It works in English, and never for an app whose cleanup is off.
+It is off by default. It uses a Claude key, even when another provider does your cleanup. To save one, open **Settings → AI**, pick **Claude plan credits** or **Anthropic** as the **Provider**, and save the key. Then pick your own provider again, because the one picked does your cleanup. Each name costs about $0.01 and is looked up once, at most 100 names a month, about $1.20. It works in English, and never for an app whose cleanup is off.
 
 ## If the microphone stops while you record
 

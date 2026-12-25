@@ -5,7 +5,6 @@ import SwiftUI
 /// a key combination.
 struct ShortcutSettingsSection: View {
     @ObservedObject var viewModel: SettingsViewModel
-    @ObservedObject var permissionsManager: PermissionsManager
 
     /// `.none` is the key combination.
     private var dictationKey: Binding<ModifierKey> {
@@ -49,15 +48,6 @@ struct ShortcutSettingsSection: View {
                 SettingsPagePicker("Second key", hint: "Either key starts dictation.", selection: secondKey) {
                     ForEach(ModifierKey.allCases.filter { $0 != viewModel.modifierOnlyHotkey }) {
                         Text($0.displayName).tag($0)
-                    }
-                }
-                if permissionsManager.hasCompletedInitialCheck, !permissionsManager.isInputMonitoringPermissionGranted {
-                    SettingsPageNotice(
-                        title: "Turn on Input Monitoring",
-                        detail: "Until then this shortcut is off. WorkFlow reads only modifier keys and whether another key is pressed, never what you type."
-                    ) {
-                        Button("Grant…") { permissionsManager.requestInputMonitoringPermissionOrOpenSystemPreferences() }
-                            .accessibilityLabel("Grant Input Monitoring")
                     }
                 }
             }

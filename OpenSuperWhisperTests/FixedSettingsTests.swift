@@ -225,8 +225,20 @@ final class FixedSettingsTests: XCTestCase {
             "chatGPTPlanTimeoutSeconds": { prefs.chatGPTPlanTimeoutSeconds },
             "claudePlanModelID": { prefs.claudePlanModelID }, "claudePlanTimeoutSeconds": { prefs.claudePlanTimeoutSeconds },
         ]
-        let fixed = Mirror(reflecting: FixedSettings()).children.reduce(into: [String: String]()) { $0[$1.label ?? ""] = "\($1.value)" }
-        XCTAssertEqual(Set(read.keys), Set(fixed.keys), "Every fixed setting is checked")
+        let fixed = [
+            "holdToRecord": "true", "doublePressToTrigger": "false", "mouseButtonHotkey": "none", "modifierChordHotkey": "none",
+            "fluidAudioModelVersion": "v3", "playSoundOnRecordStart": "false", "reduceBackgroundAudio": "false",
+            "escCancelWithoutConfirmation": "false", "addSpaceAfterSentence": "true", "meetingCleanupEnabled": "false",
+            "compressRecordings": "true", "bedrockRegion": "us-east-1", "bedrockModelID": "us.amazon.nova-micro-v1:0",
+            "bedrockTimeoutSeconds": "3.0", "ollamaBaseURL": "http://localhost:11434", "ollamaTimeoutSeconds": "15.0",
+            "openAICompatibleTimeoutSeconds": "10.0", "azureOpenAITimeoutSeconds": "10.0", "openAIModelID": "gpt-6-luna",
+            "openAIReasoningEffort": "none", "openAITimeoutSeconds": "10.0", "anthropicModelID": "claude-haiku-5-5",
+            "anthropicTimeoutSeconds": "10.0", "chatGPTPlanReasoningEffort": "none", "chatGPTPlanTimeoutSeconds": "10.0",
+            "claudePlanModelID": "claude-haiku-5-5", "claudePlanTimeoutSeconds": "10.0",
+        ]
+        let names = Set(Mirror(reflecting: FixedSettings()).children.compactMap(\.label))
+        XCTAssertEqual(Set(read.keys), names, "Every fixed setting is checked")
+        XCTAssertEqual(Set(fixed.keys), names, "Every fixed setting has its value here")
 
         let values: [Any] = [true, false, "", "none", "v2", "middle", "controlFn", "high", "eu-west-1", "http://localhost:22434",
                              0, 1, 0.5, 45.0, -1, Data([1]), ["a"]]

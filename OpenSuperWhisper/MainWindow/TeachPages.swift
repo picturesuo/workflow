@@ -261,7 +261,7 @@ struct WordsPage: View {
     /// Why lookups are not running while the switch is on.
     static func lookupNotice(isEnabled: Bool, hasKey: Bool, log: NameLookupLog) -> String? {
         guard isEnabled else { return nil }
-        if !hasKey { return "Needs a Claude key. Save one under Claude plan credits in Settings → AI." }
+        if !hasKey { return "Needs a Claude key. In Settings → AI, pick Claude plan credits, save the key, then pick your own provider again." }
         if log.isLimitReached(NameLookup.monthlyLimit) { return "This month’s \(NameLookup.monthlyLimit) lookups are used." }
         return log.problem
     }

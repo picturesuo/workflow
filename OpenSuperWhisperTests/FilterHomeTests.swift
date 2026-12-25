@@ -1363,7 +1363,6 @@ final class FilterHomeTests: XCTestCase {
         switch place {
         case .settings:
             return names(SettingsView(
-                permissionsManager: PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
                 credentials: credentials, unsavedKeys: UnsavedKeys()
             ))
         case .overview:

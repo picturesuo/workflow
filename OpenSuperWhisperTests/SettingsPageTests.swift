@@ -188,9 +188,7 @@ final class SettingsPageTests: XCTestCase {
         unsavedKeys: UnsavedKeys = UnsavedKeys(), size: CGSize = CGSize(width: 784, height: 2_000)
     ) -> SettingsPageHost {
         let host = SettingsPageHost(SettingsView(
-            target: target,
-            permissionsManager: PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
-            credentials: credentials ?? self.credentials(), unsavedKeys: unsavedKeys
+            target: target, credentials: credentials ?? self.credentials(), unsavedKeys: unsavedKeys
         ).defaultAppStorage(colors), size: size)
         hosts.append(host)
         return host
@@ -198,7 +196,8 @@ final class SettingsPageTests: XCTestCase {
 
     /// History rows whose totals for this month are about 930 minutes saved,
     /// 4.6 times faster: 475 words spoken in 155 seconds, a hundred times.
-    private func mainWindow(size: CGSize = MainWindowPanes.opening, scheme: ColorScheme = .light) throws -> MainWindowHost {
+    private func mainWindow(size: CGSize = MainWindowPanes.opening, scheme: ColorScheme = .light,
+                            permissions: PermissionsManager? = nil) throws -> MainWindowHost {
         var rows = MainWindowFixtures.history()
         var sources: [DictationSource] = []
         let words = (0..<475).map { _ in "word" }.joined(separator: " ")
@@ -212,7 +211,7 @@ final class SettingsPageTests: XCTestCase {
             sources.append(source)
         }
         let main = try MainWindowHost(recordings: rows, sources: sources, size: size, scheme: scheme, appStorage: colors,
-                                      credentials: credentials())
+                                      permissions: permissions, credentials: credentials())
         mainWindows.append(main)
         main.settle(timeout: 8) { main.viewModel.speakingSummary.counted.count == 100 }
         return main
@@ -504,6 +503,17 @@ final class SettingsPageTests: XCTestCase {
         main.settle { main.controls().map(\.name).contains("Monthly stop") }
         XCTAssertTrue(main.controls().map(\.name).contains("Monthly stop"), "Settings is open")
         XCTAssertGreaterThan(try scrollView(main).contentView.bounds.minY, 500)
+    }
+
+    /// Intent: the page was asked for because Settings had too many words, so
+    /// the window's own request for a missing permission is the only one.
+    func testSettingsAsksForInputMonitoringOnce() throws {
+        let main = try mainWindow(permissions: PermissionsManager(microphone: true, accessibility: true, inputMonitoring: false))
+        main.press("Settings")
+        main.settle { main.controls().map(\.name).contains("Monthly stop") }
+        XCTAssertEqual(main.value("Dictation key"), "Left ⌃ Control", "A modifier key needs the permission")
+        XCTAssertEqual(main.controls([.button]).map(\.name).filter { $0.contains("Input Monitoring") }, ["Enable Input Monitoring"])
+        XCTAssertEqual(main.pageTexts().filter { $0.contains("Input Monitoring") && !$0.hasPrefix("Enable Input Monitoring") }, [])
     }
 
     /// Settings fits the opening window and the narrowest one in both looks.

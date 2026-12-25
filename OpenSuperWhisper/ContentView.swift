@@ -1083,8 +1083,7 @@ struct ContentView: View {
             LearnPage(finishedFolder: finishedFolder, training: trainingSession, teaches: learnTarget, onOpen: show)
         case .settings:
             SettingsView(
-                target: $settingsTarget, permissionsManager: permissionsManager,
-                credentials: credentials, unsavedKeys: unsavedKeys
+                target: $settingsTarget, credentials: credentials, unsavedKeys: unsavedKeys
             )
         }
     }

@@ -68,7 +68,6 @@ struct OpenSettingsRequests: ViewModifier {
 struct SettingsView: View {
     @StateObject private var viewModel: SettingsViewModel
     @StateObject private var chatGPTPlan: ChatGPTPlanSettingsModel
-    @ObservedObject private var permissionsManager: PermissionsManager
     /// The group to bring into view, cleared once it is.
     @Binding private var target: SettingsPageGroup?
     @Environment(\.colorScheme) private var colorScheme
@@ -78,13 +77,11 @@ struct SettingsView: View {
     ///   - chatGPTPlan: nil shows the sign-in `credentials` names.
     init(
         target: Binding<SettingsPageGroup?> = .constant(nil),
-        permissionsManager: PermissionsManager,
         credentials: StoredCredentialStatus = .keychain,
         unsavedKeys: UnsavedKeys,
         chatGPTPlan: ChatGPTPlanSettingsModel? = nil
     ) {
         _target = target
-        _permissionsManager = ObservedObject(wrappedValue: permissionsManager)
         _chatGPTPlan = StateObject(wrappedValue: chatGPTPlan ?? .forSettings(account: credentials.chatGPTPlan))
         _viewModel = StateObject(wrappedValue: SettingsViewModel(credentials: credentials, unsavedKeys: unsavedKeys))
     }
@@ -94,7 +91,7 @@ struct SettingsView: View {
             ScrollViewReader { scroller in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
-                        ShortcutSettingsSection(viewModel: viewModel, permissionsManager: permissionsManager)
+                        ShortcutSettingsSection(viewModel: viewModel)
                         DictationSettingsSection(viewModel: viewModel)
                         CapsuleSettingsSection()
                         StartupSettingsSection(viewModel: viewModel)

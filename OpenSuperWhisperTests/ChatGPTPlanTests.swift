@@ -277,7 +277,6 @@ final class ChatGPTPlanSignInTests: XCTestCase {
         let size = CGSize(width: 720, height: 1800)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         let pane = NSHostingView(rootView: SettingsView(
-            permissionsManager: PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
             credentials: StoredCredentialStatus(bedrock: { true }, cleanup: { _ in false }, chatGPTPlan: account),
             unsavedKeys: UnsavedKeys(), chatGPTPlan: reopened
         ))

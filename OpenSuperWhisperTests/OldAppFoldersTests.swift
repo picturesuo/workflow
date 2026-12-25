@@ -54,11 +54,13 @@ final class OldAppFoldersTests: XCTestCase {
 
     // MARK: Every interruption
 
-    /// The rule: wherever the copy is interrupted, and whatever is deleted
-    /// between launches, later launches bring every old recording and its
-    /// audio exactly once, and a deleted one never comes back. Every pair of
-    /// interruptions is tried, each as a step that fails and as a quit that
-    /// leaves the disk as it was at that step.
+    /// The rule: wherever the copy is interrupted, later launches bring every
+    /// old recording and its audio exactly once, and one deleted after a
+    /// launch never comes back. Every pair of interruptions is tried, both as
+    /// steps that fail and both as quits. A failed step leaves WorkFlow open,
+    /// and one recording is deleted there before the next launch. A quit
+    /// leaves the disk as it was at that step, so one is deleted only after
+    /// the launch that follows the quits.
     func testNoInterruptionLosesARecordingOrBringsADeletedOneBack() async throws {
         let start = try mac("start")
         try OldAppFixture.make(Self.chat, in: start.root, texts: ["book the dentist", "buy oat milk"], others: ["model.bin": "a model"])
@@ -66,16 +68,18 @@ final class OldAppFoldersTests: XCTestCase {
         let steps = try steps(from: start)
         XCTAssertGreaterThan(steps, 8, "The fixture has a file, rows, audio and a model to stop between")
 
-        var tried = 0
         for isQuit in [false, true] {
+            var pairs = 0
             for first in 1...steps {
-                for second in 0...steps {
-                    try await check(start, stops: [first, second], isQuit: isQuit)
-                    tried += 1
-                }
+                // What is left after the first stop decides how many second
+                // stops there are. The last try, which none reaches, is the
+                // first stop alone.
+                var second = 1
+                while try await check(start, stops: [first, second], isQuit: isQuit) { second += 1 }
+                pairs += second - 1
             }
+            XCTAssertGreaterThan(pairs, steps, "Second stops are reached, \(isQuit ? "quit" : "failed")")
         }
-        XCTAssertEqual(tried, 2 * steps * (steps + 1))
     }
 
     /// The same rule where an earlier version already copied Chat's folder,
@@ -99,20 +103,34 @@ final class OldAppFoldersTests: XCTestCase {
         XCTAssertGreaterThan(steps, 2)
         for isQuit in [false, true] {
             for first in 1...steps {
-                try await check(start, stops: [first], isQuit: isQuit, expected: ["book the dentist", "call the plumber"])
+                let isReached = try await check(
+                    start, stops: [first], isQuit: isQuit, expected: ["book the dentist", "call the plumber"]
+                )
+                XCTAssertTrue(isReached, "stop \(first)")
             }
         }
     }
 
-    /// Launches once for each stop, deletes one recording after each, then
-    /// launches twice undisturbed.
-    private func check(_ start: Mac, stops: [Int], isQuit: Bool, expected: Set<String> = ["book the dentist", "buy oat milk", "call the plumber"]) async throws {
+    /// Launches once for each stop, deletes one recording as the rule says,
+    /// then launches twice undisturbed. Returns whether the last stop was
+    /// reached; every earlier one must be.
+    private func check(
+        _ start: Mac, stops: [Int], isQuit: Bool,
+        expected: Set<String> = ["book the dentist", "buy oat milk", "call the plumber"]
+    ) async throws -> Bool {
         let mac = try copy(of: start)
         defer { try? FileManager.default.removeItem(at: mac.root) }
         var left = expected
         let name = "stopped at \(stops), \(isQuit ? "quit" : "failed")"
-        for stop in stops {
-            let store = try launch(mac, stoppingAt: stop, isQuit: isQuit)
+        var isReached = true
+        for (index, stop) in stops.enumerated() {
+            XCTAssertTrue(isReached, "\(name): an earlier stop was not reached")
+            var store: RecordingStore
+            (store, isReached) = try launch(mac, stoppingAt: stop, isQuit: isQuit)
+            if isQuit, isReached {
+                guard index == stops.count - 1 else { continue }
+                store = try launch(mac)
+            }
             if let row = try await store.fetchRecordings(limit: 10, offset: 0).max(by: { $0.transcription < $1.transcription }) {
                 try await store.deleteRecordingSync(row)
                 left.remove(row.transcription)
@@ -130,6 +148,7 @@ final class OldAppFoldersTests: XCTestCase {
             XCTAssertEqual(beside, [], name)
             XCTAssertEqual(mac.folders().leftover()?.isCopied, true, name)
         }
+        return isReached
     }
 
     // MARK: What the copy takes
@@ -186,6 +205,27 @@ final class OldAppFoldersTests: XCTestCase {
             XCTAssertNil(store.historyProblem)
             let texts = try await texts(store)
             XCTAssertEqual(texts, ["book the dentist"])
+            XCTAssertEqual(mac.folders().leftover()?.isCopied, false)
+        }
+    }
+
+    /// Chat's History began as a copy of GlowScribe's, so both files carry one
+    /// creation date. A damaged one of Chat's brought no rows over, so
+    /// GlowScribe's still have to be.
+    func testADamagedChatHistoryDoesNotHideGlowScribesRows() async throws {
+        let mac = try mac("mac")
+        let own = store(HistoryDatabase(folder: mac.current), mac)
+        try await own.addRecordingSync(OldAppFixture.recording("water the plants"))
+        let glow = try OldAppFixture.make(Self.glow, in: mac.root, texts: ["call the plumber"])
+        let chat = try OldAppFixture.make(Self.chat, in: mac.root, texts: ["book the dentist"])
+        let created = Date(timeIntervalSince1970: 1_780_000_000)
+        let histories = [glow, chat].map { $0.appendingPathComponent("recordings.sqlite") }
+        try Data(repeating: 0xA5, count: 4_096).write(to: histories[1])
+        for file in histories { try FileManager.default.setAttributes([.creationDate: created], ofItemAtPath: file.path) }
+
+        for _ in 0..<2 {
+            let texts = try await texts(try launch(mac))
+            XCTAssertEqual(texts, ["call the plumber", "water the plants"])
             XCTAssertEqual(mac.folders().leftover()?.isCopied, false)
         }
     }
@@ -334,10 +374,14 @@ final class OldAppFoldersTests: XCTestCase {
         return steps
     }
 
+    private func launch(_ mac: Mac) throws -> RecordingStore {
+        store(mac.folders().openHistory(), mac)
+    }
+
     /// Opens WorkFlow, whose copy is stopped before step `stop`, counted from
-    /// 1; 0 stops nothing. A quit leaves the disk and the preferences as they
-    /// were then, and WorkFlow is opened again after it.
-    private func launch(_ mac: Mac, stoppingAt stop: Int = 0, isQuit: Bool = false) throws -> RecordingStore {
+    /// 1, and says whether the copy got that far. A quit leaves the disk and
+    /// the preferences as they were then, and its History is not to be used.
+    private func launch(_ mac: Mac, stoppingAt stop: Int, isQuit: Bool) throws -> (RecordingStore, isReached: Bool) {
         var step = 0
         var atQuit: (disk: URL, progress: Any?)?
         var folders = mac.folders()
@@ -350,11 +394,12 @@ final class OldAppFoldersTests: XCTestCase {
             atQuit = (disk, mac.defaults.object(forKey: OldAppFolders.progressKey))
         }
         let database = folders.openHistory()
-        guard let atQuit else { return store(database, mac) }
+        let opened = store(database, mac)
+        guard let atQuit else { return (opened, step >= stop) }
         try restore(atQuit.disk, to: mac)
         try FileManager.default.removeItem(at: atQuit.disk)
         mac.defaults.set(atQuit.progress, forKey: OldAppFolders.progressKey)
-        return store(mac.folders().openHistory(), mac)
+        return (opened, true)
     }
 
     private func store(_ database: HistoryDatabase, _ mac: Mac) -> RecordingStore {

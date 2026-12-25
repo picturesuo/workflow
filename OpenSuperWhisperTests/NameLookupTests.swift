@@ -275,6 +275,24 @@ final class NameLookupTests: XCTestCase {
         XCTAssertTrue(log.isLimitReached(100, now: Date(timeIntervalSince1970: 1_797_000_000)))
     }
 
+    /// "Delete All also clears the looked-up names": deleting one recording
+    /// does not, so its names are not paid for again.
+    func testDeletingOneRecordingKeepsTheLookedUpNames() async throws {
+        // A single delete is handed no log, so one that cleared the names
+        // would clear the app's own.
+        let before = UserDefaults.standard.object(forKey: "nameLookupLog")
+        defer { UserDefaults.standard.set(before, forKey: "nameLookupLog") }
+        UserDefaults.standard.set(Data(#"{"month":"2026-12","count":1,"checked":["versel"]}"#.utf8), forKey: "nameLookupLog")
+        let id = try await savedRow("Ask about Versel.")
+        let saved = try await store.recording(id)
+
+        try await store.deleteRecordingSync(try XCTUnwrap(saved))
+
+        let rows = try await store.fetchRecordings(limit: 10, offset: 0)
+        XCTAssertEqual(rows.count, 0)
+        XCTAssertTrue(NameLookupLog().wasChecked("Versel"))
+    }
+
     /// The same ask, for a lookup still waiting for its answer.
     func testALookupThatEndsAfterDeleteAllLeavesNoName() async throws {
         ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: webSearchReply("<name>Vercel</name>")) }

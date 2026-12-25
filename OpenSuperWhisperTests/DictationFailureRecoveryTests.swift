@@ -284,14 +284,20 @@ final class DictationFailureRecoveryTests: XCTestCase {
     }
 
     // The ask: Esc after a stop, before cleanup starts, sends nothing to the
-    // AI provider, and the words heard on this Mac are still saved.
+    // AI provider, and the words heard on this Mac are still saved, with
+    // Words applied. The row keeps its filter and says cleanup did not run,
+    // so Regenerate can still clean it up.
     func testEscBeforeCleanupSendsNothingToTheProvider() async throws {
         for pressesEsc in [true, false] {
             let audio = try makeAudio()
             let entered = expectation(description: "Transcription started")
             let engine = ControlledTranscriptionEngine { _ in entered.fulfill() }
             let provider = SentTranscripts()
-            let fixture = try Fixture(engine: engine, provider: provider)
+            let filter = CleanupFilterSnapshot(mode: .writing, customName: "Work mail", customInstructions: "Sign with my name.")
+            let pipeline = makeLocalPipeline(
+                provider: provider, vocabulary: [VocabularyEntry(spoken: "versel", replacement: "Vercel")], filter: filter
+            )
+            let fixture = try Fixture(engine: engine, pipeline: pipeline)
             fixture.viewModel.state = .decoding
             let generation = fixture.gate.begin()
             let finishing = Task {
@@ -299,14 +305,22 @@ final class DictationFailureRecoveryTests: XCTestCase {
             }
             await fulfillment(of: [entered], timeout: 2)
             if pressesEsc { fixture.viewModel.cancelRecording() }
-            engine.finish(audio, text: "Send the draft to the team")
+            engine.finish(audio, text: "Send the draft to versel")
             await finishing.value
 
             XCTAssertEqual(provider.sent.count, pressesEsc ? 0 : 1, "Without Esc the provider cleans it")
             let rows = try await fixture.rows(count: 1)
             defer { rows.forEach { try? FileManager.default.removeItem(at: $0.url) } }
-            XCTAssertEqual(rows.map(\.transcription), ["Send the draft to the team"])
-            XCTAssertEqual(rows.first?.status, .completed)
+            XCTAssertEqual(rows.map(\.transcription), ["Send the draft to Vercel"])
+            let row = try XCTUnwrap(rows.first)
+            XCTAssertEqual(row.status, .completed)
+            XCTAssertEqual(row.cleanupMode, .writing)
+            XCTAssertEqual(row.cleanupFilterName, "Work mail")
+            XCTAssertEqual(row.cleanupFilterInstructions, "Sign with my name.")
+            XCTAssertTrue(TranscriptionQueue.regenerateUsesCleanup(row, pipeline: pipeline))
+            if pressesEsc {
+                XCTAssertEqual(DictationFacts(recording: row).cleanupBadgeLabel, "Not cleaned up")
+            }
             fixture.viewModel.cleanup()
         }
     }
@@ -348,10 +362,8 @@ private final class Fixture {
     let finish: FinishSpy
     let viewModel: IndicatorViewModel
 
-    /// `provider` turns cleanup on.
-    init(engine: any TranscriptionEngine, provider: SentTranscripts? = nil) throws {
+    init(engine: any TranscriptionEngine, pipeline: TranscriptCleanupPipeline = makeLocalPipeline()) throws {
         let store = try makeIsolatedStore()
-        let pipeline = makeLocalPipeline(provider: provider)
         let gate = LatestDictationGate()
         let delivery = DeliverySpy()
         let finish = FinishSpy()
@@ -404,17 +416,19 @@ private final class SentTranscripts: TranscriptCleanupProviding {
 }
 
 /// Cleanup off unless given a stand-in, so no provider can be reached.
-private func makeLocalPipeline(provider: SentTranscripts? = nil) -> TranscriptCleanupPipeline {
+private func makeLocalPipeline(
+    provider: SentTranscripts? = nil, vocabulary: [VocabularyEntry] = [], filter: CleanupFilterSnapshot = .builtIn(.everyday)
+) -> TranscriptCleanupPipeline {
     TranscriptCleanupPipeline(
         isEnabled: { provider != nil },
         providerResolver: {
             guard let provider else { throw CleanupProviderError.missingCredential("none") }
             return provider
         },
-        vocabularyProvider: { [] },
+        vocabularyProvider: { vocabulary },
         appRuleProvider: { _ in nil },
         bedrockBudgetProvider: { nil },
-        filterProvider: { .builtIn(.everyday) },
+        filterProvider: { filter },
         failureRecorder: { _ in }
     )
 }

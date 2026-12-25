@@ -379,12 +379,13 @@ class IndicatorViewModel: ObservableObject {
             } else {
                 let plan = cleanupPipeline.selectedPlan().applying(self.dictationContext)
                 self.isFinalizing = true
+                let cleanupRequested = !self.pastesAsSpoken && self.cleanupPipeline.cleanupRequested(targetBundleID: self.pasteTarget?.bundleID)
                 let cleanupInterval = PerfSignpost.begin(.cleanup)
                 let cleanup = await self.cleanupPipeline.finalize(
                     rawText,
                     targetBundleID: self.pasteTarget?.bundleID,
                     // Esc before now: the words are saved as heard, and none are sent.
-                    cleanupOverride: self.pastesAsSpoken || self.isDeliveryCancelled ? false : nil,
+                    cleanupOverride: cleanupRequested && !self.isDeliveryCancelled,
                     filterPlan: plan
                 )
                 PerfSignpost.end(.cleanup, id: cleanupInterval)
@@ -400,6 +401,9 @@ class IndicatorViewModel: ObservableObject {
                 }
                 let processingSeconds = stoppedAt.map { SpeakingEfficiency.seconds($0.duration(to: .now)) }
 
+                // Kept after Esc too, so Regenerate cleans the words up with
+                // the filter the dictation would have had.
+                let filter = cleanupRequested ? cleanup.selectedFilter : nil
                 let timestamp = Date()
                 let recordingId = UUID()
                 let fileName = AudioRecorder.recordingFileName(id: recordingId)
@@ -416,12 +420,12 @@ class IndicatorViewModel: ObservableObject {
                     cleanupInputTokens: cleanup.inputTokens,
                     cleanupOutputTokens: cleanup.outputTokens,
                     cleanupModelID: cleanup.modelID,
-                    cleanupRequested: cleanup.source != .disabled,
+                    cleanupRequested: cleanupRequested,
                     targetBundleID: self.pasteTarget?.bundleID,
-                    cleanupMode: cleanup.cleanupMode,
-                    cleanupFilterName: cleanup.customFilterName,
-                    cleanupFilterInstructions: cleanup.customFilterInstructions,
-                    cleanupFilterWritesDigits: cleanup.customFilterWritesDigits,
+                    cleanupMode: filter?.mode,
+                    cleanupFilterName: filter?.customName,
+                    cleanupFilterInstructions: filter?.customInstructions,
+                    cleanupFilterWritesDigits: filter?.customWritesDigits ?? false,
                     cleanupFilterEveryQuantityAsDigits: cleanup.everyQuantityAsDigits,
                     cleanupFilterReason: cleanup.filterReason,
                     rawTokenEstimate: cleanup.rawTokenEstimate,

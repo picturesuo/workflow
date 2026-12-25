@@ -387,6 +387,19 @@ final class ClipboardRestoreTests: XCTestCase {
         XCTAssertEqual(pasteboard.types, [])
     }
 
+    /// A clipboard that holds something unreadable is not an empty one: it
+    /// cannot be put back, and the dictation is not wiped in its place.
+    func testTheDictationStaysWhereTheClipboardCouldNotBeRead() {
+        pasteboard.declareTypes([.string], owner: nil)
+        XCTAssertNil(pasteboard.data(forType: .string), "Something is announced there and nothing can be read")
+        var posts = 0
+
+        XCTAssertTrue(insert("first dictation", posts: &posts))
+        waitForRestore()
+
+        XCTAssertEqual(pasteboard.string(forType: .string), "first dictation")
+    }
+
     func testWhatIsCopiedAfterAPasteOverAnEmptyClipboardStays() {
         pasteboard.clearContents()
         var posts = 0

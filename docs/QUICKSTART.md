@@ -61,7 +61,7 @@ Settings (⌘,) has three panes; ⌘1 to ⌘3 switch between them, and Settings 
 
 - **Dictation**: the shortcut (and an optional second key, or **Control + Fn (hold both)**, where Fn or Control alone does nothing), whether you hold or tap to record, the speech model, the language, and whether text is pasted and kept on the clipboard. Sounds, Escape, startup, and meeting cleanup wait under **More options**.
 - **AI**: AI cleanup on or off, and where cleanup, Draft on the New filter page, and Learn run. Your ChatGPT plan or Claude plan credits come first, then pay-per-use providers and their keys, the monthly estimated-cost stop, and this month's usage.
-- **Storage**: History storage (disk use, compression, automatic deletion, and the folder) and unused speech models.
+- **Storage**: History storage (disk use, compression, automatic deletion, and the folder), unused speech models, and, while they exist, the folders of earlier versions (Chat and GlowScribe).
 
 ## Main window at a glance
 

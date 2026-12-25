@@ -125,7 +125,7 @@ struct OldAppFolders {
         try copyMissing(from: folder(identifier), to: current) { name in
             // History's files and audio are handled above, and a journal
             // copied beside the current History would damage it.
-            name != Self.recordings && !name.hasPrefix("recordings") && !name.hasPrefix(".") && name != "running.lock"
+            !name.hasPrefix("recordings") && !name.hasPrefix(".") && name != "running.lock"
         }
         setProgress(.done, of: identifier)
     }
@@ -136,7 +136,9 @@ struct OldAppFolders {
     private func hasArrived(_ identifier: String, in database: HistoryDatabase) throws -> Bool {
         let old = oldHistory(identifier)
         guard exists(old) else { return false }
-        let newer = AppIdentity.legacyBundleIdentifiers.prefix { $0 != identifier }.map(oldHistory).filter(exists)
+        // A newer folder that could not be copied brought nothing here.
+        let newer = AppIdentity.legacyBundleIdentifiers.prefix { $0 != identifier }
+            .filter { [.rowsAdded, .done].contains(progress(of: $0)) }.map(oldHistory)
         if let created = creationDate(old),
            ([history] + database.setAside + newer).contains(where: { creationDate($0) == created }) { return true }
         let ids = try withCopiedHistory(of: identifier) { try rowIDs(in: $0) }

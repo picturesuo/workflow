@@ -88,7 +88,7 @@ final class UnsavedHistoryTests: XCTestCase {
                     ? "History couldn’t save a dictation. Its text is on the clipboard. Its audio is kept, and WorkFlow adds it to History the next time it opens."
                     : "A recording wasn’t transcribed, and History couldn’t save it. Its audio is kept, and WorkFlow adds it to History the next time it opens.",
                     name)
-                try await assertTheNextLaunchAddsIt(audio, to: store, in: database, name)
+                try await assertTheNextLaunchAddsIt(audio, in: database, name)
             }
         }
     }
@@ -121,7 +121,7 @@ final class UnsavedHistoryTests: XCTestCase {
         )
         XCTAssertEqual(meeting.statusLabel, "Meeting not saved. Open WorkFlow for details")
         XCTAssertNil(store.saveFailure, "Said once")
-        try await assertTheNextLaunchAddsIt(try XCTUnwrap(stopped), to: store, in: database, "meeting")
+        try await assertTheNextLaunchAddsIt(try XCTUnwrap(stopped), in: database, "meeting")
     }
 
     // MARK: - A waiting row's result was refused
@@ -303,8 +303,9 @@ final class UnsavedHistoryTests: XCTestCase {
     }
 
     private func assertTheNextLaunchAddsIt(
-        _ audio: URL, to store: RecordingStore, in database: DatabaseQueue, _ name: String
+        _ audio: URL, in database: DatabaseQueue, _ name: String
     ) async throws {
+        let store = try makeStore(database)
         try await database.write { try $0.execute(sql: "DROP TRIGGER refuse_insert") }
         let outcome = await RecordingRecovery.adoptOrphans(
             in: [directory], launchedAt: Date(timeIntervalSinceNow: 1), defaults: defaults, store: store,

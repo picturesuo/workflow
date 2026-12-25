@@ -43,7 +43,8 @@ enum RecordingRecovery {
         /// History rows added.
         var adopted = 0
         /// The recordings the pass chose and could not save, by standardized
-        /// path: a header that could not be finished, or a row History refused.
+        /// path: a header that could not be finished, or a row History refused
+        /// in this pass or an earlier one since WorkFlow opened.
         var unsaved: Set<String> = []
     }
 
@@ -162,6 +163,11 @@ enum RecordingRecovery {
         let cleanupRequested = cleanupPipeline.cleanupRequested(targetBundleID: nil)
         for orphan in orphans {
             guard let modified = orphan.modified, let duration = orphan.duration else { continue }
+            let path = orphan.url.standardizedFileURL.path
+            guard !store.refusedRecordings.contains(path) else {
+                outcome.unsaved.insert(path)
+                continue
+            }
             let file = files[orphan.url]
             var saved = true
             if let repair = file?.repair {
@@ -189,7 +195,7 @@ enum RecordingRecovery {
             if saved {
                 outcome.adopted += 1
             } else {
-                outcome.unsaved.insert(orphan.url.standardizedFileURL.path)
+                outcome.unsaved.insert(path)
             }
         }
         return outcome

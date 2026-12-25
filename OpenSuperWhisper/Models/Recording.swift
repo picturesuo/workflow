@@ -305,6 +305,11 @@ class RecordingStore: ObservableObject {
     @Published var historyProblem: HistoryProblem?
     /// What became of the recordings History could not save, until dismissed.
     @Published var saveFailure: SaveFailure?
+    /// Recordings History refused since WorkFlow opened, by standardized path.
+    /// `saveFailure` says they join History the next time it opens, so the
+    /// daily recovery leaves them out: it would add them early, or count the
+    /// same recording again.
+    private(set) var refusedRecordings: Set<String> = []
     private let dbQueue: HistoryDatabase
     private let recordingsDirectory: URL
     /// Where the recorder writes; a deleted row's audio still here goes with it.
@@ -1022,10 +1027,12 @@ class RecordingStore: ObservableObject {
     }
 
     /// Returns audio no row owns to where it was recorded, the only place
-    /// launch recovery looks for it.
+    /// launch recovery looks for it, and leaves it to the next launch.
     private func putBack(_ audioURL: URL?, at tempURL: URL) {
-        guard let audioURL, audioURL != tempURL else { return }
-        try? FileManager.default.moveItem(at: audioURL, to: tempURL)
+        if let audioURL, audioURL != tempURL {
+            try? FileManager.default.moveItem(at: audioURL, to: tempURL)
+        }
+        refusedRecordings.insert(tempURL.standardizedFileURL.path)
     }
 
     /// Says History could not save something, and puts its finished text, if

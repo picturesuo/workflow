@@ -17,9 +17,8 @@ fi
 left_out=(
     # Opens TextEdit and pastes into it. Runs only in Build Check.
     ClipboardUtilPasteIntegrationTests
-    # Switch the keyboard layout.
+    # Switches the keyboard layout.
     ClipboardUtilKeyboardLayoutTests
-    KeyboardLayoutProviderTests
     # Shows the capsule on screen.
     IndicatorWindowGeometryTests/testWindowKeepsPanelSizeAfterPresent
     # Overwrites the system clipboard.

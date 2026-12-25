@@ -107,10 +107,71 @@ final class NumericPreservationGuardTests: XCTestCase {
         accepts("It was -5 degrees.", source: "it was negative four, sorry, negative five degrees")
     }
 
+    /// "Two hundred and second" may be 202nd or a number and the next item.
+    func testAnOrdinalAfterAndAcceptsEitherReading() {
+        accepts("First, we sold two hundred, and second, we lost ten.", source: "first we sold two hundred and second we lost ten",
+                mode: .everyday, formatting: false)
+        accepts("The 105th anniversary.", source: "the one hundred and fifth anniversary")
+        rejects("The fifth anniversary.", source: "the one hundred and fifth anniversary")
+    }
+
     func testLiteralIdentifiersAndSourceDigitsSurvive() {
         accepts("Read ES30 and CE11 by 5:30.", source: "read ES30 and CE11 by five thirty")
         rejects("Read ES and CE11 by 5:30.", source: "read ES30 and CE11 by five thirty")
         accepts("Version 2 of the 10% rule.", source: "version 2 of the 10% rule")
+    }
+
+    /// Bug: "between one thousand and two thousand" was read as 3000, so the
+    /// correct reply was refused and the sum accepted.
+    func testTwoSpokenNumbersAcceptOnlyTheirOwnDigits() {
+        let essay = "the essay should be between one thousand and two thousand words"
+        accepts("The essay should be between 1,000 and 2,000 words.", source: essay)
+        rejects("The essay should be between 3,000 words.", source: essay)
+        rejects("The essay should be 2,000 words.", source: essay)
+        accepts("It costs between $5,000 and $10,000.", source: "it costs between five thousand and ten thousand dollars")
+        accepts("Between 100 and 200 people came.", source: "between one hundred and two hundred people came")
+        accepts("From 1,500 to 2,000 words.", source: "from fifteen hundred and two thousand words")
+    }
+
+    /// Bug: "between one hundred and fifty thousand" says 150,000 or 100 and
+    /// 50,000, and the guard refused the reading it had not guessed.
+    func testARangeWithTwoReadingsAcceptsEither() {
+        let people = "between one hundred and fifty thousand people came"
+        accepts("Between 100 and 50,000 people came.", source: people)
+        accepts("Between 150,000 people came.", source: people)
+        rejects("Between 100 people came.", source: people)
+        rejects("Between 50,000 people came.", source: people)
+        rejects("Between 100 and 60,000 people came.", source: people)
+
+        let million = "between two hundred and fifty thousand and a million dollars"
+        accepts("Between $250,000 and $1,000,000.", source: million)
+        accepts("Between 500 and 1,000 words and three sources.", source: "between five hundred and one thousand words and three sources")
+        accepts("The difference between 100 and 65.", source: "the difference between one hundred and sixty five")
+        accepts("Between 100 and 5%.", source: "between one hundred and five percent")
+        rejects("Between 100% and 5.", source: "between one hundred and five percent")
+
+        for spoken in ["between um five hundred and one thousand words", "between you know five hundred and one thousand words",
+                       "between, um, five hundred and one thousand words", "between um, five hundred and one thousand words"] {
+            accepts("Between 500 and 1,000 words.", source: spoken)
+            for mode in [CleanupMode.everyday, .writing] {
+                accepts("Between five hundred and one thousand words.", source: spoken, mode: mode, formatting: false)
+            }
+        }
+    }
+
+    /// Bug: "the 1990s" was refused for "the nineteen nineties".
+    func testSpokenDecadesAcceptOnlyThatDecade() {
+        let music = "music in the nineteen nineties was better"
+        accepts("Music in the 1990s was better.", source: music)
+        accepts("Music in the 1990's was better.", source: music)
+        accepts("Music in the nineteen nineties was better.", source: music)
+        rejects("Music in 1990 was better.", source: music)
+        rejects("Music in the 1980s was better.", source: music)
+        rejects("Music in the 19 nineties was better.", source: music)
+        accepts("The best film of the 1990's.", source: "the best film of the nineteen ninety's")
+        accepts("Trade grew in the 1340s.", source: "trade grew in the thirteen forties")
+        accepts("The 2010s and the 1910s.", source: "the twenty tens and the nineteen tens")
+        accepts("Prices rose in the 1900s and 2000s.", source: "prices rose in the nineteen hundreds and two thousands")
     }
 
     func testSpokenCorrectionsMayDropTheReplacedNumber() {
@@ -176,6 +237,19 @@ final class HomeworkNumberFormattingTests: XCTestCase {
         XCTAssertEqual(result.text, "The price went up 15% in 2026 and 105 students passed.")
     }
 
+    /// The pasted text, whether the model keeps the words or writes digits.
+    func testTwoNumbersArePastedAsTwoNumbers() async {
+        let essay = "the essay should be between one thousand and two thousand words"
+        let kept = await finalize(essay, filter: .builtIn(.homework))
+        XCTAssertEqual(kept.text, "The essay should be between 1000 and 2000 words.")
+
+        let model = WordKeepingCleanup()
+        model.reply = { _ in "The essay should be between 1,000 and 2,000 words" }
+        let written = await finalize(essay, filter: .builtIn(.homework), provider: model)
+        XCTAssertEqual(written.source, .ollama)
+        XCTAssertEqual(written.text, "The essay should be between 1,000 and 2,000 words.")
+    }
+
     func testOtherModesCustomFiltersAndFallbacksKeepTheSpokenForm() async {
         let words = "The price went up fifteen percent in twenty twenty six and one hundred five students passed."
         for mode in [CleanupMode.writing, .technical, .everyday] {
@@ -207,6 +281,62 @@ final class HomeworkNumberFormattingTests: XCTestCase {
             ("Only one percent agreed.", "Only 1% agreed."),
             ("Growth was 15 percent.", "Growth was 15%."),
             ("It was negative twelve degrees.", "It was negative 12 degrees."),
+            ("One thousand and five people came.", "1005 people came."),
+            ("One hundred and five thousand dollars.", "105,000 dollars."),
+            ("We finish in twenty thirty.", "We finish in 2030."),
+            ("The twenty thirty deadline is January twenty thirty.", "The 2030 deadline is January 2030."),
+            ("There were fifty twenties.", "There were 50 twenties."),
+            ("From zero to one hundred percent.", "From zero to 100%."),
+            ("The angle between the lines is one hundred and twenty degrees.", "The angle between the lines is 120 degrees."),
+            ("That's between us. One hundred and five people came.", "That's between us. 105 people came."),
+            ("Between us we raised two hundred and fifty dollars.", "Between us we raised 250 dollars."),
+            ("Between them they scored one hundred and twenty points.", "Between them they scored 120 points."),
+            ("Between classes, one hundred and five students came.", "Between classes, 105 students came."),
+            ("There is a gap in between. One hundred and five people came.", "There is a gap in between. 105 people came."),
+        ]
+        for (text, expected) in written {
+            XCTAssertEqual(HomeworkNumberFormatter.format(text), expected)
+        }
+    }
+
+    /// Bug: two numbers joined by "and" were added into one.
+    func testFormatterNeverJoinsTwoSpokenNumbers() {
+        let written: [(String, String)] = [
+            ("It costs between five thousand and ten thousand dollars.", "It costs between 5000 and 10,000 dollars."),
+            ("Between one hundred and two hundred people came.", "Between 100 and 200 people came."),
+            ("Write one thousand and fifteen hundred words.", "Write 1000 and 1500 words."),
+            ("Between fifteen hundred and two thousand words.", "Between 1500 and 2000 words."),
+            // After "between", one number or two: words, since either digits could be wrong.
+            ("Between one hundred and one thousand people came.", "Between one hundred and one thousand people came."),
+            ("Between two hundred and fifty thousand and a million dollars.", "Between two hundred and fifty thousand and a million dollars."),
+            ("Between one hundred and fifty thousand and two hundred thousand people.",
+             "Between one hundred and fifty thousand and two hundred thousand people."),
+            ("The difference between one hundred and sixty five.", "The difference between one hundred and sixty five."),
+            ("Between five hundred and one thousand words and three sources.", "Between five hundred and one thousand words and three sources."),
+            ("Between one hundred and two point five.", "Between one hundred and two point five."),
+            ("Between, say, five hundred and one thousand words.", "Between, say, five hundred and one thousand words."),
+            ("Between, roughly speaking, five hundred and one thousand words.", "Between, roughly speaking, five hundred and one thousand words."),
+            ("Between you know, five hundred and one thousand words.", "Between you know, five hundred and one thousand words."),
+            ("Between... five hundred and one thousand words.", "Between... five hundred and one thousand words."),
+            // "Between" ends at its own "and".
+            ("Between you and me, one hundred and five came.", "Between you and me, 105 came."),
+            // Back to back, they stay words, so no digits run together.
+            ("One thousand two thousand at most.", "One thousand two thousand at most."),
+            // Said before something counted, two tens are an estimate, not a year.
+            ("There were twenty thirty people there.", "There were twenty thirty people there."),
+            ("Back in twenty thirty minutes.", "Back in twenty thirty minutes."),
+            ("About twenty twenty five people.", "About twenty twenty five people."),
+            ("A twenty thirty minute drive.", "A twenty thirty minute drive."),
+            ("A twenty thirty second clip.", "A twenty thirty second clip."),
+            ("Up by twenty thirty percent.", "Up by twenty thirty percent."),
+            // One "thousand" may belong to both numbers.
+            ("It costs one hundred to two hundred thousand dollars.", "It costs one hundred to two hundred thousand dollars."),
+            ("Between one hundred and two hundred thousand dollars.", "Between one hundred and two hundred thousand dollars."),
+            ("Between ten and twenty thousand people.", "Between ten and twenty thousand people."),
+            ("Ten, twenty or thirty thousand people.", "Ten, twenty or thirty thousand people."),
+            ("Two or three hundred people.", "Two or three hundred people."),
+            ("Between ten and twenty million people.", "Between ten and twenty million people."),
+            ("Between ten and one thousand people.", "Between 10 and 1000 people."),
         ]
         for (text, expected) in written {
             XCTAssertEqual(HomeworkNumberFormatter.format(text), expected)
@@ -227,6 +357,14 @@ final class HomeworkNumberFormattingTests: XCTestCase {
             "The Ten Commandments came up.",
             "A three-bedroom house.",
             "Three million people.",
+            "I spent a few hundred dollars.",
+            "A couple hundred people came.",
+            "A few hundred thousand dollars.",
+            "Music in the nineteen nineties was better.",
+            "The nineteen hundreds changed that.",
+            "Trade grew in the thirteen forties.",
+            "The twenty tens and the nineteen tens.",
+            "The one hundred and fifth anniversary.",
         ]
         for text in kept {
             XCTAssertEqual(HomeworkNumberFormatter.format(text), text)

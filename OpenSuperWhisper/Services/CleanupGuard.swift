@@ -239,7 +239,7 @@ enum CleanupGuard {
             let isRunPiece = occurrence.values.contains { value in
                 value.allSatisfy(\.isNumber) && spoken.digitSequences.contains { $0.contains(value) }
             }
-            guard !occurrence.values.isDisjoint(with: sourceValues) || isRunPiece else {
+            guard occurrence.isWritten(in: sourceValues) || isRunPiece else {
                 throw CleanupGuardError.unsafeRewrite
             }
         }
@@ -500,7 +500,7 @@ enum CleanupGuard {
         }
         for occurrence in SpokenNumberParser.occurrences(in: source)
         where isQuantity(occurrence) && !isCorrected(occurrence.range, in: source) {
-            guard !occurrence.values.isDisjoint(with: written) else { return false }
+            guard occurrence.isWritten(in: written) else { return false }
         }
         return true
     }
@@ -534,14 +534,14 @@ enum CleanupGuard {
     private static func valueSymbols(
         in text: String
     ) -> [(symbol: ValueSymbol, values: Set<String>, range: Range<String.Index>)] {
-        var numbers = SpokenNumberParser.occurrences(in: text).map { (values: $0.values, range: $0.range) }
+        var numbers = SpokenNumberParser.occurrences(in: text).map { (values: $0.values, ends: $0.ends, range: $0.range) }
         for match in numericMatches(in: text) {
             var values: Set<String> = [match.token]
             if match.token.contains("-") {
                 values.insert(match.token.filter(\.isNumber))
                 values.formUnion(match.token.split(separator: "-").map(String.init))
             }
-            numbers.append((values: values, range: match.range))
+            numbers.append((values: values, ends: [], range: match.range))
         }
         var result: [(symbol: ValueSymbol, values: Set<String>, range: Range<String.Index>)] = []
         func add(_ symbol: ValueSymbol, _ values: Set<String>, _ range: Range<String.Index>) {
@@ -557,11 +557,11 @@ enum CleanupGuard {
             if let match = percentAfterPattern.firstMatch(in: after, range: NSRange(after.startIndex..., in: after)),
                let matched = Range(match.range, in: after) {
                 let end = text.index(number.range.upperBound, offsetBy: after.distance(from: after.startIndex, to: matched.upperBound))
-                add(.percent, number.values, number.range.lowerBound..<end)
+                add(.percent, number.values.union(number.ends.suffix(1)), number.range.lowerBound..<end)
             }
             let before = String(text[..<number.range.lowerBound].suffix(12))
             if signBeforePattern.firstMatch(in: before, range: NSRange(before.startIndex..., in: before)) != nil {
-                add(.sign, number.values, number.range)
+                add(.sign, number.values.union(number.ends.prefix(1)), number.range)
             }
         }
         return result
@@ -1112,7 +1112,8 @@ enum CleanupGuard {
     private static func numericMatches(in value: String) -> [(token: String, range: Range<String.Index>)] {
         // Separators only belong to a number when followed by another digit,
         // so sentence punctuation ("at 5" → "at 5.") does not create a false mismatch.
-        let pattern = try! NSRegularExpression(pattern: #"\d+(?:[.,:/-]\d+)*"#)
+        // A decade is one token with its "s": 1990 is not "the 1990s".
+        let pattern = try! NSRegularExpression(pattern: #"\b\d{3}0['’]?s\b|\d+(?:[.,:/-]\d+)*"#)
         let range = NSRange(value.startIndex..<value.endIndex, in: value)
         return pattern.matches(in: value, range: range).compactMap { match in
             Range(match.range, in: value).map { (token: canonicalNumericToken(String(value[$0])), range: $0) }
@@ -1127,6 +1128,7 @@ enum CleanupGuard {
         if token.range(of: #"^\d{1,3}(?:,\d{3})+$"#, options: .regularExpression) != nil {
             return token.replacingOccurrences(of: ",", with: "")
         }
+        if token.hasSuffix("s") { return token.filter { $0.isNumber || $0 == "s" } }
         return token
     }
 }

@@ -369,6 +369,22 @@ final class LiveTranscriptionTests: XCTestCase {
         }
     }
 
+    /// The words are the finished file's, and past 20 minutes that file goes
+    /// to another recognizer, even when only the last second takes it there.
+    func testARecordingThatEndsJustPastTheLimitFallsBack() async throws {
+        for (seconds, expected) in [(1_199.5, nil), (1_200.5, .tooLong)] as [(Double, LiveTranscription.Fallback?)] {
+            let url = directory.appendingPathComponent("\(seconds).wav")
+            let recognizer = Recognizer()
+            let subject = live(url, recognizer: recognizer)
+            let samples = [Float](repeating: 0.1, count: Int(seconds * 16_000))
+            try await record(samples, to: url, during: subject, hearing: 1, by: recognizer)
+            let text = try await subject.finish(finalAudio: url, engine: engine, language: "en")
+            XCTAssertEqual(text == nil, expected != nil)
+            let fallback = await subject.fallback
+            XCTAssertEqual(fallback, expected, "\(seconds) s")
+        }
+    }
+
     func testAnotherEngineOrLanguageFallsBack() async throws {
         let url = directory.appendingPathComponent("settings.wav")
         let first = live(url, recognizer: Recognizer())

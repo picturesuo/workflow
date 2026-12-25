@@ -115,8 +115,18 @@ actor LiveTranscription {
             fallback = .audioChanged
             return nil
         }
+        // The last audio can take it past the limit, where the finished file
+        // goes to the long-form recognizer and could read differently.
+        guard !isTooLong else {
+            fallback = .tooLong
+            return nil
+        }
         try await transcriber.append(rest)
         return try await transcriber.finish()
+    }
+
+    private var isTooLong: Bool {
+        reader.samplesRead > Int(FluidAudioEngine.segmentedLimitSeconds) * SpeechSegmenter.sampleRate
     }
 
     private func follow() async {
@@ -126,7 +136,7 @@ actor LiveTranscription {
                 missing = transcriber.samplesToNextPiece - (try reader.unreadSamplesAtMost())
                 if missing <= 0 {
                     let samples = try reader.readAvailable()
-                    if reader.samplesRead > Int(FluidAudioEngine.segmentedLimitSeconds) * SpeechSegmenter.sampleRate {
+                    if isTooLong {
                         fallback = .tooLong
                         return
                     }

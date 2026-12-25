@@ -59,7 +59,7 @@ gh workflow run pages.yml
 
 ### Switching to notarized releases
 
-Once the paid membership exists, follow [Notarized releases](#notarized-releases). The archive name and the cask stay the same; its quarantine step can then be removed from `Scripts/homebrew/workflow.rb.in`, and the cask can be offered to the official Homebrew catalog. The switch changes the certificate, so the first notarized release's notes must say that everyone grants Microphone, Accessibility, and Input Monitoring once more, removing the old WorkFlow entry under Accessibility with the minus button first if the new one does not work.
+Once the paid membership exists, follow [Notarized releases](#notarized-releases). The archive name and the cask stay the same; its quarantine step can then be removed from `Scripts/homebrew/workflow.rb.in`, and the cask can be offered to the official Homebrew catalog. Shorten install step 2 in `site/index.html`, which says macOS can't verify WorkFlow, once that release is out. The switch changes the certificate, so the first notarized release's notes must say that everyone grants Microphone, Accessibility, and Input Monitoring once more, removing the old WorkFlow entry under Accessibility with the minus button first if the new one does not work.
 
 ## Notarized releases
 

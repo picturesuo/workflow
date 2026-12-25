@@ -116,25 +116,49 @@ final class HistoryReadTests: XCTestCase {
         }
     }
 
-    /// The month's speaking figure is the sum of what History shows on each
-    /// row, for every mix of the values that decide it.
+    /// Every mix of the values that decide it: each row counts, or is left out
+    /// for the reason typed here, and the month's figure adds those up.
     func testMonthFigureMatchesEveryRowHistoryShows() async throws {
         let (store, database) = try makeStore()
-        let texts: [(String?, String?)] = [("three spoken words", "two words"), (nil, "two words"), ("three spoken words", nil), ("…", "two words"), ("three spoken words", " ")]
-        let modes = ["dictation", "meeting", "from_a_newer_version"]
-        let statuses = ["pending", "converting", "transcribing", "completed", "failed", "from_a_newer_version"]
+        // What each value alone leaves a row out for, nil when it does not. A
+        // row has the first reason in this order: mode, status, texts, origin,
+        // length, words, activity. A newer version's value reads as its default.
+        let modes: [(String, SpeakingExclusion?)] = [("dictation", nil), ("meeting", .meeting), ("from_a_newer_version", nil)]
+        let statuses: [(String, SpeakingExclusion?)] = [
+            ("pending", .pending), ("converting", .pending), ("transcribing", .pending),
+            ("completed", nil), ("failed", .failed), ("from_a_newer_version", nil),
+        ]
+        let texts: [((String?, String?), missing: SpeakingExclusion?, wordless: SpeakingExclusion?)] = [
+            (("three spoken words", "two words"), nil, nil), ((nil, "two words"), .legacy, nil), (("three spoken words", nil), .legacy, nil),
+            (("…", "two words"), nil, .emptyText), (("three spoken words", " "), nil, .emptyText),
+        ]
+        let origins: [(String?, SpeakingExclusion?)] = [(nil, .legacy), ("live", nil), ("imported", .imported), ("from_a_newer_version", .legacy)]
+        let durations: [(TimeInterval, SpeakingExclusion?)] = [(0, .invalidDuration), (60, nil)]
+        let activities: [(String?, Double?, SpeakingExclusion?)] = [
+            (nil, nil, .speechNotMeasured), (nil, 0, .speechNotMeasured), (nil, 32, .speechNotMeasured),
+            ("measuring", nil, .measuringSpeech), ("measuring", 0, .measuringSpeech), ("measuring", 32, .measuringSpeech),
+            ("measured", nil, .speechUnavailable), ("measured", 0, .speechUnavailable), ("measured", 32, nil),
+            ("unavailable", nil, .speechUnavailable), ("unavailable", 0, .speechUnavailable), ("unavailable", 32, .speechUnavailable),
+            ("from_a_newer_version", nil, .speechNotMeasured), ("from_a_newer_version", 0, .speechNotMeasured),
+            ("from_a_newer_version", 32, .speechNotMeasured),
+        ]
+        let counted = SpeakingEligibility.eligible(SpeakingSample(
+            recordingSeconds: 60, activeSpeechSeconds: 32, spokenWords: 3, producedWords: 2, processingSeconds: 2
+        ))
         let start = start
         // Each mode, status and length has a stretch of time of its own.
         let stretch: TimeInterval = 100_000
-        let groups = modes.count * statuses.count * 2
-        try await database.write { db in
+        let groups = modes.count * statuses.count * durations.count
+        let expected = try await database.write { db in
+            var expected: [UUID: (group: Int, eligibility: SpeakingEligibility)] = [:]
             var group = 0
-            for mode in modes {
-                for status in statuses {
-                    for duration in [0.0, 60.0] {
+            for (mode, modeReason) in modes {
+                for (status, statusReason) in statuses {
+                    for (duration, durationReason) in durations {
                         var index = 0
-                        func insert(_ evidence: (texts: (String?, String?), origin: String?, activity: String?, active: Double?)?) throws {
+                        func insert(_ evidence: (texts: (String?, String?), origin: String?, activity: String?, active: Double?)?, _ reason: SpeakingExclusion?) throws {
                             let id = UUID()
+                            expected[id] = (group, (modeReason ?? statusReason ?? reason).map { .excluded($0) } ?? counted)
                             try db.execute(
                                 sql: "INSERT INTO recordings (id, timestamp, fileName, transcription, duration, status, mode) VALUES (?, ?, 'a.wav', 'final', ?, ?, ?)",
                                 arguments: [id, start.addingTimeInterval(Double(group) * stretch + Double(index)), duration, status, mode]
@@ -150,11 +174,11 @@ final class HistoryReadTests: XCTestCase {
                                 arguments: [id, start, evidence.texts.0, evidence.texts.1, evidence.origin, evidence.activity, evidence.active]
                             )
                         }
-                        try insert(nil)
-                        for text in texts {
-                            for origin in [nil, "live", "imported", "from_a_newer_version"] {
-                                for activity in [nil, "measuring", "measured", "unavailable", "from_a_newer_version"] {
-                                    for active in [nil, 0.0, 32.0] { try insert((text, origin, activity, active)) }
+                        try insert(nil, .legacy)
+                        for (text, missing, wordless) in texts {
+                            for (origin, originReason) in origins {
+                                for (activity, active, activityReason) in activities {
+                                    try insert((text, origin, activity, active), missing ?? originReason ?? durationReason ?? wordless ?? activityReason)
                                 }
                             }
                         }
@@ -162,21 +186,23 @@ final class HistoryReadTests: XCTestCase {
                     }
                 }
             }
+            return expected
         }
 
         let shown = try await store.fetchRecordings(limit: .max, offset: 0)
         XCTAssertEqual(shown.count, 36 * 301)
+        let wrong = shown.first { $0.speaking != expected[$0.id]?.eligibility }
+        XCTAssertNil(wrong.map { "\($0) should be \(String(describing: expected[$0.id]))" }, "What History shows on a row")
         for group in 0..<groups {
-            let since = start.addingTimeInterval(Double(group) * stretch)
-            var expected = SpeakingSummary.empty
-            for row in shown where row.timestamp >= since {
-                switch try XCTUnwrap(row.speaking) {
-                case .eligible(let sample): expected.counted.add(sample)
-                case .excluded(let reason): expected.exclusions[reason, default: 0] += 1
+            var sum = SpeakingSummary.empty
+            for row in expected.values where row.group >= group {
+                switch row.eligibility {
+                case .eligible(let sample): sum.counted.add(sample)
+                case .excluded(let reason): sum.exclusions[reason, default: 0] += 1
                 }
             }
-            let summary = try await store.speakingSummary(since: since)
-            XCTAssertEqual(summary, expected, "From group \(group) on")
+            let summary = try await store.speakingSummary(since: start.addingTimeInterval(Double(group) * stretch))
+            XCTAssertEqual(summary, sum, "From group \(group) on")
         }
         // Only the live, measured, positive row with words in both texts
         // counts: once for each finished 60 second dictation group.
@@ -286,46 +312,62 @@ final class HistoryReadTests: XCTestCase {
         window.contentView = host
         defer { window.close() }
 
-        /// Lets the window take in what happened and finish its reads.
-        func settle() async throws {
+        /// Lets the window take in what happened, until it has read nothing for a while.
+        func settle(turns: Int = 4) async throws {
             var quiet = 0
             var last = reads.count
-            while quiet < 4 {
+            while quiet < turns {
                 host.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(10))
                 quiet = reads.count == last ? quiet + 1 : 0
                 last = reads.count
             }
         }
-        /// How many times the list was read since the last call.
-        func reloads() throws -> Int {
-            try reads.take(database).filter { $0.contains("transcription") }.count
+        /// Waits until the list, the counts and the month's figure hold every
+        /// save; a busy Mac only makes this take longer.
+        func showsEverySave() async throws -> Bool {
+            // Live rows whose speech was never measured.
+            let month = SpeakingSummary(exclusions: [.speechNotMeasured: saved])
+            let deadline = ContinuousClock.now + .seconds(20)
+            while model.recordings.count != saved || model.counts.all != saved || model.speakingSummary != month {
+                guard ContinuousClock.now < deadline else { return false }
+                try await settle(turns: 1)
+            }
+            return true
         }
-        try await settle()
-        XCTAssertEqual(model.recordings.count, 1)
-        _ = try reloads()
+        let opened = try await showsEverySave()
+        XCTAssertTrue(opened)
+        try await settle(turns: 20)
+        _ = try reads.take(database)
 
         var unseen = false
         for (step, event) in Self.everyOrder(of: ["save", "hide", "show"], length: 4).enumerated() {
-            var expected = 0
+            var reloads = 0
             switch event {
             case "save":
                 try await add(to: store, "dictation \(step)")
                 saved += 1
-                if window.isOnScreen { expected = 1 } else { unseen = true }
+                if window.isOnScreen { reloads = 1 } else { unseen = true }
             case "hide":
                 window.isOnScreen = false
             default:
-                if !window.isOnScreen, unseen { expected = 1 }
+                if !window.isOnScreen, unseen { reloads = 1 }
                 unseen = false
                 window.isOnScreen = true
             }
+            if window.isOnScreen {
+                let isCurrent = try await showsEverySave()
+                XCTAssertTrue(isCurrent, "Step \(step): \(event)")
+            }
             try await settle()
-            XCTAssertEqual(try reloads(), expected, "Step \(step): \(event)")
-            guard window.isOnScreen else { continue }
-            XCTAssertEqual(model.recordings.count, min(saved, 100), "Step \(step): \(event)")
-            XCTAssertEqual(model.counts.all, saved, "Step \(step): \(event)")
+            let read = try reads.take(database)
+            if reloads == 0 {
+                XCTAssertEqual(read, [], "Step \(step): \(event) reads nothing at all")
+            } else {
+                XCTAssertEqual(read.filter { $0.contains("transcription") }.count, 1, "Step \(step): \(event) lists History once")
+            }
         }
+        XCTAssertLessThan(saved, 100, "More would not fit the first page")
     }
 
     // MARK: A progress tick

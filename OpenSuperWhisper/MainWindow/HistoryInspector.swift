@@ -21,6 +21,7 @@ enum InspectorTab: String, CaseIterable, Identifiable {
 /// it, and every action it offers.
 struct HistoryInspector: View {
     let recording: Recording?
+    var scope = HistoryScope.all
     /// The dictation's kept evidence; nil for legacy History and while it loads.
     let source: DictationSource?
     /// True once the evidence for `recording` has been read.
@@ -52,7 +53,8 @@ struct HistoryInspector: View {
                     Image(systemName: "sidebar.right")
                         .font(.system(size: 22, weight: FilterSymbol.weight))
                         .foregroundStyle(.tertiary)
-                    Text("Select a dictation to see what was heard and how it was written.")
+                    Text(scope == .meetings ? "Select a meeting to see what was said."
+                         : "Select a dictation to see what was heard and how it was written.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

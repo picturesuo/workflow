@@ -987,6 +987,7 @@ struct ContentView: View {
                         InspectorPane(
                             history: viewModel.history,
                             store: viewModel.recordingStore,
+                            scope: viewModel.scope,
                             selectedID: selectedID,
                             regenerationFilters: writingFilter.filters,
                             onDelete: viewModel.askToDelete,
@@ -1209,6 +1210,7 @@ struct ContentView: View {
 struct InspectorPane: View {
     @ObservedObject var history: RecordingHistoryModel
     let store: RecordingStore
+    let scope: HistoryScope
     let selectedID: UUID?
     let regenerationFilters: [CustomCleanupFilter]
     let onDelete: (Recording) -> Void
@@ -1238,6 +1240,7 @@ struct InspectorPane: View {
         let audioURL = recording?.playableAudioURL
         HistoryInspector(
             recording: recording,
+            scope: scope,
             source: sourceKey == key ? source : nil,
             sourceLoaded: sourceKey == key,
             changes: sourceKey == key ? changes : [],

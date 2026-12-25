@@ -196,7 +196,7 @@ Limits, by decision:
 
 ## 7. Transcription queue and engine reservation (suspected only)
 
-**When History refuses a write.** No audio is deleted, finished text goes on the clipboard, and the person is told (`UnsavedHistoryTests`):
+**When History refuses a write.** No recorded audio is deleted, finished text goes on the clipboard, and the person is told (`UnsavedHistoryTests`):
 
 | What was refused | Audio | Said where |
 |---|---|---|
@@ -204,6 +204,7 @@ Limits, by decision:
 | a stopped meeting's row | stays where it was recorded, so the next launch tries again | the meeting's alert and menu bar title |
 | the row of a meeting ended by quitting WorkFlow | stays where it was recorded, so a recovered row returns at the next launch; the meeting's name and its automatic transcription are lost | nowhere before WorkFlow closes; the recovered row says it was not in History |
 | a waiting row's result | with the row | the main window's notice |
+| an imported file's row | WorkFlow's copy is removed, and the person's own file is untouched | the main window's failed-import notice (`TranscriptionQueue.importFailures`) |
 
 The main window shows one notice, about the newest refusal, and counts the ones before it until it is dismissed. Unsaved text goes on the clipboard at once, unless an app may still be reading a paste; then it waits for that paste to end (`ClipboardUtil.keepOnClipboard`): 1.5 seconds after the paste, or, when the earlier clipboard is to come back, 1.5 seconds after an app reads the words, or 10 seconds if none does.
 

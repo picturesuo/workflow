@@ -313,9 +313,15 @@ final class HistoryDeleteImportTests: XCTestCase {
         window.settle { window.viewModel.scope == .meetings }
         window.settle()
         save(try window.render(), "meetings-empty")
-        let texts = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: window.host) }
-        XCTAssertTrue(texts.contains("Your meetings will appear here"), "\(texts)")
-        XCTAssertFalse(texts.contains { $0.localizedCaseInsensitiveContains("dictation") || $0.contains("drop") }, "\(texts)")
+        let (headings, texts) = AccessibilityTree.withSwiftUITree {
+            (AccessibilityTree.labels(in: window.host, roles: [NSAccessibility.Role(rawValue: "AXHeading")]),
+             AccessibilityTree.texts(in: window.host))
+        }
+        XCTAssertTrue(headings.contains("Your meetings will appear here"), "\(headings)")
+        XCTAssertTrue(texts.contains("Select a meeting to see what was said."), "\(texts)")
+        // Beside Start meeting, this note is about dictating during a meeting.
+        let others = texts.filter { $0 != "Dictation keeps working." }
+        XCTAssertFalse(others.contains { $0.localizedCaseInsensitiveContains("dictation") || $0.contains("drop") }, "\(texts)")
     }
 
     // MARK: Helpers

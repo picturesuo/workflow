@@ -370,7 +370,7 @@ struct AnthropicNameSearch: Sendable {
         ])
 
         // Not retried: a second request could pay for a second search.
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: KeyStaysWithItsServer.shared)
         guard let http = response as? HTTPURLResponse else { throw NameSearchError.unreadable }
         guard (200..<300).contains(http.statusCode) else { throw NameSearchError.http(http.statusCode) }
         return try Self.spelling(from: data)

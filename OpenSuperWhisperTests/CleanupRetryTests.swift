@@ -480,7 +480,11 @@ final class CleanupChunkFallbackTests: XCTestCase {
     private func source(parts: Int, line: UInt = #line) -> (text: String, chunks: [TranscriptChunk]) {
         let length = TranscriptChunker.defaultCharacterLimit * (2 * parts - 1) / 2
         var text = "word0"
-        for number in 1... where text.count < length { text += " word\(number)" }
+        var number = 1
+        while text.count < length {
+            text += " word\(number)"
+            number += 1
+        }
         let chunks = TranscriptChunker.chunks(text)
         XCTAssertEqual(chunks.count, parts, "The fixture's parts", line: line)
         return (text, chunks)

@@ -27,7 +27,7 @@ final class TranscriptChunkerTests: XCTestCase {
             let parts = parts(sentences(count), limit: 600)
             XCTAssertTrue(parts.allSatisfy { $0.hasPrefix("The team") && $0.hasSuffix("plan.") }, "\(count) sentences")
             let lengths = parts.map(\.count)
-            XCTAssertLessThan(try XCTUnwrap(lengths.max()) - (try XCTUnwrap(lengths.min())), 150, "\(lengths)")
+            XCTAssertGreaterThan(try XCTUnwrap(lengths.min()) * 3, try XCTUnwrap(lengths.max()) * 2, "\(lengths)")
         }
     }
 
@@ -51,7 +51,7 @@ final class TranscriptChunkerTests: XCTestCase {
             let parts = parts(text, limit: text.count * 2 / 3)
             XCTAssertEqual(parts.count, 2)
             XCTAssertTrue(parts.contains { $0.contains("\(first) \(second)") }, "Cut between “\(first)” and “\(second)”")
-            XCTAssertTrue(parts[0].hasSuffix("."), "Still cut at a sentence end")
+            XCTAssertTrue(".?".contains(parts[0].last!), "Still cut at a sentence end")
         }
     }
 

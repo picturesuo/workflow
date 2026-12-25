@@ -108,7 +108,7 @@ struct StorageSettingsView: View {
 
     static func oldFoldersWarning(_ left: OldAppFolders.Leftover) -> String {
         left.isCopied
-            ? "WorkFlow keeps its own copy of your History. Recordings you deleted in WorkFlow may still be in the old files, and go with them."
+            ? "WorkFlow keeps its own copy of your History. Recordings you deleted in WorkFlow, or left behind with Start Fresh, may still be in the old files, and go with them."
             : "Not everything in them is copied into WorkFlow yet. Recordings that are only there will be lost."
     }
 

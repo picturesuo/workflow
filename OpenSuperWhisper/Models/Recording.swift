@@ -188,6 +188,14 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         cleanupRequested || (cleanupSource != nil && cleanupSource != .disabled)
     }
 
+    /// Whether AI cleanup wrote any of the text this row shows now.
+    var hasCleanedText: Bool {
+        switch cleanupSource {
+        case nil, .disabled, .rawFallback, .budgetLimited: false
+        default: true
+        }
+    }
+
     /// Whether this outcome is a Regenerate with cleanup switched off since:
     /// the row keeps its filter, so the next one with cleanup on uses it.
     fileprivate func keepsFilter(after cleanup: TranscriptCleanupOutcome) -> Bool {

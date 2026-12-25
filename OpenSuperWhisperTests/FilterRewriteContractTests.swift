@@ -362,6 +362,10 @@ final class CustomFilterImmediacyTests: XCTestCase {
         XCTAssertEqual(row.cleanupFilterName, "Minutes")
         XCTAssertTrue(row.cleanupFilterWritesDigits)
 
+        let meetingSwitch = UserDefaults.standard.object(forKey: "meetingCleanupEnabled")
+        defer { UserDefaults.standard.set(meetingSwitch, forKey: "meetingCleanupEnabled") }
+        UserDefaults.standard.set(true, forKey: "meetingCleanupEnabled")
+
         // Regenerating uses the choice captured with the recording, not a later edit.
         filter.writesDigits = false
         try CustomCleanupFilterStore.upsert(filter)

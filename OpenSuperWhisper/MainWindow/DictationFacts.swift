@@ -138,6 +138,11 @@ struct DictationFacts {
         baseCleanupHelp + dispositionNote
     }
 
+    /// The switch that decides whether this row is cleaned up, as Settings names it.
+    private var cleanupSwitch: String {
+        recording.mode == .meeting ? "“Clean up meeting transcripts”" : "AI cleanup"
+    }
+
     private var baseCleanupHelp: String {
         switch recording.cleanupSource {
         case .bedrock:
@@ -159,13 +164,13 @@ struct DictationFacts {
         case .claudePlan:
             return "Transcript cleaned by Anthropic with your Claude plan’s API credits. Audio stayed on this Mac."
         case .rawFallback:
-            return "AI cleanup didn’t finish, so \(AppIdentity.productName) kept the original transcript.\(hasAudio ? " Regenerate tries again while AI cleanup is on." : "")"
+            return "AI cleanup didn’t finish, so \(AppIdentity.productName) kept the original transcript.\(hasAudio ? " Regenerate tries again while \(cleanupSwitch) is on." : "")"
         case .budgetLimited:
             return "This month’s estimated-cost stop was reached, so cleanup paused and \(AppIdentity.productName) kept the original transcript."
         case .disabled where recording.cleanupRequested:
-            return "AI cleanup didn’t run, so this is the recognized text with your vocabulary applied.\(hasAudio ? " Regenerate cleans it up while AI cleanup is on." : "")"
+            return "AI cleanup didn’t run, so this is the recognized text with your vocabulary applied.\(hasAudio ? " Regenerate cleans it up while \(cleanupSwitch) is on." : "")"
         case .disabled:
-            return "AI cleanup was off, so this is the recognized text with your vocabulary applied. It never left this Mac."
+            return "\(cleanupSwitch) was off, so this is the recognized text with your vocabulary applied. It never left this Mac."
         case nil:
             return "Cleanup source was not recorded for this older transcription."
         }

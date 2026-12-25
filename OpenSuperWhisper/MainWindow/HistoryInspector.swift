@@ -377,12 +377,10 @@ final class RegenerateMenuSettings: ObservableObject {
     struct State: Equatable {
         let destination: CleanupProviderDestination
         let isCleanupOn: Bool
-        let isMeetingCleanupOn: Bool
 
         static var saved: State {
             State(destination: CleanupProviderFactory.selectedDestination(),
-                  isCleanupOn: AppPreferences.shared.bedrockCleanupEnabled,
-                  isMeetingCleanupOn: AppPreferences.shared.meetingCleanupEnabled)
+                  isCleanupOn: AppPreferences.shared.bedrockCleanupEnabled)
         }
     }
 
@@ -411,14 +409,8 @@ struct RegenerateMenuItems: View {
     let actions: HistoryItemActions
     @ObservedObject private var settings = RegenerateMenuSettings.shared
 
-    private var plainTitle: String {
-        guard TranscriptionQueue.regenerateUsesCleanup(recording) else { return "Without AI Cleanup" }
-        // A meeting never cleaned up has no filter of its own yet.
-        return recording.usesCleanup ? "Same Filter" : "With AI Cleanup"
-    }
-
     var body: some View {
-        Button(plainTitle, action: actions.regenerate)
+        Button(TranscriptionQueue.regenerateUsesCleanup(recording) ? "Same Filter" : "Without AI Cleanup", action: actions.regenerate)
         if let regenerateWith = actions.regenerateWith, recording.mode == .dictation {
             Text(FilterPrivacyLine.filters(settings.state.destination))
             Section("Built-in") {

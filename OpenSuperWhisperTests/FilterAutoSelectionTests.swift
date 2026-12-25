@@ -718,7 +718,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey,
         LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey, FilterAutoSettings.recognizesMathKey,
-        FilterTrainingStore.dataKey, TypedRuleStore.dataKey, "meetingCleanupEnabled",
+        FilterTrainingStore.dataKey, TypedRuleStore.dataKey,
     ]
     private var originals: [String: Any?] = [:]
     private var store: RecordingStore!
@@ -765,6 +765,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     override func tearDown() async throws {
         session.invalidateAndCancel()
         CleanupURLProtocol.handler = nil
+        AppPreferences.shared.fixed = FixedSettings()
         for url in cleanup { try? FileManager.default.removeItem(at: url) }
         for (key, value) in originals {
             if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
@@ -1113,7 +1114,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         let engine = GatedSpeech()
         engine.words = "the meeting moved to friday"
         let queue = queue(engine)
-        UserDefaults.standard.set(true, forKey: "meetingCleanupEnabled") // Must not reach a dictation.
+        AppPreferences.shared.meetingCleanupEnabled = true // Must not reach a dictation.
         await queue.addFileToQueue(url: try queuedAudio(), cleanupRequested: true)
         let cleaned = try await settled(queue)
         XCTAssertEqual(requests.count, 1)
@@ -1290,8 +1291,9 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     /// Asked for: "Regenerate Transcript on a meeting follows the meeting
     /// switch, Clean up meeting transcripts, as its first transcription does:
     /// on cleans it, off sends nothing, whatever the AI cleanup switch for
-    /// dictations says". Every setting of the two, over every kind of row.
-    func testAMeetingRegenerateFollowsOnlyTheMeetingSwitch() async throws {
+    /// dictations says". The switch is now a setting fixed at off. Every value
+    /// of the two, over every kind of row.
+    func testAMeetingRegenerateFollowsOnlyTheMeetingSetting() async throws {
         enum First: CaseIterable { case cleaned, uncleaned, failed }
         let spoken = "the meeting moved to friday"
         let engine = GatedSpeech()
@@ -1303,6 +1305,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
                     let name = "\(first), AI cleanup \(isAICleanupOn), meeting cleanup \(isMeetingCleanupOn)"
                     CustomCleanupFilterStore.select(.custom(Fixtures.plain.id))
                     engine.fails = first == .failed
+                    AppPreferences.shared.meetingCleanupEnabled = first == .cleaned
                     await queue.addFileToQueue(url: try queuedAudio(), mode: .meeting, cleanupRequested: first == .cleaned)
                     var row = try await settled(queue)
                     engine.fails = false
@@ -1310,7 +1313,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
                     replies.isCleanupOn = isAICleanupOn
 
                     func regenerate(meetingCleanup: Bool) async throws {
-                        UserDefaults.standard.set(meetingCleanup, forKey: "meetingCleanupEnabled")
+                        AppPreferences.shared.meetingCleanupEnabled = meetingCleanup
                         let sent = requests.count
                         await queue.requeueRecording(row)
                         row = try await settled(queue)
@@ -1319,8 +1322,11 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
                     }
                     try await regenerate(meetingCleanup: isMeetingCleanupOn)
                     if !isMeetingCleanupOn {
-                        let help = DictationFacts(recording: row).cleanupBadgeHelp
-                        XCTAssertTrue(help.contains("“Clean up meeting transcripts”"), "\(name): \(help)")
+                        XCTAssertEqual(
+                            DictationFacts(recording: row).cleanupBadgeHelp,
+                            "This is the recognized text with your vocabulary applied. Meetings aren’t sent for AI cleanup.",
+                            name
+                        )
                         try await regenerate(meetingCleanup: true)
                     }
                     // A meeting cleaned before keeps its filter; another takes the one in use.
@@ -1329,6 +1335,19 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// README's Privacy section: "A meeting's text isn't sent for AI cleanup."
+    /// An earlier version saved the ask with the meetings it queued.
+    func testAMeetingQueuedToBeCleanedUpIsNotSent() async throws {
+        let engine = GatedSpeech()
+        engine.words = "the meeting moved to friday"
+        let queue = queue(engine)
+        await queue.addFileToQueue(url: try queuedAudio(), mode: .meeting, cleanupRequested: true)
+        let row = try await settled(queue)
+        XCTAssertEqual(requests.count, 0)
+        XCTAssertEqual(row.transcription, "the meeting moved to friday")
+        XCTAssertEqual(row.cleanupSource, .disabled)
     }
 
     func testQueuedDictationWithAutoOffKeepsTheHandPickedFilter() async throws {

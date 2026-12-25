@@ -355,16 +355,14 @@ final class CustomFilterImmediacyTests: XCTestCase {
         try Data("synthetic meeting audio".utf8).write(to: audio)
         defer { try? FileManager.default.removeItem(at: audio) }
 
+        AppPreferences.shared.meetingCleanupEnabled = true
+        defer { AppPreferences.shared.fixed = FixedSettings() }
         await queue.addFileToQueue(url: audio, mode: .meeting, cleanupRequested: true)
         var row = try await settled(queue)
         defer { try? FileManager.default.removeItem(at: row.url) }
         XCTAssertEqual(row.transcription, "We agreed on 25 chairs.")
         XCTAssertEqual(row.cleanupFilterName, "Minutes")
         XCTAssertTrue(row.cleanupFilterWritesDigits)
-
-        let meetingSwitch = UserDefaults.standard.object(forKey: "meetingCleanupEnabled")
-        defer { UserDefaults.standard.set(meetingSwitch, forKey: "meetingCleanupEnabled") }
-        UserDefaults.standard.set(true, forKey: "meetingCleanupEnabled")
 
         // Regenerating uses the choice captured with the recording, not a later edit.
         filter.writesDigits = false

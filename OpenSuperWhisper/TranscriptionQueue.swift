@@ -348,7 +348,7 @@ class TranscriptionQueue: ObservableObject {
     }
 
     /// Whether a plain Regenerate of this row would send its text to be
-    /// cleaned up. A meeting follows its own switch, as its first
+    /// cleaned up. A meeting follows its own setting, as its first
     /// transcription does; a dictation was cleaned up before and AI cleanup
     /// is on now.
     static func regenerateUsesCleanup(_ recording: Recording, pipeline: TranscriptCleanupPipeline = .shared) -> Bool {
@@ -534,7 +534,10 @@ class TranscriptionQueue: ObservableObject {
                 // while a Regenerate waits is enough to keep its text here.
                 let usesCleanup = isRegeneration
                     ? pick != nil || Self.regenerateUsesCleanup(recording, pipeline: cleanupPipeline)
+                    // A meeting queued by a version that cleaned meetings up
+                    // still asks for it.
                     : recording.cleanupRequested
+                        && (recording.mode != .meeting || AppPreferences.shared.meetingCleanupEnabled)
                 if usesCleanup {
                     // Learned preferences captured at enqueue apply only to the
                     // mode or filter they were captured for. Queued work keeps

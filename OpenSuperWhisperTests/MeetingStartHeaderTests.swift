@@ -297,27 +297,19 @@ final class RegenerateNoticeTests: XCTestCase {
         shown = titles()
         XCTAssertTrue(names("Local cleanup:", "local-model", in: shown), "\(shown)")
 
-        // Asked for: a meeting "follows the meeting switch ... whatever the AI
-        // cleanup switch for dictations says", which is off here.
-        var cleaned = recording
-        cleaned.mode = .meeting
-        var uncleaned = cleaned
-        uncleaned.cleanupRequested = false
-        uncleaned.cleanupSource = .disabled
-        for (meeting, whenOn) in [(cleaned, "Same Filter"), (uncleaned, "With AI Cleanup")] {
-            standard.set(false, forKey: "meetingCleanupEnabled")
-            let host = OffscreenHost(Menu("Regenerate") {
-                RegenerateMenuItems(recording: meeting, filters: [], actions: actions)
-            }, size: CGSize(width: 200, height: 40))
-            let popUp = try XCTUnwrap(host.popUps.first)
-            for (isOn, expected) in [(false, "Without AI Cleanup"), (true, whenOn)] {
-                standard.set(isOn, forKey: "meetingCleanupEnabled")
-                RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-                host.host.layoutSubtreeIfNeeded()
-                popUp.fillSwiftUIItems()
-                XCTAssertTrue(popUp.itemTitles.contains(expected), "\(popUp.itemTitles)")
-            }
-        }
+        // README's Privacy section: "A meeting's text isn't sent for AI
+        // cleanup", so its item never says it would be.
+        standard.set(true, forKey: "bedrockCleanupEnabled")
+        var meeting = recording
+        meeting.mode = .meeting
+        let meetingHost = OffscreenHost(Menu("Regenerate") {
+            RegenerateMenuItems(recording: meeting, filters: [], actions: actions)
+        }, size: CGSize(width: 200, height: 40))
+        let meetingPopUp = try XCTUnwrap(meetingHost.popUps.first)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        meetingPopUp.fillSwiftUIItems()
+        XCTAssertTrue(meetingPopUp.itemTitles.contains("Without AI Cleanup"), "\(meetingPopUp.itemTitles)")
+        XCTAssertFalse(meetingPopUp.itemTitles.contains("Same Filter"), "\(meetingPopUp.itemTitles)")
     }
 }
 

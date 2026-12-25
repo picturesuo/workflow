@@ -26,8 +26,7 @@ class ClipboardUtil {
             write(payload, to: pasteboard)
             return
         }
-        let isThePastedText = pasteboard.string(forType: .string) == payload.plain
-        pendingPaste?.contents = isThePastedText ? nil : contents(of: payload)
+        pendingPaste?.contents = pending.text == payload.plain ? nil : contents(of: payload)
     }
 
     private static func contents(of payload: ClipboardPayload) -> PasteboardContents {
@@ -134,7 +133,7 @@ class ClipboardUtil {
         // process the paste, and only if the pasteboard still holds our text:
         // a different changeCount means the user (or another app) took over
         // the clipboard and restoring would clobber their data.
-        pendingPaste = (pasteboard.name, contents, changeCountAfterCopy)
+        pendingPaste = (pasteboard.name, payload.plain, contents, changeCountAfterCopy)
         DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
             // A newer paste took over this restore.
             guard let pending = pendingPaste,
@@ -147,11 +146,12 @@ class ClipboardUtil {
         return true
     }
 
-    /// A paste an app may still be reading: what the pasteboard holds once its
-    /// delay ends, nil to keep the transcript, and the change count of the
-    /// transcript. Pastes run on the main thread.
+    /// A paste an app may still be reading: its transcript, what the pasteboard
+    /// holds once its delay ends, nil to keep the transcript, and the change
+    /// count of the transcript. Pastes run on the main thread.
     private static var pendingPaste: (
         pasteboard: NSPasteboard.Name,
+        text: String,
         contents: PasteboardContents?,
         changeCount: Int
     )?

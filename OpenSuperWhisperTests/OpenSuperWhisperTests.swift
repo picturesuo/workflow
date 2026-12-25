@@ -682,9 +682,46 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
         }
     }
 
+    // MARK: - A Busy App
+
+    /// Intent: the user's ask that a paste is really what they said, also in
+    /// an app that hangs for a moment. Only the real system clipboard shows
+    /// whether macOS reads the words itself before the app does.
+    func testABusyTextEditGetsTheDictationNotTheOldClipboard() throws {
+        let clipboard = NSPasteboard.general
+        clipboard.clearContents()
+        clipboard.setString("copied before the dictation", forType: .string)
+        let (pid, page) = try emptyPage()
+        XCTAssertEqual(kill(pid, SIGSTOP), 0)
+        defer { kill(pid, SIGCONT) }
+
+        XCTAssertTrue(ClipboardUtil.insertText("the dictated words", targetPID: pid))
+        let changeCount = clipboard.changeCount
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 3))
+        let cameBackEarly = clipboard.changeCount != changeCount
+        XCTAssertEqual(kill(pid, SIGCONT), 0)
+
+        waitUntil { text(on: page)?.isEmpty == false }
+        XCTAssertEqual(text(on: page), "the dictated words",
+                       cameBackEarly ? "The old clipboard came back while TextEdit was paused" : "The clipboard did not change while TextEdit was paused")
+        waitUntil { clipboard.string(forType: .string) == "copied before the dictation" }
+        XCTAssertEqual(clipboard.string(forType: .string), "copied before the dictation")
+    }
+
     // MARK: - Helpers
 
     private func testPasteWithLayout(layoutID: String, testText: String, namesTheApp: Bool = true) throws {
+        let (pid, page) = try emptyPage()
+        try ClipboardUtil.switchToInputSource(withID: layoutID)
+
+        XCTAssertTrue(ClipboardUtil.insertText(testText, targetPID: namesTheApp ? pid : nil))
+
+        waitUntil { text(on: page) == testText }
+        XCTAssertEqual(text(on: page), testText, "Pasted with the layout \(layoutID)")
+    }
+
+    /// TextEdit's page, cleared, and its process.
+    private func emptyPage() throws -> (pid: pid_t, page: AXUIElement) {
         let pid = try XCTUnwrap(Self.textEdit).processIdentifier
         var focused: AXUIElement?
         waitUntil {
@@ -694,12 +731,7 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
         let page = try XCTUnwrap(focused, "TextEdit has no page to paste into")
         XCTAssertEqual(AXUIElementSetAttributeValue(page, kAXValueAttribute as CFString, "" as CFString), .success)
         waitUntil { text(on: page) == "" }
-        try ClipboardUtil.switchToInputSource(withID: layoutID)
-
-        XCTAssertTrue(ClipboardUtil.insertText(testText, targetPID: namesTheApp ? pid : nil))
-
-        waitUntil { text(on: page) == testText }
-        XCTAssertEqual(text(on: page), testText, "Pasted with the layout \(layoutID)")
+        return (pid, page)
     }
 
     private func focusedPage(of pid: pid_t) -> AXUIElement? {
@@ -712,7 +744,11 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
         value(kAXValueAttribute, of: page) as? String
     }
 
+    /// Asks for one second at most: this thread also hands TextEdit the pasted
+    /// words, so in the default six each could wait for the other.
     private func value(_ attribute: String, of element: AXUIElement) -> CFTypeRef? {
+        AXUIElementSetMessagingTimeout(element, 1)
+        defer { AXUIElementSetMessagingTimeout(element, 0) }
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
     }

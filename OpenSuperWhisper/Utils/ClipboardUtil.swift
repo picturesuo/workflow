@@ -2,14 +2,43 @@ import Cocoa
 import ApplicationServices
 import Carbon
 
+/// Puts the transcript on the clipboard only when it is first read, the
+/// closest sign macOS gives that an app took a paste: any app that reads the
+/// clipboard, such as a clipboard manager, looks the same.
+final class PastePromise: NSObject {
+    private let payload: ClipboardPayload
+    private let onFirstRead: () -> Void
+    private(set) var isRead = false
+
+    init(_ payload: ClipboardPayload, onFirstRead: @escaping () -> Void) {
+        self.payload = payload
+        self.onFirstRead = onFirstRead
+    }
+
+    @objc func pasteboard(_ sender: NSPasteboard, provideDataForType type: NSPasteboard.PasteboardType) {
+        switch type {
+        case .rtf: if let rtf = payload.rtf { sender.setData(rtf, forType: type) }
+        case .html: if let html = payload.html { sender.setString(html, forType: type) }
+        default: sender.setString(payload.plain, forType: type)
+        }
+        guard !isRead else { return }
+        isRead = true
+        onFirstRead()
+    }
+}
+
 class ClipboardUtil {
 
     typealias PasteboardContents = ([NSPasteboard.PasteboardType: Any], [NSPasteboard.PasteboardType])
 
-    /// Slow consumers (browsers, Electron apps) can service the synthesized
-    /// Cmd+V long after the event is posted. Restoring the original clipboard
-    /// earlier makes them paste the old contents instead of the transcription.
+    /// The original clipboard comes back this long after an app first reads
+    /// the transcript, so an app that reads several types gets them all.
     static let clipboardRestoreDelay: TimeInterval = 1.5
+
+    /// A busy app can take the synthesized Cmd+V long after it is posted, and
+    /// one with nowhere to paste never reads the transcript. The original
+    /// clipboard waits this long for a read, then comes back anyway.
+    static let unreadPasteLimit: TimeInterval = 10
 
     /// Copies text to clipboard without pasting or restoring
     static func copyToClipboard(_ payload: ClipboardPayload, pasteboard: NSPasteboard = .general) {
@@ -18,7 +47,7 @@ class ClipboardUtil {
 
     /// Leaves this text on the pasteboard, in place of whatever a paste would
     /// have restored. While an app may still be reading that paste, the text
-    /// waits for the paste's delay to end, or the app would paste this instead.
+    /// waits for that paste to end, or the app would paste this instead.
     static func keepOnClipboard(_ payload: ClipboardPayload, pasteboard: NSPasteboard) {
         guard let pending = pendingPaste,
               pending.pasteboard == pasteboard.name,
@@ -26,7 +55,14 @@ class ClipboardUtil {
             write(payload, to: pasteboard)
             return
         }
-        pendingPaste?.contents = pending.text == payload.plain ? nil : contents(of: payload)
+        if pending.text == payload.plain {
+            pendingPaste?.contents = nil
+            // Reading a promised transcript puts it on the pasteboard for
+            // good, where it outlives WorkFlow.
+            _ = saveCurrentPasteboardContents(from: pasteboard)
+        } else {
+            pendingPaste?.contents = contents(of: payload)
+        }
     }
 
     private static func contents(of payload: ClipboardPayload) -> PasteboardContents {
@@ -47,13 +83,15 @@ class ClipboardUtil {
     /// beside it when the payload has them. RTF is declared before HTML:
     /// Word and Pages read the first rich type they know, and their RTF
     /// import keeps the font exactly, while Chrome reads only HTML.
+    /// With a promise, the types are announced and it supplies their data.
     @discardableResult
-    static func write(_ payload: ClipboardPayload, to pasteboard: NSPasteboard) -> Bool {
+    static func write(_ payload: ClipboardPayload, to pasteboard: NSPasteboard, promisedBy promise: PastePromise? = nil) -> Bool {
         var types: [NSPasteboard.PasteboardType] = []
         if payload.rtf != nil { types.append(.rtf) }
         if payload.html != nil { types.append(.html) }
         types.append(.string)
-        pasteboard.declareTypes(types, owner: nil)
+        pasteboard.declareTypes(types, owner: promise)
+        guard promise == nil else { return true }
         guard pasteboard.setString(payload.plain, forType: .string) else { return false }
         if let rtf = payload.rtf { pasteboard.setData(rtf, forType: .rtf) }
         if let html = payload.html { pasteboard.setString(html, forType: .html) }
@@ -79,9 +117,10 @@ class ClipboardUtil {
         targetPID: pid_t? = nil,
         pasteboard: NSPasteboard = .general,
         restoreDelay: TimeInterval = clipboardRestoreDelay,
+        unreadLimit: TimeInterval = unreadPasteLimit,
         paste: ((pid_t?) -> Bool)? = nil
     ) -> Bool {
-        insertText(.plain(text), targetPID: targetPID, pasteboard: pasteboard, restoreDelay: restoreDelay, paste: paste)
+        insertText(.plain(text), targetPID: targetPID, pasteboard: pasteboard, restoreDelay: restoreDelay, unreadLimit: unreadLimit, paste: paste)
     }
 
     @discardableResult
@@ -90,6 +129,7 @@ class ClipboardUtil {
         targetPID: pid_t? = nil,
         pasteboard: NSPasteboard = .general,
         restoreDelay: TimeInterval = clipboardRestoreDelay,
+        unreadLimit: TimeInterval = unreadPasteLimit,
         paste: ((pid_t?) -> Bool)? = nil
     ) -> Bool {
         // Save current pasteboard contents. A paste still waiting to restore
@@ -104,7 +144,7 @@ class ClipboardUtil {
         } else {
             savedContents = saveCurrentPasteboardContents(from: pasteboard)
         }
-        return insert(payload, leaving: savedContents, targetPID: targetPID, pasteboard: pasteboard, restoreDelay: restoreDelay, paste: paste)
+        return insert(payload, leaving: savedContents, targetPID: targetPID, pasteboard: pasteboard, restoreDelay: restoreDelay, unreadLimit: unreadLimit, paste: paste)
     }
 
     /// Pastes the payload, then leaves `contents` on the pasteboard, or the
@@ -115,26 +155,13 @@ class ClipboardUtil {
         targetPID: pid_t?,
         pasteboard: NSPasteboard,
         restoreDelay: TimeInterval,
+        unreadLimit: TimeInterval = unreadPasteLimit,
         paste: ((pid_t?) -> Bool)?
     ) -> Bool {
         pendingPaste = nil
 
-        guard write(payload, to: pasteboard) else { return false }
-        let changeCountAfterCopy = pasteboard.changeCount
-
-        // Simulate Cmd+V using layout-aware keycode resolution
-        guard (paste ?? simulatePaste(targetPID:))(targetPID) else {
-            // Keep the newest transcript available for a manual Cmd+V. In
-            // particular, do not restore stale clipboard contents on failure.
-            return false
-        }
-
-        // Restore original contents only after the target app had a chance to
-        // process the paste, and only if the pasteboard still holds our text:
-        // a different changeCount means the user (or another app) took over
-        // the clipboard and restoring would clobber their data.
-        pendingPaste = (pasteboard.name, payload.plain, contents, changeCountAfterCopy)
-        DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
+        var changeCountAfterCopy = 0
+        let endPaste = {
             // A newer paste took over this restore.
             guard let pending = pendingPaste,
                   pending.pasteboard == pasteboard.name,
@@ -143,17 +170,48 @@ class ClipboardUtil {
             guard let contents = pending.contents else { return }
             restoreIfUnchanged(contents, expectedChangeCount: changeCountAfterCopy, pasteboard: pasteboard)
         }
+        // With nothing to restore the transcript stays, so it is written at once.
+        let promise = contents.map { _ in
+            PastePromise(payload) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay, execute: endPaste)
+            }
+        }
+        guard write(payload, to: pasteboard, promisedBy: promise) else { return false }
+        changeCountAfterCopy = pasteboard.changeCount
+
+        // Simulate Cmd+V using layout-aware keycode resolution
+        guard (paste ?? simulatePaste(targetPID:))(targetPID) else {
+            // Keep the newest transcript available for a manual Cmd+V. In
+            // particular, do not restore stale clipboard contents on failure.
+            if promise != nil { write(payload, to: pasteboard) }
+            return false
+        }
+
+        // Restore original contents once something read the paste, or once the
+        // limit passed with no read, and only if the pasteboard still holds our
+        // text: a different changeCount means the user (or another app) took
+        // over the clipboard and restoring would clobber their data.
+        pendingPaste = (pasteboard.name, payload.plain, contents, changeCountAfterCopy, promise)
+        if let promise {
+            DispatchQueue.main.asyncAfter(deadline: .now() + unreadLimit) {
+                if !promise.isRead { endPaste() }
+            }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay, execute: endPaste)
+        }
         return true
     }
 
     /// A paste an app may still be reading: its transcript, what the pasteboard
-    /// holds once its delay ends, nil to keep the transcript, and the change
-    /// count of the transcript. Pastes run on the main thread.
+    /// holds once that paste ends, nil to keep the transcript, the change count
+    /// of the transcript, and its promise, which has to live as long as macOS
+    /// may still ask it for another type. Pastes run on the main thread.
     private static var pendingPaste: (
         pasteboard: NSPasteboard.Name,
         text: String,
         contents: PasteboardContents?,
-        changeCount: Int
+        changeCount: Int,
+        promise: PastePromise?
     )?
 
     @discardableResult

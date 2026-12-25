@@ -318,11 +318,12 @@ final class ClipboardRestoreTests: XCTestCase {
     }
 
     /// Pastes into the private pasteboard and counts the Cmd+V posts instead
-    /// of sending them.
+    /// of sending them. Each is read at once, as an app that is not busy does.
     private func insert(_ text: String, posts: inout Int) -> Bool {
         var posted = 0
         let inserted = ClipboardUtil.insertText(text, pasteboard: pasteboard, restoreDelay: 0.2) { _ in
             posted += 1
+            _ = self.pasteboard.string(forType: .string)
             return true
         }
         posts += posted
@@ -428,7 +429,88 @@ final class ClipboardRestoreTests: XCTestCase {
 
     func testRestoreDelay_coversSlowPasteConsumers() {
         XCTAssertGreaterThanOrEqual(ClipboardUtil.clipboardRestoreDelay, 1.0,
-                                    "Browsers and Electron apps can service Cmd+V hundreds of ms after posting")
+                                    "An app can read a second type of the paste hundreds of ms after the first")
+    }
+
+    /// Intent: the user's ask that a paste is really what they said. An app
+    /// busy past the restore delay takes Cmd+V late and must still get the
+    /// dictation.
+    func testAnAppThatTakesThePasteLateGetsTheDictationNotTheOldClipboard() {
+        _ = setString("user's own clipboard")
+        var pasted: String?
+        let taken = expectation(description: "The busy app takes the paste")
+        XCTAssertTrue(ClipboardUtil.insertText("the dictated words", pasteboard: pasteboard, restoreDelay: 0.2) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                pasted = self.pasteboard.string(forType: .string)
+                taken.fulfill()
+            }
+            return true
+        })
+        wait(for: [taken], timeout: 5)
+        XCTAssertEqual(pasted, "the dictated words")
+
+        waitForRestore()
+        XCTAssertEqual(pasteboard.string(forType: .string), "user's own clipboard")
+    }
+
+    /// The rule behind that ask, in every order of a read, a copy by the user
+    /// and a second dictation: the earlier clipboard comes back once the words
+    /// were read or the limit passed, never sooner, and never over a copy.
+    /// Waiting is watched by change count, since looking at the text is a read.
+    func testTheOldClipboardWaitsForTheReadInEveryOrder() {
+        enum Step: CaseIterable { case read, copy, dictate }
+        func orders(of steps: [Step]) -> [[Step]] {
+            [[]] + steps.flatMap { step in orders(of: steps.filter { $0 != step }).map { [step] + $0 } }
+        }
+        let restoreDelay = 0.05, unreadLimit = 0.4
+
+        for order in orders(of: Step.allCases) {
+            var users = "user's own clipboard"
+            _ = setString(users)
+            var words = ""
+            var changeCount = 0
+            var earliestReturn = Date.distantFuture
+
+            func dictate(_ text: String) {
+                words = text
+                earliestReturn = Date(timeIntervalSinceNow: unreadLimit)
+                XCTAssertTrue(ClipboardUtil.insertText(text, pasteboard: pasteboard, restoreDelay: restoreDelay,
+                                                       unreadLimit: unreadLimit) { _ in true })
+                changeCount = pasteboard.changeCount
+            }
+            func checkNothingCameBackEarly() {
+                let isUnchanged = pasteboard.changeCount == changeCount
+                if Date() < earliestReturn { XCTAssertTrue(isUnchanged, "\(order): came back early") }
+            }
+
+            dictate("first dictation")
+            for step in order {
+                checkNothingCameBackEarly()
+                switch step {
+                case .read:
+                    let isDictation = earliestReturn != .distantFuture
+                    let readAt = Date()
+                    let text = pasteboard.string(forType: .string)
+                    if Date() < earliestReturn { XCTAssertEqual(text, isDictation ? words : users, "\(order)") }
+                    if isDictation { earliestReturn = min(earliestReturn, readAt.addingTimeInterval(restoreDelay)) }
+                case .copy:
+                    users = "copied by user"
+                    changeCount = setString(users)
+                    earliestReturn = .distantFuture
+                case .dictate:
+                    dictate("second dictation")
+                }
+                checkNothingCameBackEarly()
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+            }
+
+            let deadline = Date(timeIntervalSinceNow: earliestReturn == .distantFuture ? unreadLimit + 0.1 : 5)
+            while pasteboard.changeCount == changeCount, Date() < deadline {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01))
+            }
+            checkNothingCameBackEarly()
+            XCTAssertEqual(pasteboard.string(forType: .string), users, "\(order): in the end")
+        }
     }
 
     func testMissingTargetDoesNotRedirectPasteAndKeepsTranscriptOnClipboard() {

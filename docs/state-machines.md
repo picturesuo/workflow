@@ -204,7 +204,7 @@ Limits, by decision:
 | the row of a meeting ended by quitting WorkFlow | stays where it was recorded, so a recovered row returns at the next launch; the meeting's name and its automatic transcription are lost | nowhere before WorkFlow closes; the recovered row says it was not in History |
 | a waiting row's result | with the row | the main window's notice |
 
-The main window shows one notice, about the newest refusal, and counts the ones before it until it is dismissed. Unsaved text goes on the clipboard at once, unless an app may still be reading a paste; then it waits for that paste's 1.5 seconds to end (`ClipboardUtil.keepOnClipboard`).
+The main window shows one notice, about the newest refusal, and counts the ones before it until it is dismissed. Unsaved text goes on the clipboard at once, unless an app may still be reading a paste; then it waits for that paste to end (`ClipboardUtil.keepOnClipboard`): 1.5 seconds after the paste, or, when the earlier clipboard is to come back, 1.5 seconds after an app reads the words, or 10 seconds if none does.
 
 A waiting row whose result is refused stays pending. The queue leaves it out until the next launch (`unsavedRecordingIds`), so it is transcribed once, not over and over, and the rows behind it still run.
 

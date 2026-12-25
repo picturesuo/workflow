@@ -860,7 +860,7 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
                 "token_type_hint": "refresh_token",
                 "client_id": current.clientID,
             ])
-            if let (_, response) = try? await session.data(for: request),
+            if let (_, response) = try? await session.data(for: request, delegate: BodyStaysWithItsServer.shared),
                (response as? HTTPURLResponse)?.statusCode == 200 {
                 outcome = .revoked
             }
@@ -915,7 +915,7 @@ final class ChatGPTPlanAccount: @unchecked Sendable {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = Self.formBody(fields)
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: BodyStaysWithItsServer.shared)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard http.statusCode == 200 else {
             if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

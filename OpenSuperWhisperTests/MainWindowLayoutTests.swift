@@ -497,8 +497,6 @@ final class MainWindowLayoutTests: XCTestCase {
         window.viewModel.show(.meetings)
         window.settle { window.viewModel.recordings.count == 1 }
         XCTAssertEqual(window.viewModel.recordings.map(\.fileName), ["fixture-f.wav"])
-        // The name it is filled with holds the time.
-        window.typeText("Planning sync", into: try XCTUnwrap(window.nameField))
         save(try window.render(), name: "state-meetings-light")
         window.viewModel.show(.all)
         window.settle { window.viewModel.recordings.count == 8 }

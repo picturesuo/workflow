@@ -75,7 +75,7 @@ final class MeetingStartHeaderTests: XCTestCase {
         XCTAssertNotNil(window.headerButton(MeetingStartHeader.startTitle), "Meetings shows Start meeting")
         XCTAssertNil(window.headerButton(MeetingStartHeader.stopTitle))
 
-        window.typeText("Planning sync", into: field)
+        window.type("Planning sync", into: field)
         XCTAssertEqual(window.pressHeaderButton(MeetingStartHeader.startTitle), true)
         window.settle { self.meeting.startedAt != nil }
 
@@ -299,7 +299,7 @@ final class RegenerateNoticeTests: XCTestCase {
     }
 }
 
-extension MainWindowHost {
+private extension MainWindowHost {
     var nameField: NSTextField? {
         allViews().compactMap { $0 as? NSTextField }.first { $0.placeholderString == "Meeting name" }
     }
@@ -309,7 +309,7 @@ extension MainWindowHost {
         return editor.delegate as? NSTextField === field
     }
 
-    func typeText(_ text: String, into field: NSTextField) {
+    func type(_ text: String, into field: NSTextField) {
         field.stringValue = text
         field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
         settle()

@@ -50,6 +50,74 @@ final class NumericPreservationGuardTests: XCTestCase {
         rejects("About twenty-six people.", source: "about 25 people", mode: .everyday, formatting: false)
     }
 
+    /// Intent: "it costs twenty dollars, no, thirty dollars" may become "It
+    /// costs thirty dollars.", because the app's own prompt asks for only the
+    /// final correction. An amount the speaker did not take back may not go.
+    func testAnAmountCorrectedBehindItsUnitMayBeDropped() {
+        for (spoken, rewrite) in [
+            ("it costs twenty dollars, no, thirty dollars", "It costs thirty dollars."),
+            ("It costs $20. No, $30.", "It costs $30."),
+            ("it costs $20, no, 30 dollars", "It costs $30."),
+            ("it costs twenty dollars, no, it costs thirty dollars", "It costs $30."),
+            ("we need two and a half hours, no, about three", "We need about three hours."),
+            ("it takes five to ten minutes, no, ten to fifteen minutes", "It takes ten to fifteen minutes."),
+            ("it takes two hours, sorry, ninety minutes", "It takes 90 minutes."),
+            ("take twenty percent of the total, no, thirty percent of the total", "Take 30% of the total."),
+            ("we leave at seven p.m., sorry, eight p.m.", "We leave at 8 p.m."),
+            ("it was four degrees, no, negative five degrees", "It was -5 degrees."),
+            ("tickets are ten dollars a head, no, wait, twelve dollars a head", "Tickets are twelve dollars a head."),
+            ("we need twenty chairs in the big room, no, thirty", "We need thirty chairs in the big room."),
+            ("I paid twenty dollars, um, no, thirty dollars for lunch", "I paid thirty dollars for lunch."),
+        ] {
+            accepts(rewrite, source: spoken)
+        }
+        for (spoken, rewrite) in [
+            ("it costs twenty dollars, no, thirty dollars", "It costs twenty dollars."),
+            ("it costs twenty dollars, no, thirty dollars", "It costs forty dollars."),
+            ("it costs twenty dollars and thirty dollars", "It costs thirty dollars."),
+            ("take 20%, no, 30%", "Take 30."),
+            ("we have twenty chairs. Actually, thirty people are coming", "Thirty people are coming."),
+            ("she paid twenty dollars, no, he paid thirty dollars", "He paid thirty dollars."),
+            ("ten people said yes, sorry, twelve people said no", "Twelve people said no."),
+            ("ten people said no, two people said yes", "Two people said yes."),
+            ("there were ten people at lunch and, actually, thirty people", "There were thirty people."),
+            ("I was ten minutes late, sorry, two hours of traffic", "Two hours of traffic."),
+            ("bring ten and twenty dollar bills, no, fifty dollar bills", "Bring fifty dollar bills."),
+            ("it went from two to three dollars, no, four dollars", "It went to four dollars."),
+            ("give me ten minutes, wait, one second", "Give me one second."),
+            ("wait ten minutes, wait five minutes, then flip it", "Wait five minutes, then flip it."),
+            ("it rained for ten days, no two days were alike", "No two days were alike."),
+        ] {
+            rejects(rewrite, source: spoken)
+        }
+    }
+
+    /// Intent: that holds for every correction word, pause and way to say the
+    /// second amount, and a wrong or a lost number is refused in each.
+    func testEveryCorrectedAmountMayGoAndEveryOtherNumberStays() {
+        func keeps(_ reply: String, _ spoken: String) -> Bool {
+            (try? CleanupGuard.postprocess(reply, source: spoken, mode: .homework, allowsNumberFormatting: true)) == reply
+        }
+        for correction in ["no", "wait", "no, wait", "sorry", "actually", "I mean", "rather", "or rather", "scratch that", "correction", "make that", "make it"] {
+            let needsPause = ["no", "wait", "no, wait"].contains(correction)
+            for (before, after) in [(", ", ", "), (". ", ", "), (" - ", " ")] where after != " " || !needsPause {
+                for (first, second, digits) in [("twenty", "thirty", "30"), ("one hundred and five", "two thousand", "2,000"), ("20", "35", "35")] {
+                    for unit in ["dollars", "percent", "copies"] {
+                        let opening = "we need \(first) \(unit)\(before)\(correction)\(after)"
+                        for again in ["\(second) \(unit)", second, "we need \(second) \(unit)"] {
+                            let spoken = "\(opening)\(again) for seven of them"
+                            XCTAssertTrue(keeps("We need \(digits) \(unit) for seven of them.", spoken), spoken)
+                            XCTAssertFalse(keeps("We need 41 \(unit) for seven of them.", spoken), "wrong amount: \(spoken)")
+                            XCTAssertFalse(keeps("We need \(digits) \(unit) for them.", spoken), "lost seven: \(spoken)")
+                        }
+                        let other = "\(opening)\(second) people came"
+                        XCTAssertFalse(keeps("We need \(digits) people.", other), other)
+                    }
+                }
+            }
+        }
+    }
+
     func testInventedPercentSignsAndOperatorsFallBack() {
         rejects("40% of the class.", source: "forty of the class")
         rejects("5 - 3", source: "five plus three")

@@ -104,6 +104,7 @@ final class MeaningPreservationGuardTests: XCTestCase {
         accepts("Meet at six.", source: "meet at five, no, six")
         accepts("Bring twelve plates.", source: "bring ten no wait twelve plates")
         accepts("Bring twelve plates.", source: "bring ten no twelve plates")
+        accepts("Give me a hundred copies.", source: "give me ten no a hundred copies")
         accepts("Yeah, that's fine, I'll do it later.", source: "yeah no that's fine I'll do it later")
         accepts("If that doesn't work, we can do it next week.", source: "if that doesn't work, um, no worries, we can do it next week")
         rejects("There were worries, but we shipped.", source: "there were never worries, and we shipped")
@@ -111,6 +112,7 @@ final class MeaningPreservationGuardTests: XCTestCase {
         rejects("Wait for me.", source: "don't wait for me")
         rejects("I'm actually sure.", source: "I'm not actually sure")
         rejects("Six people came.", source: "no six people came", mode: .technical)
+        rejects("A hundred people came.", source: "no a hundred people came")
     }
 
     func testAddedNegationFallsBackInEveryMode() {

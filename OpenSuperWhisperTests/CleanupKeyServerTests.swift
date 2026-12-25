@@ -145,7 +145,9 @@ final class CleanupKeyServerTests: CleanupKeyServerCase {
 
     /// A redirect to another server never carries dictated words, a saved key
     /// or a sign-in token there, for each request that holds one of them, and
-    /// a redirect within the provider's own server still gets its answer.
+    /// a redirect within the provider's own server is still followed. The
+    /// stand-in carries every header along; macOS drops `Authorization` on any
+    /// redirect.
     func testARedirectToAnotherServerIsNeverSentTheWordsOrTheKey() async {
         let prefs = AppPreferences.shared
         prefs.azureOpenAIEndpoint = "https://a.example"

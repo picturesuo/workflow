@@ -103,17 +103,19 @@ final class ProviderFixtureProtocol: URLProtocol {
     }
 }
 
-/// Runs `send` along every chain of up to three redirects over four addresses:
-/// `server` itself, another host, a host whose name starts with its name, and
-/// another port. Each chain must stop before another server, and each request
-/// on the way must be whole. `send` is told whether an answer awaits it.
+/// Runs `send` along every chain of up to three redirects over five addresses:
+/// `server` itself, another host, a host whose name starts with its name,
+/// another port, and http in place of https or the reverse. Each chain must
+/// stop before another server, and each request on the way must be whole.
+/// `send` is told whether an answer awaits it.
 @MainActor
 func assertRedirectsStay(
     on server: String, _ name: String, reply: String,
     isWhole: (URLRequest, Data) -> Bool, send: (_ isAnswered: Bool) async -> Void
 ) async {
     let own = "\(server)/moved", host = URL(string: server)!.host!
-    let addresses = [own, "https://b.example/moved", "https://\(host).b.example/moved", "https://\(host):8443/moved"]
+    let addresses = [own, "https://b.example/moved", "https://\(host).b.example/moved", "https://\(host):8443/moved",
+                     own.hasPrefix("https") ? "http" + own.dropFirst(5) : "https" + own.dropFirst(4)]
     let chains = addresses.flatMap { first in
         [[first]] + addresses.flatMap { second in [[first, second]] + addresses.map { [first, second, $0] } }
     }

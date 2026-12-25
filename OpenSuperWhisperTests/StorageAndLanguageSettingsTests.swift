@@ -141,7 +141,7 @@ final class AppPreferencesMigrationTests: XCTestCase {
             ("de", "v3", "de"), ("uk", nil, "uk"), ("de", "v2", "en"),
         ]
         for (language, version, expected) in cases {
-            let suiteName = "workflow-preferences-test-\(UUID().uuidString)"
+            let suiteName = testSuiteName("workflow-preferences-test")
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
             defer { defaults.removePersistentDomain(forName: suiteName) }
             defaults.set("whisper", forKey: "selectedEngine")

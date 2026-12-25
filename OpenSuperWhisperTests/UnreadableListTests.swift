@@ -19,7 +19,7 @@ final class UnreadableListTests: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        suiteName = "UnreadableListTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("UnreadableListTests")
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         savedWords = UserDefaults.standard.object(forKey: Self.wordsKey)
         savedWordCopies = UserDefaults.standard.object(forKey: Self.wordsKey + Self.copiesSuffix)

@@ -207,10 +207,10 @@ enum RecordingRecovery {
     struct ScannedFile: Sendable {
         let candidate: RecordingRecoveryCore.Candidate
         let repair: WAVLayoutCore.Layout?
-        /// The file is over 4 GB behind a 32-bit header. The recorder writes
-        /// its samples last, so some of them lie past what that header can
-        /// declare. A recording that ended normally past 4 GB has 64-bit sizes
-        /// (`BW64` in place of `RIFF`) and reads in full.
+        /// The file is over 4 GB behind a header with 32-bit sizes. The
+        /// recorder writes its samples last, so some of them lie past what
+        /// that header can declare. `AVAudioFile` closes such a recording with
+        /// 64-bit sizes (`BW64` in place of `RIFF`), and that reads in full.
         let holdsMoreThanAHeaderDeclares: Bool
     }
 

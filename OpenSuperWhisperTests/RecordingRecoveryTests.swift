@@ -732,7 +732,7 @@ final class RecordingRecoveryTests: XCTestCase {
     }
 
     /// The ask: History never loses audio it refused, and the notice, which
-    /// says the audio joins History the next time WorkFlow opens, stays true
+    /// says WorkFlow tries again the next time it opens, stays true
     /// while the pass runs daily.
     func testTheDailyPassLeavesARefusedRecordingToTheNextLaunch() async throws {
         let database = try DatabaseQueue()

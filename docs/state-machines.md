@@ -149,7 +149,7 @@ Each adopted file becomes a failed row through `RecordingStore.addFailedDictatio
 
 If at least 0.35 s is on disk and the core adopts the file, `RecordingRecovery.repairHeader` writes those two fields in place, reads the file back with `AVAudioFile` to confirm it now reads as the audio found, and restores the file's date; the row gets the length found and the date the file had before the repair. If the write or the check fails, the original bytes are put back, the file is not adopted and the sweep leaves it for the next launch. A file that already reads correctly (Core Audio itself reads a `data` size of 0xFFFFFFFF, or one larger than the file, up to the end of the file), a file that is not integer PCM WAVE, and a file the core does not adopt are never written to.
 
-An unfinished header counts its audio in 32 bits, so a recording cut off past 4 GB (about 18.6 hours with two channels, 2.3 hours with sixteen) has samples that header cannot declare. Core Audio reads such a file up to the 4 GB mark, so the repair declares the whole frames that fit, the row says its end is missing, and no byte of the file is removed: compression leaves a file over 4 GB as it is.
+A header with 32-bit sizes counts at most 4 GB, so a recording cut off past that (about 18.6 hours with two channels, 2.3 hours with sixteen) has samples that header cannot declare. Core Audio reads such a file up to the 4 GB mark, so the repair declares the whole frames that fit, the row says its end is missing, and no byte of the file is removed: compression leaves a file over 4 GB as it is. A recording `AVAudioFile` closes past 4 GB gets 64-bit sizes instead and is recovered in full (`testACompleteRecordingOverFourGigabytesIsRecoveredInFull`).
 
 Evidence: a child process writing a synthetic tone through `AVAudioFile` with `SpeechFileWriter`'s settings (the voice-processed capture's writer) was killed with SIGKILL after 0.5 s, 2 s and 5 s. Each file held every buffer written, RIFF size 4088 and `data` size 0, and `AVAudioFile` opened it as 0 frames; after the two fields were written it read back in full. `AVAudioRecorder`, the standard capture, grows its file the same way: on a hosted Mac with a virtual input, every sample `GrowingWAVReader` read during a 53 s recording equaled the finished file's. What a kill leaves of it was not observed: it is inferred, not shown.
 
@@ -199,8 +199,8 @@ Limits, by decision:
 
 | What was refused | Audio | Said where |
 |---|---|---|
-| a finished dictation or window recording, recognized or not | back where it was recorded, so the next launch adds it | the main window's notice (`RecordingStore.saveFailure`), and the capsule for a shortcut dictation |
-| a stopped meeting's row | stays where it was recorded, so the next launch adds it | the meeting's alert and menu bar title |
+| a finished dictation or window recording, recognized or not | back where it was recorded, so the next launch tries again | the main window's notice (`RecordingStore.saveFailure`), and the capsule for a shortcut dictation |
+| a stopped meeting's row | stays where it was recorded, so the next launch tries again | the meeting's alert and menu bar title |
 | the row of a meeting ended by quitting WorkFlow | stays where it was recorded, so a recovered row returns at the next launch; the meeting's name and its automatic transcription are lost | nowhere before WorkFlow closes; the recovered row says it was not in History |
 | a waiting row's result | with the row | the main window's notice |
 

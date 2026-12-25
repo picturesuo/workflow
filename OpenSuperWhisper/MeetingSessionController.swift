@@ -56,7 +56,7 @@ final class MeetingSessionController: ObservableObject {
                 message: (stoppedEarly
                     ? "This meeting stopped early, and History couldn’t save it."
                     : "History couldn’t save this meeting.")
-                    + " Its audio is kept, and \(AppIdentity.productName) adds it to History the next time it opens.",
+                    + " Its audio is kept, and \(AppIdentity.productName) tries again the next time it opens.",
                 menuTitle: "Meeting not saved. Open \(AppIdentity.productName) for details"
             )
         }

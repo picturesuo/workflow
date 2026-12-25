@@ -87,8 +87,8 @@ final class UnsavedHistoryTests: XCTestCase {
                     pasteboard.string(forType: .string), recognized ? "Ship it on Friday" : "copied before", name
                 )
                 XCTAssertEqual(store.saveFailure?.description, recognized
-                    ? "History couldn’t save a dictation. Its text is on the clipboard. Its audio is kept, and WorkFlow adds it to History the next time it opens."
-                    : "A recording wasn’t transcribed, and WorkFlow couldn’t add it to History. Its audio is kept, and WorkFlow tries again the next time it opens.",
+                    ? "History couldn’t save a dictation. Its text is on the clipboard. Its audio is kept, and WorkFlow tries again the next time it opens."
+                    : "A recording has no transcript, and WorkFlow couldn’t add it to History. Its audio is kept, and WorkFlow tries again the next time it opens.",
                     name)
                 XCTAssertEqual(store.saveFailure?.audio, [audio], "\(name): Show in Finder has the recording")
                 try await assertTheNextLaunchAddsIt(audio, in: database, name)
@@ -120,7 +120,7 @@ final class UnsavedHistoryTests: XCTestCase {
         XCTAssertEqual(meeting.issue?.title, "Meeting not saved to History")
         XCTAssertEqual(
             meeting.errorMessage,
-            "History couldn’t save this meeting. Its audio is kept, and WorkFlow adds it to History the next time it opens."
+            "History couldn’t save this meeting. Its audio is kept, and WorkFlow tries again the next time it opens."
         )
         XCTAssertEqual(meeting.statusLabel, "Meeting not saved. Open WorkFlow for details")
         XCTAssertNil(store.saveFailure, "Said once")

@@ -1018,7 +1018,7 @@ class RecordingStore: ObservableObject {
         } catch {
             print("Failed to save a dictation to History.")
             putBack(audioURL, at: tempURL)
-            reportUnsaved("History couldn’t save a dictation. Its text is on the clipboard. Its audio is kept, and \(AppIdentity.productName) adds it to History the next time it opens.", text: clipboard(), audio: tempURL)
+            reportUnsaved("History couldn’t save a dictation. Its text is on the clipboard. Its audio is kept, and \(AppIdentity.productName) tries again the next time it opens.", text: clipboard(), audio: tempURL)
             return false
         }
         if source.speechActivity == .measuring {
@@ -1027,12 +1027,12 @@ class RecordingStore: ObservableObject {
         return true
     }
 
-    /// Leaves a recording that has no transcript and no row to the next
-    /// launch, and says so. The words promise only another try, because
-    /// launch recovery says them again each time it fails.
+    /// Leaves a recording without a row to the next launch, and says so. The
+    /// words are also true of a dictation whose text History refused at an
+    /// earlier launch: the file does not hold it.
     func leaveOutOfHistory(_ audioURL: URL?, recordedAt tempURL: URL) {
         putBack(audioURL, at: tempURL)
-        reportUnsaved("A recording wasn’t transcribed, and \(AppIdentity.productName) couldn’t add it to History. Its audio is kept, and \(AppIdentity.productName) tries again the next time it opens.", audio: tempURL)
+        reportUnsaved("A recording has no transcript, and \(AppIdentity.productName) couldn’t add it to History. Its audio is kept, and \(AppIdentity.productName) tries again the next time it opens.", audio: tempURL)
     }
 
     /// Returns audio no row owns to where it was recorded, the only place

@@ -170,7 +170,7 @@ Cleanup rewrites what you said. It doesn't answer it. A question you dictate com
 
 If the reply drops a question you asked, or is made of material you didn't say, like an answer, advice, a poem, or a joke, WorkFlow uses your original transcript. A missing question mark alone is fine. These checks catch clear answers, not every subtle change of meaning.
 
-Cleanup removes standalone "um", "uh", "er" and "hmm" in every filter. WorkFlow deletes any the model leaves, and does the same to the original transcript when cleanup fails or the cost stop is reached. "Uh-huh", "mm-hmm" and an "um" in quotes stay, and so does everything when cleanup is off. This runs for English only, since "um" and "er" are words in other languages.
+Cleanup removes standalone "um", "uh", "er" and "hmm" in every filter. WorkFlow deletes any the model leaves, and does the same to the original transcript when cleanup fails or the cost stop is reached. "Uh-huh", "uh oh", "mm-hmm" and an "um" in quotes stay, and so does everything when cleanup is off. This runs for English only, since "um" and "er" are words in other languages.
 
 When you restart by saying the same words again, as in "I can't, I can't make it" or "what's the, um, what's the status", cleanup may keep just one take. The question or negation in it still has to come through, and a reply that drops it gets your original transcript. A percent or a minus you say twice, as in "5%, 5%, and 10%" or "ten minus two, minus two", has to stay twice, even when you meant a restart.
 

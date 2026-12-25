@@ -51,6 +51,9 @@ final class HesitationFilterTests: XCTestCase {
             (kept + " Um", kept),
             ("Uh huh, that works, um, well.", "Uh huh, that works, well."),
             ("Mm hmm, that um works.", "Mm hmm, that works."),
+            ("Uh oh, I think we lost the file.", "Uh oh, I think we lost the file."),
+            ("Um, uh oh, the, uh, page is gone.", "Uh oh, the, page is gone."),
+            ("Uh, open the page.", "Open the page."),
             ("Say \"um\" less, um, okay?", "Say \"um\" less, okay?"),
             ("Open um iPhone settings and read um The Hobbit.", "Open iPhone settings and read The Hobbit."),
         ])

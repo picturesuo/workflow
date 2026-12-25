@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Paste fewer dictations uncleaned: when a cleanup reply can't be used, WorkFlow asks once more, inside the timeout it already had, instead of keeping the words as spoken at once. A good rewrite is no longer refused because the model wrote "Here's the rewritten transcript:" above it, or because you yourself opened with "Here's", "Sure" or "I can help".
+- Paste fewer of the cleanup model's own lines: an English introduction such as "Sure! Here's the rewritten transcript:" is removed from a good rewrite, and a common closing such as "Let me know if you'd like any changes." makes WorkFlow ask once more. The same line stays when you said it.
+- Keep the quotation marks of a dictation that opens and ends with a quote, such as "Stop," he said, "or I will call the police.", which lost its first and last mark, and keep "Uh oh", which became "Oh".
+- Paste fewer dictations uncleaned: when a cleanup reply can't be used, WorkFlow asks once more, inside the timeout it already had, instead of keeping the words as spoken at once. A good rewrite is no longer refused because you yourself opened with "Here's", "Sure" or "I can help".
 - End a dictation when the screen locks or another user takes over, as sleep already did, and after 2 minutes without speech on a microphone with two or more channels too: a stray tap could keep a USB interface or stereo webcam recording for days. Meetings keep recording.
 - Open WorkFlow even when History can't: a damaged, locked or protected History file, or one that could not be upgraded, made WorkFlow quit at launch. It now opens, says why, saves new dictations beside the file until it opens, and offers Try Again or Start Fresh, which keeps the old file under a new name until you delete all recordings. Before an upgrade changes History, WorkFlow keeps a copy of it next to it; deleting a recording removes it from that copy too.
 - Show the rest of History when one recording holds a value this version doesn't know, such as one saved by a newer WorkFlow. Before, one such row hid them all.

@@ -137,6 +137,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         migrateLegacyCredentialsInBackground()
         FinishedFolderSession.shared.start()
 
+        // Settings, page and meeting requests go to whichever main window
+        // hears them first, so there is only one: a tab would be a second.
+        NSWindow.allowsAutomaticWindowTabbing = false
+
         // The WindowGroup window usually does not exist yet at this point:
         // SwiftUI creates it after applicationDidFinishLaunching, so it is
         // adopted lazily from windowDidBecomeKey instead.

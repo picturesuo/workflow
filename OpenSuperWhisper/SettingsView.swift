@@ -31,31 +31,24 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 /// A window's own Settings buttons present it in that window.
 @MainActor
 enum SettingsRequest {
-    struct Request: Equatable {
-        /// Nil reopens the pane the person last viewed.
-        let pane: SettingsPane?
-    }
-
     /// Waits until a main window shows it, so a request made before that
     /// window exists (a menu-bar-only launch) is not lost.
-    private static var pending: Request?
+    private static var isPending = false
 
-    static func open(pane: SettingsPane? = nil) {
-        pending = Request(pane: pane)
+    static func open() {
+        isPending = true
         NotificationCenter.default.post(name: .openSettings, object: nil)
     }
 
     /// Hands the waiting request to one window.
-    static func take() -> Request? {
-        defer { pending = nil }
-        return pending
+    static func take() -> Bool {
+        defer { isPending = false }
+        return isPending
     }
 }
 
-/// Presents Settings on the requested pane, or on the last one viewed.
 struct OpenSettingsRequests: ViewModifier {
     @Binding var isPresented: Bool
-    @Binding var pane: SettingsPane
 
     func body(content: Content) -> some View {
         content
@@ -64,9 +57,7 @@ struct OpenSettingsRequests: ViewModifier {
     }
 
     private func presentPendingRequest() {
-        guard let request = SettingsRequest.take() else { return }
-        if let requested = request.pane { pane = requested }
-        isPresented = true
+        if SettingsRequest.take() { isPresented = true }
     }
 }
 

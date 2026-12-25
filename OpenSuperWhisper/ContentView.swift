@@ -856,7 +856,7 @@ struct ContentView: View {
         } message: {
             Text(viewModel.historyDeletionError ?? "Please try again.")
         }
-        .modifier(OpenSettingsRequests(isPresented: $isSettingsPresented, pane: $settingsPane))
+        .modifier(OpenSettingsRequests(isPresented: $isSettingsPresented))
         .modifier(OpenMainWindowPageRequests(request: { request in
             show(request.page)
             if request.focusesMeetingName { meetingNameFocusRequested = true }

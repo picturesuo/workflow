@@ -1208,6 +1208,7 @@ final class MainWindowHost: HostedControls {
         permissions: PermissionsManager? = nil,
         windowOnScreen: Bool? = true,
         meetingController: MeetingSessionController? = nil,
+        credentials: StoredCredentialStatus? = nil,
         viewModel makeViewModel: ((TranscriptionService, TranscriptionQueue, RecordingStore) -> ContentViewModel)? = nil
     ) throws {
         store = try RecordingStore(
@@ -1245,7 +1246,7 @@ final class MainWindowHost: HostedControls {
             viewModel: model,
             permissionsManager: permissions ?? PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
             meetingController: meetingController,
-            credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }, chatGPTPlan: ChatGPTPlanStandIn.account(nil))
+            credentials: credentials ?? StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }, chatGPTPlan: ChatGPTPlanStandIn.account(nil))
         )
         .tint(ThemePalette.controlTint)
         .environment(\.colorScheme, scheme)

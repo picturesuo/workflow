@@ -606,6 +606,9 @@ final class RewriteOnlyGuardTests: XCTestCase {
             ("here are two to three options", "Here are 2-3 options."),
             ("here are three two step equations", "Here are 3 two-step equations."),
             ("here is negative five on the number line", "Here is -5 on the number line."),
+            ("here is minus a hundred degrees outside", "Here is -100 degrees outside."),
+            ("here is five five five one two three four for the office", "Here is 555-1234 for the office."),
+            ("here is four seven two one for the door", "Here is 47 21 for the door."),
             ("here are 15 reasons to go", "Here are fifteen reasons to go."),
             ("here's like twenty bucks", "Here's $20."),
         ] {

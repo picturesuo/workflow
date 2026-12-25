@@ -302,13 +302,14 @@ enum CleanupGuard {
             forms[word.range.lowerBound] = [word.text == "ok" ? "okay" : word.text]
         }
         for number in SpokenNumberParser.occurrences(in: text) {
-            // The parser starts "a hundred" at "hundred" and "minus five" at "five".
-            let leadIn = ["hundred", "thousand", "million", "billion"].contains(number.words[0]) ? "a" : "minus|negative"
-            let before = text[..<number.range.lowerBound].suffix(12).range(of: #"\b(?:\#(leadIn))\s+$"#, options: [.regularExpression, .caseInsensitive])
-            // "three two-step" is the run 32, and may be written "3 two-step".
+            // The parser starts "minus a hundred" at "hundred".
+            let article = ["hundred", "thousand", "million", "billion"].contains(number.words[0]) ? #"(?:\ba\s+)?"# : ""
+            let leadIn = text[..<number.range.lowerBound].suffix(12)
+                .range(of: #"(?:\b(?:minus|negative)\s+)?\#(article)$"#, options: [.regularExpression, .caseInsensitive])
+            // A run of digit words may be cut anywhere: "47-21", "3 two-step".
             let run = number.words.compactMap(SpokenNumberParser.digit)
-            forms[before?.lowerBound ?? number.range.lowerBound]?
-                .formUnion(number.values.union(run.count == number.words.count ? run.prefix(1) : []))
+            let groups = run.count == number.words.count ? run.indices.map { run[...$0].joined() } : []
+            forms[leadIn?.lowerBound ?? number.range.lowerBound]?.formUnion(number.values.union(groups))
         }
         for number in numericMatches(in: text) where digits {
             // "2-3" for "two to three" opens with the first of them.

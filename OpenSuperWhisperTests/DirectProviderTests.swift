@@ -20,8 +20,9 @@ final class ProviderFixtureProtocol: URLProtocol {
         case hang
         /// The connection fails before any reply.
         case fail(URLError.Code)
-        /// A 302 to another address; the session's redirect policy decides.
-        case redirect(to: String)
+        /// A 302 to another address. The session's redirect policy decides, and
+        /// a test whose session turns the redirect down says so.
+        case redirect(to: String, isRefused: Bool = false)
     }
 
     static var handler: ((URLRequest, Data) -> Reply)?
@@ -53,14 +54,15 @@ final class ProviderFixtureProtocol: URLProtocol {
             return
         case .fail(let code):
             client?.urlProtocol(self, didFailWithError: URLError(code))
-        case .redirect(let location):
+        case .redirect(let location, let isRefused):
             let response = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1",
                                            headerFields: ["Location": location])!
             var next = request
             next.url = URL(string: location)
-            // Nothing after this: a finish that arrives once the redirect is
-            // accepted ends the request with no response, and Foundation traps.
             client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+            // A refused redirect waits for this finish. After an accepted one it
+            // ends the request with no response, and Foundation traps.
+            if isRefused { client?.urlProtocolDidFinishLoading(self) }
         case .http(let status, let text, let headers):
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

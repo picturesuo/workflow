@@ -481,7 +481,7 @@ final class CleanupConnectionWarmerTests: XCTestCase {
 
     func testTheWarmRequestFollowsNoRedirect() {
         ProviderFixtureProtocol.handler = { request, _ in
-            request.url?.host == "api.anthropic.com" ? .redirect(to: "https://elsewhere.example.com/") : .http(status: 200, body: "")
+            request.url?.host == "api.anthropic.com" ? .redirect(to: "https://elsewhere.example.com/", isRefused: true) : .http(status: 200, body: "")
         }
         let done = expectation(description: "warm request finished")
         CleanupConnectionWarmer.warm(URL(string: "https://api.anthropic.com/")!, on: ProviderFixtureProtocol.session()) { done.fulfill() }

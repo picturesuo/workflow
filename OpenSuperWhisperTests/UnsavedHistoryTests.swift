@@ -15,6 +15,7 @@ final class UnsavedHistoryTests: XCTestCase {
     private var directory: URL!
     private var pasteboard: NSPasteboard!
     private var defaults: UserDefaults!
+    private var suiteName: String!
     private var ownedRecordings: [URL] = []
 
     override func setUpWithError() throws {
@@ -25,13 +26,14 @@ final class UnsavedHistoryTests: XCTestCase {
             at: AudioRecorder.temporaryRecordingsDirectory, withIntermediateDirectories: true
         )
         pasteboard = NSPasteboard(name: NSPasteboard.Name(directory.lastPathComponent))
-        defaults = try XCTUnwrap(UserDefaults(suiteName: directory.lastPathComponent))
+        suiteName = testSuiteName("UnsavedHistoryTests")
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.set(Date(timeIntervalSinceNow: -3_600), forKey: RecordingRecovery.activeSinceKey)
     }
 
     override func tearDownWithError() throws {
         pasteboard.releaseGlobally()
-        defaults.removePersistentDomain(forName: directory.lastPathComponent)
+        defaults.removePersistentDomain(forName: suiteName)
         for url in ownedRecordings { try? FileManager.default.removeItem(at: url) }
         try? FileManager.default.removeItem(at: directory)
     }

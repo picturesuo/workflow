@@ -266,7 +266,7 @@ final class SettingsPageTests: XCTestCase {
         }
         // What an earlier version saved for settings without a control now.
         let retired: [String: Any] = [
-            "holdToRecord": false, "fluidAudioModelVersion": "v2", "assumedTypingWPM": 65.0, "bedrockRegion": "eu-west-1",
+            "holdToRecord": false, "fluidAudioModelVersion": "v2", "typingBaselineWPM": 65.0, "bedrockRegion": "eu-west-1",
             "bedrockModelID": "us.amazon.nova-lite-v1:0", "bedrockTimeoutSeconds": 9.0, "mouseButtonHotkey": "middle",
         ]
         let standard = UserDefaults.standard

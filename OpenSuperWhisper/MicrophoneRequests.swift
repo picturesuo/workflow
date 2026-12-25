@@ -9,8 +9,8 @@ import DictationCore
 final class MicrophoneRequests: NSObject {
     static let shared = MicrophoneRequests(indicator: .shared)
 
-    static let requestName = Notification.Name("com.picturesuo.WorkFlow.dictation.request")
-    static let answerName = Notification.Name("com.picturesuo.WorkFlow.dictation.state")
+    nonisolated static let requestName = Notification.Name("com.picturesuo.WorkFlow.dictation.request")
+    nonisolated static let answerName = Notification.Name("com.picturesuo.WorkFlow.dictation.state")
 
     private let indicator: IndicatorWindowManager
     private let answerName: Notification.Name

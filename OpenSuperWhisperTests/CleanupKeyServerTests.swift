@@ -184,7 +184,8 @@ final class CleanupKeyServerTests: CleanupKeyServerCase {
             prefs.cleanupProviderID = provider.rawValue
             await assertRedirectsStay(on: server, "\(provider) cleanup", reply: reply, isWhole: holds("send the report", keyHeader)) { isAnswered in
                 let text = await dictate(session: session, plan: plan).text
-                XCTAssertEqual(text, isAnswered ? "Send the report." : "send the report", "\(provider) cleanup")
+                // Only the provider's reply ends in a period; the app's own tidied text does not.
+                XCTAssertEqual(text, isAnswered ? "Send the report." : "Send the report", "\(provider) cleanup")
             }
         }
         await assertRedirectsStay(on: "https://api.openai.com", "ChatGPT plan model list", reply: #"{"models":[]}"#,
@@ -363,7 +364,7 @@ final class CleanupKeyServerJourneyTests: CleanupKeyServerCase {
         memory[.openAICompatible] = SavedCleanupKey(value: "made-up-a", server: a.server)
         a.redirect = "\(b.address)/chat/completions"
         let outcome = await dictate()
-        XCTAssertEqual(outcome.text, "send the report")
+        XCTAssertEqual(outcome.text, "Send the report")
         XCTAssertEqual(a.authorizations, ["Bearer made-up-a"])
 
         try openSettings()

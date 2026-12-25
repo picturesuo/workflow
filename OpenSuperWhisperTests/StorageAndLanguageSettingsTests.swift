@@ -108,37 +108,13 @@ final class RenamedAppMigrationTests: XCTestCase {
 
 final class AppPreferencesMigrationTests: XCTestCase {
 
-    func testLegacyNovaMicroModelMigratesToWorkingInferenceProfile() throws {
-        let suiteName = testSuiteName("chat-preferences-test")
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        defaults.set(BedrockCleanupConfiguration.legacyOnDemandModelID, forKey: "bedrockModelID")
-        AppPreferences.migrateOldPreferences(in: defaults)
-
-        XCTAssertEqual(
-            defaults.string(forKey: "bedrockModelID"),
-            BedrockCleanupConfiguration.defaultModelID
-        )
-    }
-
-    func testCustomBedrockModelIsPreserved() throws {
-        let suiteName = testSuiteName("chat-preferences-test")
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        defaults.set("custom.model-profile", forKey: "bedrockModelID")
-        AppPreferences.migrateOldPreferences(in: defaults)
-
-        XCTAssertEqual(defaults.string(forKey: "bedrockModelID"), "custom.model-profile")
-    }
-
     /// Intent: dropping the Whisper engine takes its languages with it, so
-    /// someone who used one starts with a language Parakeet speaks.
-    func testALanguageTheChosenParakeetDoesNotSpeakBecomesEnglish() throws {
+    /// someone who used one starts with a language Parakeet speaks. Parakeet
+    /// v3 is the only model now, so a saved v2 never takes a language away.
+    func testALanguageParakeetDoesNotSpeakBecomesEnglish() throws {
         let cases: [(language: String, version: String?, expected: String)] = [
             ("zh", nil, "en"), ("ja", "v3", "en"), ("ko", "v3", "en"), ("auto", "v3", "en"),
-            ("de", "v3", "de"), ("uk", nil, "uk"), ("de", "v2", "en"),
+            ("de", "v3", "de"), ("uk", nil, "uk"), ("de", "v2", "de"),
         ]
         for (language, version, expected) in cases {
             let suiteName = testSuiteName("workflow-preferences-test")
@@ -151,7 +127,7 @@ final class AppPreferencesMigrationTests: XCTestCase {
 
             AppPreferences.migrateOldPreferences(in: defaults)
 
-            XCTAssertEqual(defaults.string(forKey: "whisperLanguage"), expected, "\(language) on \(version ?? "the default model")")
+            XCTAssertEqual(defaults.string(forKey: "whisperLanguage"), expected, "\(language) with \(version ?? "no model") saved")
             XCTAssertEqual(defaults.string(forKey: "initialPrompt"), "Names: Ada", "Retired settings are left as they were")
         }
     }

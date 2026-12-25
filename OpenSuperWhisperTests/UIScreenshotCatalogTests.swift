@@ -116,27 +116,17 @@ final class UIScreenshotCatalogTests: XCTestCase {
             "hasCompletedOnboarding": true,
             "modifierOnlyHotkey": ModifierKey.leftControl.rawValue,
             "secondaryModifierOnlyHotkey": ModifierKey.fn.rawValue,
-            "mouseButtonHotkey": MouseButton.none.rawValue,
-            "modifierChordHotkey": ModifierChord.none.rawValue,
-            "fluidAudioModelVersion": "v3",
             "whisperLanguage": "en",
-            "holdToRecord": true,
             "autoCopyToClipboard": false,
             "autoPasteTranscription": true,
-            "playSoundOnRecordStart": false,
-            "reduceBackgroundAudio": false,
             "bedrockCleanupEnabled": true,
             "cleanupProviderID": CleanupProviderID.bedrock.rawValue,
-            "bedrockRegion": BedrockCleanupConfiguration.defaultRegion,
-            "bedrockModelID": BedrockCleanupConfiguration.defaultModelID,
-            "bedrockTimeoutSeconds": 3.0,
             "bedrockMonthlyBudgetEnabled": true,
             "bedrockMonthlyBudgetUSD": 0.25,
             "launchAtLogin": false,
             "startHiddenInMenuBar": false,
             "autoDeleteRecordingsEnabled": false,
             "autoDeleteRecordingsAfterDays": 30,
-            SpeakingEfficiency.typingWPMKey: 40.0,
             // Overlay scroll bars whether or not a mouse is connected, so a
             // scroll view never reserves a legacy scroller's width in one run
             // and not in another. AppKit reads this once, at its first use,
@@ -840,17 +830,15 @@ final class UIScreenshotCatalogTests: XCTestCase {
 
     // MARK: - Settings
 
-    func testSettingsPanes() throws {
+    func testSettingsPage() throws {
         captureBaseline()
-        for pane in SettingsPane.allCases {
-            for scheme in schemes {
-                for size in [CGSize(width: 720, height: 660), CGSize(width: 600, height: 560)] {
-                    try settingsShot(pane, state: "default", scheme: scheme, size: size,
-                                     note: size.width == 720 ? "The size Settings opens at" : "The narrowest size the layout tests use")
-                }
-                for width in [CGFloat(720), 600] {
-                    try settingsFullShot(pane, state: "default-full", scheme: scheme, width: width)
-                }
+        for scheme in schemes {
+            for (size, note) in [
+                (CGSize(width: 784, height: 700), "The page beside the sidebar at the window's opening size"),
+                (CGSize(width: 440, height: 660), "The narrowest page the layout tests use"),
+            ] {
+                try settingsShot(state: "default", scheme: scheme, size: size, note: note)
+                try settingsFullShot(state: "default-full", scheme: scheme, width: size.width)
             }
         }
         for variant in settingsVariants() {
@@ -860,7 +848,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 apply(variant.defaults)
                 variant.standard?()
                 variant.suite?(suite)
-                try settingsFullShot(variant.pane, state: variant.state, scheme: scheme, width: 720,
+                try settingsFullShot(state: variant.state, scheme: scheme, width: 784,
                                      credentials: variant.credentials, note: variant.note)
             }
         }
@@ -868,10 +856,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
         resetSuite()
     }
 
-    /// Settings → Dictation → Recording capsule in each kind of pick, with
+    /// The Recording capsule group in each kind of pick, with
     /// Reduce Transparency pinned on so the sample draws the charcoal
     /// capsule: offscreen renders draw no Liquid Glass.
-    func testRecordingCapsuleSettingsGroup() throws {
+    func testCapsuleSettingsSection() throws {
         let states: [(String, CapsuleColorChoice, CapsuleColorTarget, String)] = [
             ("default", .standard, .waveform, "Everyone's starting value: today's capsule"),
             ("blue-waveform", .preset(.blue), .waveform, ""),
@@ -886,11 +874,11 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 suite.set(choice.storedValue, forKey: CapsuleColorChoice.key)
                 suite.set(target.rawValue, forKey: CapsuleColorTarget.key)
                 try shot(
-                    RecordingCapsuleSettingsGroup().padding(.horizontal, 28).padding(.vertical, WFSpace.lg)
+                    CapsuleSettingsSection().padding(.horizontal, 28).padding(.vertical, WFSpace.lg)
                         .environment(\._accessibilityReduceTransparency, true),
                     screen: "settings-recording-capsule", state: state, scheme: scheme, width: 620,
-                    background: ThemePalette.windowBackground(scheme), family: CatalogFamily.settings,
-                    view: "RecordingCapsuleSettingsGroup", method: "RecordingCapsuleSettingsGroup() with the color keys in defaultAppStorage",
+                    background: ThemePalette.contentBackground(scheme), family: CatalogFamily.settings,
+                    view: "CapsuleSettingsSection", method: "CapsuleSettingsSection() with the color keys in defaultAppStorage",
                     note: [note, "Reduce Transparency on, so the sample is the charcoal capsule; Liquid Glass is drawn only on screen"].filter { !$0.isEmpty }.joined(separator: "; ")
                 )
             }
@@ -900,95 +888,87 @@ final class UIScreenshotCatalogTests: XCTestCase {
 
     private func settingsVariants() -> [CatalogSettingsVariant] {
         [
-            CatalogSettingsVariant(.dictation, "shortcut-control-fn", defaults: ["modifierChordHotkey": ModifierChord.controlFn.rawValue]),
-            CatalogSettingsVariant(.dictation, "shortcut-key-combination", defaults: [
+            CatalogSettingsVariant("shortcut-key-combination", defaults: [
                 "modifierOnlyHotkey": ModifierKey.none.rawValue, "secondaryModifierOnlyHotkey": ModifierKey.none.rawValue,
-                "mouseButtonHotkey": MouseButton.none.rawValue, "modifierChordHotkey": ModifierChord.none.rawValue,
             ]),
-            CatalogSettingsVariant(.dictation, "shortcut-mouse-button", defaults: ["mouseButtonHotkey": MouseButton.middle.rawValue]),
-            CatalogSettingsVariant(.dictation, "tap-to-record", defaults: ["holdToRecord": false]),
-            CatalogSettingsVariant(.dictation, "copy-only", defaults: ["autoPasteTranscription": false, "autoCopyToClipboard": true]),
-            CatalogSettingsVariant(.ai, "last-request-failed", defaults: [
+            CatalogSettingsVariant("copy-only", defaults: ["autoPasteTranscription": false, "autoCopyToClipboard": true]),
+            CatalogSettingsVariant("last-request-failed", defaults: [
                 "bedrockLastErrorMessage": "The provider did not answer within 3 seconds.",
                 "bedrockLastErrorDate": Date().addingTimeInterval(-7_200),
             ]),
-            CatalogSettingsVariant(.ai, "bedrock-no-key", credentials: Catalog.credentials(bedrock: false)),
-            CatalogSettingsVariant(.ai, "bedrock-error", defaults: [
+            CatalogSettingsVariant("bedrock-no-key", credentials: Catalog.credentials(bedrock: false)),
+            CatalogSettingsVariant("bedrock-error", defaults: [
                 "bedrockLastErrorMessage": "The provider did not answer within 3 seconds.",
                 "bedrockLastErrorDate": Date().addingTimeInterval(-7_200),
             ], credentials: Catalog.credentials(failing: true), note: "A Keychain status error from the credential stub and a recorded failure"),
-            CatalogSettingsVariant(.ai, "bedrock-unpriced-model", defaults: ["bedrockModelID": "us.fixture.unpriced-model-v1"]),
-            CatalogSettingsVariant(.ai, "cost-stop-partly-used", standard: { Catalog.recordDraftUsage(input: 400_000, output: 600_000) },
+            CatalogSettingsVariant("cost-stop-partly-used", standard: { Catalog.recordDraftUsage(input: 400_000, output: 600_000) },
                                    note: "About $0.10 of the $0.25 stop, from synthetic filter-drafting usage"),
-            CatalogSettingsVariant(.ai, "cost-stop-reached", standard: { Catalog.recordDraftUsage(input: 1_000_000, output: 2_000_000) },
+            CatalogSettingsVariant("cost-stop-reached", standard: { Catalog.recordDraftUsage(input: 1_000_000, output: 2_000_000) },
                                    note: "About $0.32 of the $0.25 stop"),
-            CatalogSettingsVariant(.ai, "cost-stop-off", defaults: ["bedrockMonthlyBudgetEnabled": false]),
-            CatalogSettingsVariant(.ai, "cleanup-off", defaults: ["bedrockCleanupEnabled": false]),
-            CatalogSettingsVariant(.ai, "ollama", defaults: [
+            CatalogSettingsVariant("cost-stop-off", defaults: ["bedrockMonthlyBudgetEnabled": false]),
+            CatalogSettingsVariant("cleanup-off", defaults: ["bedrockCleanupEnabled": false]),
+            CatalogSettingsVariant("ollama", defaults: [
                 "cleanupProviderID": CleanupProviderID.ollama.rawValue, "ollamaModelID": "llama3.2:3b",
             ]),
-            CatalogSettingsVariant(.ai, "openai-compatible-no-key", defaults: [
+            CatalogSettingsVariant("openai-compatible-no-key", defaults: [
                 "cleanupProviderID": CleanupProviderID.openAICompatible.rawValue,
                 "openAICompatibleBaseURL": "https://api.example.com/v1", "openAICompatibleModelID": "fixture-model",
             ]),
-            CatalogSettingsVariant(.ai, "openai-compatible-key-for-another-server", defaults: [
+            CatalogSettingsVariant("openai-compatible-key-for-another-server", defaults: [
                 "cleanupProviderID": CleanupProviderID.openAICompatible.rawValue,
                 "openAICompatibleBaseURL": "https://api.example.com/v1", "openAICompatibleModelID": "fixture-model",
             ], credentials: Catalog.credentials(cleanup: [.openAICompatible], otherServer: "https://openrouter.example")),
-            CatalogSettingsVariant(.ai, "azure-openai-stored-key", defaults: [
+            CatalogSettingsVariant("azure-openai-stored-key", defaults: [
                 "cleanupProviderID": CleanupProviderID.azureOpenAI.rawValue,
                 "azureOpenAIEndpoint": "https://fixture-resource.openai.azure.com", "azureOpenAIDeployment": "fixture-deployment",
             ], credentials: Catalog.credentials(cleanup: [.azureOpenAI])),
-            CatalogSettingsVariant(.ai, "openai-stored-key", defaults: [
+            CatalogSettingsVariant("openai-stored-key", defaults: [
                 "cleanupProviderID": CleanupProviderID.openAI.rawValue,
             ], credentials: Catalog.credentials(cleanup: [.openAI])),
-            CatalogSettingsVariant(.ai, "anthropic-no-key", defaults: [
+            CatalogSettingsVariant("anthropic-no-key", defaults: [
                 "cleanupProviderID": CleanupProviderID.anthropic.rawValue,
             ]),
-            CatalogSettingsVariant(.ai, "chatgpt-plan-in-use", defaults: [
+            CatalogSettingsVariant("chatgpt-plan-in-use", defaults: [
                 "cleanupProviderID": CleanupProviderID.chatGPTPlan.rawValue, "chatGPTPlanModelID": "gpt-6-mini",
             ], credentials: Catalog.credentials(chatGPTSession: ChatGPTPlanStandIn.session()),
                note: "Signed in with a stand-in ChatGPT session; models load from a fixture list"),
-            CatalogSettingsVariant(.ai, "claude-plan-credits-in-use", defaults: [
+            CatalogSettingsVariant("claude-plan-credits-in-use", defaults: [
                 "cleanupProviderID": CleanupProviderID.claudePlan.rawValue,
             ], credentials: Catalog.credentials(cleanup: [.claudePlan])),
         ]
     }
 
-    private func settingsShot(_ pane: SettingsPane, state: String, scheme: ColorScheme, size: CGSize,
+    private func settingsPage(_ credentials: StoredCredentialStatus?) -> some View {
+        SettingsView(credentials: credentials ?? Catalog.credentials(),
+                     unsavedKeys: UnsavedKeys())
+    }
+
+    private func settingsShot(state: String, scheme: ColorScheme, size: CGSize,
                               credentials: StoredCredentialStatus? = nil, note: String = "") throws {
         try shot(
-            SettingsView(selection: .constant(pane), credentials: credentials ?? Catalog.credentials(), size: size),
-            screen: "settings-\(Self.slug(pane.title))", state: state, scheme: scheme, size: size,
-            background: nil, family: CatalogFamily.settings, view: Catalog.paneView(pane),
-            method: "SettingsView(selection:credentials:size:) with synthetic preferences and a credential stub",
+            settingsPage(credentials),
+            screen: "settings", state: state, scheme: scheme, size: size,
+            background: nil, family: CatalogFamily.settings, view: "SettingsView",
+            method: "SettingsView(credentials:unsavedKeys:) with synthetic preferences and a credential stub",
             note: note, settle: 0.6
         )
     }
 
-    private func settingsFullShot(_ pane: SettingsPane, state: String, scheme: ColorScheme, width: CGFloat,
+    private func settingsFullShot(state: String, scheme: ColorScheme, width: CGFloat,
                                   credentials: StoredCredentialStatus? = nil, note: String = "") throws {
-        let height = settingsContentHeight(pane, width: width, scheme: scheme, credentials: credentials ?? Catalog.credentials())
-        try settingsShot(pane, state: state, scheme: scheme, size: CGSize(width: width, height: height),
+        let height = settingsContentHeight(width: width, scheme: scheme, credentials: credentials)
+        try settingsShot(state: state, scheme: scheme, size: CGSize(width: width, height: height),
                          credentials: credentials,
                          note: [note, "Full content height"].filter { !$0.isEmpty }.joined(separator: "; "))
     }
 
-    /// The sheet's height with its scroll view grown to the whole pane.
-    private func settingsContentHeight(_ pane: SettingsPane, width: CGFloat, scheme: ColorScheme,
-                                       credentials: StoredCredentialStatus) -> CGFloat {
+    private func settingsContentHeight(width: CGFloat, scheme: ColorScheme, credentials: StoredCredentialStatus?) -> CGFloat {
         let size = CGSize(width: width, height: 660)
-        let host = CatalogHost(
-            decorate(SettingsView(selection: .constant(pane), credentials: credentials, size: size), scheme: scheme),
-            size: size, scheme: scheme, titled: false
-        )
+        let host = CatalogHost(decorate(settingsPage(credentials), scheme: scheme), size: size, scheme: scheme, titled: false)
         defer { host.close() }
         host.settle(0.6)
-        guard let scroll = host.allViews.compactMap({ $0 as? NSScrollView }).max(by: { $0.frame.height < $1.frame.height }),
-              let document = scroll.documentView, document.frame.height > 1 else {
-            return Catalog.fallbackSettingsHeight(pane)
-        }
-        return ceil(size.height - scroll.frame.height + document.frame.height)
+        let documents = host.allViews.compactMap { ($0 as? NSScrollView)?.documentView?.frame.height }
+        return ceil(max(documents.max() ?? 0, size.height))
     }
 
     // MARK: - Filters
@@ -1676,7 +1656,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             // 544-point pane; the card keeps the same 20-point surround.
             try withHost(card(pending), width: 584, scheme: scheme, background: background) { host in
                 host.settle(0.3)
-                try capture("files-waiting-narrow", host, note: "544-point pane of a 600-point Settings sheet; badge \(pending.badgeCount)")
+                try capture("files-waiting-narrow", host, note: "544 points wide; badge \(pending.badgeCount)")
             }
             // The badge drawn from the session itself, as the app shows it.
             try windowShot("main-window-learn-badge", screen: "finished-folder", size: MainWindowPanes.opening, scheme: scheme,
@@ -1774,12 +1754,9 @@ final class UIScreenshotCatalogTests: XCTestCase {
         // Measured dictations, older unmeasured ones, and a meeting.
         try seedSharedStore(Catalog.speakingRows(measured: 12, unmeasured: 3, meetings: 1))
         let summary = try runAsync { try await RecordingStore.shared.speakingSummary(since: monthStart) }
-        try speakingShots("with-data", summary: summary, typingWPM: 40)
-        UserDefaults.standard.set(65.0, forKey: SpeakingEfficiency.typingWPMKey)
-        try speakingShots("typing-65-wpm", summary: summary, typingWPM: 65)
-        restoreBaseline()
+        try speakingShots("with-data", summary: summary)
         for scheme in schemes {
-            try settingsFullShot(.dictation, state: "speaking-data", scheme: scheme, width: 720,
+            try settingsFullShot(state: "speaking-data", scheme: scheme, width: 784,
                                  note: "This month's speaking-versus-typing totals from synthetic History")
         }
 
@@ -1787,13 +1764,13 @@ final class UIScreenshotCatalogTests: XCTestCase {
         clearSharedStore()
         try seedSharedStore(Catalog.speakingRows(measured: 0, unmeasured: 3, meetings: 1))
         let unmeasured = try runAsync { try await RecordingStore.shared.speakingSummary(since: monthStart) }
-        try speakingShots("not-measured-only", summary: unmeasured, typingWPM: 40)
+        try speakingShots("not-measured-only", summary: unmeasured)
 
         // Speaking slower than typing.
         clearSharedStore()
         try seedSharedStore(Catalog.speakingRows(measured: 0, unmeasured: 0, meetings: 0, slow: 4))
         let slow = try runAsync { try await RecordingStore.shared.speakingSummary(since: monthStart) }
-        try speakingShots("slower-than-typing", summary: slow, typingWPM: 40)
+        try speakingShots("slower-than-typing", summary: slow)
 
         // Nothing this month.
         clearSharedStore()
@@ -1804,8 +1781,8 @@ final class UIScreenshotCatalogTests: XCTestCase {
         }
     }
 
-    private func speakingShots(_ state: String, summary: SpeakingSummary, typingWPM: Double) throws {
-        let presentation = SpeakingPresentation(summary: summary, typingWPM: typingWPM)
+    private func speakingShots(_ state: String, summary: SpeakingSummary) throws {
+        let presentation = SpeakingPresentation(summary: summary, typingWPM: SpeakingEfficiency.defaultTypingWPM)
         for scheme in schemes {
             if presentation.stripText != nil {
                 for width in [MainWindowPanes.sidebarWidth - 2 * WFSpace.sm] {
@@ -1826,11 +1803,11 @@ final class UIScreenshotCatalogTests: XCTestCase {
     private func speakingGroupShot(_ state: String, scheme: ColorScheme, width: CGFloat) throws {
         let model = SettingsViewModel(credentials: Catalog.credentials())
         try shot(
-            SpeakingSettingsGroup(viewModel: model).padding(20),
+            MonthSettingsSection(viewModel: model).padding(20),
             screen: "speaking-settings", state: state, scheme: scheme, width: width,
-            background: ThemePalette.windowBackground(scheme), family: CatalogFamily.other,
-            view: "SpeakingSettingsGroup",
-            method: "SpeakingSettingsGroup(viewModel:) reading synthetic rows from the in-memory shared store", settle: 0.6
+            background: ThemePalette.contentBackground(scheme), family: CatalogFamily.other,
+            view: "MonthSettingsSection",
+            method: "MonthSettingsSection(viewModel:) reading synthetic rows from the in-memory shared store", settle: 0.6
         )
     }
 
@@ -2693,7 +2670,6 @@ private struct CatalogCardCase {
 }
 
 private struct CatalogSettingsVariant {
-    let pane: SettingsPane
     let state: String
     var defaults: [String: Any?]
     var credentials: StoredCredentialStatus
@@ -2701,10 +2677,9 @@ private struct CatalogSettingsVariant {
     var standard: (() -> Void)?
     var note: String
 
-    init(_ pane: SettingsPane, _ state: String, defaults: [String: Any?] = [:],
+    init(_ state: String, defaults: [String: Any?] = [:],
          credentials: StoredCredentialStatus = Catalog.credentials(),
          suite: ((UserDefaults) -> Void)? = nil, standard: (() -> Void)? = nil, note: String = "") {
-        self.pane = pane
         self.state = state
         self.defaults = defaults
         self.credentials = credentials
@@ -2811,7 +2786,9 @@ private enum CatalogSource {
         "OpenSuperWhisper/Design/RecordButton.swift",
         "OpenSuperWhisper/Design/WorkFlowDesign.swift",
         "OpenSuperWhisper/Design/SettingsLayout.swift",
+        "OpenSuperWhisper/Design/SettingsPageRows.swift",
         "OpenSuperWhisper/SettingsView.swift",
+        "OpenSuperWhisper/Indicator/CapsuleColorSettings.swift",
         "OpenSuperWhisper/DictationSettingsView.swift",
         "OpenSuperWhisper/StorageSettingsView.swift",
         "OpenSuperWhisper/CleanupSettingsView.swift",
@@ -2910,44 +2887,24 @@ private struct CatalogNotCapturable {
             why: "A menu opens in its own window, which would appear on screen."
         ),
         CatalogNotCapturable(
-            state: "Alerts and confirmation dialogs", view: "ContentView, AISettingsView, FilterPage, LearnedPreferencesList, StorageSettingsView, RecordingStorageSettingsView",
+            state: "Alerts and confirmation dialogs", view: "ContentView, AISettingsSection, FilterPage, LearnedPreferencesList, StorageSettingsSection",
             file: "OpenSuperWhisper/ContentView.swift", needle: ".confirmationDialog(",
             why: "Delete All, meeting failures, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, Remove Unused Speech Models, and Delete Old Recordings each present a visible window or sheet."
         ),
         CatalogNotCapturable(
-            state: "Settings presented as a sheet on the main window", view: "ContentView",
-            file: "OpenSuperWhisper/ContentView.swift", needle: ".sheet(isPresented: $isSettingsPresented)",
-            why: "A sheet attaches a visible window. SettingsView is rendered standalone at the sizes the sheet uses."
-        ),
-        CatalogNotCapturable(
-            state: "Provider connection test in progress (Testing…)", view: "AISettingsView",
+            state: "Provider connection test in progress (Testing…)", view: "AISettingsSection",
             file: "OpenSuperWhisper/AISettingsView.swift", needle: "@State private var testingProvider: CleanupProviderID?",
             why: "Private @State (and SettingsViewModel.isTestingBedrock is private(set)). Only a real connection test sets it, and that reads Keychain and sends a network request."
         ),
         CatalogNotCapturable(
-            state: "Status after a connection test (Connected, Connection failed, key removed) for direct providers", view: "AISettingsView",
+            state: "Status after a connection test (Connected, Connection failed, key removed) for direct providers", view: "AISettingsSection",
             file: "OpenSuperWhisper/AISettingsView.swift", needle: "@State private var providerStatus = \"\"",
             why: "Private @State set only by a real test or key removal. The Bedrock status line is captured through the credential stub's error."
         ),
         CatalogNotCapturable(
-            state: "Download models expanded", view: "DictationSettingsView",
-            file: "OpenSuperWhisper/DictationSettingsView.swift", needle: "@State private var showsModels = false",
-            why: "Private @State toggled only by SettingsDisclosureRow, a plain SwiftUI button: SwiftUI draws it itself (no NSButton) and exposes no accessibility element offscreen, so only a real click opens it."
-        ),
-        CatalogNotCapturable(
-            state: "More options expanded (sounds, Escape, startup, meetings)", view: "DictationSettingsView",
-            file: "OpenSuperWhisper/DictationSettingsView.swift", needle: "@State private var showsMoreOptions = false",
-            why: "Private @State toggled only by a plain SwiftUI button, as above."
-        ),
-        CatalogNotCapturable(
-            state: "Usage this month expanded", view: "AISettingsView",
-            file: "OpenSuperWhisper/AISettingsView.swift", needle: "@State private var showsUsage = false",
-            why: "Private @State toggled only by a plain SwiftUI button, as above."
-        ),
-        CatalogNotCapturable(
-            state: "How it’s calculated expanded", view: "SpeakingSettingsGroup",
+            state: "How it’s calculated expanded", view: "MonthSettingsSection",
             file: "OpenSuperWhisper/SpeakingEfficiencyViews.swift", needle: "@State private var showsMethod = false",
-            why: "Private @State toggled only by a plain SwiftUI button, as above."
+            why: "Private @State toggled only by a button, and a render presses nothing."
         ),
         CatalogNotCapturable(
             state: "A filter's page with its editor open, and the editor's validation error", view: "FilterPage, FilterEditor",
@@ -2975,19 +2932,14 @@ private struct CatalogNotCapturable {
             why: "AppKit shows them in a separate window after a real pointer rests on a control."
         ),
         CatalogNotCapturable(
-            state: "Model download in progress", view: "DictationSettingsView, OnboardingUnifiedModelItemView",
-            file: "OpenSuperWhisper/Settings.swift", needle: "@Published var isDownloading: Bool = false",
+            state: "Model download in progress", view: "OnboardingUnifiedModelItemView",
+            file: "OpenSuperWhisper/Onboarding/OnboardingView.swift", needle: "@Published var isDownloading: Bool = false",
             why: "Reached only by a real download over the network; the onboarding view model is a private @StateObject."
         ),
         CatalogNotCapturable(
             state: "Onboarding shortcut card chosen by click", view: "OnboardingView",
             file: "OpenSuperWhisper/Onboarding/OnboardingView.swift", needle: "@StateObject private var viewModel = OnboardingViewModel()",
             why: "The view model is a private @StateObject. Each shortcut is seeded through preferences instead. Onboarding has one screen, so there are no further steps."
-        ),
-        CatalogNotCapturable(
-            state: "Background audio reduction notice", view: "BackgroundAudioReductionNotice",
-            file: "OpenSuperWhisper/DictationSettingsView.swift", needle: "@ObservedObject private var monitor = BackgroundAudioReductionMonitor.shared",
-            why: "Its status comes from a real voice-processed recording."
         ),
         CatalogNotCapturable(
             state: "Shortcut recorder while recording a key combination", view: "KeyboardShortcuts.Recorder",
@@ -3217,22 +3169,6 @@ private enum Catalog {
     static func recordDraftUsage(input: Int, output: Int) {
         FilterAssistantUsageStore.record(providerID: .bedrock, modelID: BedrockCleanupConfiguration.defaultModelID,
                                          inputTokens: input, outputTokens: output)
-    }
-
-    static func paneView(_ pane: SettingsPane) -> String {
-        switch pane {
-        case .dictation: "DictationSettingsView"
-        case .ai: "AISettingsView"
-        case .storage: "StorageSettingsView"
-        }
-    }
-
-    static func fallbackSettingsHeight(_ pane: SettingsPane) -> CGFloat {
-        switch pane {
-        case .dictation: 1450
-        case .ai: 2100
-        case .storage: 900
-        }
     }
 
     static func hideHistoryTable(_ database: DatabaseQueue) throws {

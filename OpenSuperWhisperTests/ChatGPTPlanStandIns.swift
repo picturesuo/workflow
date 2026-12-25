@@ -138,7 +138,7 @@ enum ChatGPTPlanStandIn {
     }
 }
 
-/// Answers a rendered Settings sheet's one ChatGPT request, the model list,
+/// Answers a rendered Settings page's one ChatGPT request, the model list,
 /// with a fixed list, and refuses everything else, so a render never
 /// reaches OpenAI.
 final class ChatGPTPlanRenderProtocol: URLProtocol {

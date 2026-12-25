@@ -60,11 +60,10 @@ enum SpeakingEligibility: Equatable {
 }
 
 enum SpeakingEfficiency {
-    /// An assumed typing speed, editable in Settings. It is not a measurement
-    /// of the person or a cited population average.
+    /// The typing speed every estimate assumes. It is not a measurement of
+    /// the person or a cited population average.
     static let defaultTypingWPM: Double = 40
     static let typingWPMRange: ClosedRange<Double> = 10...200
-    static let typingWPMKey = "typingBaselineWPM"
 
     static func clampedTypingWPM(_ value: Double) -> Double {
         guard value.isFinite else { return defaultTypingWPM }
@@ -306,7 +305,7 @@ enum SpeakingFormat {
         if let processing = sample.processingSeconds {
             parts.append("The text was ready \(duration(processing)) after you stopped; that wait isn’t counted.")
         }
-        parts.append("Editing time isn’t measured. Change the assumed typing speed in Settings → Dictation.")
+        parts.append("Editing time isn’t measured.")
         return parts.joined(separator: " ")
     }
 }

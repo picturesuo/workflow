@@ -699,11 +699,14 @@ struct ContentView: View {
     @StateObject private var permissionsManager: PermissionsManager
     @StateObject private var meetingController: MeetingSessionController
     @Environment(\.colorScheme) private var colorScheme
-    @State private var isSettingsPresented = false
     @ObservedObject private var finishedFolder: FinishedFolderSession
-    @State private var settingsPane = SettingsPane.dictation
+    /// The Settings group a click asked for, until the page has shown it.
+    @State private var settingsTarget: SettingsPageGroup?
+    /// Lives as long as the window, so a key typed in Settings survives
+    /// switching pages.
+    @State private var unsavedKeys = UnsavedKeys()
     private let credentials: StoredCredentialStatus
-    /// What the content column shows: History, or a filter or teaching page.
+    /// What the content column shows.
     @State private var page = MainWindowPage.history(.all)
     @State private var newFilterSeed: NewFilterSeed?
     @State private var learnTarget: CleanupFilterSelection?
@@ -737,11 +740,10 @@ struct ContentView: View {
     @WFReduceMotion private var reduceMotion
     @State private var inspectorTab = InspectorTab.written
     private var writingFilter = WritingFilterPreferences()
-    @AppStorage(SpeakingEfficiency.typingWPMKey) private var typingWPM = SpeakingEfficiency.defaultTypingWPM
     @AppStorage("modifierOnlyHotkey") private var modifierOnlyHotkeyRaw = ModifierKey.fn.rawValue
-    @AppStorage("modifierChordHotkey") private var modifierChordHotkeyRaw = ModifierChord.none.rawValue
 
-    /// Nil uses the shared services and live permission checks.
+    /// Nil uses the shared services and live permission checks. `credentials`
+    /// is what the Settings page reads each time it opens.
     @MainActor
     init(viewModel: ContentViewModel? = nil, permissionsManager: PermissionsManager? = nil,
          finishedFolder: FinishedFolderSession? = nil, meetingController: MeetingSessionController? = nil,
@@ -768,7 +770,7 @@ struct ContentView: View {
     private var requiresInputMonitoring: Bool {
         RecordingTriggerConfiguration(
             mouseButton: MouseButton(rawValue: AppPreferences.shared.mouseButtonHotkey) ?? .none,
-            chord: ModifierChord(rawValue: modifierChordHotkeyRaw) ?? .none,
+            chord: ModifierChord(rawValue: AppPreferences.shared.modifierChordHotkey) ?? .none,
             modifierKey: ModifierKey(rawValue: modifierOnlyHotkeyRaw) ?? .none,
             secondaryModifierKey: .none
         ).requiresInputMonitoring
@@ -777,7 +779,9 @@ struct ContentView: View {
     var body: some View {
         FixedMinimumSizeLayout(minimum: MainWindowPanes.minimum, ideal: MainWindowPanes.opening) {
             Group {
-                if permissionsManager.hasCompletedInitialCheck,
+                // Settings stays reachable before the permissions are granted.
+                if page != .settings,
+                   permissionsManager.hasCompletedInitialCheck,
                    !permissionsManager.isMicrophonePermissionGranted
                     || !permissionsManager.isAccessibilityPermissionGranted
                 {
@@ -817,9 +821,6 @@ struct ContentView: View {
         .modifier(HistoryReload(reload: viewModel.refreshHistory))
         .tracksWindowOnScreen()
         .fileDropHandler()
-        .sheet(isPresented: $isSettingsPresented) {
-            SettingsView(selection: $settingsPane, credentials: credentials)
-        }
         .confirmationDialog(
             "Delete All Recordings",
             isPresented: $showDeleteConfirmation,
@@ -867,7 +868,7 @@ struct ContentView: View {
         } message: {
             Text(viewModel.historyDeletionError ?? "Please try again.")
         }
-        .modifier(OpenSettingsRequests(isPresented: $isSettingsPresented))
+        .modifier(OpenSettingsRequests { open(.settings) })
         .modifier(OpenMainWindowPageRequests(request: { request in
             show(request.page)
             if request.focusesMeetingName { meetingNameFocusRequested = true }
@@ -899,7 +900,7 @@ struct ContentView: View {
                     counts: viewModel.counts,
                     customFilters: writingFilter.filters,
                     learnBadge: finishedFolder.badgeCount,
-                    speaking: SpeakingPresentation(summary: viewModel.speakingSummary, typingWPM: typingWPM),
+                    speaking: SpeakingPresentation(summary: viewModel.speakingSummary, typingWPM: SpeakingEfficiency.defaultTypingWPM),
                     onOpen: open
                 )
                 WFVerticalHairline()
@@ -1024,7 +1025,7 @@ struct ContentView: View {
         }
     }
 
-    /// A filter or teaching page, in place of History and the inspector.
+    /// The page in place of History and the inspector.
     @ViewBuilder
     private var pageContent: some View {
         switch page {
@@ -1070,6 +1071,10 @@ struct ContentView: View {
             AppsPage()
         case .learn:
             LearnPage(finishedFolder: finishedFolder, training: trainingSession, teaches: learnTarget, onOpen: show)
+        case .settings:
+            SettingsView(
+                target: $settingsTarget, credentials: credentials, unsavedKeys: unsavedKeys
+            )
         }
     }
 
@@ -1130,9 +1135,9 @@ struct ContentView: View {
             if case .newFilter = page { newFilterSeed = nil }
             if case .history = page { selectedID = nil }
             show(page)
-        case .settings(let pane):
-            if let pane { settingsPane = pane }
-            isSettingsPresented = true
+        case .settings(let group):
+            settingsTarget = group
+            show(.settings)
         }
     }
 

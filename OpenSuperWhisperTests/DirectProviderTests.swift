@@ -590,9 +590,7 @@ final class ProviderErrorTextTests: XCTestCase {
 @MainActor
 final class DirectProviderFactoryTests: XCTestCase {
     private var saved: [String: Any?] = [:]
-    private let preferenceKeys = ["cleanupProviderID", "openAIModelID", "openAIReasoningEffort", "openAITimeoutSeconds",
-                                  "anthropicModelID", "anthropicTimeoutSeconds", "openAICompatibleModelID", "openAICompatibleBaseURL",
-                                  "openAICompatibleTimeoutSeconds"]
+    private let preferenceKeys = ["cleanupProviderID", "openAICompatibleModelID", "openAICompatibleBaseURL"]
     private var session: URLSession!
     private var requestedAccounts: [CleanupCredentialAccount] = []
     private var defaults: UserDefaults!
@@ -608,6 +606,7 @@ final class DirectProviderFactoryTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        AppPreferences.shared.fixed = FixedSettings()
         for key in preferenceKeys {
             if let value = saved[key] ?? nil {
                 UserDefaults.standard.set(value, forKey: key)
@@ -738,7 +737,7 @@ final class DirectProviderFactoryTests: XCTestCase {
         }
     }
 
-    func testDestinationNamesTheEditableModel() {
+    func testDestinationNamesTheModelInUse() {
         select(.openAI)
         AppPreferences.shared.openAIModelID = "gpt-6.1-terra"
         XCTAssertEqual(CleanupProviderFactory.selectedDestination().summary, "OpenAI · gpt-6.1-terra")
@@ -749,7 +748,6 @@ final class DirectProviderFactoryTests: XCTestCase {
     }
 
     func testDefaultsAreTheDocumentedModels() {
-        for key in ["openAIModelID", "openAIReasoningEffort", "anthropicModelID"] { UserDefaults.standard.removeObject(forKey: key) }
         XCTAssertEqual(AppPreferences.shared.openAIModelID, "gpt-6-luna")
         XCTAssertEqual(AppPreferences.shared.openAIReasoningEffort, "none")
         XCTAssertEqual(AppPreferences.shared.anthropicModelID, "claude-haiku-5-5")

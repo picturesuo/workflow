@@ -13,9 +13,24 @@ struct SpeakingPresentation: Equatable {
 
     var hasComparisons: Bool { !summary.counted.isEmpty }
 
-    /// The main window's one line, or nil when there is nothing to say.
+    /// "≈930 min saved · 4.6× faster", or nil when nothing can be compared.
+    var headline: String? { SpeakingFormat.headline(summary.counted, typingWPM: typingWPM) }
+
+    /// The sidebar's row: the time saved, and how many times faster at the
+    /// right, like History's count.
+    var sidebarFigures: (title: String, trailing: String?)? {
+        guard let text = stripText else { return nil }
+        guard let ratio = summary.counted.speedup(atWPM: typingWPM) else {
+            let words = text.replacingOccurrences(of: "This month: ", with: "")
+            return (words.prefix(1).uppercased() + words.dropFirst(), nil)
+        }
+        let speed = SpeakingFormat.speedup(ratio).prefix { $0 != " " }
+        return (SpeakingFormat.saved(summary.counted.savedSeconds(atWPM: typingWPM)), String(speed))
+    }
+
+    /// What the sidebar's row says aloud, or nil when there is nothing to say.
     var stripText: String? {
-        if let headline = SpeakingFormat.headline(summary.counted, typingWPM: typingWPM) {
+        if let headline {
             return "This month: \(headline)"
         }
         // Dictations from before active speech was measured are never shown as zero.
@@ -23,44 +38,15 @@ struct SpeakingPresentation: Equatable {
         return "This month: time saved counts from your next dictation"
     }
 
-    var savedValue: String {
-        SpeakingFormat.saved(summary.counted.savedSeconds(atWPM: typingWPM))
-    }
-
     var savedDetail: String {
         let counted = summary.counted
         return "Typing the \(SpeakingFormat.words(counted.spokenWords)) you said in \(SpeakingFormat.dictations(counted.count)) at \(SpeakingFormat.wpm(typingWPM)) would take about \(SpeakingFormat.minutes(counted.typingSeconds(atWPM: typingWPM))); you spoke them in \(SpeakingFormat.minutes(counted.activeSpeechSeconds)) of active speech."
     }
 
-    var speedValue: String {
-        summary.counted.speedup(atWPM: typingWPM).map(SpeakingFormat.speedup) ?? "—"
-    }
-
-    var speedDetail: String {
-        "Typing time ÷ active speech, each added up across the same \(SpeakingFormat.dictations(summary.counted.count)) before dividing."
-    }
-
-    var activeValue: String {
-        SpeakingFormat.minutes(summary.counted.activeSpeechSeconds)
-    }
-
-    var activeDetail: String {
-        let counted = summary.counted
-        var detail = "Estimated by the speech detector on this Mac, out of \(SpeakingFormat.minutes(counted.recordingSeconds)) recorded. Pauses, thinking, and waiting for text aren’t counted."
-        if let pace = counted.speakingWPM {
-            detail += " Speaking pace while talking: \(SpeakingFormat.wpm(pace))."
-        }
-        return detail
-    }
-
     /// Present only when some History rows this month are not in the figures.
-    var notCountedValue: String? {
-        let excluded = summary.excludedCount
-        return excluded > 0 ? excluded.formatted() : nil
-    }
-
-    var notCountedDetail: String {
-        exclusionLines.map { "\($0.label): \($0.count.formatted())" }.joined(separator: " · ")
+    var notCounted: String? {
+        guard summary.excludedCount > 0 else { return nil }
+        return "Not counted: " + exclusionLines.map { "\($0.label): \($0.count.formatted())" }.joined(separator: " · ")
     }
 
     var emptyDetail: String {
@@ -68,7 +54,7 @@ struct SpeakingPresentation: Equatable {
             return "Dictations from before WorkFlow measured active speech aren’t counted. Your next dictation starts the count."
         }
         guard summary.excludedCount > 0 else { return "Dictate something and the comparison appears here." }
-        return "Nothing this month can be compared yet; see Not counted."
+        return "Nothing this month can be compared yet."
     }
 
     /// Excluded rows by reason, in a stable order, zero counts left out.
@@ -88,55 +74,35 @@ struct SpeakingPresentation: Equatable {
     ]
 }
 
-/// Settings → Dictation: this month's comparison, the editable assumption,
-/// and how every figure is computed.
-struct SpeakingSettingsGroup: View {
+/// The Settings page's This month group: the time saved, and how it is
+/// calculated.
+struct MonthSettingsSection: View {
     @ObservedObject var viewModel: SettingsViewModel
     @State private var showsMethod = false
 
     private var presentation: SpeakingPresentation {
-        SpeakingPresentation(summary: viewModel.speakingSummary, typingWPM: viewModel.typingBaselineWPM)
+        SpeakingPresentation(summary: viewModel.speakingSummary, typingWPM: SpeakingEfficiency.defaultTypingWPM)
     }
 
     var body: some View {
-        SettingsGroup(
-            title: "Speaking vs typing this month",
-            footer: "Counts and timings only, computed on this Mac. Billing tokens stay under Settings › AI."
-        ) {
-            if presentation.hasComparisons {
-                valueRow("Time saved", presentation.savedValue, detail: presentation.savedDetail)
-                SettingsDivider()
-                valueRow("Compared with typing", presentation.speedValue, detail: presentation.speedDetail)
-                SettingsDivider()
-                valueRow("Active speech", presentation.activeValue, detail: presentation.activeDetail)
-            } else {
-                SettingsRow(title: "No dictations to compare yet", detail: presentation.emptyDetail) { EmptyView() }
-            }
-            if let notCounted = presentation.notCountedValue {
-                SettingsDivider()
-                valueRow("Not counted", notCounted, detail: presentation.notCountedDetail)
-            }
-            SettingsDivider()
-            SettingsRow(
-                title: "Assumed typing speed",
-                detail: "An assumption, not a measurement of you. Set it to your own speed."
+        SettingsPageSection(group: .month) {
+            SettingsPageRow(
+                presentation.headline ?? "No dictations to compare yet",
+                hint: presentation.hasComparisons
+                    ? "Against typing at \(Int(presentation.typingWPM)) words a minute."
+                    : presentation.emptyDetail
             ) {
-                Stepper(
-                    value: $viewModel.typingBaselineWPM,
-                    in: SpeakingEfficiency.typingWPMRange,
-                    step: 5
-                ) {
-                    Text(SpeakingFormat.wpm(viewModel.typingBaselineWPM))
-                        .font(.callout.monospacedDigit())
-                }
-                .fixedSize()
-                .accessibilityLabel("Assumed typing speed")
-                .accessibilityValue("\(Int(viewModel.typingBaselineWPM)) words per minute")
+                Button(showsMethod ? "Hide" : "How it’s calculated") { showsMethod.toggle() }
+                    .accessibilityLabel("How it’s calculated")
+                    .accessibilityValue(showsMethod ? "Shown" : "Hidden")
             }
-            SettingsDivider()
-            SettingsDisclosureRow(title: "How it’s calculated", isExpanded: $showsMethod)
             if showsMethod {
-                methodDetails
+                VStack(alignment: .leading, spacing: WFSpace.sm) {
+                    ForEach(methodLines, id: \.self) { Text($0) }
+                }
+                .font(.system(size: SettingsPageStyle.hintSize))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .task { await viewModel.refreshSpeakingSummary() }
@@ -146,93 +112,32 @@ struct SpeakingSettingsGroup: View {
         }
     }
 
-    private func valueRow(_ title: String, _ value: String, detail: String) -> some View {
-        SettingsRow(title: title, detail: detail) {
-            Text(value)
-                .font(.callout.monospacedDigit().weight(.medium))
-                .multilineTextAlignment(.trailing)
-                .fixedSize()
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var methodDetails: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(SpeakingPresentation.method, id: \.self) { line in
-                Text(line)
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-        .settingsRowPadding()
+    private var methodLines: [String] {
+        (presentation.hasComparisons ? [presentation.savedDetail] : [])
+            + SpeakingPresentation.method
+            + [presentation.notCounted].compactMap { $0 }
     }
 }
 
-/// The month's time saved at the foot of the main window's sidebar; it
-/// opens the full comparison. The lead ("This month") sits over its
-/// figures, so both fit the sidebar's width without cutting the figures.
+/// The month's time saved at the foot of the main window's sidebar, drawn as
+/// one more sidebar row; it opens the Settings page's This month group.
 struct SpeakingSummaryStrip: View {
     let presentation: SpeakingPresentation
     let onOpenDetails: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        if let text = presentation.stripText {
-            strip(text)
-        }
-    }
-
-    /// "This month: " and what follows it, so the figures can be drawn
-    /// stronger than the words that introduce them.
-    static func parts(of text: String) -> (lead: String, figures: String) {
-        guard let range = text.range(of: ": ") else { return ("", text) }
-        return (String(text[..<range.upperBound]), String(text[range.upperBound...]))
-    }
-
-    private func strip(_ text: String) -> some View {
-        let parts = Self.parts(of: text)
-        let lead = parts.lead.trimmingCharacters(in: CharacterSet(charactersIn: ": "))
-        return Button(action: onOpenDetails) {
-            VStack(alignment: .leading, spacing: 1) {
-                if !lead.isEmpty {
-                    Label(lead, systemImage: "timer")
-                        .labelStyle(SidebarCaptionLabelStyle())
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Text(parts.figures)
-                    .font(WFType.meta.weight(.medium).monospacedDigit())
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+        if let text = presentation.stripText, let figures = presentation.sidebarFigures {
+            Button(action: onOpenDetails) {
+                SidebarRowLabel(title: figures.title, trailing: figures.trailing, wrapsTitle: figures.trailing == nil)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                ThemePalette.panelSurface(colorScheme),
-                in: RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .help("Estimated active speech compared with typing at an assumed \(SpeakingFormat.wpm(presentation.typingWPM)); pauses and waiting for text aren’t counted. Open Settings → Dictation for the details and to change the typing speed.")
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(text)
-        .accessibilityHint("Opens the speaking versus typing details in Settings")
-        // Ignoring the children replaces the button's own element, press included.
-        .accessibilityAction(.default, onOpenDetails)
-    }
-}
-
-/// A small symbol tucked against a caption.
-private struct SidebarCaptionLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
-            configuration.icon.font(.system(size: 10, weight: FilterSymbol.weight))
-            configuration.title
+            .buttonStyle(.plain)
+            .help("\(text). Estimated active speech compared with typing at \(SpeakingFormat.wpm(presentation.typingWPM)); pauses and waiting for text aren’t counted.")
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(text)
+            .accessibilityHint("Opens This month in Settings")
+            // Ignoring the children replaces the button's own element, press included.
+            .accessibilityAction(.default, onOpenDetails)
         }
     }
 }

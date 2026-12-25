@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Settings → Dictation → Recording capsule: the floating capsule's color,
+/// The Settings page's Recording capsule group: the floating capsule's color,
 /// what it colors, and a sample drawn the way the capsule will be.
-struct RecordingCapsuleSettingsGroup: View {
+struct CapsuleSettingsSection: View {
     @AppStorage(CapsuleColorChoice.key) private var colorValue = CapsuleColorChoice.standard.storedValue
     @AppStorage(CapsuleColorTarget.key) private var targetValue = CapsuleColorTarget.waveform.rawValue
     @ObservedObject private var accent = SystemAccentColor.shared
@@ -14,28 +14,24 @@ struct RecordingCapsuleSettingsGroup: View {
     private var target: CapsuleColorTarget { CapsuleColorTarget(storedValue: targetValue) }
 
     var body: some View {
-        SettingsGroup(title: "Recording capsule") {
-            SettingsRow(title: "Color", detail: Self.colorDetail(choice, increaseContrast: contrast == .increased)) {
+        SettingsPageSection(group: .capsule) {
+            SettingsPageRow("Color", hint: Self.colorDetail(choice, increaseContrast: contrast == .increased), isWide: true) {
                 CapsuleSwatches(choice: choice, accent: accent.rgb) { colorValue = $0.storedValue }
             }
             if case .custom(let rgb) = choice {
-                SettingsDivider()
-                SettingsRow(title: "Custom color", detail: Self.customDetail(rgb)) {
+                SettingsPageRow("Custom color", hint: Self.customDetail(rgb)) {
                     ColorPicker("Custom color", selection: customBinding(rgb), supportsOpacity: false)
                         .labelsHidden()
+                        .accessibilityLabel("Custom color")
                 }
             }
-            SettingsDivider()
-            SettingsRow(title: "Color the", detail: Self.targetDetail(target)) {
-                Picker("Color the", selection: Binding(get: { target }, set: { targetValue = $0.rawValue })) {
-                    ForEach(CapsuleColorTarget.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+            SettingsPagePicker(
+                "Color the", hint: Self.targetDetail(target),
+                selection: Binding(get: { target }, set: { targetValue = $0.rawValue })
+            ) {
+                ForEach(CapsuleColorTarget.allCases) { Text($0.title).tag($0) }
             }
-            SettingsDivider()
-            SettingsRow(title: "Preview", detail: "How the capsule looks while you dictate.") {
+            SettingsPageRow("Preview", hint: "How the capsule looks while you dictate.") {
                 CapsuleSample(surface: surface, ink: ink)
             }
         }
@@ -75,9 +71,7 @@ struct RecordingCapsuleSettingsGroup: View {
     }
 
     static func customDetail(_ rgb: CapsuleRGB) -> String {
-        let glass = rgb.tone(luminance: CapsuleTone.glassBarLuminance).hex
-        let charcoal = rgb.tone(luminance: CapsuleTone.charcoalBarLuminance).hex
-        return "\(rgb.hex), drawn as \(glass) on glass and \(charcoal) on the dark capsule so it stays readable."
+        "\(rgb.hex), lightened or darkened to stay readable."
     }
 
     static func targetDetail(_ target: CapsuleColorTarget) -> String {
@@ -175,7 +169,9 @@ struct CapsuleSample: View {
     let surface: CapsuleSurface
     let ink: CapsuleInk
 
-    static let levels: [CGFloat] = [0.3, 0.7, 0.5, 0.9, 0.4, 0.6, 0.8, 0.45]
+    /// As many bars as the capsule draws, at heights its smoothed meter can
+    /// move between.
+    static let levels: [CGFloat] = [0.3, 0.55, 0.7, 0.5, 0.6, 0.8, 0.57, 0.45, 0.65]
 
     var body: some View {
         HStack(spacing: IndicatorWindow.spacing) {

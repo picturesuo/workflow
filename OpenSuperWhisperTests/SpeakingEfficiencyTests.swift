@@ -184,7 +184,7 @@ final class SpeakingEfficiencyTests: XCTestCase {
         XCTAssertNil(SpeakingFormat.headline(empty, typingWPM: 40))
         XCTAssertNil(SpeakingPresentation(summary: .empty, typingWPM: 40).stripText)
         XCTAssertFalse(SpeakingPresentation(summary: .empty, typingWPM: 40).hasComparisons)
-        XCTAssertNil(SpeakingPresentation(summary: .empty, typingWPM: 40).notCountedValue)
+        XCTAssertNil(SpeakingPresentation(summary: .empty, typingWPM: 40).notCounted)
     }
 
     func testWordCountUsesSystemWordBoundaries() {
@@ -210,7 +210,7 @@ final class SpeakingEfficiencyTests: XCTestCase {
         }
     }
 
-    func testSettingsHoldTheAssumptionPaceAndMethod() {
+    func testSettingsHoldTheAssumptionAndMethod() {
         let summary = SpeakingEfficiency.summarize([
             .eligible(sample(active: 60, recorded: 90, spoken: 20, produced: 25)),
             .eligible(sample(active: 30, recorded: 40, spoken: 200, produced: 210)),
@@ -220,19 +220,12 @@ final class SpeakingEfficiencyTests: XCTestCase {
         ])
         let presentation = SpeakingPresentation(summary: summary, typingWPM: 40)
 
-        XCTAssertEqual(presentation.savedValue, "≈4.0 min saved")
+        XCTAssertEqual(presentation.headline, "≈4.0 min saved · 3.7× faster")
         XCTAssertEqual(
             presentation.savedDetail,
             "Typing the 220 words you said in 2 dictations at 40 WPM would take about 5.5 min; you spoke them in 1.5 min of active speech."
         )
-        XCTAssertEqual(presentation.speedValue, "3.7× faster")
-        XCTAssertEqual(presentation.activeValue, "1.5 min")
-        XCTAssertEqual(
-            presentation.activeDetail,
-            "Estimated by the speech detector on this Mac, out of 2.2 min recorded. Pauses, thinking, and waiting for text aren’t counted. Speaking pace while talking: 147 WPM."
-        )
-        XCTAssertEqual(presentation.notCountedValue, "3")
-        XCTAssertEqual(presentation.notCountedDetail, "Meetings: 1 · Recorded before active speech was measured: 2")
+        XCTAssertEqual(presentation.notCounted, "Not counted: Meetings: 1 · Recorded before active speech was measured: 2")
         XCTAssertTrue(SpeakingPresentation.method.joined().contains("the recognizer heard ÷ the assumed typing speed"))
         XCTAssertTrue(SpeakingPresentation.method.joined().contains("typing time − active speech"))
         XCTAssertTrue(SpeakingPresentation.method.joined().contains("never averaged per dictation"))
@@ -245,7 +238,7 @@ final class SpeakingEfficiencyTests: XCTestCase {
 
         XCTAssertFalse(presentation.hasComparisons)
         XCTAssertEqual(presentation.stripText, "This month: time saved counts from your next dictation")
-        XCTAssertEqual(presentation.notCountedValue, "2")
+        XCTAssertEqual(presentation.notCounted, "Not counted: Recorded before active speech was measured: 2")
         XCTAssertTrue(presentation.emptyDetail.contains("aren’t counted"))
         XCTAssertFalse((presentation.stripText ?? "").contains("0 min"))
     }
@@ -253,7 +246,7 @@ final class SpeakingEfficiencyTests: XCTestCase {
     func testPerDictationExplanationShowsEveryInput() {
         XCTAssertEqual(
             SpeakingFormat.explanation(sample(active: 45, recorded: 70, spoken: 120, produced: 130, processing: 3), typingWPM: 40),
-            "About 45s of active speech in 1m 10s recorded, as estimated by the speech detector on this Mac; pauses aren’t counted. Typing the 120 words you said at an assumed 40 WPM would take about 3m 0s: ≈2.3 min saved · 4.0× faster. The text was ready 3s after you stopped; that wait isn’t counted. Editing time isn’t measured. Change the assumed typing speed in Settings → Dictation."
+            "About 45s of active speech in 1m 10s recorded, as estimated by the speech detector on this Mac; pauses aren’t counted. Typing the 120 words you said at an assumed 40 WPM would take about 3m 0s: ≈2.3 min saved · 4.0× faster. The text was ready 3s after you stopped; that wait isn’t counted. Editing time isn’t measured."
         )
         XCTAssertFalse(
             SpeakingFormat.explanation(sample(active: 45, spoken: 120, produced: 130, processing: nil), typingWPM: 40)
@@ -269,8 +262,8 @@ final class SpeakingEfficiencyTests: XCTestCase {
         ])
         let presentation = SpeakingPresentation(summary: summary, typingWPM: 40)
         let copy = [
-            presentation.stripText ?? "", presentation.savedValue, presentation.savedDetail,
-            presentation.speedDetail, presentation.activeDetail, presentation.notCountedDetail, presentation.emptyDetail,
+            presentation.stripText ?? "", presentation.headline ?? "", presentation.savedDetail,
+            presentation.notCounted ?? "", presentation.emptyDetail,
         ] + SpeakingPresentation.method
             + [SpeakingFormat.explanation(sample(active: 30, spoken: 120, produced: 60, processing: 10), typingWPM: 40)]
         for line in copy {

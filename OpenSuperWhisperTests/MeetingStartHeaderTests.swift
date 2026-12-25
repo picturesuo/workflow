@@ -249,7 +249,7 @@ final class RegenerateNoticeTests: XCTestCase {
     /// Asked for: with AI cleanup off, "Regenerate With may still send, and
     /// names the provider".
     func testTheRegenerateMenuNamesTheProviderAndFollowsTheSwitch() throws {
-        let keys = ["bedrockCleanupEnabled", "cleanupProviderID", "openAIModelID", "ollamaBaseURL", "ollamaModelID", "targetAppRulesData"]
+        let keys = ["bedrockCleanupEnabled", "cleanupProviderID", "azureOpenAIDeployment", "ollamaModelID", "targetAppRulesData"]
         let standard = UserDefaults.standard
         let saved = keys.map { standard.object(forKey: $0) }
         defer {
@@ -259,8 +259,8 @@ final class RegenerateNoticeTests: XCTestCase {
         }
         for key in keys { standard.removeObject(forKey: key) }
         standard.set(true, forKey: "bedrockCleanupEnabled")
-        standard.set(CleanupProviderID.openAI.rawValue, forKey: "cleanupProviderID")
-        standard.set("gpt-first", forKey: "openAIModelID")
+        standard.set(CleanupProviderID.azureOpenAI.rawValue, forKey: "cleanupProviderID")
+        standard.set("cleanup-first", forKey: "azureOpenAIDeployment")
         let recording = try XCTUnwrap(MainWindowFixtures.history().first { $0.cleanupSource == .bedrock })
         var actions = HistoryItemActions()
         actions.regenerateWith = { _ in }
@@ -281,16 +281,16 @@ final class RegenerateNoticeTests: XCTestCase {
 
         var shown = titles()
         XCTAssertTrue(shown.contains("Same Filter"), "\(shown)")
-        XCTAssertTrue(names("Cleanup sends text to OpenAI", "gpt-first", in: shown), "\(shown)")
+        XCTAssertTrue(names("Cleanup sends text to Azure OpenAI", "cleanup-first", in: shown), "\(shown)")
 
         standard.set(false, forKey: "bedrockCleanupEnabled")
         shown = titles()
         XCTAssertTrue(shown.contains("Without AI Cleanup"), "\(shown)")
         XCTAssertFalse(shown.contains("Same Filter"), "\(shown)")
 
-        standard.set("gpt-second", forKey: "openAIModelID")
+        standard.set("cleanup-second", forKey: "azureOpenAIDeployment")
         shown = titles()
-        XCTAssertTrue(names("Cleanup sends text to OpenAI", "gpt-second", in: shown), "\(shown)")
+        XCTAssertTrue(names("Cleanup sends text to Azure OpenAI", "cleanup-second", in: shown), "\(shown)")
 
         standard.set("local-model", forKey: "ollamaModelID")
         standard.set(CleanupProviderID.ollama.rawValue, forKey: "cleanupProviderID")

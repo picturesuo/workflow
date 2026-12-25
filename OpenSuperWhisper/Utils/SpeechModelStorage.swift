@@ -65,7 +65,7 @@ enum SpeechModelStorage {
         return models.sorted { $0.bytes > $1.bytes }
     }
 
-    /// The Parakeet versions WorkFlow offers, with FluidAudio's own folders.
+    /// The Parakeet versions WorkFlow has offered, with FluidAudio's own folders.
     static var parakeetFolders: [(version: String, name: String, folder: URL)] {
         SettingsFluidAudioModels.availableModels.map { model in
             (model.version, model.name, AsrModels.defaultCacheDirectory(for: model.version == "v2" ? .v2 : .v3))
@@ -130,16 +130,6 @@ enum SpeechModelStorage {
         return (try? handle.read(upToCount: 4)) == Data("lmgg".utf8)
     }
 
-    /// Whether WorkFlow's model list can download `choice` again.
-    static func canDownloadAgain(_ choice: SpeechModelChoice) -> Bool {
-        switch choice {
-        case .parakeet(let version):
-            SettingsFluidAudioModels.availableModels.contains { $0.version == version }
-        case .retiredWhisper:
-            false
-        }
-    }
-
     // MARK: Models in use
 
     /// Models a download, an engine load, the loaded engine or a recognition
@@ -168,8 +158,8 @@ enum SpeechModelStorage {
         return .parakeet(version: parakeet.modelVersion)
     }
 
-    /// The model the saved engine preference names. Every Settings window
-    /// and the engine read this one record, never a window's own copy.
+    /// The model the engine runs. Settings and the engine read this one
+    /// record, never a window's own copy.
     static func engineChoice(_ preferences: AppPreferences = .shared) -> SpeechModelChoice {
         .parakeet(version: preferences.fluidAudioModelVersion)
     }

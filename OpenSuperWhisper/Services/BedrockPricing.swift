@@ -1,11 +1,9 @@
 import Foundation
 
 struct BedrockPricing {
-    static let asOfDate = "August 21, 2026"
-    static let pricingURL = URL(string: "https://aws.amazon.com/bedrock/pricing/")!
-
-    // AWS Price List API, US on-demand pricing. The Converse API reports tokens,
-    // so the estimate can be calculated without inspecting transcript contents.
+    // AWS Price List API, US on-demand pricing, checked August 21, 2026. The
+    // Converse API reports tokens, so the estimate can be calculated without
+    // inspecting transcript contents.
     static let novaMicroInputUSDPerMillionTokens = 0.035
     static let novaMicroOutputUSDPerMillionTokens = 0.14
 

@@ -2,60 +2,46 @@ import AppKit
 import Combine
 import Foundation
 import SwiftUI
-import FluidAudio
+
+/// Keys typed in Settings and not saved yet. The window keeps them, in memory
+/// only, so leaving the Settings page and coming back finds them where they
+/// were. A key leaves here once it is saved, or when the window closes.
+final class UnsavedKeys: ObservableObject {
+    /// A key saved to or removed from Keychain. `account` is nil for Bedrock.
+    struct Change {
+        let account: CleanupCredentialAccount?
+        let isStored: Bool
+        var server: String?
+    }
+
+    @Published var bedrock = ""
+    @Published var cleanup: [CleanupCredentialAccount: String] = [:]
+    /// Tells the page on screen what a test that began on an earlier visit
+    /// saved after the person had left.
+    let changes = PassthroughSubject<Change, Never>()
+
+    /// Forgets `key` once it is saved, but keeps what was typed since.
+    func forget(_ key: String, for account: CleanupCredentialAccount?) {
+        func isSaved(_ typed: String) -> Bool { typed.trimmingCharacters(in: .whitespacesAndNewlines) == key }
+        if let account {
+            if isSaved(cleanup[account] ?? "") { cleanup[account] = nil }
+        } else if isSaved(bedrock) {
+            bedrock = ""
+        }
+    }
+}
 
 class SettingsViewModel: ObservableObject {
-    @Published var fluidAudioModelVersion: String {
-        didSet {
-            AppPreferences.shared.fluidAudioModelVersion = fluidAudioModelVersion
-            Task { @MainActor in
-                TranscriptionService.shared.reloadEngine()
-            }
-            initializeFluidAudioModels()
-            resetLanguageIfUnsupported()
-        }
-    }
-    
-    var supportedLanguages: [String] {
-        LanguageUtil.supportedLanguages(fluidAudioModelVersion: fluidAudioModelVersion)
-    }
-    
-    private func resetLanguageIfUnsupported() {
-        if !supportedLanguages.contains(selectedLanguage) {
-            selectedLanguage = LanguageUtil.fallbackLanguage
-        } else {
-            NotificationCenter.default.post(name: .appPreferencesLanguageChanged, object: nil)
-        }
-    }
-    
-    /// Downloaded speech models the selected one does not use; see
+    /// Downloaded speech models WorkFlow no longer uses; see
     /// `refreshUnusedSpeechModels`.
     @Published private(set) var unusedSpeechModels: [SpeechModelStorage.InstalledModel] = []
-    /// Where the download list, the unused models and Remove look for models.
+    /// Where the unused models and Remove look for models.
     let speechModelRoots: SpeechModelStorage.Roots
-    
-    @Published var downloadableFluidAudioModels: [SettingsFluidAudioModel] = []
-    @Published var isDownloading: Bool = false
-    @Published var downloadProgress: Double = 0.0
-    @Published var downloadingModelName: String?
-    private var downloadTask: Task<Void, Error>?
-    
+
     @Published var selectedLanguage: String {
         didSet {
             AppPreferences.shared.whisperLanguage = selectedLanguage
             NotificationCenter.default.post(name: .appPreferencesLanguageChanged, object: nil)
-        }
-    }
-
-    @Published var playSoundOnRecordStart: Bool {
-        didSet {
-            AppPreferences.shared.playSoundOnRecordStart = playSoundOnRecordStart
-        }
-    }
-    
-    @Published var reduceBackgroundAudio: Bool {
-        didSet {
-            AppPreferences.shared.reduceBackgroundAudio = reduceBackgroundAudio
         }
     }
 
@@ -73,109 +59,30 @@ class SettingsViewModel: ObservableObject {
         }
     }
 
-    @Published var mouseButtonHotkey: MouseButton {
-        didSet {
-            AppPreferences.shared.mouseButtonHotkey = mouseButtonHotkey.rawValue
-            NotificationCenter.default.post(name: .hotkeySettingsChanged, object: nil)
-        }
-    }
-
-    @Published var modifierChordHotkey: ModifierChord {
-        didSet {
-            AppPreferences.shared.modifierChordHotkey = modifierChordHotkey.rawValue
-            NotificationCenter.default.post(name: .hotkeySettingsChanged, object: nil)
-        }
-    }
-    
-    @Published var holdToRecord: Bool {
-        didSet {
-            AppPreferences.shared.holdToRecord = holdToRecord
-        }
-    }
-
-    @Published var doublePressToTrigger: Bool {
-        didSet {
-            AppPreferences.shared.doublePressToTrigger = doublePressToTrigger
-            NotificationCenter.default.post(name: .hotkeySettingsChanged, object: nil)
-        }
-    }
-    
-    @Published var escCancelWithoutConfirmation: Bool {
-        didSet {
-            AppPreferences.shared.escCancelWithoutConfirmation = escCancelWithoutConfirmation
-        }
-    }
-
     @Published var ignoreEscWhileRecording: Bool {
-        didSet {
-            AppPreferences.shared.ignoreEscWhileRecording = ignoreEscWhileRecording
-        }
+        didSet { AppPreferences.shared.ignoreEscWhileRecording = ignoreEscWhileRecording }
     }
 
     @Published var startHiddenInMenuBar: Bool {
-        didSet {
-            AppPreferences.shared.startHiddenInMenuBar = startHiddenInMenuBar
-        }
-    }
-    
-    @Published var addSpaceAfterSentence: Bool {
-        didSet {
-            AppPreferences.shared.addSpaceAfterSentence = addSpaceAfterSentence
-        }
+        didSet { AppPreferences.shared.startHiddenInMenuBar = startHiddenInMenuBar }
     }
 
     @Published var autoCopyToClipboard: Bool {
-        didSet {
-            AppPreferences.shared.autoCopyToClipboard = autoCopyToClipboard
-        }
+        didSet { AppPreferences.shared.autoCopyToClipboard = autoCopyToClipboard }
     }
 
     @Published var autoPasteTranscription: Bool {
-        didSet {
-            AppPreferences.shared.autoPasteTranscription = autoPasteTranscription
-        }
+        didSet { AppPreferences.shared.autoPasteTranscription = autoPasteTranscription }
     }
 
     @Published var bedrockCleanupEnabled: Bool {
-        didSet {
-            AppPreferences.shared.bedrockCleanupEnabled = bedrockCleanupEnabled
-        }
+        didSet { AppPreferences.shared.bedrockCleanupEnabled = bedrockCleanupEnabled }
     }
 
-    @Published var bedrockRegion: String {
+    @Published var monthlyStop: MonthlyStop {
         didSet {
-            AppPreferences.shared.bedrockRegion = bedrockRegion
-        }
-    }
-
-    @Published var bedrockModelID: String {
-        didSet {
-            AppPreferences.shared.bedrockModelID = bedrockModelID
-        }
-    }
-
-    @Published var bedrockTimeoutSeconds: Double {
-        didSet {
-            AppPreferences.shared.bedrockTimeoutSeconds = bedrockTimeoutSeconds
-        }
-    }
-
-    @Published var bedrockMonthlyBudgetEnabled: Bool {
-        didSet {
-            AppPreferences.shared.bedrockMonthlyBudgetEnabled = bedrockMonthlyBudgetEnabled
-        }
-    }
-
-    @Published var bedrockMonthlyBudgetUSD: Double {
-        didSet {
-            // Reassigning a @Published value re-enters didSet, so only an
-            // out-of-range value is replaced; the nested call then saves it.
-            let clamped = max(0.05, bedrockMonthlyBudgetUSD)
-            guard clamped == bedrockMonthlyBudgetUSD else {
-                bedrockMonthlyBudgetUSD = clamped
-                return
-            }
-            AppPreferences.shared.bedrockMonthlyBudgetUSD = clamped
+            AppPreferences.shared.bedrockMonthlyBudgetEnabled = monthlyStop.isOn
+            AppPreferences.shared.bedrockMonthlyBudgetUSD = monthlyStop.amount
         }
     }
 
@@ -186,59 +93,40 @@ class SettingsViewModel: ObservableObject {
         }
     }
 
-    @Published var bedrockAPIKeyInput = ""
+    let unsavedKeys: UnsavedKeys
     @Published private(set) var hasBedrockAPIKey = false
-    /// Which provider keys besides Bedrock's are stored; the provider pane
-    /// updates this after it saves or removes one.
-    @Published var storedCleanupKeys: Set<CleanupCredentialAccount>
+    /// Which provider keys besides Bedrock's are stored.
+    @Published private(set) var storedCleanupKeys: Set<CleanupCredentialAccount>
     /// The server each of those keys is for, where the person types it.
-    @Published var cleanupKeyServers: [CleanupCredentialAccount: String] = [:]
+    @Published private(set) var cleanupKeyServers: [CleanupCredentialAccount: String] = [:]
     let cleanupKeychain: CleanupKeychain
     let chatGPTPlanAccount: ChatGPTPlanAccount
     @Published private(set) var bedrockStatus = ""
     @Published private(set) var isTestingBedrock = false
     @Published private(set) var bedrockUsageSummary = BedrockUsageSummary()
-    /// This month's speaking-versus-typing totals; Settings → Dictation shows them.
+    /// This month's speaking-versus-typing totals, for the This month row.
     @Published private(set) var speakingSummary = SpeakingSummary.empty
-    @Published var typingBaselineWPM: Double {
-        didSet {
-            let clamped = SpeakingEfficiency.clampedTypingWPM(typingBaselineWPM)
-            guard clamped == typingBaselineWPM else {
-                typingBaselineWPM = clamped
-                return
-            }
-            AppPreferences.shared.typingBaselineWPM = clamped
-        }
-    }
     @Published private(set) var bedrockLastErrorMessage: String?
     @Published private(set) var bedrockLastErrorDate: Date?
+    private var keyChanges: AnyCancellable?
 
-    init(credentials: StoredCredentialStatus = .keychain, speechModelRoots: SpeechModelStorage.Roots = .standard) {
+    init(
+        credentials: StoredCredentialStatus = .keychain,
+        unsavedKeys: UnsavedKeys = UnsavedKeys(),
+        speechModelRoots: SpeechModelStorage.Roots = .standard
+    ) {
         self.speechModelRoots = speechModelRoots
+        self.unsavedKeys = unsavedKeys
         let prefs = AppPreferences.shared
-        self.fluidAudioModelVersion = prefs.fluidAudioModelVersion
         self.selectedLanguage = prefs.whisperLanguage
-        self.playSoundOnRecordStart = prefs.playSoundOnRecordStart
-        self.reduceBackgroundAudio = prefs.reduceBackgroundAudio
         self.modifierOnlyHotkey = ModifierKey(rawValue: prefs.modifierOnlyHotkey) ?? .none
         self.secondaryModifierOnlyHotkey = ModifierKey(rawValue: prefs.secondaryModifierOnlyHotkey) ?? .none
-        self.mouseButtonHotkey = MouseButton(rawValue: prefs.mouseButtonHotkey) ?? .none
-        self.modifierChordHotkey = ModifierChord(rawValue: prefs.modifierChordHotkey) ?? .none
-        self.holdToRecord = prefs.holdToRecord
-        self.doublePressToTrigger = prefs.doublePressToTrigger
-        self.escCancelWithoutConfirmation = prefs.escCancelWithoutConfirmation
         self.ignoreEscWhileRecording = prefs.ignoreEscWhileRecording
         self.startHiddenInMenuBar = prefs.startHiddenInMenuBar
-        self.addSpaceAfterSentence = prefs.addSpaceAfterSentence
         self.autoCopyToClipboard = prefs.autoCopyToClipboard
         self.autoPasteTranscription = prefs.autoPasteTranscription
         self.bedrockCleanupEnabled = prefs.bedrockCleanupEnabled
-        self.bedrockRegion = prefs.bedrockRegion
-        self.bedrockModelID = prefs.bedrockModelID
-        self.bedrockTimeoutSeconds = prefs.bedrockTimeoutSeconds
-        self.bedrockMonthlyBudgetEnabled = prefs.bedrockMonthlyBudgetEnabled
-        self.bedrockMonthlyBudgetUSD = prefs.bedrockMonthlyBudgetUSD
-        self.typingBaselineWPM = SpeakingEfficiency.clampedTypingWPM(prefs.typingBaselineWPM)
+        self.monthlyStop = MonthlyStop(isOn: prefs.bedrockMonthlyBudgetEnabled, amount: prefs.bedrockMonthlyBudgetUSD)
         self.launchAtLogin = prefs.launchAtLogin
         self.bedrockLastErrorMessage = prefs.bedrockLastErrorMessage
         self.bedrockLastErrorDate = prefs.bedrockLastErrorDate
@@ -255,12 +143,34 @@ class SettingsViewModel: ObservableObject {
             self.bedrockStatus = error.localizedDescription
         }
 
-        initializeFluidAudioModels()
-        
+        keyChanges = unsavedKeys.changes.sink { [weak self] in self?.apply($0) }
+
         if !supportedLanguages.contains(selectedLanguage) {
             selectedLanguage = LanguageUtil.fallbackLanguage
             AppPreferences.shared.whisperLanguage = selectedLanguage
             NotificationCenter.default.post(name: .appPreferencesLanguageChanged, object: nil)
+        }
+    }
+
+    var supportedLanguages: [String] {
+        LanguageUtil.supportedLanguages(fluidAudioModelVersion: AppPreferences.shared.fluidAudioModelVersion)
+    }
+
+    /// Records a key change where every Settings page of this window hears it.
+    func keyDidChange(_ account: CleanupCredentialAccount?, isStored: Bool, server: String? = nil) {
+        unsavedKeys.changes.send(UnsavedKeys.Change(account: account, isStored: isStored, server: server))
+    }
+
+    private func apply(_ change: UnsavedKeys.Change) {
+        guard let account = change.account else {
+            hasBedrockAPIKey = change.isStored
+            return
+        }
+        cleanupKeyServers[account] = change.server
+        if change.isStored {
+            storedCleanupKeys.insert(account)
+        } else {
+            storedCleanupKeys.remove(account)
         }
     }
 
@@ -270,20 +180,22 @@ class SettingsViewModel: ObservableObject {
         defer { isTestingBedrock = false }
 
         do {
-            let enteredKey = bedrockAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            let enteredKey = unsavedKeys.bedrock.trimmingCharacters(in: .whitespacesAndNewlines)
             let storedKey = try BedrockCredentialStore.loadAPIKey()
             guard let token = enteredKey.isEmpty ? storedKey : enteredKey, !token.isEmpty else {
-                hasBedrockAPIKey = false
+                keyDidChange(nil, isStored: false)
                 bedrockStatus = "Enter a Bedrock API key first."
                 return
             }
 
+            let prefs = AppPreferences.shared
+            let modelID = prefs.bedrockModelID
             let result = try await BedrockCleanupService(
                 apiKey: token,
                 configuration: BedrockCleanupConfiguration(
-                    region: bedrockRegion,
-                    modelID: bedrockModelID,
-                    timeout: bedrockTimeoutSeconds
+                    region: prefs.bedrockRegion,
+                    modelID: modelID,
+                    timeout: prefs.bedrockTimeoutSeconds
                 )
             ).clean(
                 transcript: "Um, this is a \(AppIdentity.productName) connection test.",
@@ -291,21 +203,21 @@ class SettingsViewModel: ObservableObject {
             )
             if !enteredKey.isEmpty {
                 try BedrockCredentialStore.saveAPIKey(enteredKey)
-                bedrockAPIKeyInput = ""
+                unsavedKeys.forget(enteredKey, for: nil)
             }
-            hasBedrockAPIKey = true
+            keyDidChange(nil, isStored: true)
             AppPreferences.shared.bedrockLastErrorMessage = nil
             AppPreferences.shared.bedrockLastErrorDate = nil
             bedrockLastErrorMessage = nil
             bedrockLastErrorDate = nil
             let estimate = BedrockPricing.estimateUSD(
-                modelID: bedrockModelID,
+                modelID: modelID,
                 inputTokens: result.inputTokens,
                 outputTokens: result.outputTokens
             ).map { " · ~\(BedrockPricing.formatUSD($0))" } ?? ""
             bedrockStatus = "Connected · \(result.inputTokens ?? 0) in / \(result.outputTokens ?? 0) out\(estimate) for this test."
         } catch {
-            hasBedrockAPIKey = ((try? BedrockCredentialStore.loadAPIKey()) ?? nil) != nil
+            keyDidChange(nil, isStored: ((try? BedrockCredentialStore.loadAPIKey()) ?? nil) != nil)
             bedrockStatus = "Connection failed: \(error.localizedDescription)"
             AppPreferences.shared.bedrockLastErrorMessage = error.localizedDescription
             AppPreferences.shared.bedrockLastErrorDate = Date()
@@ -334,17 +246,10 @@ class SettingsViewModel: ObservableObject {
         speakingSummary = (try? await store.speakingSummary(since: monthStart)) ?? .empty
     }
 
-    func restoreBedrockDefaults() {
-        bedrockRegion = BedrockCleanupConfiguration.defaultRegion
-        bedrockModelID = BedrockCleanupConfiguration.defaultModelID
-        bedrockTimeoutSeconds = BedrockCleanupConfiguration.defaultTimeout
-    }
-
     func clearBedrockCredential() {
         do {
             try BedrockCredentialStore.deleteAPIKey()
-            bedrockAPIKeyInput = ""
-            hasBedrockAPIKey = false
+            keyDidChange(nil, isStored: false)
             bedrockStatus = "Bedrock API key removed from Keychain."
             AppPreferences.shared.bedrockLastErrorMessage = nil
             AppPreferences.shared.bedrockLastErrorDate = nil
@@ -354,216 +259,45 @@ class SettingsViewModel: ObservableObject {
             bedrockStatus = error.localizedDescription
         }
     }
-    
-    func initializeFluidAudioModels() {
-        downloadableFluidAudioModels = SettingsFluidAudioModels.availableModels.map { model in
-            var updatedModel = model
-            updatedModel.isDownloaded = isFluidAudioModelDownloaded(version: model.version)
-            return updatedModel
-        }
+}
+
+/// The estimated cost at which Bedrock requests pause until next month.
+struct MonthlyStop: Hashable {
+    var isOn: Bool
+    /// Dollars. Kept while the stop is off, as the last amount in use.
+    var amount: Double
+
+    static let offered: [Double] = [0.25, 0.5, 1, 2, 5]
+
+    /// Never, then every offered amount and the saved one, smallest first.
+    /// Earlier versions stepped the amount by $0.05, so a saved one can sit a
+    /// rounding error away from an offered one; it then takes that one's place
+    /// instead of showing the same dollars twice. Never keeps the amount.
+    var choices: [MonthlyStop] {
+        let others = Self.offered.filter { abs($0 - amount) >= 0.005 }
+        return [MonthlyStop(isOn: false, amount: amount)]
+            + (others + [amount]).sorted().map { MonthlyStop(isOn: true, amount: $0) }
     }
-    
-    func isFluidAudioModelDownloaded(version: String) -> Bool {
-        let asrVersion: AsrModelVersion = version == "v2" ? .v2 : .v3
-        guard let folder = speechModelRoots.parakeetFolders.first(where: { $0.version == version })?.folder else { return false }
-        return AsrModels.modelsExist(at: folder, version: asrVersion)
-    }
-    
-    func cancelDownload() {
-        downloadTask?.cancel()
-        if let modelName = downloadingModelName {
-            // Reset progress for the downloading model
-            if let index = downloadableFluidAudioModels.firstIndex(where: { $0.name == modelName }) {
-                downloadableFluidAudioModels[index].downloadProgress = 0.0
-            }
-        }
-        isDownloading = false
-        downloadingModelName = nil
-        downloadProgress = 0.0
-    }
-    
-    @MainActor
-    func downloadFluidAudioModel(_ model: SettingsFluidAudioModel) async throws {
-        guard !isDownloading else { return }
-        try DiskSpaceUtil.ensureEnoughFreeSpaceForModelDownload()
-        
-        isDownloading = true
-        downloadingModelName = model.name
-        downloadProgress = 0.0
-        
-        if let index = downloadableFluidAudioModels.firstIndex(where: { $0.id == model.id }) {
-            downloadableFluidAudioModels[index].downloadProgress = 0.0
-        }
-        
-        var wasCancelled = false
-        
-        let modelInUse = SpeechModelChoice.parakeet(version: model.version)
-        SpeechModelStorage.beginUse(modelInUse)
-        downloadTask = Task { [self] in
-            // Held through download and load, until they return.
-            defer { SpeechModelStorage.endUse(modelInUse) }
-            do {
-                let version: AsrModelVersion = model.version == "v2" ? .v2 : .v3
-                
-                guard !Task.isCancelled else {
-                    await MainActor.run {
-                        self.isDownloading = false
-                        self.downloadingModelName = nil
-                        self.downloadProgress = 0.0
-                        if let index = self.downloadableFluidAudioModels.firstIndex(where: { $0.id == model.id }) {
-                            self.downloadableFluidAudioModels[index].downloadProgress = 0.0
-                        }
-                    }
-                    throw CancellationError()
-                }
-                
-                let modelId = model.id
-                let models = try await AsrModels.downloadAndLoad(version: version) { [weak self] progress in
-                    print("[ParakeetProgress] fraction=\(progress.fractionCompleted) phase=\(progress.phase)")
-                    Task { @MainActor [weak self] in
-                        guard let self = self, !Task.isCancelled else { return }
-                        guard let task = self.downloadTask, !task.isCancelled else { return }
-                        self.downloadProgress = progress.fractionCompleted
-                        if let index = self.downloadableFluidAudioModels.firstIndex(where: { $0.id == modelId }) {
-                            self.downloadableFluidAudioModels[index].downloadProgress = progress.fractionCompleted
-                        }
-                    }
-                }
-                
-                guard !Task.isCancelled else {
-                    await MainActor.run {
-                        self.isDownloading = false
-                        self.downloadingModelName = nil
-                        self.downloadProgress = 0.0
-                        if let index = self.downloadableFluidAudioModels.firstIndex(where: { $0.id == model.id }) {
-                            self.downloadableFluidAudioModels[index].downloadProgress = 0.0
-                        }
-                    }
-                    throw CancellationError()
-                }
-                
-                let manager = AsrManager(config: .default)
-                try await manager.loadModels(models)
-                
-                await MainActor.run {
-                    if let index = downloadableFluidAudioModels.firstIndex(where: { $0.id == model.id }) {
-                        downloadableFluidAudioModels[index].isDownloaded = true
-                        downloadableFluidAudioModels[index].downloadProgress = 1.0
-                    }
-                    fluidAudioModelVersion = model.version
-                    isDownloading = false
-                    downloadingModelName = nil
-                    downloadProgress = 1.0
-                    
-                    Task { @MainActor in
-                        TranscriptionService.shared.reloadEngine()
-                    }
-                }
-            } catch is CancellationError {
-                wasCancelled = true
-                await MainActor.run {
-                    isDownloading = false
-                    downloadingModelName = nil
-                    downloadProgress = 0.0
-                    if let index = downloadableFluidAudioModels.firstIndex(where: { $0.id == model.id }) {
-                        downloadableFluidAudioModels[index].downloadProgress = 0.0
-                    }
-                }
-                // Don't re-throw CancellationError - it's a manual cancellation
-            } catch {
-                // Check if we were cancelled before the error occurred
-                if Task.isCancelled {
-                    wasCancelled = true
-                    await MainActor.run {
-                        isDownloading = false
-                        downloadingModelName = nil
-                        downloadProgress = 0.0
-                        if let index = downloadableFluidAudioModels.firstIndex(where: { $0.id == model.id }) {
-                            downloadableFluidAudioModels[index].downloadProgress = 0.0
-                        }
-                    }
-                } else {
-                    await MainActor.run {
-                        isDownloading = false
-                        downloadingModelName = nil
-                        downloadProgress = 0.0
-                        if let index = downloadableFluidAudioModels.firstIndex(where: { $0.id == model.id }) {
-                            downloadableFluidAudioModels[index].downloadProgress = 0.0
-                        }
-                    }
-                    throw error
-                }
-            }
-        }
-        
-        // Handle cancellation gracefully - don't throw if cancelled
-        do {
-            try await downloadTask?.value
-        } catch is CancellationError {
-            // Already handled in catch block above, just consume the error
-            wasCancelled = true
-        } catch {
-            // If we were cancelled, don't throw
-            if !wasCancelled {
-                throw error
-            }
-        }
-    }
-    
-    @MainActor
-    func downloadFluidAudioModel() async throws {
-        let versionString = AppPreferences.shared.fluidAudioModelVersion
-        if let model = downloadableFluidAudioModels.first(where: { $0.version == versionString }) {
-            try await downloadFluidAudioModel(model)
-        }
+
+    var title: String {
+        guard isOn else { return "Never" }
+        let isWhole = abs(amount - amount.rounded()) < 0.005
+        return String(format: isWhole ? "$%.0f" : "$%.2f", amount)
     }
 }
 
 enum SpeechModelChoice: Hashable {
-    /// A model the picker can select.
+    /// A Parakeet version, downloaded by FluidAudio.
     case parakeet(version: String)
     /// A model file left from when WorkFlow had the Whisper engine. It can
     /// only be removed.
     case retiredWhisper(filename: String)
 }
 
-struct SpeechModelOption: Identifiable, Hashable {
-    let version: String
-    let name: String
-    var id: String { version }
-}
-
 extension SettingsViewModel {
-    var currentSpeechModel: SpeechModelChoice {
-        .parakeet(version: fluidAudioModelVersion)
-    }
-
-    /// Downloaded models, plus the current one even when its files are
-    /// missing, so the picker always shows what is selected.
-    var speechModelOptions: [SpeechModelOption] {
-        var options = downloadableFluidAudioModels
-            .filter(\.isDownloaded)
-            .map { SpeechModelOption(version: $0.version, name: $0.name) }
-        let current = fluidAudioModelVersion
-        if !options.contains(where: { $0.version == current }) {
-            options.insert(SpeechModelOption(version: current, name: "\(speechModelName) (not downloaded)"), at: 0)
-        }
-        return options
-    }
-
-    private var speechModelName: String {
-        SettingsFluidAudioModels.availableModels.first { $0.version == fluidAudioModelVersion }?.name ?? "Parakeet \(fluidAudioModelVersion)"
-    }
-
-    var currentSpeechModelDetail: String {
-        let description = SettingsFluidAudioModels.availableModels.first { $0.version == fluidAudioModelVersion }?.description
-        return [description, "Runs on this Mac"].compactMap { $0 }.joined(separator: " · ")
-    }
-
     /// Measures the unused models off the main thread; sizing a Parakeet
-    /// folder walks a few hundred files. The current model is the saved
-    /// preference, which every Settings window shares, and a model in use
-    /// by a download, a load or a recognition is not offered.
+    /// folder walks a few hundred files. A model in use by a load or a
+    /// recognition is not offered.
     @MainActor
     func refreshUnusedSpeechModels() async {
         let current = SpeechModelStorage.engineChoice()
@@ -609,7 +343,7 @@ extension SettingsViewModel {
     /// Removes the models the user confirmed, each only if it is not the
     /// saved current model, not in use by a download, an engine load or a
     /// recognition, and still listed as the same file at the same place,
-    /// then refreshes what the picker and the download list show.
+    /// then lists again what is left.
     @MainActor
     func removeUnusedSpeechModels(_ confirmed: [SpeechModelStorage.InstalledModel]) async throws {
         await refreshUnusedSpeechModels()
@@ -641,7 +375,6 @@ extension SettingsViewModel {
                 continue
             }
         }
-        initializeFluidAudioModels()
         await refreshUnusedSpeechModels()
         if !kept.isEmpty { throw ModelsKept(kept: kept) }
     }
@@ -725,8 +458,7 @@ struct OnboardingUnifiedModel: Identifiable {
 
 struct OnboardingUnifiedModels {
     static let availableModels = [
-        OnboardingUnifiedModel(name: "Parakeet v3", description: "Fastest processing and accurate", version: "v3"),
-        OnboardingUnifiedModel(name: "Parakeet v2", description: "Fastest processing and English-only, higher recall", version: "v2")
+        OnboardingUnifiedModel(name: "Parakeet v3", description: "Fastest processing and accurate", version: "v3")
     ]
 }
 

@@ -28,7 +28,7 @@ The math, one real month, and plan terms are in the [quickstart](docs/QUICKSTART
 
 ## Features
 
-- **Time saved while you talk.** The main window shows this month's minutes saved and how many times faster than typing, counted from your estimated active speech, so pauses, thinking, and waiting for text aren't counted. The typing speed it compares with is in Settings.
+- **Time saved while you talk.** The main window shows this month's minutes saved and how many times faster than typing, counted from your estimated active speech, so pauses, thinking, and waiting for text aren't counted. It compares with typing at 40 words a minute.
 - **Custom filters and Auto.** Tell cleanup how a class, job, or app wants text written, in your own words or drafted with AI. Auto picks a filter from where you dictate (a filter's Use in apps, optionally with words the window title must have, such as Google Chrome with HW for Google Docs homework), then from trigger phrases, and sends dictations that clearly sound like math or science to a math filter, on your Mac, with no extra request. The window title stays in memory and History keeps only the rule that matched; Auto's page lays out its checks and lets you try a sentence and a window title.
 - **Paste in a filter's style.** Give a filter a font, size, color, bold and italic, or copy them from an answer already formatted in Docs or Word, and its dictations paste styled into Google Docs and Slides in Chrome or Safari, Word, and Pages on an empty line. PowerPoint keeps the bold and uses the slide's own font, size and color. Other apps get plain text.
 - **Learn from finished writing.** Drop a file or paste text you finished on **Learn**, pick a filter next to **For**, and press **Suggest rules**: it suggests style rules for you to keep or skip, and keeps small style preferences it can check against your edits, each one reversible. A watched folder teaches every filter, and words a filter's finished work keeps using are offered as Auto words for you to approve. On a filter's page, **Teach from file** reads many files at once, and a rule you type is used every time that filter cleans up.
@@ -43,7 +43,7 @@ WorkFlow is shaped around one person's writing, so the best way to get the featu
 - **Custom filters:** Filters in the main window's sidebar. Describe one or add a sample file of writing in its style, then Draft, or write your own. The pages live in `OpenSuperWhisper/MainWindow/FilterPages.swift`.
 - **AI:** Settings > AI. Providers are listed in `OpenSuperWhisper/Services/CleanupProvider.swift`.
 - **Vocabulary:** Words in the main window's sidebar, for names and terms the recognizer gets wrong. Exact phrases are replaced on this Mac, and AI cleanup is asked to prefer the 50 newest spellings. **Help Parakeet hear these words** (off by default) also checks the audio against them with a second, 98 MB model; see `docs/perf/vocabulary-boosting.md` for what it gains and costs. **Look up new names** (off by default) finds the spelling of a name WorkFlow doesn't know with a Claude web search and adds it to Words.
-- **Shortcut:** Settings > Dictation > Shortcut.
+- **Shortcut:** Settings > Shortcut.
 
 Bug reports and focused bug fixes are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 

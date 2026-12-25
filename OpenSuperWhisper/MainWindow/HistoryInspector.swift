@@ -33,7 +33,7 @@ struct HistoryInspector: View {
     let regenerationFilters: [CustomCleanupFilter]
     let actions: HistoryItemActions
     @Binding var tab: InspectorTab
-    @AppStorage(SpeakingEfficiency.typingWPMKey) private var typingWPM = SpeakingEfficiency.defaultTypingWPM
+    private let typingWPM = SpeakingEfficiency.defaultTypingWPM
     @Environment(\.colorScheme) private var colorScheme
 
     static let labelWidth: CGFloat = 78

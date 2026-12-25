@@ -1162,23 +1162,25 @@ final class RecordingCompressionStoreTests: XCTestCase {
         XCTAssertEqual(compaction.staysUncompressed, staying, "Read once and remembered, so later passes leave them")
     }
 
-    func testNothingIsCompressedWhileTheSettingIsOffAndOlderRecordingsAreOnceItIsOn() async throws {
-        let preferences = AppPreferences.shared
-        let saved = preferences.compressRecordings
-        defer { preferences.compressRecordings = saved }
-        preferences.compressRecordings = false
+    /// Intent: compressing cannot be undone, so a Mac where an earlier version
+    /// turned it off keeps its recordings, although no switch shows it now.
+    func testNothingIsCompressedWhereAnEarlierVersionTurnedItOff() async throws {
+        let defaults = UserDefaults.standard
+        let saved = defaults.object(forKey: "compressRecordings")
+        defer { defaults.set(saved, forKey: "compressRecordings") }
+        defaults.set(false, forKey: "compressRecordings")
         let old = try await addRow("from last month", daysAgo: 30)
-        let compaction = RecordingCompaction(store: store, preferences: preferences, settleDelay: .milliseconds(100))
+        let compaction = RecordingCompaction(store: store, preferences: .shared, settleDelay: .milliseconds(100))
 
+        await compaction.start()
         await compaction.compressRecordings()
-        XCTAssertEqual(try files(), [old.fileName])
+        XCTAssertEqual(try files(), [old.fileName], "Its WAV stays after a launch and a whole pass")
+        XCTAssertEqual(defaults.object(forKey: "compressRecordings") as? Bool, false, "The saved choice stays")
 
-        // The Settings switch, as its binding calls it.
-        compaction.setCompressRecordings(true)
-
-        let compressed = try await eventually { try self.files() == [self.aac(old)] }
-        XCTAssertTrue(compressed, "A recording from before the switch was on is compressed too")
-        XCTAssertTrue(preferences.compressRecordings)
+        defaults.set(true, forKey: "compressRecordings")
+        compaction.schedulePass()
+        let compressed = try await eventually(60) { try self.files() == [self.aac(old)] }
+        XCTAssertTrue(compressed, "The same recording is compressed where it was left on")
     }
 
     /// The quit is stood in for by turning the setting off under a running
@@ -1471,24 +1473,26 @@ final class SpeechModelStorageTests: XCTestCase {
         XCTAssertFalse(SpeechModelStorage.isInUse(model))
     }
 
+    /// Intent: Parakeet v3 is the only model now, so the confirmation must not
+    /// promise a download WorkFlow no longer offers.
     @MainActor
-    func testTheConfirmationSaysWhichModelsCanBeDownloadedAgain() {
-        let listed = SpeechModelStorage.InstalledModel(
+    func testTheConfirmationSaysARemovedModelCannotComeBack() {
+        let one = SpeechModelStorage.InstalledModel(
             choice: .parakeet(version: "v2"), name: "Parakeet v2", location: folder, bytes: 443_000_000
         )
-        let added = SpeechModelStorage.InstalledModel(
+        let another = SpeechModelStorage.InstalledModel(
             choice: .retiredWhisper(filename: "ggml-my-own.bin"), name: "My own", location: folder, bytes: 100_000_000
         )
 
-        let message = DictationSettingsView.removalMessage([listed, added])
-
-        XCTAssertTrue(message.contains("Parakeet v2 can be downloaded again under Dictation, Download models."), message)
-        XCTAssertTrue(message.contains("My own cannot be downloaded again from WorkFlow."), message)
+        XCTAssertTrue(StorageSettingsSection.removalMessage([one]).hasSuffix(
+            "WorkFlow no longer uses this one and cannot download it again."), StorageSettingsSection.removalMessage([one]))
+        XCTAssertTrue(StorageSettingsSection.removalMessage([one, another]).hasSuffix(
+            "WorkFlow no longer uses these and cannot download them again."), StorageSettingsSection.removalMessage([one, another]))
     }
 }
 
-/// Renders History storage offscreen, so the rows Settings shows can be read
-/// back.
+/// Renders the Storage group offscreen, so the rows Settings shows can be
+/// read back.
 @MainActor
 final class StorageSettingsRenderTests: XCTestCase {
     private var folder: URL!
@@ -1501,9 +1505,9 @@ final class StorageSettingsRenderTests: XCTestCase {
         if let folder { try? FileManager.default.removeItem(at: folder) }
     }
 
-    /// Compression needs no button: the Uncompressed recordings row and its
-    /// Convert… button are gone.
-    func testHistoryStorageShowsCompressionAsOneSwitchWithNothingToConvert() async throws {
+    /// Compression needs no button, so Storage has neither a switch for it nor
+    /// anything to convert.
+    func testStorageShowsRecordingsAndDeletionWithNothingAboutCompression() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowStorageRender-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let store = try RecordingStore(
@@ -1511,11 +1515,13 @@ final class StorageSettingsRenderTests: XCTestCase {
             recordingsDirectory: folder, cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
         )
         self.store = store
-        let view = SettingsGroup(title: "History storage") {
-            RecordingStorageSettingsView(store: store, compaction: RecordingCompaction(store: store, preferences: .shared))
-        }
-        .frame(width: 560)
-        .padding(20)
+        let model = SettingsViewModel(
+            credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),
+            speechModelRoots: SpeechModelStorage.Roots(parakeetFolders: [], whisperDirectory: folder.appendingPathComponent("whisper"))
+        )
+        let view = StorageSettingsSection(viewModel: model, store: store)
+            .frame(width: 560)
+            .padding(20)
 
         for scheme in [ColorScheme.light, .dark] {
             try render(view, scheme: scheme)
@@ -1530,7 +1536,10 @@ final class StorageSettingsRenderTests: XCTestCase {
     private func render<V: View>(_ view: V, scheme: ColorScheme) throws {
         let size = CGSize(width: 600, height: 330)
         let (host, window, texts) = AccessibilityTree.withSwiftUITree { () -> (NSView, NSWindow, [String]) in
-            let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
+            let host = NSHostingView(rootView: view
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(ThemePalette.contentBackground(scheme))
+                .environment(\.colorScheme, scheme))
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             window.contentView = host
@@ -1546,10 +1555,10 @@ final class StorageSettingsRenderTests: XCTestCase {
             return (host, window, texts)
         }
         defer { window.contentView = nil }
-        for row in ["Recordings on disk", "Compress recordings", "Delete old recordings"] {
+        for row in ["Recordings", "Delete old recordings"] {
             XCTAssertTrue(texts.contains(row), "\(row) in \(texts)")
         }
-        XCTAssertEqual(texts.filter { $0.localizedCaseInsensitiveContains("convert") || $0.localizedCaseInsensitiveContains("uncompressed") }, [])
+        XCTAssertEqual(texts.filter { $0.localizedCaseInsensitiveContains("convert") || $0.localizedCaseInsensitiveContains("compress") }, [])
         XCTAssertFalse(window.isVisible)
         if let directory = ProcessInfo.processInfo.environment["WORKFLOW_RENDER_DIR"] {
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))

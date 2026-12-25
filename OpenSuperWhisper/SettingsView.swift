@@ -1,34 +1,32 @@
 import SwiftUI
 
-/// The three places a setting can live. Filters, words, apps and learning
-/// live in the main window; Settings keeps how dictation runs, the AI
-/// provider and its cost, and what is stored on this Mac.
-enum SettingsPane: String, CaseIterable, Identifiable {
+/// The Settings page's groups, in the order they are drawn.
+enum SettingsPageGroup: String, CaseIterable, Identifiable {
+    case shortcut
     case dictation
+    case capsule
+    case startup
     case ai
     case storage
+    case month
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .shortcut: "Shortcut"
         case .dictation: "Dictation"
+        case .capsule: "Recording capsule"
+        case .startup: "Startup"
         case .ai: "AI"
         case .storage: "Storage"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .dictation: "mic"
-        case .ai: "sparkles"
-        case .storage: "internaldrive"
+        case .month: "This month"
         }
     }
 }
 
-/// The one route into Settings from outside a main window: Cmd+, asks here.
-/// A window's own Settings buttons present it in that window.
+/// The one route into Settings from outside a main window: Command-comma and
+/// the menu bar ask here. A window's own Settings items open it in that window.
 @MainActor
 enum SettingsRequest {
     /// Waits until a main window shows it, so a request made before that
@@ -47,8 +45,13 @@ enum SettingsRequest {
     }
 }
 
+/// Opens Settings in the window that takes the request.
 struct OpenSettingsRequests: ViewModifier {
-    @Binding var isPresented: Bool
+    let open: () -> Void
+
+    init(open: @escaping () -> Void) {
+        self.open = open
+    }
 
     func body(content: Content) -> some View {
         content
@@ -57,102 +60,60 @@ struct OpenSettingsRequests: ViewModifier {
     }
 
     private func presentPendingRequest() {
-        if SettingsRequest.take() { isPresented = true }
+        if SettingsRequest.take() { open() }
     }
 }
 
+/// Settings: one page of the main window, holding every setting.
 struct SettingsView: View {
     @StateObject private var viewModel: SettingsViewModel
-    @StateObject private var permissionsManager = PermissionsManager()
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
-    @Binding private var selection: SettingsPane
     @StateObject private var chatGPTPlan: ChatGPTPlanSettingsModel
-    private let fixedSize: CGSize?
+    /// The group to bring into view, cleared once it is.
+    @Binding private var target: SettingsPageGroup?
+    @Environment(\.colorScheme) private var colorScheme
 
-    /// - Parameter chatGPTPlan: nil shows the sign-in `credentials` names.
+    /// - Parameters:
+    ///   - unsavedKeys: kept by the window, so a typed key outlives this page.
+    ///   - chatGPTPlan: nil shows the sign-in `credentials` names.
     init(
-        selection: Binding<SettingsPane>,
+        target: Binding<SettingsPageGroup?> = .constant(nil),
         credentials: StoredCredentialStatus = .keychain,
-        size: CGSize? = nil,
+        unsavedKeys: UnsavedKeys,
         chatGPTPlan: ChatGPTPlanSettingsModel? = nil
     ) {
-        _selection = selection
+        _target = target
         _chatGPTPlan = StateObject(wrappedValue: chatGPTPlan ?? .forSettings(account: credentials.chatGPTPlan))
-        _viewModel = StateObject(wrappedValue: SettingsViewModel(credentials: credentials))
-        fixedSize = size
-    }
-
-    private var sheetSize: CGSize {
-        if let fixedSize { return fixedSize }
-        let visibleFrame = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1280, height: 800)
-        let width = min(720, visibleFrame.width - 40)
-        let height = min(660, visibleFrame.height - 60)
-        return CGSize(width: width, height: height)
+        _viewModel = StateObject(wrappedValue: SettingsViewModel(credentials: credentials, unsavedKeys: unsavedKeys))
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsPaneBar(selection: $selection)
-                .padding(.top, WFSpace.lg)
-                .padding(.bottom, WFSpace.md)
-                .frame(maxWidth: .infinity)
-            hairline
-            ScrollView {
-                pane
-                    .frame(maxWidth: 620, alignment: .leading)
-                    .padding(.horizontal, 28)
-                    .padding(.top, 22)
-                    .padding(.bottom, 28)
-                    .frame(maxWidth: .infinity)
+        GeometryReader { page in
+            ScrollViewReader { scroller in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        ShortcutSettingsSection(viewModel: viewModel)
+                        DictationSettingsSection(viewModel: viewModel)
+                        CapsuleSettingsSection()
+                        StartupSettingsSection(viewModel: viewModel)
+                        AISettingsSection(viewModel: viewModel, unsavedKeys: viewModel.unsavedKeys, chatGPTPlan: chatGPTPlan)
+                        StorageSettingsSection(viewModel: viewModel)
+                        MonthSettingsSection(viewModel: viewModel)
+                    }
+                    .frame(maxWidth: SettingsPageStyle.maximumWidth, alignment: .leading)
+                    .padding(.horizontal, HistoryRow.horizontalPadding)
+                    .padding(.top, WFSpace.lg)
+                    .padding(.bottom, WFSpace.xl)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .task(id: target) {
+                    guard let target else { return }
+                    scroller.scrollTo(target, anchor: .top)
+                    self.target = nil
+                }
             }
-            .id(selection)
-            hairline
-            footer
+            .environment(\.settingsPageIsNarrow, page.size.width < SettingsPageStyle.stackingWidth)
         }
-        .frame(width: sheetSize.width, height: sheetSize.height)
-        .background(ThemePalette.windowBackground(colorScheme))
+        .background(ThemePalette.contentBackground(colorScheme))
         .tint(ThemePalette.controlTint)
-        .onAppear { viewModel.initializeFluidAudioModels() }
-        .onChange(of: viewModel.fluidAudioModelVersion) { _, _ in
-            Task { @MainActor in
-                TranscriptionService.shared.reloadEngine()
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var pane: some View {
-        switch selection {
-        case .dictation:
-            DictationSettingsView(viewModel: viewModel, permissionsManager: permissionsManager)
-        case .ai:
-            AISettingsView(viewModel: viewModel, chatGPTPlan: chatGPTPlan)
-        case .storage:
-            StorageSettingsView(viewModel: viewModel)
-        }
-    }
-
-    private var hairline: some View {
-        Rectangle()
-            .fill(ThemePalette.hairline(colorScheme))
-            .frame(height: 1)
-    }
-
-    private var footer: some View {
-        HStack {
-            Link(destination: URL(string: "https://github.com/picturesuo/WorkFlow")!) {
-                Label("WorkFlow on GitHub", systemImage: "star")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            Spacer()
-            Button("Done") { dismiss() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, WFSpace.md)
     }
 }

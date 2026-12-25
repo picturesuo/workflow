@@ -281,7 +281,7 @@ final class OldAppFoldersTests: XCTestCase {
                 credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),
                 speechModelRoots: SpeechModelStorage.Roots(parakeetFolders: [], whisperDirectory: root.appendingPathComponent("none"))
             )
-            let page = StorageSettingsView(viewModel: model, oldFolders: mac.folders()).padding(24)
+            let page = StorageSettingsSection(viewModel: model, oldFolders: mac.folders()).padding(24)
                 .background(Color(nsColor: .windowBackgroundColor))
             let host = OffscreenHost(page, size: CGSize(width: 680, height: 900))
             RunLoop.main.run(until: Date().addingTimeInterval(0.4))

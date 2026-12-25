@@ -49,10 +49,6 @@ class OnboardingViewModel: ObservableObject {
     @Published var selectedShortcut: OnboardingShortcutOption {
         didSet {
             let modifierKey = selectedShortcut.modifierKey
-            // A Control+Fn chord would outrank the choice made here.
-            if AppPreferences.shared.modifierChordHotkey != ModifierChord.none.rawValue {
-                AppPreferences.shared.modifierChordHotkey = ModifierChord.none.rawValue
-            }
             AppPreferences.shared.modifierOnlyHotkey = modifierKey.rawValue
             NotificationCenter.default.post(name: .hotkeySettingsChanged, object: nil)
         }
@@ -114,11 +110,6 @@ class OnboardingViewModel: ObservableObject {
     
     func selectModel(_ model: OnboardingUnifiedModel) {
         selectedModelId = model.id
-        
-        AppPreferences.shared.fluidAudioModelVersion = model.version
-        if !LanguageUtil.supportedLanguages(fluidAudioModelVersion: model.version).contains(selectedLanguage) {
-            selectedLanguage = LanguageUtil.fallbackLanguage
-        }
     }
 
     @MainActor

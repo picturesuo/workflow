@@ -16,8 +16,3 @@ enum OpenSuperWhisperApp {
     /// True keeps AppPreferences from migrating an earlier app name's settings.
     static let isRunningTests = true
 }
-
-enum SpeakingEfficiency {
-    static let typingWPMKey = "typingBaselineWPM"
-    static let defaultTypingWPM = 40.0
-}

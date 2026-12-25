@@ -228,7 +228,7 @@ final class ChatGPTPlanRetryTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suite: String!
     private var saved: [String: Any?] = [:]
-    private let preferenceKeys = ["cleanupProviderID", "chatGPTPlanModelID", "chatGPTPlanReasoningEffort", "chatGPTPlanTimeoutSeconds"]
+    private let preferenceKeys = ["cleanupProviderID", "chatGPTPlanModelID"]
 
     override func setUp() {
         ProviderFixtureProtocol.reset()
@@ -243,6 +243,7 @@ final class ChatGPTPlanRetryTests: XCTestCase {
     }
 
     override func tearDown() {
+        AppPreferences.shared.fixed = FixedSettings()
         for key in preferenceKeys {
             if let value = saved[key] ?? nil { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
         }

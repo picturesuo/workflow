@@ -17,6 +17,7 @@ enum RecordingState {
     case transcriptionFailed
     case pasteFailed
     case clipboardFailed
+    case notSaved
 }
 
 @MainActor
@@ -484,21 +485,33 @@ class IndicatorViewModel: ObservableObject {
                     processingSeconds: processingSeconds,
                     speechActivity: .measuring
                 )
-                // Saving then measures active speech in the background;
-                // delivery never waits for it.
-                let saved = await MainActor.run {
-                    self.recordingStore.addRecording(newRecording, source: source)
-                }
+                // Saved after delivery, which never waits for History.
+                let saved = await recordingStore.saveDictation(
+                    newRecording,
+                    source: source,
+                    audioAt: audioURL,
+                    recordedAt: tempURL,
+                    clipboard: .make(
+                        Self.applyPostProcessing(text),
+                        style: cleanup.selectedFilter?.pasteStyle,
+                        targetBundleID: pasteTarget?.bundleID
+                    )
+                )
 
                 guard isCurrent else {
-                    print("Saved stale or already-pasted dictation generation \(generation) without pasting")
+                    print("Finished stale or already-pasted dictation generation \(generation) without pasting")
                     self.delegate?.didFinishDecoding(self)
                     return
                 }
 
                 let (nameLookup, recordingStore) = (nameLookup, recordingStore)
-                Task { await nameLookup.check(cleanup, recordingID: recordingId, in: recordingStore, saved: saved) }
-                
+                Task { await nameLookup.check(cleanup, recordingID: recordingId, in: recordingStore) }
+
+                guard saved else {
+                    showAutoDismissingMessage(.notSaved)
+                    return
+                }
+
                 guard disposition != .pasteFailed else {
                     let recoveryState: RecordingState =
                         NSPasteboard.general.string(forType: .string) == Self.applyPostProcessing(text)
@@ -520,7 +533,7 @@ class IndicatorViewModel: ObservableObject {
             try? FileManager.default.removeItem(at: tempURL)
         } catch {
             self.isFinalizing = false
-            print("Audio transcription failed; the audio is kept in History.")
+            print("Audio transcription failed; the audio is kept.")
             let plan = cleanupPipeline.selectedPlan().applying(dictationContext)
             _ = await recordingStore.addFailedDictation(
                 audioAt: tempURL,
@@ -987,6 +1000,7 @@ struct IndicatorWindow: View {
         case .transcriptionFailed: ("exclamationmark.triangle", "Transcription failed")
         case .pasteFailed: ("doc.on.clipboard", "Copied, not pasted")
         case .clipboardFailed: ("tray.full", "Not pasted, in History")
+        case .notSaved: ("doc.on.clipboard", "Not saved, text copied")
         case .idle, .connecting, .recording, .decoding: nil
         }
     }

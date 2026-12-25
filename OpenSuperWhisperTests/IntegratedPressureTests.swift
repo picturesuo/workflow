@@ -799,7 +799,7 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
             let queue = TranscriptionQueue(transcriptionService: TranscriptionService(engine: engine), recordingStore: store, cleanupPipeline: makePipeline())
             let url = try audio()
             engine.say(spoken, in: url)
-            async let queued: Void = queue.addFileToQueue(url: url, cleanupRequested: true, captureOrigin: .live)
+            async let queued = queue.addFileToQueue(url: url, cleanupRequested: true, captureOrigin: .live)
 
             let count = TranscriptChunker.chunks(spoken, characterLimit: partSize).count
             XCTAssertGreaterThan(count, 2)
@@ -811,7 +811,7 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
                 PressureProviderProtocol.release(part)
                 try await Task.sleep(nanoseconds: 30_000_000)
             }
-            await queued
+            _ = await queued
 
             let row = try await onlyRow(queue, store)
             let expected = parts.map { $0.contains("don't") ? $0 : $0.replacingOccurrences(of: "is gonna", with: "will") }

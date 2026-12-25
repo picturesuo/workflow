@@ -663,7 +663,7 @@ final class QueuedAudioRetentionTests: XCTestCase {
         let store = try makeIsolatedStore()
         let row = try await addMeeting(to: store, text: "We agreed to ship on Friday")
 
-        let kept = await store.failRecording(row.id, message: "Failed to transcribe: The speech model stopped.")
+        let kept = try await store.failRecording(row.id, message: "Failed to transcribe: The speech model stopped.")
 
         XCTAssertNil(kept, "No Regenerate failed here, so there is nothing to say")
         let saved = try await store.recording(row.id)

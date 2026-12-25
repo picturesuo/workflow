@@ -1215,11 +1215,12 @@ final class MainWindowHost: HostedControls {
             database: DatabaseQueue(),
             recordingsDirectory: Recording.recordingsDirectory,
             cancelQueuedRecording: { _ in },
-            stopPlayback: { _ in }
+            stopPlayback: { _ in },
+            pasteboard: NSPasteboard(name: pasteboard)
         )
         for recording in recordings {
             if let source = sources.first(where: { $0.recordingID == recording.id }) {
-                store.addRecording(recording, source: source)
+                Task { [store] in try await store.addRecordingSync(recording, source: source) }
             } else {
                 store.addRecording(recording)
             }

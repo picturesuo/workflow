@@ -72,11 +72,11 @@ final class RecordingRecoveryTests: XCTestCase {
         await adopt(into: store)
 
         let row = try await onlyRow(in: store)
-        XCTAssertEqual(row.transcription, TranscriptionQueue.failedTranscriptionText(RecordingRecovery.ClosedBeforeTranscription()),
+        XCTAssertEqual(row.transcription, TranscriptionQueue.failedTranscriptionText(RecordingRecovery.NotInHistory()),
                        "Stored the way every failed row's message is")
         XCTAssertEqual(
             HistoryRow.failureDetail(row.transcription),
-            "Recovered recording - WorkFlow closed before this was transcribed. Select Regenerate to transcribe it."
+            "Recovered recording - it was not in History when WorkFlow closed. Select Regenerate to transcribe it."
         )
         let actions = HistoryRowActions(recording: row, hasAudio: row.playableAudioURL != nil, isPlaying: false)
         XCTAssertEqual(actions.visible, [.regenerate], "The existing failed-row action")
@@ -198,16 +198,17 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: moved.path), "No unowned audio is left in History")
 
         try await database.write { db in try db.execute(sql: "DROP TRIGGER refuse_rows") }
-        let retried = await adopt(into: store)
+        let retried = await adopt(into: try makeStore(database))
         XCTAssertEqual(retried, 1, "The next launch adopts it")
         _ = try await onlyRow(in: store)
     }
 
-    func testAFailedSaveStillDeletesAnOrdinaryFailedDictationsAudio() async throws {
+    func testAFailedSavePutsAFailedDictationsAudioBack() async throws {
         let database = try DatabaseQueue()
         let store = try makeStore(database)
         try await refuseRows(in: database)
         let recorded = try makeRecording(seconds: 1)
+        let before = try Snapshot(of: recorded)
         var historyURL: URL?
 
         let saved = await store.addFailedDictation(
@@ -224,7 +225,7 @@ final class RecordingRecoveryTests: XCTestCase {
         }
 
         XCTAssertFalse(saved)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: recorded.path), "Only recovery asks for the audio back")
+        XCTAssertEqual(try Snapshot(of: recorded), before, "The audio is back where the next launch looks for it")
         XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(historyURL).path))
     }
 
@@ -319,7 +320,7 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertEqual(try modificationDate(of: orphan), recordedAt, "Still dated when it was recorded")
 
         try await database.write { db in try db.execute(sql: "DROP TRIGGER refuse_rows") }
-        let retried = await adopt(into: store)
+        let retried = await adopt(into: try makeStore(database))
         XCTAssertEqual(retried, 1)
         let saved = try await onlyRow(in: store)
         XCTAssertEqual(saved.timestamp.timeIntervalSince1970, recordedAt.timeIntervalSince1970, accuracy: 0.002)
@@ -346,7 +347,7 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path), "Too short to use: the cleanup still deletes it")
 
         try await database.write { db in try db.execute(sql: "DROP TRIGGER refuse_rows") }
-        await launch(into: store)
+        await launch(into: try makeStore(database))
         let saved = try await onlyRow(in: store)
         XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(saved.playableAudioURL)), audio, "The next launch saves it")
     }
@@ -413,7 +414,7 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertEqual(saved.duration, 2_147_481_599 / 16_000, accuracy: 0.001)
         XCTAssertEqual(
             HistoryRow.failureDetail(saved.transcription),
-            "Recovered recording - WorkFlow closed before this was transcribed. It was too long to read in full, so its end is missing. Select Regenerate to transcribe it."
+            "Recovered recording - it was not in History when WorkFlow closed. It was too long to read in full, so its end is missing. Select Regenerate to transcribe it."
         )
     }
 
@@ -652,6 +653,35 @@ final class RecordingRecoveryTests: XCTestCase {
                 try? FileManager.default.removeItem(at: audio)
             }
         }
+    }
+
+    /// The ask: History never loses audio it refused, and the notice, which
+    /// says the audio joins History the next time WorkFlow opens, stays true
+    /// while the pass runs daily.
+    func testTheDailyPassLeavesARefusedRecordingToTheNextLaunch() async throws {
+        let database = try DatabaseQueue()
+        let store = try makeStore(database)
+        try await refuseRows(in: database)
+        let refused = try makeRecording(seconds: 1, modified: launchedAt.addingTimeInterval(-3 * 86_400))
+        let audio = try Data(contentsOf: refused)
+
+        await launch(into: store)
+        let notice = try XCTUnwrap(store.saveFailure?.description)
+        XCTAssertTrue(notice.hasSuffix("WorkFlow adds it to History the next time it opens."), notice)
+
+        await recoverThenSweep(store, launchedAt: launchedAt)
+        XCTAssertEqual(store.saveFailure?.description, notice, "The same recording is not counted twice")
+        XCTAssertEqual(try? Data(contentsOf: refused), audio)
+
+        try await database.write { db in try db.execute(sql: "DROP TRIGGER refuse_rows") }
+        await recoverThenSweep(store, launchedAt: launchedAt)
+        let sameDay = try await rows(in: store)
+        XCTAssertEqual(sameDay.count, 0)
+        XCTAssertEqual(try? Data(contentsOf: refused), audio)
+
+        await launch(into: try makeStore(database))
+        let saved = try await onlyRow(in: store)
+        XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(saved.playableAudioURL)), audio)
     }
 
     /// A deleted recording never comes back: the automatic delete removes a

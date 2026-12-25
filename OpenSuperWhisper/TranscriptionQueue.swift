@@ -13,15 +13,20 @@ struct RegenerationNotice: Identifiable, Equatable {
     @MainActor
     init(_ recording: Recording, reason: String) {
         id = recording.id
-        let name = if recording.mode == .meeting {
+        let unchanged = recording.status == .completed ? " Its text is unchanged." : ""
+        message = "Couldn’t regenerate \(Self.name(of: recording)). \(reason)\(unchanged)"
+    }
+
+    /// What a notice calls a recording.
+    @MainActor
+    static func name(of recording: Recording) -> String {
+        if recording.mode == .meeting {
             "the meeting “\(HistoryInspector.title(for: recording))”"
         } else if let file = recording.sourceFileName {
             "“\(file)”"
         } else {
             "the dictation from \(recording.timestamp.formatted(date: .abbreviated, time: .shortened))"
         }
-        let unchanged = recording.status == .completed ? " Its text is unchanged." : ""
-        message = "Couldn’t regenerate \(name). \(reason)\(unchanged)"
     }
 }
 
@@ -40,6 +45,9 @@ class TranscriptionQueue: ObservableObject {
     private var processingTask: Task<Void, Never>?
     private var currentTranscriptionTask: Task<Void, Never>?
     private var cancelledRecordingIds: Set<UUID> = []
+    /// Rows whose result History refused. They stay pending, and are left for
+    /// the next launch instead of being transcribed again and again.
+    private var unsavedRecordingIds: Set<UUID> = []
     private var progressCancellable: AnyCancellable?
     /// Awaited after a History import reserves its source and before it
     /// copies it, so tests can hold that window open.
@@ -128,6 +136,7 @@ class TranscriptionQueue: ObservableObject {
 
     private func cleanupMissingFiles() async {
         let pendingRecordings = recordingStore.getPendingRecordings()
+            .filter { !unsavedRecordingIds.contains($0.id) }
         let recoveredSources = await Task.detached(priority: .utility) {
             pendingRecordings.map { recording in
                 let sourceURL = recording.sourceFileURL.flatMap { path in
@@ -163,7 +172,9 @@ class TranscriptionQueue: ObservableObject {
     /// Queues audio for transcription. A `.live` `captureOrigin` marks a
     /// dictation's own recording: its processing time, which includes
     /// waiting in the queue, is never measured, and its active speech is
-    /// measured once its audio has moved into History.
+    /// measured once its audio has moved into History. Returns whether History
+    /// took it; when it did not, `url` is left as it was.
+    @discardableResult
     func addFileToQueue(
         url: URL,
         title: String? = nil,
@@ -172,7 +183,7 @@ class TranscriptionQueue: ObservableObject {
         targetBundleID: String? = nil,
         context: DictationContext? = nil,
         captureOrigin: CaptureOrigin = .imported
-    ) async {
+    ) async -> Bool {
         do {
             let timestamp = Date()
             let id = UUID()
@@ -243,8 +254,10 @@ class TranscriptionQueue: ObservableObject {
             }
 
             startProcessingQueue()
+            return true
         } catch {
             print("Failed to add the audio file to the transcription queue.")
+            return false
         }
     }
 
@@ -264,7 +277,9 @@ class TranscriptionQueue: ObservableObject {
             // Resolved and claimed together from the committed row, which may
             // be newer than History's copy if compression replaced its audio.
             switch try recordingStore.claimForRegeneration(recording.id, pick: pick) {
-            case .claimed: startProcessingQueue()
+            case .claimed:
+                unsavedRecordingIds.remove(recording.id)
+                startProcessingQueue()
             case .noAudio(let row): notify(RegenerationNotice(row, reason: RegenerationNotice.noAudio))
             case .busy, .missing: break
             }
@@ -286,8 +301,35 @@ class TranscriptionQueue: ObservableObject {
     /// finished row keeps what it had, and a notice gives the `reason`. One
     /// finished elsewhere is left alone. Any other says `message`.
     private func fail(_ recording: Recording, message: String, reason: String) async {
-        if let kept = await recordingStore.failRecording(recording.id, message: message) {
-            notify(RegenerationNotice(kept, reason: reason))
+        do {
+            if let kept = try await recordingStore.failRecording(recording.id, message: message) {
+                notify(RegenerationNotice(kept, reason: reason))
+            }
+        } catch {
+            print("Failed to save a failed transcription.")
+            leaveForNextLaunch(recording)
+        }
+    }
+
+    /// Saves a row's finished text, or keeps it on the clipboard.
+    private func complete(_ recording: Recording, _ cleanup: TranscriptCleanupOutcome) async {
+        guard await !recordingStore.completeRecording(
+            recording.id, transcription: cleanup.text, cleanup: cleanup
+        ) else { return }
+        leaveForNextLaunch(recording, text: cleanup.text)
+    }
+
+    /// History refused this row's result, so the row still waits. `text` is
+    /// what it says, if it was transcribed.
+    private func leaveForNextLaunch(_ recording: Recording, text: String? = nil) {
+        unsavedRecordingIds.insert(recording.id)
+        recordingStore.updateRecordingProgressTransient(recording.id, progress: 0, status: .pending)
+        let name = RegenerationNotice.name(of: recording)
+        let retry = "\(AppIdentity.productName) tries again the next time it opens."
+        if let text {
+            recordingStore.reportUnsaved("History couldn’t save the text of \(name). The text is on the clipboard, and \(retry)", text: .plain(text))
+        } else {
+            recordingStore.reportUnsaved("\(AppIdentity.productName) couldn’t transcribe \(name), and History couldn’t save that. \(retry)")
         }
     }
 
@@ -326,7 +368,7 @@ class TranscriptionQueue: ObservableObject {
     }
 
     private func processQueue() async {
-        while let recording = recordingStore.getNextPendingRecording() {
+        while let recording = recordingStore.getNextPendingRecording(excluding: unsavedRecordingIds) {
             currentRecordingId = recording.id
             await processRecording(recording)
             currentRecordingId = nil
@@ -455,8 +497,9 @@ class TranscriptionQueue: ObservableObject {
 
                 if await discardCancelledOutput(recording) { return }
                 // Commit the new source before remote cleanup; startup also recovers
-                // the narrow move/DB-write interruption window from recording.url.
-                try await recordingStore.updateSourceFileURL(recording.id, sourceURL: finalURL.path)
+                // the narrow move/DB-write interruption window from recording.url,
+                // so a refused write here must not cost the finished text.
+                try? await recordingStore.updateSourceFileURL(recording.id, sourceURL: finalURL.path)
                 if await discardCancelledOutput(recording) { return }
 
                 if recording.mode == .meeting || isRegeneration,
@@ -527,11 +570,7 @@ class TranscriptionQueue: ObservableObject {
                     if await discardCancelledOutput(recording) { return }
                     if await finishedElsewhere(recording.id) { return }
                     await recordingStore.completeDictationSource(recording.id, recognizerText: text, cleanup: cleanup)
-                    await recordingStore.completeRecording(
-                        recording.id,
-                        transcription: cleanup.text,
-                        cleanup: cleanup
-                    )
+                    await complete(recording, cleanup)
                 } else {
                     let localText = VocabularyRewriter.apply(text, entries: VocabularyStore.load())
                     let localOutcome = TranscriptCleanupOutcome(
@@ -546,11 +585,7 @@ class TranscriptionQueue: ObservableObject {
                         cleanupInput: localText
                     )
                     await recordingStore.completeDictationSource(recording.id, recognizerText: text, cleanup: localOutcome)
-                    await recordingStore.completeRecording(
-                        recording.id,
-                        transcription: localText,
-                        cleanup: localOutcome
-                    )
+                    await complete(recording, localOutcome)
                 }
                 // A live dictation queued while busy is measured now that its
                 // audio is in History. Only rows still waiting are measured,

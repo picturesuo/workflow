@@ -48,7 +48,21 @@ final class MeetingSessionController: ObservableObject {
                 menuTitle: "Meeting ended after \(minutes) silent minutes - open \(AppIdentity.productName) for details"
             )
         }()
+
+        /// History refused the meeting, so its audio waits for launch recovery.
+        static func notSaved(stoppedEarly: Bool) -> Issue {
+            Issue(
+                title: "Meeting not saved to History",
+                message: (stoppedEarly
+                    ? "This meeting stopped early, and History couldn’t save it."
+                    : "History couldn’t save this meeting.")
+                    + " Its audio is kept, and \(AppIdentity.productName) adds it to History the next time it opens.",
+                menuTitle: "Meeting not saved. Open \(AppIdentity.productName) for details"
+            )
+        }
     }
+
+    struct NotSaved: Error {}
 
     static let shared = MeetingSessionController()
 
@@ -65,20 +79,21 @@ final class MeetingSessionController: ObservableObject {
     /// The recorder this meeting records with; a dictation may record
     /// beside it in its own lane.
     let recorder: AudioRecorder
-    private let enqueue: (_ url: URL, _ title: String, _ cleanupRequested: Bool) async -> Void
+    /// Throws when History did not take the meeting.
+    private let enqueue: (_ url: URL, _ title: String, _ cleanupRequested: Bool) async throws -> Void
     private var cancellables = Set<AnyCancellable>()
 
     /// Nil uses the app's recorder and transcription queue.
     init(
         recorder: AudioRecorder? = nil,
-        enqueue: ((_ url: URL, _ title: String, _ cleanupRequested: Bool) async -> Void)? = nil
+        enqueue: ((_ url: URL, _ title: String, _ cleanupRequested: Bool) async throws -> Void)? = nil
     ) {
         let recorder = recorder ?? .shared
         self.recorder = recorder
         self.enqueue = enqueue ?? { url, title, cleanupRequested in
-            await TranscriptionQueue.shared.addFileToQueue(
+            guard await TranscriptionQueue.shared.addFileToQueue(
                 url: url, title: title, mode: .meeting, cleanupRequested: cleanupRequested
-            )
+            ) else { throw NotSaved() }
         }
 
         recorder.$isMeetingRecording.combineLatest(recorder.$isMeetingConnecting)
@@ -204,11 +219,13 @@ final class MeetingSessionController: ObservableObject {
             return
         }
 
-        await enqueue(url, title, cleanupRequested ?? self.cleanupRequested)
-        self.cleanupRequested = false
-        if let stoppedEarly {
-            issue = stoppedEarly
+        do {
+            try await enqueue(url, title, cleanupRequested ?? self.cleanupRequested)
+            if let stoppedEarly { issue = stoppedEarly }
+        } catch {
+            issue = .notSaved(stoppedEarly: stoppedEarly != nil)
         }
+        self.cleanupRequested = false
         state = .idle
     }
 

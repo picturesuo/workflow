@@ -107,6 +107,7 @@ Explicit model (one session):
 | processing(transcribing) | text, already cancelled | finished | save only; nothing is sent to the cleanup provider |
 | processing(any) | cancel | processing(same, delivery cancelled) | hide |
 | delivering | paste failed | notice(pasteFailed or clipboardFailed) | scheduleDismiss |
+| delivering | History refused the row | notice(notSaved) if still newest | text on the clipboard, audio put back, scheduleDismiss |
 | notice | dismiss timeout | finished | hide |
 
 Illegal today:
@@ -137,7 +138,7 @@ WorkFlow adopts that audio before the sweep runs, at launch and then daily while
 
 **Recovery active since.** Builds before this change left a deleted queued row's audio in the temporary folder: deleting a dictation or meeting row while it was pending or transcribing removed the row and kept the `<UUID>.wav`. Such a file looks exactly like a lost recording, so without a guard the first launch after updating would bring back audio the user deleted. The first launch of a build that recovers therefore stores its own launch date in preferences (`recordingRecoveryActiveSince`, read and written by `RecordingRecovery.activeSince`), and the core adopts only files last modified after that date. On the launch that stores the date it equals the launch date, so no file can be both after it and before the launch: nothing already in the folder is adopted, and those leftovers stay for the 24-hour sweep. Later launches never move the date. If the preference is missing or is not a date on a later launch, that launch stores its own date again and adopts nothing, the safe direction. The date is stored before the other-WorkFlow check, so a first launch that skips the pass still sets it. The runner only reads and writes the preference; the comparison is the core's.
 
-Each adopted file becomes a failed row through `RecordingStore.addFailedDictation`, dated with the file's modification date, with the message "Recovered recording - WorkFlow closed before this was transcribed. Select Regenerate to transcribe it." under the usual "Transcription failed" title. Its audio moves into History the way every failed dictation's does, so play, Regenerate and delete treat it like any other failed row. Automatic delete goes by a row's date, which for a recovered row can already be past the chosen age, so it also waits until the row has been in History that long (`RecordingStore.outdated`). Nothing is transcribed, pasted or copied until the user chooses Regenerate, which uses the cleanup filter that was selected at the launch that recovered it. A recovered meeting recording cannot be told apart from a dictation by its file, so it is recovered as a dictation row too.
+Each adopted file becomes a failed row through `RecordingStore.addFailedDictation`, dated with the file's modification date, with the message "Recovered recording - it was not in History when WorkFlow closed. Select Regenerate to transcribe it." under the usual "Transcription failed" title. Its audio moves into History the way every failed dictation's does, so play, Regenerate and delete treat it like any other failed row. Automatic delete goes by a row's date, which for a recovered row can already be past the chosen age, so it also waits until the row has been in History that long (`RecordingStore.outdated`). Nothing is transcribed, pasted or copied until the user chooses Regenerate, which uses the cleanup filter that was selected at the launch that recovered it. A recovered meeting recording cannot be told apart from a dictation by its file, so it is recovered as a dictation row too.
 
 **Killed while recording.** The recorder fills in a WAV header's RIFF and `data` sizes only when it stops. A process killed mid-capture therefore leaves every sample on disk behind a header that declares none, and the file reads as empty. This is the force quit or crash while dictating, and the meeting that never reached stop. When a leftover file reads as shorter than 0.35 s, or not at all, the pass gives its first 64 KB and its size to the pure `WAVLayoutCore.layout`, which walks the chunks (CoreAudio writes `JUNK`, `fmt `, then a `FLLR` filler up to byte 4096, then `data`) and reports where the samples start, how many whole frames are on disk, and the two size fields a repair must write.
 
@@ -155,7 +156,7 @@ Evidence: a child process writing a synthetic tone through `AVAudioFile` with `S
 Invariants (tested in `RecordingRecoveryTests`, `RecordingRecoveryCoreTests` and `WAVLayoutCoreTests`):
 - Recovery never deletes a file. A file it does not adopt is not moved, rewritten or redated, and the 24-hour sweep remains the only thing that removes it. The sweep covers only the recorder's own folder, and never a file History uses, one written since this WorkFlow opened, or one recovery chose and could not save. The only bytes it writes are the two size fields of an unfinished recording it adopts.
 - Recovery is skipped while another WorkFlow process runs, because an unreferenced file may be one the other process is still transcribing: a build with the same identifier shares the recorder's own folder, and older builds share the temporary one. The sweep is skipped with it, as it is when the launch time or History's references cannot be read, because nothing then says a file is not a lost recording. "Another WorkFlow" is a running application, other than this process, whose bundle identifier is this build's, `com.picturesuo.WorkFlow`, or a legacy identity (`RecordingRecovery.isAnotherWorkFlowRunning`).
-- If History cannot say what it references, or cannot save the row, nothing is adopted: a failed save puts the audio back where it was found, for the next launch.
+- If History cannot say what it references, or cannot save the row, nothing is adopted: a failed save puts the audio back where it was found, for the next launch. A daily pass leaves it there and does not try it again (`RecordingStore.refusedRecordings`, `testTheDailyPassLeavesARefusedRecordingToTheNextLaunch`), so the notice that it joins History the next time WorkFlow opens stays true.
 - Only a file last modified after the stored "recovery active since" date is adopted; a file modified exactly at that date is not. The launch that stores the date adopts nothing, later launches do not move it, and a missing or unreadable date is stored again without adopting anything (`testTheFirstLaunchAdoptsNothingAndLaterLaunchesAdoptOnlyNewerRecordings`, `testAMissingOrUnreadableDateIsSetAgainAndNothingIsAdopted`, `testOnlyFilesLastModifiedAfterRecoveryBecameActiveAreAdopted`).
 - A second pass adopts nothing: adopted audio has left the folder, or is referenced by its row when it could not move.
 - Deleting a History row also deletes its audio that is still in the recorder's folder (a queued row, or audio kept there after a failed move), so launch recovery never brings back a recording the user deleted (`testDeletingARowDeletesItsTemporaryAudioSoItIsNeverRecovered`).
@@ -172,7 +173,8 @@ Queued imports were already recovered and still are, because they get a pending 
 | Too short, no speech, or cleanup returned nothing | deleted (`AudioRecorder.stopRecording`, `finishDictation`) |
 | Ended by a full disk that left its header unfinished | stays for launch recovery (`AudioRecorder.discardTooShort`), which nothing else owns |
 | Refused with "Processing…" at the press | nothing was recorded |
-| Recognizer failed | failed row (`RecordingStore.addFailedDictation`), deleted if the row cannot be saved |
+| Recognizer failed | failed row (`RecordingStore.addFailedDictation`) |
+| History refused the row, recognized or not | put back where it was recorded, for launch recovery (`RecordingStore.putBack`) |
 | Transcription cancelled | deleted (`finishDictation`) |
 | Main-window recording, each of the above | same owners (`ContentViewModel.finishRecording`) |
 | Meeting stopped | pending row; cancelled or too short: deleted |
@@ -189,9 +191,22 @@ Limits, by decision:
 - A recording lost before the first launch of a build that recovers is not recovered; it is deleted by the sweep at 24 hours, as before this change.
 - A launch where History's own file cannot open skips both recovery and the sweep, since only that file's rows can say which recordings are still used.
 - Only one WorkFlow of an identity runs at a time (`SingleInstance`), so another one is an older build or an earlier identity. While one is running, a launch or daily pass adopts nothing and sweeps nothing, and the files wait for the next pass that finds no other one open.
-- A recording that no pass can save (its header cannot be finished, or History refuses its row every time) stays in the recorder's folder without a word in the app, because nothing else would keep it.
+- A recording that no launch can save stays in the recorder's folder, because nothing else would keep it. When History refuses its row, each launch says so in the main window; when its header cannot be finished, nothing does.
 
 ## 7. Transcription queue and engine reservation (suspected only)
+
+**When History refuses a write.** No audio is deleted, finished text goes on the clipboard, and the person is told (`UnsavedHistoryTests`):
+
+| What was refused | Audio | Said where |
+|---|---|---|
+| a finished dictation or window recording, recognized or not | back where it was recorded, so the next launch adds it | the main window's notice (`RecordingStore.saveFailure`), and the capsule for a shortcut dictation |
+| a stopped meeting's row | stays where it was recorded, so the next launch adds it | the meeting's alert and menu bar title |
+| the row of a meeting ended by quitting WorkFlow | stays where it was recorded, so a recovered row returns at the next launch; the meeting's name and its automatic transcription are lost | nowhere before WorkFlow closes; the recovered row says it was not in History |
+| a waiting row's result | with the row | the main window's notice |
+
+The main window shows one notice, about the newest refusal, and counts the ones before it until it is dismissed. Unsaved text goes on the clipboard at once, unless an app may still be reading a paste; then it waits for that paste's 1.5 seconds to end (`ClipboardUtil.keepOnClipboard`).
+
+A waiting row whose result is refused stays pending. The queue leaves it out until the next launch (`unsavedRecordingIds`), so it is transcribed once, not over and over, and the rows behind it still run.
 
 A row another process finished meanwhile keeps its audio and transcript: the queue stops when it finds the row completed, and progress or a failure is never written over a finished row (`SharedHistoryTests`).
 

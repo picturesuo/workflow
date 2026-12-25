@@ -268,6 +268,27 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     }
                 )
                 try windowShot(
+                    "dictation-not-saved", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                    view: "SaveFailureNotice", method: "RecordingStore.saveDictation refused, as when the disk is full",
+                    prepare: { window in
+                        // Rows History already holds are refused as second
+                        // ones. Two of them show the notice at its longest.
+                        Task {
+                            for row in history.rows.prefix(2) {
+                                let source = DictationSource(
+                                    recordingID: row.id, disposition: .notInserted, filter: .builtIn(.everyday), captureOrigin: .live
+                                )
+                                _ = await window.store.saveDictation(
+                                    row, source: source, audioAt: nil, recordedAt: row.url, clipboard: .plain(row.transcription)
+                                )
+                            }
+                        }
+                        spin(timeout: 6) { window.store.saveFailure?.earlier == 1 }
+                        window.host.settle(0.3)
+                        return window.store.saveFailure?.earlier == 1
+                    }
+                )
+                try windowShot(
                     "dictation-connecting", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
                     view: "LiveDictationRow", method: "ContentViewModel.state = .connecting and its live row",
                     prepare: { window in
@@ -749,6 +770,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CatalogIndicatorCase("transcription-failed", .transcriptionFailed),
             CatalogIndicatorCase("paste-failed", .pasteFailed),
             CatalogIndicatorCase("clipboard-failed", .clipboardFailed),
+            CatalogIndicatorCase("not-saved", .notSaved),
         ]
         let backdrops: [(String, Color)] = [("gray", Color(white: 0.5)), ("white", .white), ("near-black", Color(white: 0.06))]
         for item in cases {
@@ -2334,7 +2356,8 @@ private final class CatalogWindow {
         let database = try DatabaseQueue()
         let store = try RecordingStore(
             database: database, recordingsDirectory: Recording.recordingsDirectory,
-            cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
+            cancelQueuedRecording: { _ in }, stopPlayback: { _ in },
+            pasteboard: NSPasteboard(name: NSPasteboard.Name("UIScreenshotCatalog"))
         )
         return (database, store)
     }

@@ -168,6 +168,112 @@ final class MeetingStartHeaderTests: XCTestCase {
         XCTAssertEqual(shownWindow, 1)
         window.close()
     }
+
+    /// Asked for: "The menu bar's meeting item and microphone list show the
+    /// present state, not the one before."
+    func testMenuBarShowsTheMeetingAndMicrophonesAsTheyAreNow() async throws {
+        let microphones = MicrophoneService.shared
+        let saved = (microphones.availableMicrophones, microphones.currentMicrophone)
+        defer { (microphones.availableMicrophones, microphones.currentMicrophone) = saved }
+        let app = AppDelegate(meeting: meeting)
+        app.observeMeetingChanges()
+        app.observeMicrophoneChanges()
+
+        func settle(until condition: () -> Bool = { false }) async throws {
+            for _ in 0..<100 where !condition() { try await Task.sleep(nanoseconds: 10_000_000) }
+        }
+        func shows(_ title: String) -> Bool { app.statusMenu?.items.contains { $0.title == title } == true }
+        func microphoneItems() -> [NSMenuItem] {
+            app.statusMenu?.items.first { $0.title == "Microphone" }?.submenu?.items.filter { !$0.isSeparatorItem } ?? []
+        }
+
+        try await settle { shows("Start Meeting Recording…") }
+        XCTAssertTrue(shows("Start Meeting Recording…"))
+        XCTAssertTrue(meeting.start(title: "Standup"))
+        try await settle { self.meeting.startedAt != nil }
+        try await settle { !shows("Start Meeting Recording…") }
+        XCTAssertFalse(shows("Start Meeting Recording…"), "Before the fix a running meeting still read Start")
+        XCTAssertTrue(shows(meeting.statusLabel), "\(app.statusMenu?.items.map(\.title) ?? [])")
+
+        hardware.captures[0].feed(seconds: 1)
+        await meeting.stop()
+        XCTAssertEqual(meeting.state, .idle)
+        try await settle { shows("Start Meeting Recording…") }
+        XCTAssertTrue(shows("Start Meeting Recording…"), "Before the fix a saved meeting still read as saving")
+
+        let desk = MicrophoneService.AudioDevice(id: "fixture-desk", name: "Desk Microphone", manufacturer: nil, isBuiltIn: false)
+        microphones.availableMicrophones = [MainWindowFixtures.microphone, desk]
+        microphones.currentMicrophone = MainWindowFixtures.microphone
+        try await settle { microphoneItems().count == 2 }
+        XCTAssertEqual(microphoneItems().map(\.title), ["Fixture Microphone", "Desk Microphone"])
+        XCTAssertEqual(microphoneItems().filter { $0.state == .on }.map(\.title), ["Fixture Microphone"])
+
+        microphones.currentMicrophone = desk
+        try await settle { microphoneItems().last?.state == .on }
+        XCTAssertEqual(microphoneItems().filter { $0.state == .on }.map(\.title), ["Desk Microphone"])
+
+        microphones.availableMicrophones = [desk]
+        try await settle { microphoneItems().count == 1 }
+        XCTAssertEqual(microphoneItems().map(\.title), ["Desk Microphone"], "Before the fix an unplugged microphone stayed listed")
+    }
+}
+
+/// What the main window says about Regenerate: the notice when one fails,
+/// and where Regenerate With sends the text.
+@MainActor
+final class RegenerateNoticeTests: XCTestCase {
+    func testTheWindowShowsAFailedRegenerateUntilItIsDismissed() async throws {
+        let suite = "RegenerateNoticeTests-\(UUID().uuidString)"
+        let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { storage.removePersistentDomain(forName: suite) }
+        let window = try MainWindowHost(recordings: MainWindowFixtures.history(), size: MainWindowPanes.opening,
+                                        scheme: .light, appStorage: storage)
+        defer { window.close() }
+        let queue = window.viewModel.transcriptionQueue
+        let meeting = try XCTUnwrap(window.viewModel.recordings.first { $0.title == "Product review" })
+        let message = "Couldn’t regenerate the meeting “Product review”. Its audio file is missing. Its text is unchanged."
+        XCTAssertFalse(window.headerText.contains(message))
+
+        await queue.requeueRecording(meeting)
+        window.settle { window.headerText.contains(message) }
+        XCTAssertTrue(window.headerText.contains(message), "\(window.headerText)")
+
+        XCTAssertEqual(window.pressHeaderButton("Dismiss"), true)
+        window.settle { !window.headerText.contains(message) }
+        XCTAssertFalse(window.headerText.contains(message))
+        XCTAssertNil(window.headerButton("Dismiss"))
+    }
+
+    /// Asked for: with AI cleanup off, "Regenerate With may still send, and
+    /// names the provider".
+    func testTheRegenerateMenuNamesTheProviderAndFollowsTheSwitch() throws {
+        let keys = ["bedrockCleanupEnabled", "cleanupProviderID", "openAIModelID", "targetAppRulesData"]
+        let standard = UserDefaults.standard
+        let saved = keys.map { standard.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, saved) {
+                if let value { standard.set(value, forKey: key) } else { standard.removeObject(forKey: key) }
+            }
+        }
+        standard.removeObject(forKey: "targetAppRulesData")
+        standard.set(CleanupProviderID.openAI.rawValue, forKey: "cleanupProviderID")
+        standard.set("gpt-fixture", forKey: "openAIModelID")
+        let recording = try XCTUnwrap(MainWindowFixtures.history().first { $0.cleanupSource == .bedrock })
+        var actions = HistoryItemActions()
+        actions.regenerateWith = { _ in }
+
+        for (isOn, first) in [(true, "Same Filter"), (false, "Without AI Cleanup")] {
+            standard.set(isOn, forKey: "bedrockCleanupEnabled")
+            let host = OffscreenHost(Menu("Regenerate") {
+                RegenerateMenuItems(recording: recording, filters: [], actions: actions)
+            }, size: CGSize(width: 200, height: 40))
+            let popUp = try XCTUnwrap(host.popUps.first)
+            popUp.fillSwiftUIItems()
+            let titles = popUp.itemTitles
+            XCTAssertTrue(titles.contains(first), "\(titles)")
+            XCTAssertTrue(titles.contains { $0.hasPrefix("Cleanup sends text to OpenAI") && $0.contains("gpt-fixture") }, "\(titles)")
+        }
+    }
 }
 
 private extension MainWindowHost {

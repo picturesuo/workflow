@@ -634,12 +634,14 @@ private final class GatedSpeech: TranscriptionEngine {
     let engineName = "Gated speech"
     var words = ""
     var isReleased = true
+    var fails = false
 
     func initialize() async throws {}
     func getSupportedLanguages() -> [String] { ["en"] }
     func cancelTranscription() {}
     func transcribeAudio(url: URL, settings: OpenSuperWhisper.Settings) async throws -> String {
         while !isReleased { try await Task.sleep(nanoseconds: 5_000_000) }
+        if fails { throw TranscriptionError.processingFailed }
         return words
     }
 }
@@ -650,7 +652,12 @@ private final class ScriptedReplies: @unchecked Sendable {
     private let lock = NSLock()
     private var _requests: [(system: String, user: String)] = []
     private var _reply: (String) -> String? = { _ in nil }
+    private var _isCleanupOn = true
 
+    var isCleanupOn: Bool {
+        get { lock.withLock { _isCleanupOn } }
+        set { lock.withLock { _isCleanupOn = newValue } }
+    }
     var requests: [(system: String, user: String)] { lock.withLock { _requests } }
     var reply: (String) -> String? {
         get { lock.withLock { _reply } }
@@ -729,7 +736,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         let replies = replies
         CleanupURLProtocol.handler = { request in try Self.handle(request, replies: replies) }
         pipeline = TranscriptCleanupPipeline(
-            isEnabled: { true }, providerResolver: { service }, vocabularyProvider: { [] },
+            isEnabled: { replies.isCleanupOn }, providerResolver: { service }, vocabularyProvider: { [] },
             appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
         )
     }
@@ -1019,6 +1026,85 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
 
         await queue.requeueRecording(row, with: .builtIn(.everyday))
         _ = try await check("Regenerated with Everyday", learned: [], page: .builtIn(.everyday))
+    }
+
+    /// Asked for: after a failed Regenerate "the row's filter, pick and
+    /// cleanupLearned go back to the earlier filter together with the text".
+    func testAFailedRegenerateWithLeavesTheEarlierFilterInPlace() async throws {
+        let plain = Fixtures.plain, spanish = Fixtures.spanish
+        let contractions = learned(.contractions, mode: plain.baseMode, filterID: plain.id)
+        LearnedPreferenceStore.save([contractions, learned(.semicolonJoin, mode: spanish.baseMode, filterID: spanish.id)])
+        CustomCleanupFilterStore.select(.builtIn(.everyday))
+        let engine = GatedSpeech()
+        engine.words = "the meeting moved to friday"
+        let queue = queue(engine)
+        await queue.addFileToQueue(url: try queuedAudio(), cleanupRequested: true)
+        var row = try await settled(queue)
+        await queue.requeueRecording(row, with: .custom(plain.id))
+        row = try await settled(queue)
+        XCTAssertEqual(row.cleanupLearned, [contractions.instruction])
+
+        func checkUnchanged(_ step: String) async throws {
+            let kept = try await settled(queue)
+            XCTAssertEqual(kept.transcription, "The meeting moved to friday.", step)
+            XCTAssertEqual(kept.status, .completed, step)
+            XCTAssertEqual(kept.cleanupFilterName, plain.name, step)
+            XCTAssertEqual(kept.cleanupFilterInstructions, plain.instructions, step)
+            XCTAssertEqual(kept.cleanupFilterPicked, CleanupFilterSelection.custom(plain.id).tag, step)
+            XCTAssertEqual(kept.cleanupLearned, [contractions.instruction], step)
+            XCTAssertEqual(kept.cleanupSource, row.cleanupSource, step)
+            XCTAssertEqual(queue.regenerationNotices.map(\.id), [row.id], step)
+            let onItsPage = try await store.recentDictations(by: FilterListing(filter: plain).use, limit: 5).map(\.id)
+            XCTAssertEqual(onItsPage, [row.id], step)
+        }
+
+        engine.fails = true
+        await queue.requeueRecording(row, with: .custom(spanish.id))
+        try await checkUnchanged("The speech model failed")
+
+        engine.fails = false
+        engine.words = ""
+        await queue.requeueRecording(row, with: .custom(spanish.id))
+        try await checkUnchanged("No speech")
+        XCTAssertEqual(requests.count, 2, "Neither sent anything")
+
+        engine.words = "the meeting moved to monday"
+        await queue.requeueRecording(row)
+        row = try await settled(queue)
+        XCTAssertEqual(row.transcription, "The meeting moved to monday.")
+        XCTAssertTrue(try XCTUnwrap(requests.last).system.contains(plain.instructions), "The next Regenerate uses the filter the row kept")
+    }
+
+    /// README's Privacy section: with AI cleanup off, no text goes to a
+    /// cleanup provider. Regenerate With is the person's own yes to one send.
+    func testRegenerateSendsNothingWhileCleanupIsOffAndRegenerateWithDoes() async throws {
+        let engine = GatedSpeech()
+        engine.words = "the meeting moved to friday"
+        let queue = queue(engine)
+        await queue.addFileToQueue(url: try queuedAudio(), cleanupRequested: true)
+        let cleaned = try await settled(queue)
+        XCTAssertEqual(requests.count, 1)
+
+        engine.isReleased = false
+        await queue.requeueRecording(cleaned)
+        replies.isCleanupOn = false
+        engine.isReleased = true
+        var row = try await settled(queue)
+        XCTAssertEqual(requests.count, 1, "Switched off while the Regenerate waited")
+        XCTAssertEqual(row.transcription, "the meeting moved to friday")
+        XCTAssertNotEqual(row.cleanupSource, cleaned.cleanupSource)
+
+        await queue.requeueRecording(row, with: .custom(Fixtures.spanish.id))
+        row = try await settled(queue)
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertTrue(try XCTUnwrap(requests.last).system.contains(Fixtures.spanish.instructions))
+        XCTAssertEqual(row.cleanupFilterName, Fixtures.spanish.name)
+
+        await queue.requeueRecording(row)
+        row = try await settled(queue)
+        XCTAssertEqual(requests.count, 2, "The earlier pick was a yes to that one send only")
+        XCTAssertEqual(row.transcription, "the meeting moved to friday")
+        XCTAssertEqual(row.status, .completed)
     }
 
     func testQueuedDictationWithAutoOffKeepsTheHandPickedFilter() async throws {

@@ -10,6 +10,7 @@ struct RegenerationNotice: Identifiable, Equatable {
     static let noAudio = "Its audio file is missing."
     static let noSpeech = "No speech was heard in its audio."
 
+    @MainActor
     init(_ recording: Recording, reason: String) {
         id = recording.id
         let name = if recording.mode == .meeting {

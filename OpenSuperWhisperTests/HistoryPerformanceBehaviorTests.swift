@@ -236,6 +236,7 @@ final class HistoryPerformanceBehaviorTests: XCTestCase {
             changed { $0.rawTokenEstimate = 120 },
             changed { $0.finalTokenEstimate = 118 },
             changed { $0.tokenEstimatorID = LocalTokenEstimator.identifier },
+            changed { $0.regeneration = RegenerationRequest(pick: nil, keepsText: true) },
             changed { $0.isRegeneration = true },
             changed { $0.speaking = .excluded(.meeting) },
             changed { $0.captureOrigin = .imported },

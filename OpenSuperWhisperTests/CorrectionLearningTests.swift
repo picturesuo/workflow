@@ -114,7 +114,7 @@ private extension Array {
 }
 
 private func makeDefaults(_ name: String = #function) throws -> (UserDefaults, String) {
-    let suite = "CorrectionLearningTests-\(name)-\(UUID().uuidString)"
+    let suite = testSuiteName("CorrectionLearningTests-\(name)")
     return (try XCTUnwrap(UserDefaults(suiteName: suite)), suite)
 }
 

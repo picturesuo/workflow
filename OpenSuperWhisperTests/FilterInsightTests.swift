@@ -17,7 +17,7 @@ final class FilterInsightTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "FilterInsightTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("FilterInsightTests")
         defaults = UserDefaults(suiteName: suiteName)
         savedVocabulary = VocabularyStore.load()
     }

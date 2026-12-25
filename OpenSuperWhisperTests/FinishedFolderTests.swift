@@ -230,7 +230,7 @@ final class FinishedFolderSessionTests: XCTestCase {
     private var sessions: [FinishedFolderSession] = []
 
     override func setUp() async throws {
-        suiteName = "FinishedFolderSessionTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("FinishedFolderSessionTests")
         defaults = UserDefaults(suiteName: suiteName)
         CustomCleanupFilterStore.save([Finished.labFilter], to: defaults)
         folder = try makeFolder()
@@ -767,7 +767,7 @@ final class AutoWordSuggesterTests: XCTestCase {
 
     @MainActor
     func testAddPutsTheWordInTheFiltersAutoPhrasesAndDismissNeverOffersItAgain() async throws {
-        let suite = "AutoWordSuggesterTests-\(UUID().uuidString)"
+        let suite = testSuiteName("AutoWordSuggesterTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         CustomCleanupFilterStore.save([lab, memo], to: defaults)

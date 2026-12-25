@@ -27,7 +27,7 @@ final class DiskSpaceUtilTests: XCTestCase {
 final class RenamedAppMigrationTests: XCTestCase {
 
     func testPreferencesMigrationCopiesLegacyValuesWithoutOverwritingWorkFlowValues() throws {
-        let suiteName = "workflow-migration-test-\(UUID().uuidString)"
+        let suiteName = testSuiteName("workflow-migration-test")
         let target = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { target.removePersistentDomain(forName: suiteName) }
 
@@ -57,7 +57,7 @@ final class RenamedAppMigrationTests: XCTestCase {
     }
 
     private func openHistory(in root: URL) throws -> [String] {
-        let suiteName = "workflow-migration-test-\(UUID().uuidString)"
+        let suiteName = testSuiteName("workflow-migration-test")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         var folders = OldAppFolders(applicationSupport: root, defaults: defaults)
@@ -109,7 +109,7 @@ final class RenamedAppMigrationTests: XCTestCase {
 final class AppPreferencesMigrationTests: XCTestCase {
 
     func testLegacyNovaMicroModelMigratesToWorkingInferenceProfile() throws {
-        let suiteName = "chat-preferences-test-\(UUID().uuidString)"
+        let suiteName = testSuiteName("chat-preferences-test")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
@@ -123,7 +123,7 @@ final class AppPreferencesMigrationTests: XCTestCase {
     }
 
     func testCustomBedrockModelIsPreserved() throws {
-        let suiteName = "chat-preferences-test-\(UUID().uuidString)"
+        let suiteName = testSuiteName("chat-preferences-test")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
@@ -141,7 +141,7 @@ final class AppPreferencesMigrationTests: XCTestCase {
             ("de", "v3", "de"), ("uk", nil, "uk"), ("de", "v2", "en"),
         ]
         for (language, version, expected) in cases {
-            let suiteName = "workflow-preferences-test-\(UUID().uuidString)"
+            let suiteName = testSuiteName("workflow-preferences-test")
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
             defer { defaults.removePersistentDomain(forName: suiteName) }
             defaults.set("whisper", forKey: "selectedEngine")

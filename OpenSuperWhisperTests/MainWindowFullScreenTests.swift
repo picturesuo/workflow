@@ -18,7 +18,7 @@ final class MainWindowFullScreenTests: XCTestCase {
         }
         let out = URL(fileURLWithPath: outPath, isDirectory: true)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        let suite = "MainWindowFullScreenTests-\(UUID().uuidString)"
+        let suite = testSuiteName("MainWindowFullScreenTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 

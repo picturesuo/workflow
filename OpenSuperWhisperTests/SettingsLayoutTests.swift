@@ -69,7 +69,7 @@ final class SettingsLayoutTests: XCTestCase {
         }
         for (key, value) in Self.seeded { standard.set(value, forKey: key) }
         for key in Self.cleared { standard.removeObject(forKey: key) }
-        appStorageSuite = "SettingsLayoutTests-\(UUID().uuidString)"
+        appStorageSuite = testSuiteName("SettingsLayoutTests")
         appStorage = UserDefaults(suiteName: appStorageSuite)
         let digits = CustomCleanupFilterStore.examples[0]
         CustomCleanupFilterStore.save([digits, CustomCleanupFilterStore.examples[2]], to: appStorage)

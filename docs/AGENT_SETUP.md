@@ -20,7 +20,7 @@ This runbook lets a local coding agent install and verify WorkFlow without recei
    cd WorkFlow
    ```
 
-3. Check that the tests pass. The [Build Check](https://github.com/picturesuo/WorkFlow/actions/workflows/build.yml) workflow runs them on GitHub for every push to `master`, so for an unchanged clone read its result for your commit. If you changed the code, run them here. They never touch WorkFlow's preferences or add a row to Accessibility or Input Monitoring:
+3. Check that the tests pass. The [Build Check](https://github.com/picturesuo/WorkFlow/actions/workflows/build.yml) workflow runs them on GitHub for every push to `master`, so for an unchanged clone read its result for your commit. If you changed the code, run them here. They never touch WorkFlow's preferences or add a row to Accessibility or Input Monitoring, and they delete the settings, folders and caches they made:
 
    ```bash
    ./Scripts/test.sh

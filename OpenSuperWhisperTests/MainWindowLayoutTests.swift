@@ -49,7 +49,7 @@ final class MainWindowLayoutTests: XCTestCase {
         standard.set(MouseButton.none.rawValue, forKey: "mouseButtonHotkey")
         CustomCleanupFilterStore.select(.builtIn(.homework))
 
-        appStorageSuite = "MainWindowLayoutTests-\(UUID().uuidString)"
+        appStorageSuite = testSuiteName("MainWindowLayoutTests")
         appStorage = UserDefaults(suiteName: appStorageSuite)
         appStorage.set(ModifierKey.leftControl.rawValue, forKey: "modifierOnlyHotkey")
         CustomCleanupFilterStore.select(.builtIn(.homework), in: appStorage)

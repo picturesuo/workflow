@@ -13,7 +13,7 @@ final class CustomCleanupFilterLayoutTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "CustomCleanupFilterLayoutTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("CustomCleanupFilterLayoutTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

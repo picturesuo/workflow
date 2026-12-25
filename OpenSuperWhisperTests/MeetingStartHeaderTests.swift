@@ -26,7 +26,7 @@ final class MeetingStartHeaderTests: XCTestCase {
         meeting = MeetingSessionController(recorder: recorder) { [weak self] url, title, _ in
             self?.queued.append((url, title))
         }
-        appStorageSuite = "MeetingStartHeaderTests-\(UUID().uuidString)"
+        appStorageSuite = testSuiteName("MeetingStartHeaderTests")
         appStorage = UserDefaults(suiteName: appStorageSuite)
         _ = MainWindowRequest.takeRequest()
     }
@@ -225,7 +225,7 @@ final class MeetingStartHeaderTests: XCTestCase {
 final class RegenerateNoticeTests: XCTestCase {
     /// Synchronous because it turns the run loop, which an async test may not.
     func testTheWindowShowsAFailedRegenerateUntilItIsDismissed() throws {
-        let suite = "RegenerateNoticeTests-\(UUID().uuidString)"
+        let suite = testSuiteName("RegenerateNoticeTests")
         let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { storage.removePersistentDomain(forName: suite) }
         let window = try MainWindowHost(recordings: MainWindowFixtures.history(), size: MainWindowPanes.opening,

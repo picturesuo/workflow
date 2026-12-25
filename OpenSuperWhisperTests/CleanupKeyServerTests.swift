@@ -276,7 +276,7 @@ final class CleanupKeyServerJourneyTests: CleanupKeyServerCase {
         b = try LoopbackServer()
         AppPreferences.shared.cleanupProviderID = CleanupProviderID.openAICompatible.rawValue
         AppPreferences.shared.openAICompatibleBaseURL = a.address
-        suite = "CleanupKeyServerJourneyTests-\(UUID().uuidString)"
+        suite = testSuiteName("CleanupKeyServerJourneyTests")
     }
 
     override func tearDown() async throws {

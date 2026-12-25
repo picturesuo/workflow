@@ -18,7 +18,7 @@ final class IndicatorIdleCostTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "IndicatorIdleCostTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("IndicatorIdleCostTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

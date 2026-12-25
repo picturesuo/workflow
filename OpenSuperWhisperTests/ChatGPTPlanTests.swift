@@ -23,7 +23,7 @@ final class ChatGPTPlanSignInTests: XCTestCase {
     override func setUpWithError() throws {
         ProviderFixtureProtocol.reset()
         session = ProviderFixtureProtocol.session()
-        suite = "ChatGPTPlanSignInTests.\(UUID().uuidString)"
+        suite = testSuiteName("ChatGPTPlanSignInTests")
         defaults = UserDefaults(suiteName: suite)
         store = InMemoryChatGPTPlanSessionStore()
         key = try ChatGPTPlanSigningKey()
@@ -377,7 +377,7 @@ final class ChatGPTPlanTokenTests: XCTestCase {
     override func setUp() {
         ProviderFixtureProtocol.reset()
         session = ProviderFixtureProtocol.session()
-        suite = "ChatGPTPlanTokenTests.\(UUID().uuidString)"
+        suite = testSuiteName("ChatGPTPlanTokenTests")
         defaults = UserDefaults(suiteName: suite)
     }
 
@@ -694,7 +694,7 @@ final class ChatGPTPlanTransportTests: XCTestCase {
     override func setUp() {
         ProviderFixtureProtocol.reset()
         session = ProviderFixtureProtocol.session()
-        suite = "ChatGPTPlanTransportTests.\(UUID().uuidString)"
+        suite = testSuiteName("ChatGPTPlanTransportTests")
         defaults = UserDefaults(suiteName: suite)
         for key in preferenceKeys { saved[key] = UserDefaults.standard.object(forKey: key) }
         AppPreferences.shared.cleanupProviderID = CleanupProviderID.chatGPTPlan.rawValue

@@ -38,6 +38,11 @@ selection+=(-skip-testing:OpenSuperWhisperTests/${^${left_out:|argv}})
 # The test host runs under an identifier of its own for each run, so it never
 # reads or changes WorkFlow's preferences or a concurrent run's. WF_TEST_HOST
 # sets that identifier ahead of the run.
+copy="${WF_TEST_HOST:-com.picturesuo.WorkFlow.fmtest.run$$}"
+trap './Scripts/remove-test-copy.sh "$copy"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 xcodebuild test \
     -scheme OpenSuperWhisper \
     -derivedDataPath build \
@@ -46,5 +51,5 @@ xcodebuild test \
     -skipMacroValidation \
     -clonedSourcePackagesDirPath SourcePackages \
     CODE_SIGNING_ALLOWED=NO \
-    PRODUCT_BUNDLE_IDENTIFIER="${WF_TEST_HOST:-com.picturesuo.WorkFlow.fmtest.run$$}" \
+    PRODUCT_BUNDLE_IDENTIFIER="$copy" \
     "${selection[@]}"

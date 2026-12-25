@@ -20,7 +20,7 @@ final class IndicatorPlacementTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "IndicatorPlacementTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("IndicatorPlacementTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

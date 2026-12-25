@@ -11,7 +11,7 @@ Measures how long the text takes after a dictation stops, and how close the text
 
 ## Runs
 
-Build the test bundle in Release, since the app is installed in Release, then run one suite against a corpus folder with a per-run bundle identifier:
+Build the test bundle in Release, since the app is installed in Release, then run one suite against a corpus folder with a per-run bundle identifier. The last command deletes what macOS kept for that identifier, whose compiled speech model alone can take gigabytes:
 
 ```bash
 WORKFLOW_TEST_BUNDLE_ID="com.picturesuo.WorkFlow.fmtest.bench$$"
@@ -26,6 +26,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test-without
   -clonedSourcePackagesDirPath SourcePackages -destination 'platform=macOS,arch=arm64' \
   CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER="$WORKFLOW_TEST_BUNDLE_ID" \
   -only-testing:OpenSuperWhisperTests/LiveDictationBenchmarkTests
+./Scripts/remove-test-copy.sh "$WORKFLOW_TEST_BUNDLE_ID"
 ```
 
 The suites skip unless `TEST_RUNNER_WF_BENCH_CORPUS` is set.

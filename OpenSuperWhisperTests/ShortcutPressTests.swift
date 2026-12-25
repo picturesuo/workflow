@@ -398,7 +398,7 @@ final class ShortcutPressFixture {
     private let keys = ModifierKeyMonitor()
     private let store: RecordingStore
     private let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-shortcut-press-\(UUID())")
-    private let defaultsName = "ShortcutPressTests-\(UUID())"
+    private let defaultsName = testSuiteName("ShortcutPressTests")
     private let savedMicrophone = MicrophoneService.shared.currentMicrophone
     private let savedHold = AppPreferences.shared.holdToRecord
     private let savedDoublePress = AppPreferences.shared.doublePressToTrigger

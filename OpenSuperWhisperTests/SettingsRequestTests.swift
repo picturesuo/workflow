@@ -69,7 +69,7 @@ final class SettingsRequestTests: XCTestCase {
     /// builds its Settings sheet without showing it, so nothing appears and
     /// the stored keys a window asks for say which one opened Settings.
     func testTheSidebarOpensSettingsInTheWindowItWasPressedIn() throws {
-        let suite = "SettingsRequestTests-\(UUID().uuidString)"
+        let suite = testSuiteName("SettingsRequestTests")
         let appStorage = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { appStorage.removePersistentDomain(forName: suite) }
         let onScreen = NSApplication.shared.windows.filter(\.isVisible)

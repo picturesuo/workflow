@@ -286,7 +286,7 @@ final class FilterAssistantSessionTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "FilterAssistantSessionTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("FilterAssistantSessionTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 
@@ -544,7 +544,7 @@ final class FilterAssistantMathCleanupTests: XCTestCase {
 
     @MainActor
     func testSavedGeneratedFilterReachesLaterCleanupAndAcceptsGroundedNotation() async throws {
-        let suiteName = "FilterAssistantMathCleanupTests-\(UUID().uuidString)"
+        let suiteName = testSuiteName("FilterAssistantMathCleanupTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let assistant = FilterAssistantSession(

@@ -349,7 +349,7 @@ final class OldAppFoldersTests: XCTestCase {
     }
 
     private func mac(_ name: String) throws -> Mac {
-        let suite = "OldAppFoldersTests-\(UUID())"
+        let suite = testSuiteName("OldAppFoldersTests")
         suites.append(suite)
         let mac = Mac(root: root.appendingPathComponent(name), defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
         // WorkFlow's own folder is there before the copy: it holds the lock

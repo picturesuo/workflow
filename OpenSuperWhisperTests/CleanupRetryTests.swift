@@ -233,7 +233,7 @@ final class ChatGPTPlanRetryTests: XCTestCase {
     override func setUp() {
         ProviderFixtureProtocol.reset()
         session = ProviderFixtureProtocol.session()
-        suite = "ChatGPTPlanRetryTests.\(UUID().uuidString)"
+        suite = testSuiteName("ChatGPTPlanRetryTests")
         defaults = UserDefaults(suiteName: suite)
         for key in preferenceKeys { saved[key] = UserDefaults.standard.object(forKey: key) }
         AppPreferences.shared.cleanupProviderID = CleanupProviderID.chatGPTPlan.rawValue

@@ -125,7 +125,7 @@ final class CapsuleColorTests: XCTestCase {
     // MARK: Preference
 
     func testEveryChoiceRoundTripsThroughOnePreferenceValue() throws {
-        let suite = "CapsuleColorTests-\(UUID().uuidString)"
+        let suite = testSuiteName("CapsuleColorTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let choices: [CapsuleColorChoice] = [.standard, .accent, .custom(CapsuleRGB(hex: "#3366CC")!)]
@@ -208,7 +208,7 @@ final class CapsuleColorRenderTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "CapsuleColorRenderTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("CapsuleColorRenderTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

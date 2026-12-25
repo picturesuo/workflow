@@ -8,9 +8,9 @@ Times WorkFlow's user flows with the app's own `os_signpost` intervals (`OpenSup
 Scripts/perf/run-benchmark.sh --iterations 12 --label baseline --out <results folder>
 ```
 
-The script builds Release for testing into `build.noindex/perf-dd` under a per-run bundle id `com.picturesuo.WorkFlow.fmtest.perf<pid>`, so nothing reads WorkFlow's own preferences, History or Keychain. It then runs `PerfFlowBenchmarkTests` hosted in that build, runs `cold-launch.sh`, and writes `summary.md`, `summary.json` and `environment.json` (load average, Mac model, macOS, Xcode, commit) to the results folder.
+The script builds Release for testing into `build.noindex/perf-dd` under a per-run bundle id `com.picturesuo.WorkFlow.fmtest.perf<pid>`, so nothing reads WorkFlow's own preferences, History or Keychain. It then runs `PerfFlowBenchmarkTests` hosted in that build, runs `cold-launch.sh`, and writes `summary.md`, `summary.json` and `environment.json` (load average, Mac model, macOS, Xcode, commit) to the results folder. When it ends it deletes the settings, folders and caches macOS kept for that bundle id.
 
-- `--skip-build` reuses the last build and its bundle id.
+- `--skip-build` reuses the last build and its bundle id, but not its model cache, which the last run deleted.
 - `--skip-launch` skips the cold-launch step.
 - `--trace` runs the suite once more with xctrace attached (Time Profiler, Hangs, os_signpost) and saves it as `flows-<date>-<time>.trace` next to the results, so an earlier trace is never deleted or overwritten. The suite waits up to 120 s for the trace to start (`WF_PERF_WAIT_FOR_TRACE=1`).
 

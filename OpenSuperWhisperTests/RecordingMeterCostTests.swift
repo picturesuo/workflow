@@ -199,7 +199,7 @@ final class RecordingMeterCostTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        appStorageSuite = "RecordingMeterCostTests-\(UUID().uuidString)"
+        appStorageSuite = testSuiteName("RecordingMeterCostTests")
         appStorage = UserDefaults(suiteName: appStorageSuite)
         let microphones = MicrophoneService.shared
         savedMicrophones = microphones.availableMicrophones

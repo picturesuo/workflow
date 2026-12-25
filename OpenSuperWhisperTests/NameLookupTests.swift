@@ -59,7 +59,7 @@ final class NameLookupTests: XCTestCase {
     override func setUpWithError() throws {
         ProviderFixtureProtocol.reset()
         session = ProviderFixtureProtocol.session()
-        suite = "NameLookupTests-\(UUID().uuidString)"
+        suite = testSuiteName("NameLookupTests")
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         log = NameLookupLog(defaults: defaults)
         savedWords = UserDefaults.standard.object(forKey: "personalVocabularyData")

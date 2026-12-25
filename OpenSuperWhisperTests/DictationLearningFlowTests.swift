@@ -89,7 +89,7 @@ final class DictationLearningFlowTests: XCTestCase {
     private var savedAudio: [URL] = []
 
     override func setUpWithError() throws {
-        suite = "DictationLearningFlowTests-\(UUID().uuidString)"
+        suite = testSuiteName("DictationLearningFlowTests")
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         audioDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
         try FileManager.default.createDirectory(at: audioDirectory, withIntermediateDirectories: true)

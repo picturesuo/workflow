@@ -184,7 +184,7 @@ final class BrandLayoutTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "BrandLayoutTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("BrandLayoutTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

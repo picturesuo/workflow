@@ -280,11 +280,29 @@ final class KeyStaysWithItsServer: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         var request = request
-        let original = task.originalRequest?.url.map(OpenAIChatCleanupService.server(of:))
-        if original == nil || request.url.map(OpenAIChatCleanupService.server(of:)) != original {
+        if request.leavesServer(of: task) {
             for header in ["Authorization", "api-key", "x-api-key"] { request.setValue(nil, forHTTPHeaderField: header) }
         }
         completionHandler(request)
+    }
+}
+
+/// For a request whose body is the secret, which a 307 or 308 sends along: a
+/// redirect to another server is refused, so the redirect itself is the answer.
+final class BodyStaysWithItsServer: NSObject, URLSessionTaskDelegate {
+    static let shared = BodyStaysWithItsServer()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(request.leavesServer(of: task) ? nil : request)
+    }
+}
+
+private extension URLRequest {
+    /// Whether this redirect of `task` goes to a server other than its first.
+    func leavesServer(of task: URLSessionTask) -> Bool {
+        guard let first = task.originalRequest?.url, let next = url else { return true }
+        return OpenAIChatCleanupService.server(of: next) != OpenAIChatCleanupService.server(of: first)
     }
 }
 

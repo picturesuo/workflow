@@ -20,9 +20,9 @@ final class ProviderFixtureProtocol: URLProtocol {
         case hang
         /// The connection fails before any reply.
         case fail(URLError.Code)
-        /// A 302 to another address. The session's redirect policy decides, and
-        /// a test whose session turns the redirect down says so.
-        case redirect(to: String, isRefused: Bool = false)
+        /// A redirect that carries the whole request along, as a 307 does. The
+        /// request's own delegate decides whether it is followed.
+        case redirect(to: String)
     }
 
     static var handler: ((URLRequest, Data) -> Reply)?
@@ -54,15 +54,19 @@ final class ProviderFixtureProtocol: URLProtocol {
             return
         case .fail(let code):
             client?.urlProtocol(self, didFailWithError: URLError(code))
-        case .redirect(let location, let isRefused):
-            let response = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1",
+        case .redirect(let location):
+            let response = HTTPURLResponse(url: request.url!, statusCode: 307, httpVersion: "HTTP/1.1",
                                            headerFields: ["Location": location])!
             var next = request
             next.url = URL(string: location)
             client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
-            // A refused redirect waits for this finish. After an accepted one it
-            // ends the request with no response, and Foundation traps.
-            if isRefused { client?.urlProtocolDidFinishLoading(self) }
+            // A refused redirect is the answer itself. After an accepted one,
+            // finishing here ends the request with no response, and Foundation
+            // traps.
+            if refuses(next, after: response) {
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocolDidFinishLoading(self)
+            }
         case .http(let status, let text, let headers):
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -72,6 +76,13 @@ final class ProviderFixtureProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
+
+    private func refuses(_ next: URLRequest, after response: HTTPURLResponse) -> Bool {
+        guard let task, let delegate = task.delegate else { return false }
+        var followed: URLRequest? = next
+        delegate.urlSession?(.shared, task: task, willPerformHTTPRedirection: response, newRequest: next) { followed = $0 }
+        return followed == nil
+    }
 
     static func body(of request: URLRequest) -> Data {
         if let body = request.httpBody { return body }

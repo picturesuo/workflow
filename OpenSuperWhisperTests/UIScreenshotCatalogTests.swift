@@ -23,7 +23,6 @@ import XCTest
 final class UIScreenshotCatalogTests: XCTestCase {
     private static var rows: [CatalogRow] = []
     private static var names: Set<String> = []
-    private static var unreached: [CatalogUnreached] = []
     private static var quietedSharedEngine = false
 
     private var output: URL!
@@ -353,30 +352,32 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     },
                     finish: { _ in FileDropHandler.shared.isDragging = false }
                 )
-                try windowShot(
-                    "inspector-heard", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "HistoryInspector", method: "The inspector's Written and Heard control set to Heard",
-                    note: "Shown only where the window has room for the inspector",
-                    prepare: { window in window.showHeard() }
-                )
-                try windowShot(
-                    "inspector-closed", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "HistoryToolbar", method: "The toolbar's inspector toggle clicked with performClick",
-                    note: "Shown only where the window has room for the inspector",
-                    prepare: { window in window.closeInspector() }
-                )
-                try windowShot(
-                    "inspector-widened", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "PaneResizeHandle", method: "Mouse down, drag and up sent to the view AppKit's hit test finds on the inspector's left edge, 120 pt left",
-                    note: "Shown only where the window has room for the inspector",
-                    prepare: { window in window.dragInspectorEdge(by: -120) }
-                )
-                try windowShot(
-                    "inspector-dragged-away", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "PaneResizeHandle", method: "Mouse down, drag and up sent to the view AppKit's hit test finds on the inspector's left edge, 200 pt right",
-                    note: "Shown only where the window has room for the inspector",
-                    prepare: { window in window.dragInspectorEdge(by: 200) }
-                )
+                if MainWindowPanes.visibility(width: size.width).inspector {
+                    try windowShot(
+                        "inspector-heard", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                        view: "HistoryInspector", method: "The inspector's Written and Heard control set to Heard",
+                        note: "Shown only where the window has room for the inspector",
+                        prepare: { window in window.showHeard() }
+                    )
+                    try windowShot(
+                        "inspector-closed", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                        view: "HistoryToolbar", method: "The toolbar's inspector toggle clicked with performClick",
+                        note: "Shown only where the window has room for the inspector",
+                        prepare: { window in window.closeInspector() }
+                    )
+                    try windowShot(
+                        "inspector-widened", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                        view: "PaneResizeHandle", method: "Mouse down, drag and up sent to the view AppKit's hit test finds on the inspector's left edge, 120 pt left",
+                        note: "Shown only where the window has room for the inspector",
+                        prepare: { window in window.dragInspectorEdge(by: -120) }
+                    )
+                    try windowShot(
+                        "inspector-dragged-away", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                        view: "PaneResizeHandle", method: "Mouse down, drag and up sent to the view AppKit's hit test finds on the inspector's left edge, 200 pt right",
+                        note: "Shown only where the window has room for the inspector",
+                        prepare: { window in window.dragInspectorEdge(by: 200) }
+                    )
+                }
                 try windowShot(
                     "meetings-list", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
                     view: "MeetingStartHeader",
@@ -794,7 +795,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     }
                 }
             } else {
-                Self.unreached.append(CatalogUnreached(state: "indicator \(item.name)", view: "IndicatorWindow", why: "isFinalizing never became true"))
+                XCTFail("indicator \(item.name): isFinalizing never became true")
             }
             model.isConfirmingCancel = false
             if let finishing {
@@ -1885,8 +1886,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         defer { host.close() }
         host.settle(settle)
         if let prepare, !prepare(host) {
-            Self.unreached.append(CatalogUnreached(state: "\(screen) \(state)", view: view, why: "The control that reaches it was not found offscreen"))
-            return
+            return XCTFail("\(screen) \(state) \(scheme): the control that reaches it was not found")
         }
         try record(host, screen: screen, state: state, scheme: scheme, family: family, view: view, method: method, note: note,
                    requested: size)
@@ -1902,8 +1902,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         defer { host.close() }
         host.settle(settle)
         if let prepare, !prepare(host) {
-            Self.unreached.append(CatalogUnreached(state: "\(screen) \(state)", view: view, why: "The control that reaches it was not found offscreen"))
-            return
+            return XCTFail("\(screen) \(state) \(scheme): the control that reaches it was not found")
         }
         try recordNatural(host, screen: screen, state: state, scheme: scheme, family: family, view: view, method: method, note: note)
     }
@@ -1974,8 +1973,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 try record(window.host, screen: screen, state: state, scheme: scheme, family: CatalogFamily.main,
                            view: view, method: method, note: note, requested: size)
             } else {
-                Self.unreached.append(CatalogUnreached(state: "\(screen) \(state) \(Int(size.width))x\(Int(size.height))", view: view,
-                                                       why: "The window did not reach the state offscreen"))
+                XCTFail("\(screen) \(state) \(scheme) \(Int(size.width))x\(Int(size.height)): the window never reached the state")
             }
         } catch {
             finish?(window)
@@ -1995,7 +1993,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         let width = Int(size.width.rounded())
         let height = Int(size.height.rounded())
         let name = "\(Self.slug(screen))__\(Self.slug(state))__\(Self.schemeName(scheme))__\(width)x\(height).png"
-        let bitmap = try XCTUnwrap(host.captureAtRest(), "\(name): the screen never stopped changing")
+        guard let bitmap = host.captureAtRest() else { return XCTFail("\(name): the screen never stopped changing") }
         XCTAssertEqual(StillPicture.shortFields(in: host.hosting), [], "\(name): a field kept the height of a smaller font")
         let srgb = bitmap.converting(to: .sRGB, renderingIntent: .default) ?? bitmap
         let data = try XCTUnwrap(srgb.representation(using: .png, properties: [:]), "PNG encoding failed for \(name)")
@@ -2135,12 +2133,6 @@ final class UIScreenshotCatalogTests: XCTestCase {
         for item in CatalogNotCapturable.all {
             markdown += "| \(cell(item.state)) | `\(cell(item.view))` | `\(CatalogSource.line(item.file, item.needle))` | \(cell(item.why)) |\n"
         }
-        if !Self.unreached.isEmpty {
-            markdown += "\n## Attempted in this run, not reached\n\n| State | View | Why |\n|---|---|---|\n"
-            for item in Self.unreached {
-                markdown += "| \(cell(item.state)) | `\(cell(item.view))` | \(cell(item.why)) |\n"
-            }
-        }
         try? markdown.write(to: output.appendingPathComponent("not-capturable.md"), atomically: true, encoding: .utf8)
     }
 }
@@ -2183,12 +2175,15 @@ private final class CatalogHost {
         view.layoutSubtreeIfNeeded()
     }
 
-    func settle(_ seconds: TimeInterval = 0.3, timeout: TimeInterval = 4, until condition: () -> Bool = { true }) {
+    func settle(_ seconds: TimeInterval = 0.3, timeout: TimeInterval = 4, line: UInt = #line, until condition: () -> Bool = { true }) {
         let deadline = Date().addingTimeInterval(timeout)
+        var reached = false
         repeat {
             RunLoop.main.run(until: Date().addingTimeInterval(0.03))
             hosting.layoutSubtreeIfNeeded()
-        } while !condition() && Date() < deadline
+            reached = condition()
+        } while !reached && Date() < deadline
+        if !reached { XCTFail("the awaited state never came in \(Int(timeout)) s", line: line) }
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
         hosting.layoutSubtreeIfNeeded()
     }
@@ -2411,11 +2406,9 @@ private final class CatalogWindow {
         return true
     }
 
-    /// Drags the inspector's left edge `dx` points to the right, where the
-    /// window has room for the inspector.
+    /// Drags the inspector's left edge `dx` points to the right.
     func dragInspectorEdge(by dx: CGFloat) -> Bool {
         let width = host.hosting.bounds.width
-        guard MainWindowPanes.visibility(width: width).inspector else { return false }
         let target = host.window.dragMouse(fromX: width - MainWindowPanes.inspectorWidth, by: dx)
         host.settle(0.5)
         return target is PaneResizeHandle.HandleView
@@ -2703,12 +2696,6 @@ private struct CatalogRow: Codable {
     var method: String
     var note: String
     var backingScale: Double
-}
-
-private struct CatalogUnreached {
-    let state: String
-    let view: String
-    let why: String
 }
 
 /// Where views and the state they hold are declared, read from the sources

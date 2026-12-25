@@ -123,15 +123,17 @@ final class ModifierKeyMonitorChordBoundaryTests: XCTestCase {
         monitor.configureForTesting(.chord(ModifierChordTriggerState()))
     }
 
-    private func flags(_ keyCode: ModifierKey, _ flags: CGEventFlags) throws {
+    private func flags(_ keyCode: ModifierKey, _ flags: CGEventFlags, at seconds: Double = 0) throws {
         let event = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: keyCode.keyCode, keyDown: true))
         event.type = .flagsChanged
         event.flags = flags
+        event.timestamp = CGEventTimestamp(seconds * 1_000_000_000)
         monitor.handle(type: .flagsChanged, event: event)
     }
 
-    private func keyDown() throws {
+    private func keyDown(at seconds: Double = 0) throws {
         let event = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 8, keyDown: true))
+        event.timestamp = CGEventTimestamp(seconds * 1_000_000_000)
         monitor.handle(type: .keyDown, event: event)
     }
 
@@ -177,6 +179,30 @@ final class ModifierKeyMonitorChordBoundaryTests: XCTestCase {
         try flags(.leftControl, [])
         drain()
         XCTAssertEqual(events, ["down", "cancel"])
+    }
+
+    /// Another modifier can still make the press a shortcut, such as ⌃⇧ fn.
+    func testAnotherModifierInTheFirstSecondCancels() throws {
+        try flags(.leftControl, .maskControl, at: 100)
+        try flags(.fn, [.maskControl, .maskSecondaryFn], at: 100)
+        try flags(.leftShift, [.maskShift, .maskControl, .maskSecondaryFn], at: 100.5)
+        try flags(.leftShift, [.maskControl, .maskSecondaryFn], at: 100.6)
+        try flags(.fn, .maskControl, at: 100.7)
+        try flags(.leftControl, [], at: 100.8)
+        drain()
+        XCTAssertEqual(events, ["down", "cancel"])
+    }
+
+    /// The bug: Shift minutes into a Control + Fn hold deleted the dictation.
+    func testAnotherModifierLateInTheHoldLeavesTheReleaseToFinish() throws {
+        try flags(.leftControl, .maskControl, at: 100)
+        try flags(.fn, [.maskControl, .maskSecondaryFn], at: 100)
+        try flags(.leftShift, [.maskShift, .maskControl, .maskSecondaryFn], at: 220)
+        try flags(.fn, [.maskShift, .maskControl], at: 221)
+        try flags(.leftShift, .maskControl, at: 222)
+        try flags(.leftControl, [], at: 223)
+        drain()
+        XCTAssertEqual(events, ["down", "up"])
     }
 
     func testStoppingDropsAHeldChord() throws {

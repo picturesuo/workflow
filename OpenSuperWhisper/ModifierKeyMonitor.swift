@@ -173,7 +173,7 @@ struct ModifierChordTriggerState {
     }
 
     private static let fnKeyCode = ModifierKey.fn.keyCode
-    private static let otherModifiers: CGEventFlags = [.maskCommand, .maskAlternate, .maskShift]
+    static let otherModifiers: CGEventFlags = [.maskCommand, .maskAlternate, .maskShift]
 
     private(set) var isControlDown = false
     private(set) var isFnDown = false
@@ -251,9 +251,17 @@ class ModifierKeyMonitor {
         case chord(ModifierChordTriggerState)
     }
 
+    /// How long after a press another key or a click still makes it a shortcut,
+    /// in the nanoseconds macOS stamps on events. Long enough for a slow ⌃C,
+    /// short enough that cancelling costs at most a second of speech.
+    private static let shortcutWindow: CGEventTimestamp = 1_000_000_000
+    /// When the press under way began, nil once it finished or was cancelled.
+    private var pressedAt: CGEventTimestamp?
+
     var onKeyDown: (() -> Void)?
     var onKeyUp: (() -> Void)?
-    /// Fired when the held trigger key turns out to be part of a shortcut chord.
+    /// Fired when the held trigger key turns out to be part of a shortcut
+    /// chord, within `shortcutWindow` of its press.
     var onChord: (() -> Void)?
 
     /// Tests drive their own instance; the app uses `shared`.
@@ -341,6 +349,7 @@ class ModifierKeyMonitor {
         eventTap = nil
         runLoopSource = nil
         trigger = .keys(ModifierKeyTriggerState(modifierKeys: []))
+        pressedAt = nil
         print("ModifierKeyMonitor: Stopped")
     }
     
@@ -358,11 +367,16 @@ class ModifierKeyMonitor {
     }
 
     /// The tap's single entry point: a modifier change, or any other key or
-    /// click that may turn the held trigger into a shortcut chord.
+    /// click that may turn the held trigger into a shortcut chord. Past the
+    /// shortcut window the press is a dictation, which only its release ends.
     func handle(type: CGEventType, event: CGEvent) {
+        let isDictation = pressedAt.map { event.timestamp > $0 + Self.shortcutWindow } ?? false
         if type == .flagsChanged {
-            handleFlagsChanged(keyCode: UInt16(event.getIntegerValueField(.keyboardEventKeycode)), flags: event.flags)
-        } else {
+            var flags = event.flags
+            if isDictation, case .chord = trigger { flags.subtract(ModifierChordTriggerState.otherModifiers) }
+            handleFlagsChanged(
+                keyCode: UInt16(event.getIntegerValueField(.keyboardEventKeycode)), flags: flags, at: event.timestamp)
+        } else if !isDictation {
             handleOtherInput()
         }
     }
@@ -371,13 +385,15 @@ class ModifierKeyMonitor {
         case keyDown, keyUp, chord
     }
 
-    private func handleFlagsChanged(keyCode: UInt16, flags: CGEventFlags) {
+    private func handleFlagsChanged(keyCode: UInt16, flags: CGEventFlags, at time: CGEventTimestamp) {
         switch trigger {
         case .keys(var state):
             let transition = state.handleFlagsChanged(keyCode: keyCode, flags: flags)
             trigger = .keys(state)
             switch transition {
-            case .keyDown: emit(.keyDown)
+            case .keyDown:
+                pressedAt = time
+                emit(.keyDown)
             case .keyUp: emit(.keyUp)
             case .chord, nil: break
             }
@@ -385,7 +401,9 @@ class ModifierKeyMonitor {
             let transition = state.handleFlagsChanged(keyCode: keyCode, flags: flags)
             trigger = .chord(state)
             switch transition {
-            case .keyDown: emit(.keyDown)
+            case .keyDown:
+                pressedAt = time
+                emit(.keyDown)
             case .keyUp: emit(.keyUp)
             case .chord: emit(.chord)
             case nil: break
@@ -407,6 +425,7 @@ class ModifierKeyMonitor {
     }
 
     private func emit(_ output: Output) {
+        if output != .keyDown { pressedAt = nil }
         DispatchQueue.main.async {
             switch output {
             case .keyDown: self.onKeyDown?()

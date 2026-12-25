@@ -117,6 +117,50 @@ final class ShortcutPressTests: XCTestCase {
         await app.wait("the notice to go", timeout: 1.5) { self.app.capsule == nil }
     }
 
+    /// The bug: a click or a key at any time while the trigger key was held
+    /// deleted the dictation, its History row and its audio.
+    func testAClickOrKeyLateInAHoldKeepsTheDictation() async throws {
+        for (index, trigger) in HeldTrigger.allCases.enumerated() {
+            await app.hold(trigger, at: 100)
+            let capture = try await app.recording(index + 1)
+            capture.feed(seconds: 1)
+            await app.passHoldThreshold()
+
+            await app.click(at: 220)
+            await app.typeKey(at: 221)
+            XCTAssertEqual(app.capsule, .recording, "\(trigger)")
+            XCTAssertEqual(capture.finishCount, 0, "\(trigger)")
+
+            await app.letGo(trigger, at: 222)
+            await app.wait("recognition") { self.app.engine.enteredURLs.count == index + 1 }
+            app.engine.finish(try XCTUnwrap(app.engine.enteredURLs.last), text: "words held with \(trigger)")
+            await app.wait("the paste") { self.app.pasted.last == "words held with \(trigger)" }
+            await app.wait("the capsule to go") { self.app.capsule == nil }
+            let row = try await app.history().first { $0.transcription == "words held with \(trigger)" }
+            let audio = try XCTUnwrap(row, "\(trigger)").url
+            XCTAssertTrue(FileManager.default.fileExists(atPath: audio.path), "\(trigger)")
+        }
+        XCTAssertEqual(app.pasted.count, HeldTrigger.allCases.count)
+    }
+
+    /// The trigger key used in another shortcut, such as ⌃C or ⌃-click.
+    func testAShortcutAtTheStartOfAHoldStillCancels() async throws {
+        for (index, trigger) in HeldTrigger.allCases.enumerated() {
+            await app.hold(trigger, at: 100)
+            let capture = try await app.recording(index + 1)
+            capture.feed(seconds: 0.9)
+            if index.isMultiple(of: 2) { await app.click(at: 100.9) } else { await app.typeKey(at: 100.9) }
+            await app.wait("the capture to close") { capture.finishCount == 1 }
+            await app.wait("the capsule to go") { self.app.capsule == nil }
+            await app.letGo(trigger, at: 101)
+            XCTAssertNil(app.capsule, "\(trigger)")
+        }
+        XCTAssertEqual(app.engine.enteredURLs, [])
+        XCTAssertEqual(app.pasted, [])
+        let rows = try await app.history()
+        XCTAssertTrue(rows.isEmpty)
+    }
+
     func testEscTakesBackANoticeAndCancelsARecording() async throws {
         app.connectMicrophone(false)
         await app.tap()
@@ -170,6 +214,27 @@ final class ShortcutPressTests: XCTestCase {
     }
 }
 
+/// The triggers read from the event tap, as a hand holds them.
+enum HeldTrigger: CaseIterable {
+    case leftControl, fn, controlFn
+
+    var monitored: ModifierKeyMonitor.Trigger {
+        switch self {
+        case .leftControl: .keys(ModifierKeyTriggerState(modifierKeys: [.leftControl]))
+        case .fn: .keys(ModifierKeyTriggerState(modifierKeys: [.fn]))
+        case .controlFn: .chord(ModifierChordTriggerState())
+        }
+    }
+
+    var keys: [ModifierKey] {
+        switch self {
+        case .leftControl: [.leftControl]
+        case .fn: [.fn]
+        case .controlFn: [.leftControl, .fn]
+        }
+    }
+}
+
 /// WorkFlow from the shortcut to the pasted words, on scripted hardware.
 @MainActor
 final class ShortcutPressFixture {
@@ -179,6 +244,8 @@ final class ShortcutPressFixture {
     private(set) var pasted: [String] = []
 
     private let shortcut: ShortcutManager
+    /// Has no event tap: tests hand it events that are never posted.
+    private let keys = ModifierKeyMonitor()
     private let store: RecordingStore
     private let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-shortcut-press-\(UUID())")
     private let defaultsName = "ShortcutPressTests-\(UUID())"
@@ -208,6 +275,9 @@ final class ShortcutPressFixture {
             return dictation
         }
         shortcut = ShortcutManager(indicator: indicator)
+        keys.onKeyDown = { [shortcut] in shortcut.handleKeyDown() }
+        keys.onKeyUp = { [shortcut] in shortcut.handleKeyUp() }
+        keys.onChord = { [shortcut] in shortcut.handleChord() }
         indicator.warmUp()
         indicator.window?.alphaValue = 0
         indicator.window?.ignoresMouseEvents = true
@@ -218,7 +288,7 @@ final class ShortcutPressFixture {
     func tearDown() async throws {
         indicator.stopForce()
         await wait("the capsule to go") { self.capsule == nil }
-        for row in try await store.fetchRecordings(limit: 10, offset: 0) { try? FileManager.default.removeItem(at: row.url) }
+        for row in try await history() { try? FileManager.default.removeItem(at: row.url) }
         try? FileManager.default.removeItem(at: scratch)
         UserDefaults.standard.removePersistentDomain(forName: defaultsName)
         MicrophoneService.shared.currentMicrophone = savedMicrophone
@@ -240,6 +310,38 @@ final class ShortcutPressFixture {
     func release() async { shortcut.handleKeyUp(); await mainQueue() }
     func chord() async { shortcut.handleChord(); await mainQueue() }
     func escape() { shortcut.handleEscape() }
+
+    /// Times are the seconds macOS stamps on the events, so minutes pass at once.
+    func hold(_ trigger: HeldTrigger, at seconds: Double) async {
+        keys.configureForTesting(trigger.monitored)
+        var held: CGEventFlags = []
+        for key in trigger.keys {
+            held.formUnion(key.cgEventFlag)
+            await send(.flagsChanged, keyCode: key.keyCode, flags: held, at: seconds)
+        }
+    }
+
+    func letGo(_ trigger: HeldTrigger, at seconds: Double) async {
+        for key in trigger.keys {
+            await send(.flagsChanged, keyCode: key.keyCode, flags: [], at: seconds)
+        }
+    }
+
+    func click(at seconds: Double) async { await send(.leftMouseDown, at: seconds) }
+    func typeKey(at seconds: Double) async { await send(.keyDown, keyCode: 8, at: seconds) }
+
+    private func send(_ type: CGEventType, keyCode: UInt16 = 0, flags: CGEventFlags = [], at seconds: Double) async {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true)!
+        event.type = type
+        event.flags = flags
+        event.timestamp = CGEventTimestamp(seconds * 1_000_000_000)
+        keys.handle(type: type, event: event)
+        // The monitor queues its callback, which queues the press.
+        await mainQueue()
+        await mainQueue()
+    }
+
+    func history() async throws -> [Recording] { try await store.fetchRecordings(limit: 10, offset: 0) }
 
     func tap() async {
         await press()

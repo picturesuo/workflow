@@ -206,7 +206,7 @@ Limits, by decision:
 | a waiting row's result | with the row | the main window's notice |
 | an imported file's row | WorkFlow's copy is removed, and the person's own file is untouched | the main window's failed-import notice (`TranscriptionQueue.importFailures`) |
 
-The main window shows one notice, about the newest refusal, and counts the ones before it until it is dismissed. Unsaved text goes on the clipboard at once, unless an app may still be reading a paste; then it waits for that paste to end (`ClipboardUtil.keepOnClipboard`): 1.5 seconds after the paste, or, when the earlier clipboard is to come back, 1.5 seconds after an app reads the words, or 10 seconds if none does.
+For failed saves the main window shows one notice, about the newest refusal, and counts the ones before it until it is dismissed. Unsaved text goes on the clipboard at once, unless an app may still be reading a paste; then it waits for that paste to end (`ClipboardUtil.keepOnClipboard`): 1.5 seconds after the paste, or, when the earlier clipboard is to come back, 1.5 seconds after an app reads the words, or 10 seconds if none does.
 
 A waiting row whose result is refused stays pending. The queue leaves it out until the next launch (`unsavedRecordingIds`), so it is transcribed once, not over and over, and the rows behind it still run.
 

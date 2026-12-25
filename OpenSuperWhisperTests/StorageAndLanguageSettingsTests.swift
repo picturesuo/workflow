@@ -57,7 +57,7 @@ final class RenamedAppMigrationTests: XCTestCase {
     }
 
     private func openHistory(in root: URL) throws -> [String] {
-        let suiteName = "workflow-migration-test-\(UUID().uuidString)"
+        let suiteName = testSuiteName("workflow-migration-test")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         var folders = OldAppFolders(applicationSupport: root, defaults: defaults)

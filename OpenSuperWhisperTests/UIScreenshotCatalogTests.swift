@@ -2172,10 +2172,15 @@ private final class CatalogHost {
         // The catalog shows every surface as it looks on screen, in a window
         // that is never shown.
         let view = NSHostingView(rootView: root.environment(\.windowOnScreenOverride, true).stillPicture())
-        // By default the view also limits the window to its content's height,
-        // so a picture could shrink between being measured and being drawn.
-        if !titled { view.sizingOptions = [.intrinsicContentSize] }
-        window.contentView = view
+        if titled {
+            window.contentView = view
+        } else {
+            // SwiftUI resizes a window whose content view is its own, so a
+            // picture could shrink between being measured and being drawn.
+            let container = NSView()
+            container.addSubview(view)
+            window.contentView = container
+        }
         view.frame = NSRect(origin: .zero, size: size)
         self.window = window
         self.hosting = view
@@ -2319,6 +2324,8 @@ final class CatalogHostTests: XCTestCase {
         model.height = 40
         host.settle(0.1)
         XCTAssertEqual(host.hosting.bounds.height, 80)
+        host.window.setContentSize(CGSize(width: 100, height: 40))
+        XCTAssertEqual(host.hosting.bounds.height, 80, "Not even a shorter window changes it")
     }
 }
 

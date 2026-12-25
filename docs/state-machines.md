@@ -72,7 +72,9 @@ Config: hold-to-record, double-press.
 | keyUp | hold armed | stop the dictation, if it is still capturing |
 | chord (another key or a click in the first second of the press) | this press started a dictation | cancel it, or take back the notice it showed |
 
-Every keyDown, keyUp and chord first cancels the hold timer. `ModifierKeyMonitor` drops keys, clicks and, for Control + Fn, other modifiers after that first second, so only the release ends the hold.
+Every keyDown, keyUp and chord first cancels the hold timer. `ModifierKeyMonitor` drops keys, clicks and, for Control + Fn, other modifiers after that first second, so only the release or Esc ends the hold.
+
+Esc reaches `handleEscape` through hot keys registered while the capsule is up, and macOS fires a hot key only with exactly its own modifiers held, Fn included. So besides Esc alone, `RecordingTriggerConfiguration.heldEscapes` gives Esc with the modifiers of each key that can start a dictation. For a modifier key or Control + Fn it is registered once the first second has passed: until then ⌃Esc still belongs to the app in front, and with **Ignore Esc while recording** on the monitor does not count it as a chord.
 
 **Swallowed press (finding 4), fixed.** `ShortcutManager` kept its own copy of the dictation (`activeVm`), cleared only when a press stopped it, Esc cancelled it or the capsule had hidden. While the capsule showed "Processing…", "No microphone" or "Recording failed", or a dictation whose capture had ended on its own, the next press called stop on a dictation that was not recording and did nothing. The copy is gone, so that press now starts a dictation. A press while the earlier words are still being recognized is still answered with "Processing…" (finding 6). Reproduced and pinned by `ShortcutPressTests`.
 

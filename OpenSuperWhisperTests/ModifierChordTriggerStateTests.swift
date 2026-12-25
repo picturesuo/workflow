@@ -1,4 +1,5 @@
-import CoreGraphics
+import AppKit
+import KeyboardShortcuts
 import XCTest
 @testable import OpenSuperWhisper
 
@@ -242,6 +243,47 @@ final class RecordingTriggerConfigurationTests: XCTestCase {
         XCTAssertTrue(RecordingTriggerConfiguration.modifierKeys(primary: .fn, secondary: .none).requiresInputMonitoring)
         XCTAssertFalse(RecordingTriggerConfiguration.keyCombination.requiresInputMonitoring)
         XCTAssertFalse(RecordingTriggerConfiguration.mouseButton(.middle).requiresInputMonitoring)
+    }
+
+    /// Whatever starts a dictation, Esc pressed with it held cancels: each key
+    /// that can start one has Esc with exactly its modifiers, the key
+    /// combination also with Fn, and no cancel key is ever the key combination
+    /// itself. Every shortcut there is, with every set of modifiers for the key
+    /// combination.
+    func testEveryShortcutHasEscWithItsOwnModifiersAndNeverItself() {
+        let modifier: [ModifierKey: NSEvent.ModifierFlags] = [
+            .leftCommand: .command, .rightCommand: .command, .leftOption: .option, .rightOption: .option,
+            .leftShift: .shift, .rightShift: .shift, .leftControl: .control, .rightControl: .control, .fn: .function,
+        ]
+        let sets: [NSEvent.ModifierFlags] = (0..<16).map { bits in
+            let all: [NSEvent.ModifierFlags] = [.control, .option, .shift, .command]
+            return all.enumerated().reduce(into: []) { if bits & (1 << $1.offset) != 0 { $0.insert($1.element) } }
+        }
+        let combinations: [KeyboardShortcuts.Shortcut?] = [nil] + [.backtick, .escape, .f5].flatMap { key in
+            sets.map { KeyboardShortcuts.Shortcut(key, modifiers: $0) }
+        }
+        var cases = 0
+        for mouse in MouseButton.allCases { for chord in ModifierChord.allCases {
+            for primary in ModifierKey.allCases { for secondary in ModifierKey.allCases {
+                let trigger = RecordingTriggerConfiguration(
+                    mouseButton: mouse, chord: chord, modifierKey: primary, secondaryModifierKey: secondary)
+                for combination in combinations {
+                    let held: [NSEvent.ModifierFlags?] =
+                        mouse != .none ? []
+                        : chord == .controlFn ? [[.control, .function]]
+                        : primary != .none ? [modifier[primary], modifier[secondary]]
+                        : [combination?.modifiers, combination?.modifiers.union(.function)]
+                    let expected = Set(held.compactMap { $0 }.filter { !$0.isEmpty }
+                        .map { KeyboardShortcuts.Shortcut(.escape, modifiers: $0) }).subtracting([combination].compactMap { $0 })
+                    let escapes = trigger.heldEscapes(of: .escape, keyCombination: combination)
+                    XCTAssertEqual(Set(escapes), expected, "\(trigger), \(String(describing: combination))")
+                    XCTAssertEqual(escapes.count, expected.count, "No key is taken twice")
+                    XCTAssertLessThanOrEqual(escapes.count, KeyboardShortcuts.Name.heldEscapes.count)
+                    cases += 1
+                }
+            } }
+        } }
+        XCTAssertEqual(cases, 5 * 2 * 10 * 10 * 49)
     }
 
     func testHintSymbols() {

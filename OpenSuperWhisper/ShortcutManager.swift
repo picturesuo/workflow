@@ -9,6 +9,19 @@ import SwiftUI
 extension KeyboardShortcuts.Name {
     static let toggleRecord = Self("toggleRecord", default: .init(.backtick, modifiers: .option))
     static let escape = Self("escape", default: .init(.escape))
+    /// `escape` with the dictation shortcut held. Two, since either of two
+    /// modifier keys can start a dictation.
+    static let heldEscapes = [Self("heldEscape"), Self("secondHeldEscape")]
+}
+
+extension KeyboardShortcuts {
+    /// Takes these from other apps, and gives back any taken before.
+    @MainActor
+    static func takeHeldEscapes(_ shortcuts: [Shortcut]) {
+        for (index, name) in Name.heldEscapes.enumerated() {
+            setShortcut(shortcuts.indices.contains(index) ? shortcuts[index] : nil, for: name)
+        }
+    }
 }
 
 class ShortcutManager {
@@ -32,15 +45,15 @@ class ShortcutManager {
     private var pressConsumed = false
     private var pressStartedRecording = false
 
-    /// Registers no trigger: tests press through `handleKeyDown` without
-    /// taking a shortcut from the person using the Mac.
+    /// Registers no trigger until `listenForTriggers`: tests press through
+    /// `handleKeyDown` without taking a shortcut from the person using the Mac.
     @MainActor
     init(indicator: IndicatorWindowManager) {
         self.indicator = indicator
     }
 
     @MainActor
-    private func listenForTriggers() {
+    func listenForTriggers() {
         setupKeyboardShortcuts()
         setupRecordingTrigger()
 
@@ -73,10 +86,14 @@ class ShortcutManager {
             self?.handleKeyUp()
         }
 
-        KeyboardShortcuts.onKeyUp(for: .escape) { [weak self] in
-            Task { @MainActor in self?.handleEscape() }
+        for name in [.escape] + KeyboardShortcuts.Name.heldEscapes {
+            KeyboardShortcuts.onKeyUp(for: name) { [weak self] in
+                Task { @MainActor in self?.handleEscape() }
+            }
         }
         KeyboardShortcuts.disable(.escape)
+        // Stored while a capsule is up, so a crash can leave them behind.
+        KeyboardShortcuts.takeHeldEscapes([])
     }
 
     @MainActor
@@ -155,6 +172,12 @@ class ShortcutManager {
             self?.handleChord()
         }
 
+        // Asks macOS only whether Esc is down: which key was pressed is never read.
+        ModifierKeyMonitor.shared.ignoresKey = {
+            AppPreferences.shared.ignoreEscWhileRecording
+                && CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Escape))
+        }
+
         lastPressDownTime = 0
         pressConsumed = false
     }
@@ -203,6 +226,7 @@ class ShortcutManager {
             let vm = indicator.prepare(pasteTarget: pasteTarget)
             vm.startRecording()
             indicator.presentWindow(for: vm)
+            takeHeldEscapes(for: vm)
         } else {
             Self.endTriggerFlows(outcome: "not_a_start")
             indicator.stopRecording()
@@ -216,6 +240,22 @@ class ShortcutManager {
             }
             holdWorkItem = workItem
             DispatchQueue.main.asyncAfter(deadline: .now() + holdThreshold, execute: workItem)
+        }
+    }
+
+    /// Makes Esc work with the shortcut held, until the capsule goes. While a
+    /// press of a modifier key can still turn out to be another shortcut, Esc
+    /// stays with the app in front, as the C of ⌃C does.
+    @MainActor
+    private func takeHeldEscapes(for dictation: IndicatorViewModel) {
+        KeyboardShortcuts.takeHeldEscapes([])
+        guard let escape = KeyboardShortcuts.getShortcut(for: .escape)?.key else { return }
+        let trigger = RecordingTriggerConfiguration()
+        let escapes = trigger.heldEscapes(of: escape, keyCombination: KeyboardShortcuts.getShortcut(for: .toggleRecord))
+        guard trigger.requiresInputMonitoring else { return KeyboardShortcuts.takeHeldEscapes(escapes) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .nanoseconds(Int(ModifierKeyMonitor.shortcutWindow))) { [weak indicator] in
+            guard indicator?.viewModel === dictation else { return }
+            KeyboardShortcuts.takeHeldEscapes(escapes)
         }
     }
 

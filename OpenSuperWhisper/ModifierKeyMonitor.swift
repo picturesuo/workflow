@@ -71,6 +71,17 @@ enum ModifierKey: String, CaseIterable, Identifiable, Codable {
         case .fn: return .maskSecondaryFn
         }
     }
+
+    var eventModifier: NSEvent.ModifierFlags {
+        switch self {
+        case .none: return []
+        case .fn: return .function
+        case .leftCommand, .rightCommand: return .command
+        case .leftOption, .rightOption: return .option
+        case .leftShift, .rightShift: return .shift
+        case .leftControl, .rightControl: return .control
+        }
+    }
 }
 
 /// Pure press/release tracking for one or more trigger modifier keys.
@@ -254,7 +265,7 @@ class ModifierKeyMonitor {
     /// How long after a press another key or a click still makes it a shortcut,
     /// in the nanoseconds macOS stamps on events. Long enough for a slow ⌃C,
     /// short enough that cancelling costs at most a second of speech.
-    private static let shortcutWindow: CGEventTimestamp = 1_000_000_000
+    static let shortcutWindow: CGEventTimestamp = 1_000_000_000
     /// When the press under way began, nil once it finished or was cancelled.
     private var pressedAt: CGEventTimestamp?
 
@@ -263,6 +274,8 @@ class ModifierKeyMonitor {
     /// Fired when the held trigger key turns out to be part of a shortcut
     /// chord, within `shortcutWindow` of its press.
     var onChord: (() -> Void)?
+    /// Whether a key pressed in that window leaves the press a dictation.
+    var ignoresKey: () -> Bool = { false }
 
     /// Tests drive their own instance; the app uses `shared`.
     init() {}
@@ -376,7 +389,7 @@ class ModifierKeyMonitor {
             if isDictation, case .chord = trigger { flags.subtract(ModifierChordTriggerState.otherModifiers) }
             handleFlagsChanged(
                 keyCode: UInt16(event.getIntegerValueField(.keyboardEventKeycode)), flags: flags, at: event.timestamp)
-        } else if !isDictation {
+        } else if !isDictation, !(type == .keyDown && pressedAt != nil && ignoresKey()) {
             handleOtherInput()
         }
     }

@@ -1,4 +1,5 @@
 import AppKit
+import Accelerate
 import AVFoundation
 import Combine
 import CoreAudio
@@ -397,20 +398,44 @@ struct SeededGenerator: RandomNumberGenerator {
 }
 
 /// The real watch, which also says how far into the recording it has read.
-final class ObservedSilenceWatch: LongSilenceWatch {
+class ObservedSilenceWatch: LongSilenceWatch {
     private let lock = NSLock()
     private var read: TimeInterval = 0
     private var unread = 0
 
-    var secondsRead: TimeInterval { lock.withLock { read } }
+    private var secondsRead: TimeInterval { lock.withLock { read } }
     var unreadableChecks: Int { lock.withLock { unread } }
 
+    /// Whether it has read `seconds` of audio, short of what `AVAudioFile`
+    /// may hold back until the next write, up to a second.
+    func hasRead(_ seconds: TimeInterval) -> Bool { secondsRead >= seconds - 1.1 }
+
     override func reading(of url: URL, lastSeconds seconds: TimeInterval) async -> Reading? {
-        let reading = await super.reading(of: url, lastSeconds: seconds)
+        let reading = await findSpeech(in: url, lastSeconds: seconds)
         lock.withLock {
             if let reading { read = reading.totalSeconds } else { unread += 1 }
         }
         return reading
+    }
+
+    func findSpeech(in url: URL, lastSeconds seconds: TimeInterval) async -> Reading? {
+        await super.reading(of: url, lastSeconds: seconds)
+    }
+}
+
+/// Reads an hour of audio as the real watch does, but takes any loud sound
+/// for speech: the real detector needs minutes for an hour in a debug build,
+/// and `RecorderLifecycleTests` runs it on shorter silences.
+final class LoudnessSilenceWatch: ObservedSilenceWatch {
+    override func findSpeech(in url: URL, lastSeconds seconds: TimeInterval) async -> Reading? {
+        guard let end = try? GrowingWAVReader.trailingMix(of: url, seconds: seconds) else { return nil }
+        let step = 1_600
+        let loud = stride(from: 0, to: end.samples.count, by: step).reversed().first { start in
+            vDSP.maximumMagnitude(end.samples[start..<min(start + step, end.samples.count)]) > 0.05
+        }
+        return Reading(totalSeconds: end.totalSeconds, lastSpeechEnd: loud.map {
+            end.totalSeconds - Double(end.samples.count - $0 - step) / 16_000
+        })
     }
 }
 
@@ -1272,7 +1297,7 @@ final class RecorderLifecycleTests: XCTestCase {
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: NSWorkspace.shared)
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.sessionDidResignActiveNotification, object: NSWorkspace.shared)
         DistributedNotificationCenter.default().postNotificationName(screenLock, object: nil, userInfo: nil, deliverImmediately: true)
-        await wait("the silence to be heard") { meetingWatch.secondsRead >= 3 }
+        await wait("the silence to be heard") { meetingWatch.hasRead(3) }
         try await Task.sleep(nanoseconds: 200_000_000)
 
         XCTAssertTrue(stoppedCaptures.isEmpty, "The meeting was not ended")
@@ -1292,13 +1317,13 @@ final class RecorderLifecycleTests: XCTestCase {
         let (meeting, meetingCapture) = await startLive(purpose: .meeting)
         let (dictation, dictationCapture) = await startLive()
         for capture in [meetingCapture, dictationCapture] { capture.feed(samples: quietRoom(seconds: 119)) }
-        await wait("119 seconds to be heard", timeout: 30) { min(dictationWatch.secondsRead, meetingWatch.secondsRead) >= 119 }
+        await wait("119 seconds to be heard", timeout: 30) { dictationWatch.hasRead(119) && meetingWatch.hasRead(119) }
         await settle()
         XCTAssertEqual(stoppedCaptures, [], "Neither ends before 120 seconds")
 
-        for capture in [meetingCapture, dictationCapture] { capture.feed(samples: quietRoom(seconds: 2)) }
-        await wait("the dictation to end") { !stoppedCaptures.isEmpty }
-        await wait("the meeting's silence to be heard") { meetingWatch.secondsRead >= 121 }
+        for capture in [meetingCapture, dictationCapture] { capture.feed(samples: quietRoom(seconds: 3)) }
+        await wait("the dictation to end", timeout: 30) { !stoppedCaptures.isEmpty }
+        await wait("the meeting's silence to be heard", timeout: 30) { meetingWatch.hasRead(122) }
         await settle()
         XCTAssertEqual(stoppedCaptures, [dictation], "The dictation ends and the meeting records on")
         XCTAssertTrue(recorder.isMeetingRecording)
@@ -1588,9 +1613,8 @@ final class MeetingLifecycleTests: XCTestCase {
 
     /// A meeting under the app's own 60-minute limit, checked more often
     /// than the app does, since a test feeds an hour in seconds.
-    private func startForgottenMeeting() async -> (watch: ObservedSilenceWatch, capture: ScriptedCapture) {
-        let watch = ObservedSilenceWatch(limit: LongSilenceWatch.meetingLimit, checkInterval: 0.1)
-        await watch.prepare()
+    private func startForgottenMeeting() async -> (watch: LoudnessSilenceWatch, capture: ScriptedCapture) {
+        let watch = LoudnessSilenceWatch(limit: LongSilenceWatch.meetingLimit, checkInterval: 0.1)
         recorder = AudioRecorder(hardware: hardware, temporaryDirectory: directory, stopTail: 0.05, meetingSilenceWatch: watch)
         meeting = MeetingSessionController(recorder: recorder) { [weak self] url, title, cleanup in
             self?.queued.append((url, title, cleanup))
@@ -1606,7 +1630,7 @@ final class MeetingLifecycleTests: XCTestCase {
         let (watch, capture) = await startForgottenMeeting()
         let minute = quietRoom(seconds: 60)
         for _ in 0..<59 { capture.feed(samples: minute) }
-        await wait("59 minutes to be heard", timeout: 240) { watch.secondsRead >= 59 * 60 }
+        await wait("59 minutes to be heard", timeout: 60) { watch.hasRead(59 * 60) }
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertTrue(meeting.isRecording, "Not before the hour is over")
 
@@ -1629,7 +1653,7 @@ final class MeetingLifecycleTests: XCTestCase {
         let speech = try await SpeechAudioReader.samples(of: jfk)
         capture.feed(samples: try XCTUnwrap(speech))
         for _ in 0..<2 { capture.feed(samples: minute) }
-        await wait("61 minutes to be heard", timeout: 240) { watch.secondsRead >= 61 * 60 + 10 }
+        await wait("61 minutes to be heard", timeout: 60) { watch.hasRead(61 * 60 + 11) }
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertTrue(meeting.isRecording)
         XCTAssertTrue(recorder.isMeetingRecording)

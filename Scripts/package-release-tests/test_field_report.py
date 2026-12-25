@@ -27,6 +27,8 @@ class FieldReportTests(unittest.TestCase):
             [SCRIPT, "--watch", "600"],
             env={**os.environ, "TMPDIR": folder},
             start_new_session=True,
+            # A test run started in the background ignores Ctrl-C, and the script would inherit that.
+            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
             stdout=subprocess.DEVNULL,
         )
         self.addCleanup(subprocess.run, ["pkill", "-KILL", "-g", str(script.pid)])

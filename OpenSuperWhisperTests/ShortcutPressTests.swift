@@ -207,23 +207,6 @@ final class ShortcutPressTests: XCTestCase {
         }
     }
 
-    /// Keys are listened for only from the press on, so the key of a very fast
-    /// ⌃C can land before that.
-    func testAShortcutTooFastToHearStillCancels() async throws {
-        for trigger in HeldTrigger.allCases {
-            app.typeUnheardKey(at: 100.005)
-            await app.hold(trigger, at: 100)
-            await app.wait("the capsule to go") { self.app.capsule == nil }
-            await app.letGo(trigger, at: 100.01)
-            await app.passHoldThreshold()
-            XCTAssertNil(app.capsule, "\(trigger)")
-            app.typeUnheardKey(at: 0)
-        }
-        XCTAssertEqual(app.engine.enteredURLs, [])
-        let rows = try await app.history()
-        XCTAssertTrue(rows.isEmpty)
-    }
-
     func testEscTakesBackANoticeAndCancelsARecording() async throws {
         app.connectMicrophone(false)
         await app.tap()
@@ -314,23 +297,6 @@ final class ShortcutPressTests: XCTestCase {
     }
 }
 
-/// Stands in for macOS's record of when it last saw each kind of event.
-/// As from macOS, a time comes back as a range that moves from call to call,
-/// and may lie a little after the event's own stamp.
-final class EventClock {
-    private var last: [CGEventType: CGEventTimestamp] = [:]
-    private var calls = 0
-
-    func saw(_ type: CGEventType, at time: CGEventTimestamp) { last[type] = time }
-
-    func lastEvent(_ types: [CGEventType]) -> ClosedRange<CGEventTimestamp> {
-        guard let time = types.compactMap({ last[$0] }).max(), time > 0 else { return 0...0 }
-        calls += 1
-        let noted = time + 20_000
-        return (noted - [30_000, 5_000, 15_000][calls % 3])...(noted + 5_000)
-    }
-}
-
 /// The triggers read from the event tap, as a hand holds them.
 enum HeldTrigger: CaseIterable {
     case leftControl, fn, controlFn
@@ -361,10 +327,8 @@ final class ShortcutPressFixture {
     private(set) var pasted: [String] = []
 
     private let shortcut: ShortcutManager
-    /// Has no event tap: tests hand it events that are never posted, and this
-    /// answers for when macOS last saw one.
-    private let keys: ModifierKeyMonitor
-    private let macOS = EventClock()
+    /// Has no event tap: tests hand it events that are never posted.
+    private let keys = ModifierKeyMonitor()
     private let store: RecordingStore
     private let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-shortcut-press-\(UUID())")
     private let defaultsName = "ShortcutPressTests-\(UUID())"
@@ -397,7 +361,6 @@ final class ShortcutPressFixture {
             return dictation
         }
         shortcut = ShortcutManager(indicator: indicator)
-        keys = ModifierKeyMonitor(lastEvent: macOS.lastEvent)
         keys.onKeyDown = { [shortcut] in shortcut.handleKeyDown() }
         keys.onKeyUp = { [shortcut] in shortcut.handleKeyUp() }
         keys.onChord = { [shortcut] in shortcut.handleChord() }
@@ -468,8 +431,6 @@ final class ShortcutPressFixture {
     func ignoreKeys(_ ignores: @escaping () -> Bool) { keys.ignoresKey = ignores }
 
     func click(at seconds: Double) async { await send(.leftMouseDown, at: seconds) }
-    /// A key typed before WorkFlow had begun to listen for keys.
-    func typeUnheardKey(at seconds: Double) { macOS.saw(.keyDown, at: CGEventTimestamp(seconds * 1_000_000_000)) }
     func typeKey(at seconds: Double) async { await send(.keyDown, keyCode: 8, at: seconds) }
 
     private func send(_ type: CGEventType, keyCode: UInt16 = 0, flags: CGEventFlags = [], at seconds: Double) async {
@@ -477,7 +438,6 @@ final class ShortcutPressFixture {
         event.type = type
         event.flags = flags
         event.timestamp = CGEventTimestamp(seconds * 1_000_000_000)
-        macOS.saw(type, at: event.timestamp)
         keys.handle(type: type, event: event)
         // The monitor queues its callback, which queues the press.
         await mainQueue()

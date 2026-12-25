@@ -123,9 +123,6 @@ struct ModifierKeyTriggerState {
         return wasChord ? nil : .keyUp(key)
     }
 
-    /// Whether another key or click would change anything now.
-    var awaitsOtherInput: Bool { pressedKey != nil && !chordDetected }
-
     /// Call for any non-modifier input (key down, mouse down) observed while
     /// monitoring. Returns `.chord` the first time it happens during a press.
     mutating func handleOtherInput() -> Transition? {
@@ -226,9 +223,6 @@ struct ModifierChordTriggerState {
         return .keyDown
     }
 
-    /// Whether another key or click would change anything now.
-    var awaitsOtherInput: Bool { (isControlDown || isFnDown) && !isSpoiled }
-
     /// Call for any non-modifier input (key down, mouse down) observed while
     /// monitoring. Returns `.chord` when it cancels an active chord.
     mutating func handleOtherInput() -> Transition? {
@@ -250,52 +244,15 @@ struct ModifierChordTriggerState {
 class ModifierKeyMonitor {
     static let shared = ModifierKeyMonitor()
     
-    /// Modifier keys, always; other keys and clicks, only while they can
-    /// still make the press a shortcut, so typing never wakes the app.
-    private var modifierTap: Tap?
-    private var inputTap: Tap?
+    private var eventTap: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
     private var trigger = Trigger.keys(ModifierKeyTriggerState(modifierKeys: []))
 
     /// What the tap listens for: any one of several keys, or a held chord.
     enum Trigger {
         case keys(ModifierKeyTriggerState)
         case chord(ModifierChordTriggerState)
-
-        var awaitsOtherInput: Bool {
-            switch self {
-            case .keys(let state): state.awaitsOtherInput
-            case .chord(let state): state.awaitsOtherInput
-            }
-        }
     }
-
-    private struct Tap {
-        let port: CFMachPort
-        let source: CFRunLoopSource
-    }
-
-    /// Only that one happened matters: key codes are never read or stored.
-    static let otherInput: [CGEventType] = [.keyDown] + clicks
-    private static let clicks: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-    /// Runs the taps apart from the main thread, which drawing can hold for
-    /// long enough that a shortcut's key would be gone before it was listened for.
-    private static let keyLoop: CFRunLoop = {
-        var loop: CFRunLoop!
-        let ready = DispatchSemaphore(value: 0)
-        let thread = Thread {
-            loop = CFRunLoopGetCurrent()
-            // A run loop with nothing to wait for ends.
-            RunLoop.current.add(NSMachPort(), forMode: .common)
-            ready.signal()
-            CFRunLoopRun()
-        }
-        thread.name = "com.picturesuo.WorkFlow.keyMonitor"
-        thread.qualityOfService = .userInteractive
-        thread.start()
-        ready.wait()
-        return loop
-    }()
-    private static let drainMode = CFRunLoopMode("com.picturesuo.WorkFlow.keyMonitor" as CFString)
 
     /// How long after a press another key or a click still makes it a shortcut,
     /// in the nanoseconds macOS stamps on events. Long enough for a slow ⌃C,
@@ -303,18 +260,6 @@ class ModifierKeyMonitor {
     static let shortcutWindow: CGEventTimestamp = 1_000_000_000
     /// When the press under way began, nil once it finished or was cancelled.
     private var pressedAt: CGEventTimestamp?
-    private(set) var listensForOtherInput = false
-    /// macOS is asked only for input after this: the press, and nothing once
-    /// any was judged. The tap hears the rest, and macOS never gives the same
-    /// key quite the same time twice.
-    private var judgedUntil: CGEventTimestamp = 0
-    /// Seen while turning the tap on, with a modifier change maybe still to
-    /// come. Kept, since macOS remembers only the last key.
-    private var missedAtPress: ClosedRange<CGEventTimestamp>?
-    private var arrived: [(type: CGEventType, event: CGEvent)] = []
-    private var isDraining = false
-    /// When macOS last saw one of these events.
-    private let lastEvent: ([CGEventType]) -> ClosedRange<CGEventTimestamp>
 
     var onKeyDown: (() -> Void)?
     var onKeyUp: (() -> Void)?
@@ -322,22 +267,10 @@ class ModifierKeyMonitor {
     /// chord, within `shortcutWindow` of its press.
     var onChord: (() -> Void)?
     /// Whether a key pressed in that window leaves the press a dictation.
-    /// Asked on the key thread.
     var ignoresKey: () -> Bool = { false }
 
     /// Tests drive their own instance; the app uses `shared`.
-    init(lastEvent: @escaping ([CGEventType]) -> ClosedRange<CGEventTimestamp> = ModifierKeyMonitor.lastEventTime) {
-        self.lastEvent = lastEvent
-    }
-
-    /// macOS answers with an age, so the time is only known to within the call.
-    static func lastEventTime(of types: [CGEventType]) -> ClosedRange<CGEventTimestamp> {
-        let before = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-        let age = types.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? .infinity
-        let after = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-        let nanoseconds = CGEventTimestamp(min(max(age, 0) * 1_000_000_000, Double(before)))
-        return (before - min(nanoseconds, before))...(after - min(nanoseconds, after))
-    }
+    init() {}
 
     /// Monitors every key in `modifierKeys`; any of them toggles recording.
     func start(modifierKeys: [ModifierKey]) {
@@ -360,157 +293,94 @@ class ModifierKeyMonitor {
 
     private func start(_ newTrigger: Trigger, description: String) {
         stop()
+        trigger = newTrigger
 
-        guard PrivacyAccess.allowsEventTap(.listenOnly), let modifiers = makeTap(for: [.flagsChanged]) else {
-            print("ModifierKeyMonitor: Failed to create event tap. Check accessibility permissions.")
-            return
-        }
-        modifierTap = modifiers
-        inputTap = makeTap(for: Self.otherInput)
-        if let inputTap { CGEvent.tapEnable(tap: inputTap.port, enable: false) }
-        onKeyThread {
-            self.trigger = newTrigger
-            for tap in [self.modifierTap, self.inputTap].compactMap({ $0 }) {
-                CFRunLoopAddSource(Self.keyLoop, tap.source, .commonModes)
-                CFRunLoopAddSource(Self.keyLoop, tap.source, Self.drainMode)
-            }
-        }
-        print("ModifierKeyMonitor: Started monitoring for \(description)")
-    }
-
-    /// What decides a press belongs to the key thread while the taps are on.
-    /// That thread never waits for the caller's, so waiting for it is safe.
-    private func onKeyThread(_ work: @escaping () -> Void) {
-        let done = DispatchSemaphore(value: 0)
-        CFRunLoopPerformBlock(Self.keyLoop, CFRunLoopMode.commonModes.rawValue) {
-            work()
-            done.signal()
-        }
-        CFRunLoopWakeUp(Self.keyLoop)
-        done.wait()
-    }
-
-    private func makeTap(for types: [CGEventType]) -> Tap? {
-        guard let port = CGEvent.tapCreate(
+        // Key-down and mouse-down events are observed only to notice that the
+        // trigger modifier is being used in a chord (⌃C, ⌃-click, Fn+arrow).
+        // Their key codes and contents are never read or stored.
+        let eventMask = CGEventMask(1 << CGEventType.flagsChanged.rawValue)
+            | CGEventMask(1 << CGEventType.keyDown.rawValue)
+            | CGEventMask(1 << CGEventType.leftMouseDown.rawValue)
+            | CGEventMask(1 << CGEventType.rightMouseDown.rawValue)
+            | CGEventMask(1 << CGEventType.otherMouseDown.rawValue)
+        
+        guard PrivacyAccess.allowsEventTap(.listenOnly), let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .listenOnly,
-            eventsOfInterest: types.reduce(0) { $0 | CGEventMask(1 << $1.rawValue) },
-            callback: { (_, type, event, refcon) -> Unmanaged<CGEvent>? in
-                if let refcon {
-                    autoreleasepool {
-                        Unmanaged<ModifierKeyMonitor>.fromOpaque(refcon).takeUnretainedValue().receive(type: type, event: event)
-                    }
+            eventsOfInterest: eventMask,
+            callback: { (proxy, type, event, refcon) -> Unmanaged<CGEvent>? in
+                guard let refcon = refcon else {
+                    return Unmanaged.passUnretained(event)
                 }
+                
+                let monitor = Unmanaged<ModifierKeyMonitor>.fromOpaque(refcon).takeUnretainedValue()
+                
+                if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                    monitor.reenableTap()
+                    return Unmanaged.passUnretained(event)
+                }
+                
+                monitor.handle(type: type, event: event)
                 return Unmanaged.passUnretained(event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ), let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else { return nil }
-        return Tap(port: port, source: source)
-    }
-
-    func stop() {
-        guard modifierTap != nil else { return }
-        onKeyThread {
-            for tap in [self.modifierTap, self.inputTap].compactMap({ $0 }) {
-                CGEvent.tapEnable(tap: tap.port, enable: false)
-                CFRunLoopRemoveSource(Self.keyLoop, tap.source, .commonModes)
-                CFRunLoopRemoveSource(Self.keyLoop, tap.source, Self.drainMode)
-            }
-            self.pressedAt = nil
-            self.listensForOtherInput = false
-        }
-        modifierTap = nil
-        inputTap = nil
-        print("ModifierKeyMonitor: Stopped")
-    }
-
-    /// The two taps deliver through two ports in no order between them, so
-    /// what has arrived is handled in the order it was typed. A modifier goes
-    /// first in a tie, since releasing Fn can type a key of its own.
-    private func receive(type: CGEventType, event: CGEvent) {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let modifierTap { CGEvent.tapEnable(tap: modifierTap.port, enable: true) }
-            if let inputTap, listensForOtherInput { CGEvent.tapEnable(tap: inputTap.port, enable: true) }
+        ) else {
+            print("ModifierKeyMonitor: Failed to create event tap. Check accessibility permissions.")
             return
         }
-        arrived.append((type, event))
-        guard !isDraining else { return }
-        if listensForOtherInput {
-            isDraining = true
-            while CFRunLoopRunInMode(Self.drainMode, 0, true) == .handledSource {}
-            isDraining = false
+        
+        eventTap = tap
+        runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        
+        if let source = runLoopSource {
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+            print("ModifierKeyMonitor: Started monitoring for \(description)")
         }
-        let events = arrived.sorted {
-            ($0.event.timestamp, $0.type == .flagsChanged ? 0 : 1) < ($1.event.timestamp, $1.type == .flagsChanged ? 0 : 1)
-        }
-        arrived = []
-        for (type, event) in events { handle(type: type, event: event) }
     }
-
+    
+    func stop() {
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            if let source = runLoopSource {
+                CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, .commonModes)
+            }
+        }
+        eventTap = nil
+        runLoopSource = nil
+        trigger = .keys(ModifierKeyTriggerState(modifierKeys: []))
+        pressedAt = nil
+        print("ModifierKeyMonitor: Stopped")
+    }
+    
+    fileprivate func reenableTap() {
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: true)
+            print("ModifierKeyMonitor: Re-enabled tap after timeout")
+        }
+    }
+    
     /// Installs a trigger without an event tap, so tests can feed events to
     /// `handle(type:event:)` without asking macOS for Input Monitoring.
     func configureForTesting(_ newTrigger: Trigger) {
         trigger = newTrigger
     }
 
-    /// A modifier change, or any other key or click that may turn the held
-    /// trigger into a shortcut chord. Past the shortcut window the press is a
-    /// dictation, which only its release ends.
+    /// The tap's single entry point: a modifier change, or any other key or
+    /// click that may turn the held trigger into a shortcut chord. Past the
+    /// shortcut window the press is a dictation, which only its release ends.
     func handle(type: CGEventType, event: CGEvent) {
-        let time = event.timestamp
+        let isDictation = pressedAt.map { event.timestamp > $0 + Self.shortcutWindow } ?? false
         if type == .flagsChanged {
-            if let missed = missedAtPress ?? unjudgedInput(), missed.upperBound < time { handleMissedInput(missed) }
             var flags = event.flags
-            if isDictation(at: time), case .chord = trigger { flags.subtract(ModifierChordTriggerState.otherModifiers) }
+            if isDictation, case .chord = trigger { flags.subtract(ModifierChordTriggerState.otherModifiers) }
             handleFlagsChanged(
-                keyCode: UInt16(event.getIntegerValueField(.keyboardEventKeycode)), flags: flags, at: time)
-        } else {
-            handleOtherInput(isKey: type == .keyDown, at: time)
-        }
-        updateInputTap(at: time)
-    }
-
-    private func isDictation(at time: CGEventTimestamp) -> Bool {
-        pressedAt.map { time > $0 + Self.shortcutWindow } ?? false
-    }
-
-    private func updateInputTap(at time: CGEventTimestamp) {
-        let listens = trigger.awaitsOtherInput && !isDictation(at: time)
-        guard listens != listensForOtherInput else { return }
-        listensForOtherInput = listens
-        if let inputTap { CGEvent.tapEnable(tap: inputTap.port, enable: listens) }
-        missedAtPress = nil
-        guard listens else { return }
-        judgedUntil = time
-        // A very fast shortcut's key lands before its tap is on, so macOS is
-        // asked once. With a modifier change still to come, that one judges: it
-        // may be the release, and only a key before it makes a shortcut. An
-        // ignored key is judged now, while it is still down.
-        guard let missed = unjudgedInput() else { return }
-        if ignores(isKey: isKey(missed)) || lastEvent([.flagsChanged]).lowerBound <= time {
-            handleMissedInput(missed)
-            updateInputTap(at: missed.lowerBound)
-        } else {
-            missedAtPress = missed
+                keyCode: UInt16(event.getIntegerValueField(.keyboardEventKeycode)), flags: flags, at: event.timestamp)
+        } else if !isDictation, !(type == .keyDown && pressedAt != nil && ignoresKey()) {
+            handleOtherInput()
         }
     }
-
-    private func unjudgedInput() -> ClosedRange<CGEventTimestamp>? {
-        guard listensForOtherInput else { return nil }
-        let last = lastEvent(Self.otherInput)
-        return last.lowerBound > judgedUntil ? last : nil
-    }
-
-    private func handleMissedInput(_ missed: ClosedRange<CGEventTimestamp>) {
-        handleOtherInput(isKey: isKey(missed), at: missed.lowerBound)
-    }
-
-    private func isKey(_ missed: ClosedRange<CGEventTimestamp>) -> Bool {
-        lastEvent(Self.clicks).upperBound < missed.lowerBound
-    }
-
-    private func ignores(isKey: Bool) -> Bool { isKey && pressedAt != nil && ignoresKey() }
 
     private enum Output {
         case keyDown, keyUp, chord
@@ -542,12 +412,7 @@ class ModifierKeyMonitor {
         }
     }
 
-    private func handleOtherInput(isKey: Bool, at time: CGEventTimestamp) {
-        // An ignored key counts as judged too: by the release it may be up
-        // again, and would then no longer be ignored.
-        judgedUntil = .max
-        missedAtPress = nil
-        guard !isDictation(at: time), !ignores(isKey: isKey) else { return }
+    private func handleOtherInput() {
         switch trigger {
         case .keys(var state):
             let transition = state.handleOtherInput()
@@ -569,5 +434,9 @@ class ModifierKeyMonitor {
             case .chord: self.onChord?()
             }
         }
+    }
+    
+    deinit {
+        stop()
     }
 }

@@ -858,7 +858,7 @@ final class RecorderLifecycleTests: XCTestCase {
     /// Reduce background audio is on, so the dictation is written by
     /// WorkFlow's own writer. Starts one on the scratch volume with 2 s in it.
     private func startVoiceProcessedDictation() async throws -> (id: UUID, engine: ScriptedVoiceEngine, file: URL) {
-        UserDefaults.standard.set(true, forKey: "reduceBackgroundAudio")
+        AppPreferences.shared.reduceBackgroundAudio = true
         let engine = ScriptedVoiceEngine()
         hardware.provide(engine)
         let id = UUID()
@@ -1200,7 +1200,9 @@ final class RecorderLifecycleTests: XCTestCase {
     func testADictationDuringAMeetingRecordsTheMicrophoneAsIs() async throws {
         AppPreferences.shared.reduceBackgroundAudio = true
         let (meeting, _) = await startLive(purpose: .meeting)
-        let (dictation, _) = await startLive()
+        let dictation = UUID()
+        XCTAssertTrue(recorder.startRecording(sessionID: dictation))
+        await wait("the recorder to publish recording") { recorder.isRecording }
         XCTAssertFalse(hardware.events.contains("makeVoiceEngine"))
         await wait("Settings to say why") { BackgroundAudioReductionMonitor.shared.status == .offDuringMeeting }
         recorder.cancelRecording(sessionID: dictation)

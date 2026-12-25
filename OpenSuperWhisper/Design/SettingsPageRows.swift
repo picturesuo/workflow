@@ -100,7 +100,9 @@ struct SettingsPageToggle: View {
     }
 }
 
-/// A pop-up button whose VoiceOver name is the title beside it.
+/// A pop-up button whose VoiceOver name is the title beside it. The hidden
+/// label already gives the name; an `accessibilityLabel` as well makes
+/// VoiceOver say it twice.
 struct SettingsPagePicker<Value: Hashable, Options: View>: View {
     let title: String
     var hint: String?
@@ -120,7 +122,6 @@ struct SettingsPagePicker<Value: Hashable, Options: View>: View {
                 .pickerStyle(.menu)
                 .labelsHidden()
                 .fixedSize()
-                .accessibilityLabel(title)
         }
     }
 }

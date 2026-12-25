@@ -519,7 +519,7 @@ final class MainWindowLayoutTests: XCTestCase {
             (.words, .page(.words)),
             (.apps, .page(.apps)),
             (.learn, .page(.learn)),
-            (.timeSaved, .settings(.dictation)),
+            (.timeSaved, .settings(.month)),
             (.settings, .settings(nil)),
         ]
         for (destination, route) in routes {

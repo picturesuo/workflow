@@ -533,6 +533,9 @@ final class SettingsPageTests: XCTestCase {
                     XCTAssertLessThanOrEqual(control.frame.maxX, main.window.frame.maxX + 0.5, "\(control.name) in the \(name) window")
                 }
                 try write(main.render(), "after-settings-\(name)-\(scheme)")
+                // One window takes each request, so the next needs this one gone.
+                main.close()
+                mainWindows = []
             }
         }
     }

@@ -18,9 +18,10 @@ enum AccessibilityTree {
     }
 
     /// The text VoiceOver reads on the page, in tree order: a SwiftUI Text
-    /// carries it as its label or, on some systems, as its value.
+    /// carries it as its label or, on some systems, as its value. Some
+    /// systems give a heading a role of its own.
     static func texts(in element: Any) -> [String] {
-        let roles: Set<NSAccessibility.Role> = [.staticText]
+        let roles: Set<NSAccessibility.Role> = [.staticText, NSAccessibility.Role(rawValue: "AXHeading")]
         return zip(labels(in: element, roles: roles), strings("accessibilityValue", in: element, roles: roles))
             .map { $0.isEmpty ? $1 : $0 }
     }

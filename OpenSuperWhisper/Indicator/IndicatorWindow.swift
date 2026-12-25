@@ -393,7 +393,7 @@ class IndicatorViewModel: ObservableObject {
             } else {
                 let plan = cleanupPipeline.selectedPlan().applying(self.dictationContext)
                 self.isFinalizing = true
-                let cleanupRequested = !self.pastesAsSpoken && self.cleanupPipeline.cleanupRequested(targetBundleID: self.pasteTarget?.bundleID)
+                let cleanupRequested = !self.pastesAsSpoken && self.cleanupPipeline.cleanupRequested()
                 let cleanupInterval = PerfSignpost.begin(.cleanup)
                 let cleanup = await self.cleanupPipeline.finalize(
                     rawText,

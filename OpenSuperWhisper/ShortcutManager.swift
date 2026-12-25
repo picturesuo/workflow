@@ -107,7 +107,7 @@ class ShortcutManager {
     /// that the recording ended early or that the disk is full.
     static func escapeCancels(activeRecording: Bool, indicatorState: RecordingState?) -> Bool {
         switch indicatorState {
-        case .decoding, .busy, .noMicrophone, .recordingFailed, .recordingCutShort, .diskFull: true
+        case .decoding, .busy, .noMicrophone, .passwordField, .recordingFailed, .recordingCutShort, .diskFull: true
         default: activeRecording
         }
     }

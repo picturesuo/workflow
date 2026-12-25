@@ -283,7 +283,7 @@ final class BrandLayoutTests: XCTestCase {
         )
         defer { viewModel.cleanup() }
         let states: [RecordingState] = [
-            .connecting, .recording, .decoding, .busy, .noMicrophone,
+            .connecting, .recording, .decoding, .busy, .noMicrophone, .passwordField,
             .recordingFailed, .recordingCutShort, .transcriptionFailed, .pasteFailed, .clipboardFailed
         ]
         for scheme in [ColorScheme.light, .dark] {

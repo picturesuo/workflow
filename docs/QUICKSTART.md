@@ -50,7 +50,7 @@ An agent can handle the terminal steps, but the user should complete Apple-accou
 When WorkFlow opens, allow:
 
 1. **Microphone**: records speech locally.
-2. **Accessibility**: pastes into the app that was focused when recording began, and, under Auto with a Use in rule that names title words, reads that app's window title as recording begins.
+2. **Accessibility**: pastes into the app that was focused when recording began, and, under Auto with a Use in rule that names title words, reads that app's window title as recording begins. While secure typing is on, as it is in a password field, a dictation's start also reads what kind of field has focus in that app.
 3. **Input Monitoring**: needed only when you choose `Fn`/globe, another single-modifier shortcut, or `Control`+`Fn`.
 
 If a prompt is missed, open System Settings → Privacy & Security and enable the missing permission. WorkFlow detects a newly granted Input Monitoring permission and activates the selected shortcut automatically.
@@ -103,6 +103,8 @@ Cleanup never answers what you dictate: a question or request comes back rewritt
 
 WorkFlow launches at login and stays available in the menu bar by default. Dictation works entirely locally before any API is configured.
 
+WorkFlow doesn't record in a password field: the capsule says **Password field, not recorded**, and you type the password. With `Option`+backtick nothing is recorded there either, but the press may not reach WorkFlow: then no message shows, and it can type a character into the field. The check works where the app tells macOS that the field holds a password, as Safari and Chrome do; a password prompt inside Terminal doesn't.
+
 Escape cancels a dictation. Once a recording has run for 10 seconds, the first Escape only asks you to confirm, and a second Escape within 5 seconds cancels; after those 5 seconds the next Escape asks again, even if WorkFlow was briefly too busy to clear the prompt. **Cancel without confirmation** under More options skips the second Escape. Escape works the same while you hold the shortcut. If the shortcut includes both Option and Command, macOS may take that Escape to force quit an app instead.
 
 If you sometimes press Escape accidentally, enable **Settings → Dictation → More options → Ignore Esc while recording**. Escape will then leave active dictations recording; use the configured recording shortcut to finish normally. Escape while a stopped dictation is still transcribing cancels its paste either way; the text stays in History.
@@ -112,7 +114,7 @@ If you sometimes press Escape accidentally, enable **Settings → Dictation → 
 One other app can have a button that starts and stops WorkFlow. The capsule shows as usual, and the shortcut and Escape work on that dictation too. Its words are pasted as spoken, with your Vocabulary spellings but no AI cleanup, even if pasting is off in Settings. For whoever builds the button:
 
 - Post the distributed notification `com.picturesuo.WorkFlow.dictation.request` with `start`, `stop` or `cancel` as its `object` string and no `userInfo`.
-- Listen for `com.picturesuo.WorkFlow.dictation.state`, whose `object` is `listening` once the microphone is on, `done` once the dictation is over, or `unavailable` if it could not start. The words can arrive a moment after `done`, or not at all if the paste failed. Cancel during transcription pastes nothing but keeps the text in History.
+- Listen for `com.picturesuo.WorkFlow.dictation.state`, whose `object` is `listening` once the microphone is on, `done` once the dictation is over, or `unavailable` if it could not start or a password field has focus. The words can arrive a moment after `done`, or not at all if the paste failed. Cancel during transcription pastes nothing but keeps the text in History.
 - WorkFlow obeys only the app in `MicrophoneRequestCore.allowedApp`, and only while it is in front. Otherwise, or if WorkFlow isn't running, there is no answer.
 
 ## Custom filters

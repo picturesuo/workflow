@@ -10,6 +10,7 @@ enum RecordingState {
     case decoding
     case busy
     case noMicrophone
+    case passwordField
     case recordingFailed
     case recordingCutShort
     case diskFull
@@ -80,6 +81,7 @@ class IndicatorViewModel: ObservableObject {
     private var windowTitleSessionID: UUID?
     private let delivery: ((String) -> DictationDisposition)?
     private let windowTitleReader: @Sendable (pid_t) -> String?
+    private let passwordFieldHasFocus: (pid_t?) -> Bool
     private let nameLookup: NameLookup
     
     init(
@@ -90,6 +92,7 @@ class IndicatorViewModel: ObservableObject {
         cleanupPipeline: TranscriptCleanupPipeline? = nil,
         delivery: ((String) -> DictationDisposition)? = nil,
         windowTitleReader: @escaping @Sendable (pid_t) -> String? = { WindowTitleReader.focusedWindowTitle(pid: $0) },
+        passwordFieldHasFocus: @escaping (pid_t?) -> Bool = { PasswordField.hasFocus(in: $0) },
         nameLookup: NameLookup? = nil
     ) {
         self.recordingStore = recordingStore ?? .shared
@@ -99,6 +102,7 @@ class IndicatorViewModel: ObservableObject {
         self.pasteTarget = pasteTarget
         self.delivery = delivery
         self.windowTitleReader = windowTitleReader
+        self.passwordFieldHasFocus = passwordFieldHasFocus
         self.nameLookup = nameLookup ?? .shared
         
         recorder.$isConnecting
@@ -166,6 +170,15 @@ class IndicatorViewModel: ObservableObject {
     }
 
     func startRecording() {
+        // Asked before anything opens the microphone or warms up the AI
+        // provider's connection.
+        if passwordFieldHasFocus(pasteTarget?.pid) {
+            ShortcutManager.endTriggerFlows(outcome: "password_field")
+            showAutoDismissingMessage(.passwordField)
+            onProgress?(.couldNotStart)
+            return
+        }
+
         if isTranscriptionBusy {
             ShortcutManager.endTriggerFlows(outcome: "busy")
             showBusyMessage()
@@ -962,6 +975,7 @@ struct IndicatorWindow: View {
         switch state {
         case .busy: ("hourglass", "Processing…")
         case .noMicrophone: ("mic.slash", "No microphone")
+        case .passwordField: ("lock", "Password field, not recorded")
         case .recordingFailed: ("exclamationmark.triangle", "Recording failed")
         case .recordingCutShort: ("exclamationmark.triangle", "Recording cut short")
         case .diskFull: ("internaldrive", "Disk full")

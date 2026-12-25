@@ -1596,7 +1596,10 @@ class RecordingStore: ObservableObject {
                 """, arguments: [cutoff])
     }
 
+    /// Throws while History is out, since the rows it would delete once it
+    /// opens again are only in its own file.
     nonisolated func recordingsOlderThan(days: Int, now: Date = Date()) async throws -> (count: Int, oldestDate: Date?) {
+        guard dbQueue.problem == nil else { throw CocoaError(.fileReadUnknown) }
         guard let cutoff = Self.retentionCutoffDate(daysToKeep: days, now: now) else { return (0, nil) }
         return try await dbQueue.read { db in
             let request = Self.outdated(before: cutoff)

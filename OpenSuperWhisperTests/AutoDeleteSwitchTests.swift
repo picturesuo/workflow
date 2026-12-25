@@ -84,6 +84,30 @@ final class AutoDeleteSwitchTests: XCTestCase {
         }
     }
 
+    /// The same ask: while History's file cannot open, a stand-in file takes
+    /// new dictations, and its count of old recordings says nothing of
+    /// History's own.
+    func testNothingIsCountedWhileHistoryCannotOpen() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-auto-delete-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = HistoryDatabase.historyFile(in: folder)
+        try Data(repeating: 0xA5, count: 4096).write(to: file)
+        let store = RecordingStore(
+            history: HistoryDatabase(folder: folder), recordingsDirectory: folder,
+            cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
+        )
+
+        XCTAssertNotNil(store.historyProblem)
+        let whileOut = try? await store.recordingsOlderThan(days: 30)
+        XCTAssertNil(whileOut, "A count of none would turn automatic delete on without asking")
+
+        try FileManager.default.removeItem(at: file)
+        await store.reopenHistory()
+        let reopened = try await store.recordingsOlderThan(days: 30)
+        XCTAssertEqual(reopened.count, 0)
+    }
+
     // MARK: The pane
 
     /// SwiftUI builds its accessibility tree for views made while a client is

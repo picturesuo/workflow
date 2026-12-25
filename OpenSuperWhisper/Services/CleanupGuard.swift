@@ -297,10 +297,11 @@ enum CleanupGuard {
         return false
     }
 
-    /// "Here's a", up to what it names: "Here's a link to the summary" names a
-    /// link, and "here's the plan I'll recap" a plan. No character fits both a
-    /// word and the gap behind it, or a line of dashes takes minutes.
-    private static let untilNamed = #"here(?:['’]s| is| are)[^\w'’]+(?:(?:(?:kind|sort) of|i guess|i mean|you know|(?!(?:about|at|by|for|from|in|of|on|that|to|with|i|you|he|she|it|we|they|who|which|what|is|are|was|were|will|can)\b(?!-))[\w'’]+)[^\w'’]+){0,8}?"#
+    /// "Here's a", up to what it names: "Here's a photo of the summary" names a
+    /// photo, and "here's the plan I'll recap" a plan, but "a bit of a summary"
+    /// a summary. No character fits both a word and the gap behind it, or a line
+    /// of dashes takes minutes.
+    private static let untilNamed = #"here(?:['’]s| is| are)[^\w'’]+(?:(?:(?:kind|sort|type|bit|couple|few|some|lots?|bunch|handful|list|number|most|all|one|two|three) of|i (?:guess|mean|suppose|think)|you know|(?!(?:about|at|by|for|from|in|of|on|that|to|with|i|you|he|she|it|we|they|who|which|what|is|are|was|were|will|can)\b(?!-))[\w'’]+)[^\w'’]+){0,8}?"#
     /// What a model calls the reply it wrote, in one word or in two, as a
     /// recognizer may write "break down". Names a rewrite may put for the
     /// speaker's own word are left out: "draft" for "first pass", "answer".

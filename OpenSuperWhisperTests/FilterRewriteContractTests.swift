@@ -609,7 +609,9 @@ final class RewriteOnlyGuardTests: XCTestCase {
             rejects(line + rewrite, source: plan)
         }
         rejects("Okay, here's the summary: we paint the kitchen.", source: "okay so here's the plan we paint the kitchen")
-        rejects("Here are some key points: bread was too expensive.", source: "here are some notes from class bread was too expensive")
+        for points in ["some key points", "some of the key points", "a list of the key points"] {
+            rejects("Here are \(points): bread was too expensive.", source: "here are some notes from class bread was too expensive")
+        }
         // Only the openings are compared, not names further on.
         rejects("Here's a summary: the plan for Friday, and Dana needs a summary by noon.", source: "here's a plan for friday and dana needs a summary by noon")
         rejects("Here's a summary: we just paint the kitchen on Friday.", source: "here's a plan for friday at this point we just paint the kitchen")
@@ -623,10 +625,15 @@ final class RewriteOnlyGuardTests: XCTestCase {
             ("here's the new one I think it works", "Here's the new version. I think it works."),
             ("here are a few things to cover rent and heat", "Here are a few points to cover: rent and heat."),
             ("here's a link to the thing dana wrote", "Here's a link to the summary Dana wrote."),
+            ("here's a photo of the thing dana wrote", "Here's a photo of the summary Dana wrote."),
             ("here's a recap of the meeting dana will send the lease", "Here's a summary of the meeting: Dana will send the lease."),
             ("here's a break down of the costs", "Here's a breakdown of the costs."),
             ("here's a kind of rough summary of the meeting", "Here's a rough summary of the meeting."),
             ("here's a, you know, quick summary of the meeting", "Here's a quick summary of the meeting."),
+            ("here's the I think final version of the lease", "Here's the final version of the lease."),
+            ("here's a bit of a recap of the meeting", "Here's a recap of the meeting."),
+            ("here's a couple of takeaways from class", "Here are a few takeaways from class."),
+            ("here are a lot of takeaways from class", "Here are a few takeaways from class."),
             ("here's a quick summary of the call the main thing is price", "Here's a quick summary of the call. The main point is price."),
             ("here's the main thing we are late", "Here's the main point: we are late."),
             ("here are the main things bread was too expensive", "Here are the key points: bread was too expensive."),
@@ -649,7 +656,7 @@ final class RewriteOnlyGuardTests: XCTestCase {
         for small in ["a", "an", "the", "my", "some", "this"] {
             for (index, name) in names.enumerated() {
                 let later = "the \(names[(index + 5) % names.count])"
-                for how in ["", "clear and friendly ", "short, to-the-point "] {
+                for how in ["", "bit of a clear and friendly ", "short, to-the-point "] {
                     let named = "\(small) \(how)\(name)"
                     for (said, wrote) in [("", ""), (" and dana has \(later)", ""), (" and dana has it", " and Dana has \(later)")] {
                         for end in [":", " of the plan:"] {

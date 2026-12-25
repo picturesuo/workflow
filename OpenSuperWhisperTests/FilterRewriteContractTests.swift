@@ -711,6 +711,72 @@ final class RewriteOnlyGuardTests: XCTestCase {
         }
     }
 
+    /// Intent: "Here's a plan" is a good reply to "here's like a plan", and
+    /// "Here are 16 reasons" to "here are fifteen, no, sixteen reasons": the
+    /// app's own prompt asks for both words to go. The model's own line is not.
+    func testAnOpeningWithoutAFillerOrACorrectedWordIsKept() {
+        for (spoken, rewrite) in [
+            ("here's like a plan", "Here's a plan."),
+            ("so here is, um, like, the plan for friday", "Here's the plan for Friday."),
+            ("here's, you know, like a plan for friday", "Here's like a plan for Friday."),
+            ("here are fifteen, no, sixteen reasons", "Here are sixteen reasons."),
+            ("here's the plan, sorry, a list for friday", "Here's a list for Friday."),
+            ("Here's the plan. No, wait. A list for Friday.", "Here's a list for Friday."),
+            ("here's Dana's, I mean Sam's address", "Here's Sam's address."),
+            ("here's a, uh, the plan for friday", "Here's the plan for Friday."),
+            ("here's a plan for friday, no, the summary of the call", "Here's the summary of the call."),
+        ] {
+            accepts(rewrite, source: spoken)
+        }
+        for (spoken, rewrite) in [
+            ("here are fifteen, no, sixteen reasons", "Here are 16 reasons."),
+            ("here are like twenty five no wait twenty six reasons", "Here are 26 reasons."),
+            ("here's like twenty bucks for lunch", "Here's $20 for lunch."),
+        ] {
+            accepts(rewrite, source: spoken, modes: [.homework, .writing])
+        }
+        rejects("Here's a summary: we paint the kitchen on Friday.", source: "here's like a plan for friday we paint the kitchen")
+        rejects("Here are 16 key points: reasons to go.", source: "here are fifteen, no, sixteen reasons to go")
+        rejects("Here are 15 reasons to go.", source: "here are fifteen, no, sixteen reasons to go")
+        rejects("Here's the plan for Friday.", source: "here's like a plan for friday")
+        // Said inside a sentence, without a pause, "make it" corrects nothing.
+        rejects("Here's a polished take: we paint the kitchen.", source: "here's how we make it a good week we paint the kitchen")
+    }
+
+    /// Intent: that holds for every filler, for any two in a row and for every
+    /// way to correct a word or a number.
+    func testEveryFillerAndCorrectionMayGoAndTheModelsLineIsStillRefused() {
+        func keeps(_ reply: String, _ spoken: String) -> Bool {
+            (try? CleanupGuard.postprocess(reply, source: spoken, mode: .homework, allowsNumberFormatting: true)) == reply
+        }
+        func check(_ spoken: String, _ opening: String) {
+            XCTAssertTrue(keeps("\(opening) plan: we paint the kitchen.", spoken), spoken)
+            XCTAssertFalse(keeps("\(opening) summary: we paint the kitchen.", spoken), spoken)
+        }
+        let fillers = [
+            "um", "uh", "like", "so", "well", "just", "really", "basically", "literally", "honestly", "actually", "okay",
+            "you know", "I mean", "I guess", "I think", "kind of", "sort of", "pretty much",
+        ]
+        for first in fillers {
+            check("here's, \(first), the plan we paint the kitchen", "Here's the")
+            for second in fillers + [""] {
+                check("here's \(first) \(second) the plan we paint the kitchen", "Here's the")
+            }
+        }
+        for correction in ["no", "sorry", "wait", "no wait", "actually", "I mean", "rather", "or rather", "scratch that", "correction", "make that", "make it"] {
+            for (wrong, right, digits) in [("fifteen", "sixteen", "16"), ("twenty five", "one hundred", "100"), ("two hundred", "nine", "9"), ("15", "16", "16")] {
+                for said in ["\(wrong) \(correction) \(right)", "\(wrong), \(correction), \(right)", "\(wrong). \(correction). \(right)"] {
+                    check("here's \(said) step plan we paint the kitchen", "Here's \(digits) step")
+                }
+            }
+            for wrong in ["a list", "my", "the list for friday", "what we did with dana on friday night"] {
+                for said in ["\(wrong), \(correction), the", "\(wrong). \(correction). the"] {
+                    check("here's \(said) plan we paint the kitchen", "Here's the")
+                }
+            }
+        }
+    }
+
     private static let signup = (
         spoken: "Okay so I looked at the signup page again and, um, I think the button is too far down. I don't want the picture gone, I just want it smaller.",
         rewrite: "Okay, so I looked at the signup page again and think the button is too far down. I don't want the picture gone, I just want it smaller."

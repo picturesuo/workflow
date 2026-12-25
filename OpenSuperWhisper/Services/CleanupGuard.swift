@@ -273,6 +273,31 @@ enum CleanupGuard {
     /// Behind a "Sure!" the speaker said, or a "Done." they did not, the next
     /// sentence is judged too, against all they said.
     private static func opensWithChatter(_ cleaned: String, source: String) -> Bool {
+        var said = source
+        while opensWithChatter(cleaned, said: said) {
+            let shorter = droppedPattern.stringByReplacingMatches(in: said, range: NSRange(said.startIndex..., in: said), withTemplate: "$1")
+            guard shorter != said else { return true }
+            said = shorter
+        }
+        return false
+    }
+
+    /// What cleanup drops right behind the speaker's "here's", one at a time:
+    /// a filler ("like a plan"), a small word they replaced ("a, the plan") or
+    /// up to eight words they corrected ("fifteen, no, sixteen"). As in
+    /// `isCorrected`, those end in a pause or a number, so "what I actually
+    /// want" is no correction.
+    private static let droppedPattern: NSRegularExpression = {
+        let gap = #"[^\w'’]+"#, hesitation = hesitationSounds.joined(separator: "|"), small = determiners.joined(separator: "|")
+        let filler = fillerWords.joined(separator: "|") + "|just|really|basically|literally|honestly|okay|ok|(?:kind|sort) of|pretty much|\(aside)|\(correctionWords)"
+        let replaced = #"(?:\#(small))(?=\#(gap)(?:(?:\#(hesitation))\#(gap))*(?:\#(small))\b)"#
+        let corrected = #"[\w'’]+(?:\#(gap)[\w'’]+){0,7}?(?:\#(pause)|(?<=\d|\b(?:\#(SpokenNumberParser.cardinalWords)))\s+)(?:\#(correctionWords))"#
+        return try! NSRegularExpression(
+            pattern: #"\b(\#(heres))\#(gap)(?:\#(filler)|\#(replaced)|\#(corrected))\b"#, options: [.caseInsensitive]
+        )
+    }()
+
+    private static func opensWithChatter(_ cleaned: String, said source: String) -> Bool {
         let heard = contentWords(in: source)
         let spokenNames = matches(spokenNamePattern, in: source)
             .map { openingWords(in: String(source[..<$0.lowerBound]), digits: false).count }
@@ -297,11 +322,13 @@ enum CleanupGuard {
         return false
     }
 
+    private static let heres = "here(?:['’]s| is| are)"
+    private static let aside = "i (?:guess|mean|suppose|think)|you know"
     /// "Here's a", up to what it names: "Here's a photo of the summary" names a
     /// photo, and "here's the plan I'll recap" a plan, but "a bit of a summary"
     /// a summary. No character fits both a word and the gap behind it, or a line
     /// of dashes takes minutes.
-    private static let untilNamed = #"here(?:['’]s| is| are)[^\w'’]+(?:(?:(?:kind|sort|type|bit|couple|few|some|lots?|bunch|handful|list|number|most|all|one|two|three) of|i (?:guess|mean|suppose|think)|you know|(?!(?:about|at|by|for|from|in|of|on|that|to|with|i|you|he|she|it|we|they|who|which|what|is|are|was|were|will|can)\b(?!-))[\w'’]+)[^\w'’]+){0,8}?"#
+    private static let untilNamed = #"\#(heres)[^\w'’]+(?:(?:(?:kind|sort|type|bit|couple|few|some|lots?|bunch|handful|list|number|most|all|one|two|three) of|\#(aside)|(?!(?:about|at|by|for|from|in|of|on|that|to|with|i|you|he|she|it|we|they|who|which|what|is|are|was|were|will|can)\b(?!-))[\w'’]+)[^\w'’]+){0,8}?"#
     /// What a model calls the reply it wrote, in one word or in two, as a
     /// recognizer may write "break down". Names a rewrite may put for the
     /// speaker's own word are left out: "draft" for "first pass", "answer".
@@ -492,17 +519,20 @@ enum CleanupGuard {
         !(occurrence.words.count == 1 && ambiguousNumberWords.contains(occurrence.words[0]))
     }
 
+    private static let correctionWords = "no|sorry|wait|actually|i mean|rather|or rather|scratch that|correction|make that|make it"
+    private static let pause = #"\s*[,;:.!?…—–-]+\s*"#
+
     /// "five, sorry, six" or "ten no wait twelve": the speaker replaced the
     /// number, so a rewrite that keeps only the correction drops nothing.
     private static let correctionPattern = try! NSRegularExpression(
-        pattern: #"^[\s,.;:!?…-]*(?:no|sorry|wait|actually|i mean|rather|or rather|scratch that|correction|make that|make it)\b"#,
+        pattern: #"^[\s,.;:!?…-]*(?:\#(correctionWords))\b"#,
         options: [.caseInsensitive]
     )
 
     /// "don't, sorry, do": a word is replaced only when the speaker pauses
     /// before correcting it, so "don't wait" and "not actually" still negate.
     private static let pausedCorrectionPattern = try! NSRegularExpression(
-        pattern: #"^\s*[,;:.!?…—–-]+\s*(?:no|sorry|wait|actually|i mean|rather|or rather|scratch that|correction|make that|make it)\b"#,
+        pattern: #"^\#(pause)(?:\#(correctionWords))\b"#,
         options: [.caseInsensitive]
     )
 

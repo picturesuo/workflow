@@ -267,14 +267,18 @@ enum CleanupGuard {
 
     /// A reply that opens as an assistant does ("Sure thing!", "Here is") is
     /// refused unless the speaker opened with those words and, after "Here
-    /// is", the next one: "Here's a summary" is not "here's what I want".
+    /// is", the next one: "Here's a summary" is not "here's what I want". Nor
+    /// is it "here's a plan", so a name for the model's own work is refused
+    /// when the reply says such names more often than the speaker did.
     /// Behind a "Sure!" the speaker said, or a "Done." they did not, the next
     /// sentence is judged too, against all they said.
     private static func opensWithChatter(_ cleaned: String, source: String) -> Bool {
         let heard = contentWords(in: source)
+        let namesOwnWork = matches(ownWorkPattern, in: cleaned).count > matches(ownWorkPattern, in: source).count
         for (index, sentence) in sentences(in: cleaned).prefix(introductionSentenceCount).enumerated() {
             var rest = sentence.text
             while let opening = matches(openingPattern, in: rest).first {
+                if namesOwnWork, !matches(ownWorkOpeningPattern, in: rest).isEmpty { return true }
                 let isAcknowledgement = opening.upperBound == rest.endIndex || rest[opening].last?.isLetter == false
                 // The next word is the reply's digits, or the one behind them:
                 // "Here's $20." may drop the "like" of "here's like twenty bucks".
@@ -291,6 +295,20 @@ enum CleanupGuard {
         }
         return false
     }
+
+    /// What a model calls the reply it wrote, in one word or in two, as a
+    /// recognizer may write "break down". Names a rewrite may put for the
+    /// speaker's own word are left out: "draft" for "first pass".
+    private static let ownWork = "summar(?:y|ies)|(?:re[ -]?cap|over[ -]?view|out[ -]?line|(?:break|run)[ -]?down|take[ -]?away|re[ -]?write|transcript(?:ion)?|answer|response)s?|repl(?:y|ies)"
+    private static let ownWorkPattern = try! NSRegularExpression(pattern: #"\b(?:\#(ownWork)|points?|versions?)\b"#, options: [.caseInsensitive])
+    /// "Here's a quick summary", not "Here's a link to the summary". A "point"
+    /// or "version" may be the speaker's "thing" or "one", unless the model
+    /// makes it "key points" or a "version of the text:". No character fits
+    /// both a word and the gap behind it, or a line of dashes takes minutes.
+    private static let ownWorkOpeningPattern = try! NSRegularExpression(
+        pattern: #"^\W*here(?:['’]s| is| are)\s+(?:(?!(?:about|at|by|for|from|in|of|on|that|to|with)\b(?!-))[\w'’]+[^\w'’]+){0,8}?(?:\#(ownWork)|(?:key|main) points?|versions?(?= of\b|\W*:))\b"#,
+        options: [.caseInsensitive]
+    )
 
     /// The words an opening is compared by, each with every form that writes
     /// it: "fifteen" is also "15", and the "a" of "a hundred" also "100".

@@ -596,6 +596,59 @@ final class RewriteOnlyGuardTests: XCTestCase {
         rejects("Here's the lease, and I signed it.", source: "I signed the lease")
     }
 
+    /// Intent: "Here's a summary" is the model's own line for someone who said
+    /// "here's a plan", and a light rewording of "here's a plan" is not. The
+    /// "rewrite" and "version" lines are real, from Apple's on-device model.
+    func testAModelsNameForItsReplyIsNotTheSpeakersOpening() {
+        let plan = "here's a plan for friday we paint the kitchen and the movers come at two"
+        let rewrite = "We paint the kitchen on Friday and the movers come at two."
+        for line in [
+            "Here's a summary: ", "Here’s a summary\n\n", "**Here's a summary:**\n", "Here is a summary of Friday. ", "Here's a summary of the plan for Friday: ",
+            "Here is a formal and professional rewrite of the transcript:\n\n", "Here is a shorter and clearer version of the transcript: ",
+        ] {
+            rejects(line + rewrite, source: plan)
+        }
+        rejects("Okay, here's the summary: we paint the kitchen.", source: "okay so here's the plan we paint the kitchen")
+        rejects("Here are some key points: bread was too expensive.", source: "here are some notes from class bread was too expensive")
+        rejects("Here's a summary: the plan for Friday, and Dana needs a summary by noon.", source: "here's a plan for friday and dana needs a summary by noon")
+        rejects("Here's the plan for Friday.", source: "here's a plan for friday")
+        for (spoken, rewrite) in [
+            ("here's a plan for friday we paint the kitchen", "Here's a plan for Friday: we paint the kitchen."),
+            ("okay so here's a, uh, a really rough draft of the email", "Okay, so here's a rough draft of the email."),
+            ("here's a few things we need milk and eggs", "Here are a few items we need: milk and eggs."),
+            ("here's a jason file with the settings", "Here's a JSON file with the settings."),
+            ("here's the new one I think it works", "Here's the new version. I think it works."),
+            ("here are a few things to cover rent and heat", "Here are a few points to cover: rent and heat."),
+            ("here's a link to the thing dana wrote", "Here's a link to the summary Dana wrote."),
+            ("here's a recap of the meeting dana will send the lease", "Here's a summary of the meeting: Dana will send the lease."),
+            ("here's a break down of the costs", "Here's a breakdown of the costs."),
+        ] {
+            accepts(rewrite, source: spoken)
+        }
+    }
+
+    /// Intent: that holds whichever small word follows "here's" and whatever
+    /// the model calls its reply, and a speaker who said the name keeps it.
+    func testEveryNameForAReplyIsRefusedUnlessTheSpeakerSaidIt() {
+        func keeps(_ reply: String, _ spoken: String) -> Bool {
+            (try? CleanupGuard.postprocess(reply, source: spoken, mode: .everyday)) == reply
+        }
+        for small in ["a", "an", "the", "my", "your", "our", "some", "this"] {
+            for name in [
+                "summary", "recap", "overview", "outline", "breakdown", "rundown", "takeaway", "key points", "main point", "rewrite",
+                "transcript", "transcription", "answer", "response", "reply", "version",
+            ] {
+                for how in ["", "quick ", "clear and friendly ", "short, to-the-point "] {
+                    let named = "\(small) \(how)\(name)"
+                    for end in [":", " of the plan:"] {
+                        XCTAssertFalse(keeps("Here's \(named)\(end) we paint the kitchen.", "here's \(small) plan we paint the kitchen"), named + end)
+                    }
+                    XCTAssertTrue(keeps("Here's \(named): we paint the kitchen.", "here's \(named) we paint the kitchen"), named)
+                }
+            }
+        }
+    }
+
     /// Intent: a filter that writes digits keeps "Here are 15 reasons" for
     /// "here are fifteen reasons", however either of them writes the number.
     func testAnOpeningNumberInDigitsIsKept() {

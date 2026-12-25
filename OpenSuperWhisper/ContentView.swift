@@ -240,6 +240,10 @@ class ContentViewModel: ObservableObject {
     let search: HistorySearch
     /// Whether History shows no rows, for the toolbar's Delete All.
     @Published private(set) var historyIsEmpty = true
+    /// Whether History's own file is out of use, so Delete All could not reach it.
+    @Published private(set) var historyIsOut = false
+    /// Whether Start Fresh set a History aside, which Delete All deletes too.
+    @Published private(set) var hasSetAsideHistory = false
     /// Whether a search query is applied, for the toolbar's Delete All.
     @Published private(set) var searchIsActive = false
     var recordings: [Recording] {
@@ -308,6 +312,15 @@ class ContentViewModel: ObservableObject {
                 MainActor.assumeIsolated {
                     guard let self, self.historyIsEmpty != isEmpty else { return }
                     self.historyIsEmpty = isEmpty
+                }
+            }
+            .store(in: &cancellables)
+
+        recordingStore.$historyProblem
+            .sink { [weak self] problem in
+                MainActor.assumeIsolated {
+                    self?.historyIsOut = problem != nil
+                    self?.hasSetAsideHistory = recordingStore.hasSetAsideHistory
                 }
             }
             .store(in: &cancellables)
@@ -451,6 +464,7 @@ class ContentViewModel: ObservableObject {
             } catch {
                 historyDeletionError = "History could not be deleted. Your saved audio was kept. Please try again."
             }
+            hasSetAsideHistory = recordingStore.hasSetAsideHistory
         }
     }
 
@@ -790,7 +804,9 @@ struct ContentView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This deletes every recording, including recordings outside the current search. This cannot be undone.")
+            Text(viewModel.hasSetAsideHistory
+                ? "This deletes every recording, including recordings outside the current search. It also deletes the History that Start Fresh set aside. This cannot be undone."
+                : "This deletes every recording, including recordings outside the current search. This cannot be undone.")
         }
         .alert(
             meetingController.issue?.title ?? "Meeting recording failed",
@@ -873,6 +889,8 @@ struct ContentView: View {
                         permissionsManager.requestInputMonitoringPermissionOrOpenSystemPreferences()
                     }
                 }
+
+                HistoryProblemNotice(store: viewModel.recordingStore)
 
                 if page == .history(.meetings) {
                     MeetingStartHeader(
@@ -1038,7 +1056,8 @@ struct ContentView: View {
             search: scope == nil ? nil : viewModel.search,
             more: MoreMenuItem.items(
                 canStartMeeting: canStartMeeting,
-                canDeleteAll: !(viewModel.historyIsEmpty && !viewModel.searchIsActive),
+                canDeleteAll: !viewModel.historyIsOut
+                    && (!viewModel.historyIsEmpty || viewModel.searchIsActive || viewModel.hasSetAsideHistory),
                 showsPages: !visibility.sidebar,
                 learnBadge: finishedFolder.badgeCount
             ),
@@ -1225,6 +1244,66 @@ struct InputMonitoringNotice: View {
         .padding(.horizontal, WFSpace.md)
         .padding(.top, WFSpace.sm)
         .background(ThemePalette.contentBackground(colorScheme))
+    }
+}
+
+/// Says that History's own file is not in use, and offers the two ways back.
+struct HistoryProblemNotice: View {
+    @ObservedObject var store: RecordingStore
+    @State private var isWorking = false
+    @State private var hasRetried = false
+    @State private var isConfirmingStartFresh = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        if let problem = store.historyProblem {
+            HStack(spacing: WFSpace.sm) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(ThemePalette.caution(colorScheme))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: WFSpace.xs) {
+                    Text(hasRetried ? "History still can’t open" : "History couldn’t open")
+                        .font(.callout.weight(.semibold))
+                    Text(problem.reason + " Nothing was deleted. " + (problem.keepsNewDictations
+                        ? "New dictations are saved and will join it."
+                        : "New dictations stay here only until you quit."))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: WFSpace.sm)
+                Button("Start Fresh…") { isConfirmingStartFresh = true }
+                Button("Try Again") { reopen(startingFresh: false) }
+            }
+            .controlSize(.small)
+            .disabled(isWorking)
+            .padding(.horizontal, WFSpace.md)
+            .padding(.vertical, WFSpace.sm)
+            .background(
+                ThemePalette.caution(colorScheme).opacity(0.12),
+                in: RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous)
+            )
+            .padding(.horizontal, WFSpace.md)
+            .padding(.top, WFSpace.sm)
+            .background(ThemePalette.contentBackground(colorScheme))
+            .confirmationDialog("Start a new History?", isPresented: $isConfirmingStartFresh, titleVisibility: .visible) {
+                Button("Start Fresh") { reopen(startingFresh: true) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your current History file is kept under a new name and shown in Finder. Recordings stay on this Mac.")
+            }
+        }
+    }
+
+    private func reopen(startingFresh: Bool) {
+        isWorking = true
+        Task {
+            let aside = await store.reopenHistory(startingFresh: startingFresh)
+            isWorking = false
+            hasRetried = store.historyProblem != nil
+            if store.historyProblem == nil { OpenSuperWhisperApp.startTranscriptionQueue() }
+            if let aside { NSWorkspace.shared.activateFileViewerSelecting([aside]) }
+        }
     }
 }
 

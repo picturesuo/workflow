@@ -302,6 +302,14 @@ class TranscriptionQueue: ObservableObject {
         return true
     }
 
+    /// Whether another WorkFlow finished this row while this one worked on
+    /// it. What it saved stays, and History is read again to show it.
+    private func finishedElsewhere(_ id: UUID) async -> Bool {
+        guard let row = try? await recordingStore.recording(id), row.status == .completed else { return false }
+        NotificationCenter.default.post(name: RecordingStore.recordingsDidUpdateNotification, object: nil)
+        return true
+    }
+
     private func processRecording(_ recording: Recording) async {
         if isRecordingCancelled(recording.id) {
             clearCancellation(recording.id)
@@ -373,6 +381,8 @@ class TranscriptionQueue: ObservableObject {
                     return
                 }
 
+                if await finishedElsewhere(recording.id) { return }
+
                 if Self.shouldDiscardEmptyDictation(
                     text: text,
                     sourceURL: sourceURL,
@@ -392,7 +402,11 @@ class TranscriptionQueue: ObservableObject {
                         withIntermediateDirectories: true
                     )
 
-                    if sourceURL.path != finalURL.path {
+                    // Without a source, the file already in History is the
+                    // only audio there is, moved there by another WorkFlow.
+                    let alreadyMoved = !FileManager.default.fileExists(atPath: sourceURL.path)
+                        && FileManager.default.fileExists(atPath: finalURL.path)
+                    if sourceURL.path != finalURL.path, !alreadyMoved {
                         if FileManager.default.fileExists(atPath: finalURL.path) {
                             try? FileManager.default.removeItem(at: finalURL)
                         }
@@ -474,6 +488,7 @@ class TranscriptionQueue: ObservableObject {
                         filterPlan: plan
                     )
                     if await discardCancelledOutput(recording) { return }
+                    if await finishedElsewhere(recording.id) { return }
                     await recordingStore.completeDictationSource(recording.id, recognizerText: text, cleanup: cleanup)
                     await recordingStore.completeRecording(
                         recording.id,

@@ -266,6 +266,15 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     view: "InputMonitoringNotice", method: "PermissionsManager(microphone:accessibility:inputMonitoring:) with Input Monitoring off"
                 )
                 try windowShot(
+                    "history-could-not-open", size: size, scheme: scheme, rows: Array(history.rows.prefix(1)), sources: history.measured,
+                    view: "HistoryProblemNotice", method: "RecordingStore.historyProblem set as for a damaged file",
+                    prepare: { window in
+                        window.store.historyProblem = HistoryProblem(DatabaseError(resultCode: .SQLITE_NOTADB), keepsNewDictations: true)
+                        window.host.settle(0.3)
+                        return true
+                    }
+                )
+                try windowShot(
                     "dictation-connecting", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
                     view: "LiveDictationRow", method: "ContentViewModel.state = .connecting and its live row",
                     prepare: { window in

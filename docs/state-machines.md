@@ -201,9 +201,12 @@ Limits, by decision:
 - A recording the user meant to discard by force-quitting comes back as a recovered row; they delete it from History like any other.
 - An older WorkFlow build still being used alongside this one can leave a discarded file that this build then recovers, because that build does not delete a deleted row's temporary audio. The "recovery active since" date covers only what was left before this build first launched.
 - A recording lost before the first launch of a build that recovers is not recovered; it is deleted by the sweep at 24 hours, as before this change.
-- When a launch skips the pass because another WorkFlow is running, its files wait for the next launch. The sweep still runs on that launch, so a file already older than 24 hours is deleted then, as it was before.
+- A launch where History's own file cannot open skips both the pass and the sweep, since only that file's rows can say which recordings are still used.
+- Only one WorkFlow of an identity runs at a time (`SingleInstance`), so another one is an older build or an earlier identity. When a launch skips the pass because another WorkFlow is running, its files wait for the next launch. The sweep still runs on that launch, so a file already older than 24 hours is deleted then, as it was before.
 
 ## 7. Transcription queue and engine reservation (suspected only)
+
+A row another process finished meanwhile keeps its audio and transcript: the queue stops when it finds the row completed, and progress or a failure is never written over a finished row (`SharedHistoryTests`).
 
 `TranscriptionQueue`: `isProcessing`, `currentRecordingId`, `cancelledRecordingIds`, plus each row's database `status`; "regeneration" is inferred from the transcript not being one of two sentinel strings. `TranscriptionService`: `currentEngine`, `engineLoadTask`, `engineLoadGeneration`, `transcriptionTasks`. Both are covered by focused tests and showed up in no crash, trace or benchmark. Not changed.
 

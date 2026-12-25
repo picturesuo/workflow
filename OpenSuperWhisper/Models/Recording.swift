@@ -201,6 +201,23 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     }
 }
 
+// In an extension, so the struct keeps its memberwise initializer.
+extension Recording {
+    init(row: Row) throws {
+        self = try UnknownValues.decode(Self.self, from: row, [
+            // Finished, so a row this version cannot read is never queued.
+            "status": .init(RecordingStatus.self, else: RecordingStatus.completed.rawValue),
+            "mode": .init(RecordingMode.self, else: RecordingMode.dictation.rawValue),
+            "cleanupSource": .init(TranscriptCleanupOutcome.Source.self),
+            "cleanupMode": .init(CleanupMode.self),
+            "cleanupFilterReason": .init(json: FilterChoiceReason.self),
+            "cleanupFilterAuto": .init(json: FilterAutoConfig.self),
+            "cleanupDisposition": .init(json: CleanupDisposition.self),
+            "cleanupLearned": .init(json: [String].self),
+        ])
+    }
+}
+
 struct BedrockUsageSummary: Equatable {
     var cleanedDictations = 0
     var fallbackDictations = 0
@@ -226,7 +243,9 @@ class RecordingStore: ObservableObject {
     static let shared = RecordingStore()
 
     @Published private(set) var recordings: [Recording] = []
-    private let dbQueue: DatabaseQueue
+    /// Why History's own file is not in use, nil when it is.
+    @Published var historyProblem: HistoryProblem?
+    private let dbQueue: HistoryDatabase
     private let recordingsDirectory: URL
     /// Where the recorder writes; a deleted row's audio still here goes with it.
     private let temporaryRecordingsDirectory: URL
@@ -245,36 +264,27 @@ class RecordingStore: ObservableObject {
             for: .applicationSupportDirectory, in: .userDomainMask
         ).first!
         let appDirectory = applicationSupport.appendingPathComponent(Bundle.main.bundleIdentifier!)
-        let dbPath = appDirectory.appendingPathComponent("recordings.sqlite")
-
-        do {
-            // The test host is the real-identity app, so tests that reach the
-            // shared store get a private in-memory database, never the user's History.
-            let isTesting = OpenSuperWhisperApp.isRunningTests
-            if !isTesting {
-                try FileManager.default.createDirectory(at: appDirectory, withIntermediateDirectories: true)
-            }
-            try self.init(
-                database: isTesting ? DatabaseQueue() : DatabaseQueue(path: dbPath.path),
-                recordingsDirectory: Recording.recordingsDirectory,
-                cancelQueuedRecording: { TranscriptionQueue.shared.cancelRecording($0) },
-                stopPlayback: { urls in
-                    let recorder = AudioRecorder.shared
-                    if let playingURL = recorder.currentlyPlayingURL,
-                       urls.contains(playingURL.standardizedFileURL) {
-                        recorder.stopPlaying()
-                    }
-                },
-                isPlaying: { url in
-                    AudioRecorder.shared.currentlyPlayingURL?.standardizedFileURL == url.standardizedFileURL
+        // The test host is the real-identity app, so tests that reach the
+        // shared store get a private in-memory database, never the user's History.
+        self.init(
+            history: OpenSuperWhisperApp.isRunningTests
+                ? try! HistoryDatabase(HistoryDatabase.inMemory()) : HistoryDatabase(folder: appDirectory),
+            recordingsDirectory: Recording.recordingsDirectory,
+            cancelQueuedRecording: { TranscriptionQueue.shared.cancelRecording($0) },
+            stopPlayback: { urls in
+                let recorder = AudioRecorder.shared
+                if let playingURL = recorder.currentlyPlayingURL,
+                   urls.contains(playingURL.standardizedFileURL) {
+                    recorder.stopPlaying()
                 }
-            )
-        } catch {
-            fatalError("Failed to set up the recording database.")
-        }
+            },
+            isPlaying: { url in
+                AudioRecorder.shared.currentlyPlayingURL?.standardizedFileURL == url.standardizedFileURL
+            }
+        )
     }
 
-    init(
+    convenience init(
         database: DatabaseQueue,
         recordingsDirectory: URL,
         temporaryRecordingsDirectory: URL = AudioRecorder.temporaryRecordingsDirectory,
@@ -284,7 +294,29 @@ class RecordingStore: ObservableObject {
         speechDetector: any SpeechDetecting = SileroSpeechDetector.shared,
         beforeCompressionSwap: (@Sendable () async -> Void)? = nil
     ) throws {
-        self.dbQueue = database
+        self.init(
+            history: try HistoryDatabase(database),
+            recordingsDirectory: recordingsDirectory,
+            temporaryRecordingsDirectory: temporaryRecordingsDirectory,
+            cancelQueuedRecording: cancelQueuedRecording,
+            stopPlayback: stopPlayback,
+            isPlaying: isPlaying,
+            speechDetector: speechDetector,
+            beforeCompressionSwap: beforeCompressionSwap
+        )
+    }
+
+    init(
+        history: HistoryDatabase,
+        recordingsDirectory: URL,
+        temporaryRecordingsDirectory: URL = AudioRecorder.temporaryRecordingsDirectory,
+        cancelQueuedRecording: @escaping (UUID) -> Void,
+        stopPlayback: @escaping ([URL]) -> Void,
+        isPlaying: @escaping (URL) -> Bool = { _ in false },
+        speechDetector: any SpeechDetecting = SileroSpeechDetector.shared,
+        beforeCompressionSwap: (@Sendable () async -> Void)? = nil
+    ) {
+        self.dbQueue = history
         self.recordingsDirectory = recordingsDirectory.standardizedFileURL
         self.temporaryRecordingsDirectory = temporaryRecordingsDirectory.standardizedFileURL
         self.cancelQueuedRecording = cancelQueuedRecording
@@ -292,10 +324,27 @@ class RecordingStore: ObservableObject {
         self.isPlaying = isPlaying
         self.speechDetector = speechDetector
         self.beforeCompressionSwap = beforeCompressionSwap
-        try setupDatabase()
+        historyProblem = history.problem
     }
 
-    private nonisolated func setupDatabase() throws {
+    /// Opens History's file again, or first sets it aside and starts a new
+    /// one. Returns where the old file is when it was set aside.
+    @discardableResult
+    func reopenHistory(startingFresh: Bool = false) async -> URL? {
+        let database = dbQueue
+        let aside = await Task.detached(priority: .userInitiated) { () -> URL? in
+            if startingFresh { return database.startFresh() }
+            database.tryAgain()
+            return nil
+        }.value
+        historyProblem = database.problem
+        if historyProblem == nil {
+            NotificationCenter.default.post(name: Self.recordingsDidUpdateNotification, object: nil)
+        }
+        return aside
+    }
+
+    nonisolated static func migrator() -> DatabaseMigrator {
         var migrator = DatabaseMigrator()
         
         migrator.registerMigration("v1") { db in
@@ -556,7 +605,7 @@ class RecordingStore: ObservableObject {
             }
         }
 
-        try migrator.migrate(dbQueue)
+        return migrator
     }
 
     /// Attaches what History shows from each row's evidence: its
@@ -576,8 +625,10 @@ class RecordingStore: ObservableObject {
     
     /// Every audio path History still points to outside its own folder:
     /// queued sources, failed queue items, and audio kept after a failed move.
+    /// Throws while History is out, since only its own rows can say.
     nonisolated func referencedAudioPaths() async throws -> Set<String> {
-        try await dbQueue.read { db in
+        guard dbQueue.problem == nil else { throw CocoaError(.fileReadUnknown) }
+        return try await dbQueue.read { db in
             let paths = try String.fetchAll(
                 db,
                 Recording.select(Recording.Columns.sourceFileURL).filter(Recording.Columns.sourceFileURL != nil)
@@ -981,6 +1032,7 @@ class RecordingStore: ObservableObject {
             try await dbQueue.write { db in
                 guard var source = try DictationSource.fetchOne(db, key: id),
                       source.recognizerText == nil else { return }
+                let stored = source
                 source.recognizerText = recognizerText
                 source.cleanupInputText = cleanup.cleanupInput == recognizerText ? nil : cleanup.cleanupInput
                 source.emittedText = cleanup.text
@@ -991,7 +1043,7 @@ class RecordingStore: ObservableObject {
                 if let reason = cleanup.filterReason, reason.isAutomatic, let filter = cleanup.selectedFilter {
                     source.setFilter(filter, reason: reason)
                 }
-                try source.update(db)
+                try source.updateChanges(db, from: stored)
             }
         } catch {
             print("Failed to save dictation evidence.")
@@ -1134,17 +1186,26 @@ class RecordingStore: ObservableObject {
         applyLocalProgressUpdate(id, progress: progress, status: status)
     }
     
+    /// The row unless it already has its transcript: another WorkFlow may
+    /// finish it first, and what is finished is never replaced by progress
+    /// or a failure. Regenerate marks a finished row pending before it starts.
+    private nonisolated static func unfinished(_ id: UUID) -> QueryInterfaceRequest<Recording> {
+        Recording
+            .filter(Recording.Columns.id == id)
+            .filter(Recording.Columns.status != RecordingStatus.completed.rawValue || Recording.Columns.transcription == "")
+    }
+
     func updateRecordingProgressOnlySync(_ id: UUID, transcription: String, progress: Float, status: RecordingStatus, isRegeneration: Bool? = nil) async {
         do {
-            _ = try await dbQueue.write { db -> Int in
-                try Recording
-                    .filter(Recording.Columns.id == id)
+            let changed = try await dbQueue.write { db -> Int in
+                try Self.unfinished(id)
                     .updateAll(db, [
                         Recording.Columns.transcription.set(to: transcription),
                         Recording.Columns.progress.set(to: progress),
                         Recording.Columns.status.set(to: status.rawValue)
                     ])
             }
+            guard changed > 0 else { return }
             applyLocalProgressUpdate(id, transcription: transcription, progress: progress, status: status, isRegeneration: isRegeneration)
         } catch {
             print("Failed to update recording progress.")
@@ -1272,14 +1333,14 @@ class RecordingStore: ObservableObject {
 
     func updateRecordingStatusOnly(_ id: UUID, progress: Float, status: RecordingStatus, isRegeneration: Bool? = nil) async {
         do {
-            _ = try await dbQueue.write { db -> Int in
-                try Recording
-                    .filter(Recording.Columns.id == id)
+            let changed = try await dbQueue.write { db -> Int in
+                try Self.unfinished(id)
                     .updateAll(db, [
                         Recording.Columns.progress.set(to: progress),
                         Recording.Columns.status.set(to: status.rawValue)
                     ])
             }
+            guard changed > 0 else { return }
             applyLocalProgressUpdate(id, progress: progress, status: status, isRegeneration: isRegeneration)
         } catch {
             print("Failed to update recording status.")
@@ -1319,6 +1380,54 @@ class RecordingStore: ObservableObject {
     func deleteAllRecordingsSync() async throws {
         let deleted = try await deleteRecordingsFromDB(olderThan: nil)
         await finishDeleting(deleted)
+        await deleteOtherHistories()
+    }
+
+    /// Whether anything from before a Start Fresh may be left.
+    var hasSetAsideHistory: Bool { !dbQueue.startFreshMarks.isEmpty }
+
+    /// Deletes the Histories set aside by Start Fresh with their audio, and
+    /// the copies made before an upgrade. While History itself cannot open
+    /// they may be all that is left of it, so they stay.
+    private func deleteOtherHistories() async {
+        await Task.detached(priority: .utility) { [dbQueue, recordingsDirectory] in
+            guard dbQueue.problem == nil else { return }
+            var toDelete = dbQueue.setAside + dbQueue.copies
+            let marks = dbQueue.startFreshMarks
+            // A damaged History cannot say which audio is its own. That is
+            // audio older than Start Fresh that no row of today's History uses.
+            let moments = marks.compactMap {
+                try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            }
+            if let moment = moments.max() {
+                guard let used = try? await dbQueue.read({ db in
+                    let names = try String.fetchAll(db, Recording.select(Recording.Columns.fileName))
+                    let sources = try String.fetchAll(
+                        db, Recording.select(Recording.Columns.sourceFileURL).filter(Recording.Columns.sourceFileURL != nil)
+                    )
+                    return Set(names + sources.map { URL(fileURLWithPath: $0).lastPathComponent })
+                }) else { return }
+                let audio = (try? FileManager.default.contentsOfDirectory(
+                    at: recordingsDirectory, includingPropertiesForKeys: [.contentModificationDateKey]
+                )) ?? []
+                // WorkFlow names audio by UUID; any other file is someone else's.
+                for file in audio where UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil
+                    && !used.contains(file.lastPathComponent) {
+                    guard let saved = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                          saved < moment else { continue }
+                    toDelete.append(file)
+                }
+            }
+            for file in toDelete {
+                try? FileManager.default.removeItem(at: file)
+            }
+            // While something could not be deleted the marks stay, so Delete
+            // All can be chosen again and still finds it.
+            guard !toDelete.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) else { return }
+            for mark in marks {
+                try? FileManager.default.removeItem(at: mark)
+            }
+        }.value
     }
 
     /// Select and delete in one transaction, so audio cleanup only receives
@@ -1366,7 +1475,8 @@ class RecordingStore: ObservableObject {
         stopPlayback(urls)
         let deletedIDs = Set(deleted.map(\.id))
         recordings.removeAll { deletedIDs.contains($0.id) }
-        await Task.detached(priority: .utility) {
+        await Task.detached(priority: .utility) { [dbQueue] in
+            dbQueue.forget(Array(deletedIDs))
             for url in urls {
                 try? FileManager.default.removeItem(at: url)
             }

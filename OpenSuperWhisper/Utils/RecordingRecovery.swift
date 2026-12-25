@@ -43,7 +43,7 @@ enum RecordingRecovery {
         /// History rows added.
         var adopted = 0
         /// The recordings the pass chose and could not save, by standardized
-        /// path: a header that could not be finished, or a row History refused
+        /// path: a header that could not be finished or a row History refused,
         /// in this pass or an earlier one since WorkFlow opened.
         var unsaved: Set<String> = []
     }
@@ -177,6 +177,7 @@ enum RecordingRecovery {
                 saved = await Task.detached(priority: .utility) {
                     repairHeader(of: url, repair, modified: modified)
                 }.value
+                if !saved { store.leaveOutOfHistory(url, recordedAt: url) }
             }
             if saved {
                 saved = await store.addFailedDictation(
@@ -206,8 +207,11 @@ enum RecordingRecovery {
     struct ScannedFile: Sendable {
         let candidate: RecordingRecoveryCore.Candidate
         let repair: WAVLayoutCore.Layout?
-        /// The file is over 4 GB. The recorder writes its samples last, so
-        /// some of them lie past what any header can declare.
+        /// The file is over 4 GB behind a header with 32-bit sizes. The
+        /// recorder writes its samples last, so some of them lie past what
+        /// that header can declare. `AVAudioRecorder` and `AVAudioFile` close
+        /// such a recording with 64-bit sizes (`BW64` in place of `RIFF`), and
+        /// that reads in full.
         let holdsMoreThanAHeaderDeclares: Bool
     }
 
@@ -240,7 +244,7 @@ enum RecordingRecovery {
                     isReferenced: referenced.contains(file.standardizedFileURL.path)
                 ),
                 repair: repair,
-                holdsMoreThanAHeaderDeclares: (values.fileSize ?? 0) > Int(UInt32.max)
+                holdsMoreThanAHeaderDeclares: (values.fileSize ?? 0) > Int(UInt32.max) && layout(of: file) != nil
             )
         }
     }
@@ -248,12 +252,17 @@ enum RecordingRecovery {
     /// The layout of a PCM WAV file whose header sizes were never finished;
     /// nil for a file that needs no repair or is not such a file.
     nonisolated static func unfinishedLayout(of url: URL) -> WAVLayoutCore.Layout? {
+        guard let layout = layout(of: url), layout.needsRepair else { return nil }
+        return layout
+    }
+
+    /// The layout of a PCM WAV file with 32-bit sizes; nil for any other file.
+    nonisolated private static func layout(of url: URL) -> WAVLayoutCore.Layout? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let header = try? handle.read(upToCount: WAVLayoutCore.maximumHeaderBytes),
               let fileSize = try? handle.seekToEnd(),
-              case let .success(layout) = WAVLayoutCore.layout(header: [UInt8](header), fileSize: Int(fileSize)),
-              layout.needsRepair
+              case let .success(layout) = WAVLayoutCore.layout(header: [UInt8](header), fileSize: Int(fileSize))
         else { return nil }
         return layout
     }

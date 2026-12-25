@@ -103,7 +103,7 @@ Cleanup never answers what you dictate: a question or request comes back rewritt
 
 WorkFlow launches at login and stays available in the menu bar by default. Dictation works entirely locally before any API is configured.
 
-WorkFlow doesn't record in a password field: the capsule says **Password field, not recorded**, and you type the password. This works where the app tells macOS that the field holds a password, as Safari and Chrome do; a password prompt inside Terminal doesn't.
+WorkFlow doesn't record in a password field: the capsule says **Password field, not recorded**, and you type the password. With `Option`+backtick nothing is recorded there either, but the press may not reach WorkFlow: then no message shows, and it can type a character into the field. The check works where the app tells macOS that the field holds a password, as Safari and Chrome do; a password prompt inside Terminal doesn't.
 
 Escape cancels a dictation. Once a recording has run for 10 seconds, the first Escape only asks you to confirm, and a second Escape within 5 seconds cancels; after those 5 seconds the next Escape asks again, even if WorkFlow was briefly too busy to clear the prompt. **Cancel without confirmation** under More options skips the second Escape. Escape works the same while you hold the shortcut. If the shortcut includes both Option and Command, macOS may take that Escape to force quit an app instead.
 

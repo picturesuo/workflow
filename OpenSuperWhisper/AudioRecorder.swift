@@ -136,6 +136,7 @@ class AudioRecorder: NSObject, ObservableObject {
     private let temporaryDirectory: URL
     private var observers: [NSObjectProtocol] = []
     private var levelTimer: DispatchSourceTimer?
+    private var diskTimer: DispatchSourceTimer?
     private var isLevelShown = false
     private var levelShown: AnyCancellable?
     private var recordingDeviceID: AudioDeviceID?
@@ -221,7 +222,7 @@ class AudioRecorder: NSObject, ObservableObject {
         levelShown = InputLevelMeter.shared.isShown.sink { [weak self] shown in
             self?.workQueue.async {
                 self?.isLevelShown = shown
-                self?.refreshLevelMetering()
+                self?.refreshRecordingTimers()
             }
         }
         
@@ -435,7 +436,7 @@ class AudioRecorder: NSObject, ObservableObject {
         lane.capture = capture
         lane.captureSessionID = sessionID
         openCaptureCount += 1
-        refreshLevelMetering()
+        refreshRecordingTimers()
         if adaptiveTailSessionID == sessionID { stopTailDecider?.prepare() }
         if lane.purpose == .dictation { startSilenceWatch(lane, sessionID: sessionID) }
     }
@@ -462,7 +463,7 @@ class AudioRecorder: NSObject, ObservableObject {
         stopConnectionMonitoring(lane)
         stopSilenceWatch(lane)
         updateRecordingState(of: lane, isRecording: false, isConnecting: false)
-        refreshLevelMetering()
+        refreshRecordingTimers()
         DispatchQueue.main.async {
             if diskIsFull { self.fullDiskSessions.insert(sessionID) }
             self.captureStopped.send(sessionID)
@@ -575,7 +576,7 @@ class AudioRecorder: NSObject, ObservableObject {
             lane.recordingURL = nil
             self.stopConnectionMonitoring(lane)
             self.stopSilenceWatch(lane)
-            self.refreshLevelMetering()
+            self.refreshRecordingTimers()
             self.updateRecordingState(of: lane, isRecording: false, isConnecting: false)
 
             // The tail ends at its timer or at a verdict to skip it,
@@ -726,7 +727,7 @@ class AudioRecorder: NSObject, ObservableObject {
         lane.captureSessionID = nil
         stopConnectionMonitoring(lane)
         stopSilenceWatch(lane)
-        refreshLevelMetering()
+        refreshRecordingTimers()
         if closed {
             closedCapture()
         } else {
@@ -985,10 +986,18 @@ class AudioRecorder: NSObject, ObservableObject {
         }
     }
 
-    /// The meter runs while either lane has a capture still recording and
-    /// something shows its level.
-    private func refreshLevelMetering() {
-        if !isLevelShown || meteredCapture == nil {
+    /// The room left on the disk is watched while either lane has a capture
+    /// still recording. The meter runs then too, but only while something
+    /// shows its level.
+    private func refreshRecordingTimers() {
+        let isRecording = meteredCapture != nil
+        if !isRecording {
+            diskTimer?.cancel()
+            diskTimer = nil
+        } else if diskTimer == nil {
+            startDiskWatch()
+        }
+        if !isRecording || !isLevelShown {
             stopLevelMetering()
         } else if levelTimer == nil {
             startLevelMetering()
@@ -1004,21 +1013,26 @@ class AudioRecorder: NSObject, ObservableObject {
         return nil
     }
 
+    /// Reads the room left on the disk once a second.
+    private func startDiskWatch() {
+        let timer = DispatchSource.makeTimerSource(queue: workQueue)
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.meteredCapture != nil, !self.hasRoomToRecord else { return }
+            self.endOpenRecordings(diskIsFull: true)
+        }
+        diskTimer = timer
+        timer.resume()
+    }
+
     /// Reads the open capture's loudness 20 times a second on the work queue,
-    /// the only queue that touches the capture, and the room left on the
-    /// disk once a second.
+    /// the only queue that touches the capture.
     private func startLevelMetering() {
         stopLevelMetering()
         let timer = DispatchSource.makeTimerSource(queue: workQueue)
         timer.schedule(deadline: .now() + 0.05, repeating: 0.05)
-        var ticks = 0
         timer.setEventHandler { [weak self] in
             guard let self, let capture = self.meteredCapture else { return }
-            ticks += 1
-            if ticks % 20 == 0, !self.hasRoomToRecord {
-                self.endOpenRecordings(diskIsFull: true)
-                return
-            }
             let level = capture.currentLevel()
             DispatchQueue.main.async {
                 InputLevelMeter.shared.push(level)

@@ -14,7 +14,7 @@ final class RemovedAppRulesTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "RemovedAppRulesTests-\(UUID().uuidString)"
+        suiteName = testSuiteName("RemovedAppRulesTests")
         defaults = UserDefaults(suiteName: suiteName)
     }
 

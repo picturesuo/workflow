@@ -523,7 +523,9 @@ final class SettingsPageTests: XCTestCase {
             for scheme in [ColorScheme.light, .dark] {
                 let main = try mainWindow(size: size, scheme: scheme)
                 try write(main.render(), "after-history-\(name)-\(scheme)")
-                SettingsRequest.open()
+                main.popUps.forEach { $0.fillSwiftUIItems() }
+                let more = try XCTUnwrap(main.popUps.first { $0.itemTitles.contains("Settings…") }, "More lists Settings…")
+                more.menu?.performActionForItem(at: more.indexOfItem(withTitle: "Settings…"))
                 main.settle { main.controls().map(\.name).contains("Monthly stop") }
                 let controls = main.controls([.popUpButton, .checkBox, .textField, .button])
                 XCTAssertTrue(controls.map(\.name).contains("Monthly stop"), "Settings is open in the \(name) window")
@@ -533,9 +535,6 @@ final class SettingsPageTests: XCTestCase {
                     XCTAssertLessThanOrEqual(control.frame.maxX, main.window.frame.maxX + 0.5, "\(control.name) in the \(name) window")
                 }
                 try write(main.render(), "after-settings-\(name)-\(scheme)")
-                // One window takes each request, so the next needs this one gone.
-                main.close()
-                mainWindows = []
             }
         }
     }

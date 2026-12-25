@@ -83,6 +83,9 @@ struct WordsPage: View {
     @ObservedObject private var boosting = VocabularyBoosting.shared
     @State private var looksUpNames = AppPreferences.shared.nameLookupEnabled
     @State private var hasLookupKey = true
+    /// A word's row is as tall as its fields, which differs between versions of
+    /// macOS. From 0, the first layout would fit and build far more rows.
+    @State private var fieldHeight: CGFloat = 24
     /// Whether a Claude key is saved. The Keychain can wait on macOS, so it
     /// is asked off the main thread.
     var findLookupKey: @Sendable () -> Bool = { NameLookup.savedKey() != nil }
@@ -95,6 +98,22 @@ struct WordsPage: View {
             PersonalizationBackupCard {
                 vocabulary = VocabularyStore.load()
             }
+        }
+        // Tab goes on to rows out of view, but AppKit does not scroll to them, so
+        // it would run out of built ones. This shows the rows on either side
+        // before the move, because presses can wait in line on a busy Mac. 40
+        // points is a little more than a row, and U+0019 is what Shift-Tab types.
+        .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")]) { press in
+            guard let window = NSApp.currentEvent?.window, let control = window.firstResponder as? NSView, let list = control.enclosingScrollView, let page = list.documentView else { return .ignored }
+            page.scrollToVisible(control.convert(control.bounds, to: page).insetBy(dx: 0, dy: -40))
+            window.layoutIfNeeded()
+            // Not the page: SwiftUI puts its buttons' stops beside it.
+            list.contentView.linkKeyViews()
+            // Text being edited gets the key itself and then follows the links.
+            // SwiftUI's buttons do not: from there Tab could leave the list.
+            if control is NSText { return .ignored }
+            if press.key == .tab { window.selectKeyView(following: control) } else { window.selectKeyView(preceding: control) }
+            return .handled
         }
         .onChange(of: vocabulary) { _, value in VocabularyStore.save(value) }
         // Learn and name lookups add words while this page may be open.
@@ -121,6 +140,7 @@ struct WordsPage: View {
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(add)
                 .accessibilityLabel("Write as, for a new word")
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { fieldHeight = $0 }
             Button("Add", action: add)
                 .disabled(Self.adding(heard: newHeard, written: newWritten, to: vocabulary) == nil)
                 .accessibilityLabel("Add the word")
@@ -183,6 +203,7 @@ struct WordsPage: View {
                     .help("Delete this word")
                     .accessibilityLabel("Delete \(name)")
                 }
+                .modifier(BuiltNearView(height: fieldHeight))
             }
 
             Divider()
@@ -261,6 +282,47 @@ struct WordsPage: View {
         entry.spoken.isEmpty && entry.replacement.isEmpty
             ? "replacement \(index + 1)"
             : "replacement from \(entry.spoken) to \(entry.replacement)"
+    }
+}
+
+/// Builds a word's controls once its row is close to the visible part of the
+/// page, because all 500 at once freeze the app for seconds. Not a LazyVStack:
+/// once an accessibility client has read the page, that ends about 20 words
+/// early for VoiceOver.
+private struct BuiltNearView: ViewModifier {
+    let height: CGFloat
+    @State private var isBuilt = false
+
+    func body(content: Content) -> some View {
+        // An overlay, or each new row would make the card align all of them again.
+        Color.clear
+            .frame(height: height)
+            .overlay { if isBuilt { content } }
+            .onGeometryChange(for: Bool.self) { row in
+                // About six rows ahead, for VoiceOver to have a next one.
+                row.bounds(of: .scrollView)?.insetBy(dx: 0, dy: -200).intersects(CGRect(origin: .zero, size: row.size)) ?? false
+            } action: { if $0 { isBuilt = true } }
+    }
+}
+
+private extension NSView {
+    var keyViews: [NSView] {
+        subviews.flatMap { $0.canBecomeKeyView ? [$0] : $0.keyViews }
+    }
+
+    /// Makes Tab stop at everything in here that can take the focus, row by
+    /// row. That is the text fields, and with macOS's Keyboard navigation on
+    /// also the switches and buttons. The order AppKit works out for the main
+    /// window leaves some of them out.
+    func linkKeyViews() {
+        // Now, or AppKit would do it at the key press and undo the links.
+        window?.recalculateKeyViewLoop()
+        let stops = keyViews.map { (view: $0, place: $0.convert($0.bounds, to: self)) }.sorted { one, other in
+            // A row's controls differ in height but share their middle.
+            let down = one.place.midY - other.place.midY
+            return abs(down) < 8 ? one.place.minX < other.place.minX : down < 0
+        }
+        for (stop, next) in zip(stops, stops.dropFirst()) { stop.view.nextKeyView = next.view }
     }
 }
 

@@ -114,6 +114,5 @@ struct SettingsView: View {
             .environment(\.settingsPageIsNarrow, page.size.width < SettingsPageStyle.stackingWidth)
         }
         .background(ThemePalette.contentBackground(colorScheme))
-        .tint(ThemePalette.controlTint)
     }
 }

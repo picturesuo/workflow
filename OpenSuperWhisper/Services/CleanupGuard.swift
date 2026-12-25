@@ -862,6 +862,33 @@ enum CleanupGuard {
         }
         return takes
     }
+
+    /// Words that continue the sentence before them when a pause cut it in two.
+    private static let joiningWords: Set<String> = [
+        "and", "but", "or", "because", "which", "that", "then", "than", "to", "of", "for", "with", "like", "in", "on"
+    ]
+
+    /// The sentence ends that are safe to cut a dictation at. After the others
+    /// comes a correction ("Friday. No, Monday"), a restart, or the rest of a
+    /// sentence that a pause cut in two ("I went to the. Store"), and cleanup
+    /// can replace or join them only when it reads both in one request.
+    fileprivate static func completeSentenceEnds(_ ends: [String.Index], in text: String) -> [String.Index] {
+        let words = words(in: text).filter { !hesitationSounds.contains($0.text) }
+        let takes = repeatedTakes(in: text)
+        var next = 0
+        return ends.filter { end in
+            while next < words.count, words[next].range.lowerBound < end { next += 1 }
+            guard next > 0, next < words.count else { return true }
+            let before = words[next - 1].text
+            let after = words[next]
+            return !joiningWords.contains(before) && !determiners.contains(before)
+                && !joiningWords.contains(after.text)
+                && text[end...].first { !$0.isWhitespace }?.isLowercase != true
+                && !isCorrected(end..<after.range.lowerBound, in: text)
+                && !takes.contains { $0.first.upperBound <= end && end <= $0.second.lowerBound }
+        }
+    }
+
     private static let fillerPhrasePattern = try! NSRegularExpression(
         pattern: #"\b(?:you know|i mean)\b"#,
         options: [.caseInsensitive]
@@ -1139,45 +1166,56 @@ struct TranscriptChunk: Equatable {
 }
 
 enum TranscriptChunker {
-    static let defaultCharacterLimit = 4_800
+    /// About 160 words. The longer the text, the likelier a small model loses
+    /// a negation, a number or a question from it, and one loss keeps the
+    /// whole part as spoken.
+    static let defaultCharacterLimit = 900
 
+    /// Cuts a long text into parts of about equal length, since the slowest
+    /// part sets the wait. Joined with their separators, the parts are `value`
+    /// without its outer whitespace.
     static func chunks(_ value: String, characterLimit: Int = defaultCharacterLimit) -> [TranscriptChunk] {
         let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return [] }
         let limit = max(100, characterLimit)
         guard text.count > limit else { return [TranscriptChunk(text: text, separatorAfter: "")] }
 
+        let sentences = sentenceEnds(in: text)
+        let complete = CleanupGuard.completeSentenceEnds(sentences, in: text)
         var chunks: [TranscriptChunk] = []
-        var remainder = text[...]
-        while remainder.count > limit {
-            let hardEnd = remainder.index(remainder.startIndex, offsetBy: limit)
-            let candidate = remainder[..<hardEnd]
-            let minimumSplit = remainder.index(remainder.startIndex, offsetBy: limit / 2)
-            var split = candidate.lastIndex(where: \.isWhitespace).flatMap {
-                $0 >= minimumSplit ? $0 : nil
-            } ?? hardEnd
-            while split > remainder.startIndex {
-                let previous = remainder.index(before: split)
-                guard remainder[previous].isWhitespace else { break }
-                split = previous
+        var rest = text[...]
+        while true {
+            let length = rest.count
+            guard length > limit else {
+                chunks.append(TranscriptChunk(text: String(rest), separatorAfter: ""))
+                return chunks
             }
-            let chunk = remainder[..<split].trimmingCharacters(in: .whitespacesAndNewlines)
-            var nextStart = split
-            while nextStart < remainder.endIndex, remainder[nextStart].isWhitespace {
-                nextStart = remainder.index(after: nextStart)
+            let even = length / ((length + limit - 1) / limit)
+            let earliest = rest.index(rest.startIndex, offsetBy: even / 2)
+            let latest = rest.index(rest.startIndex, offsetBy: limit)
+            let middle = rest.index(rest.startIndex, offsetBy: even)
+            func nearest(_ places: [String.Index]) -> String.Index? {
+                places.filter { $0 >= earliest && $0 <= latest }
+                    .min { abs(text.distance(from: middle, to: $0)) < abs(text.distance(from: middle, to: $1)) }
             }
-            let separator = String(remainder[split..<nextStart])
-            if !chunk.isEmpty {
-                chunks.append(TranscriptChunk(text: chunk, separatorAfter: separator))
-            }
-            remainder = remainder[nextStart...]
+            let end = nearest(complete) ?? nearest(sentences)
+                ?? nearest(rest[earliest...latest].indices.filter { text[$0].isWhitespace && !text[text.index(before: $0)].isWhitespace })
+                ?? latest
+            let next = text[end...].firstIndex { !$0.isWhitespace } ?? text.endIndex
+            chunks.append(TranscriptChunk(text: String(rest[..<end]), separatorAfter: String(text[end..<next])))
+            rest = text[next...]
         }
+    }
 
-        let finalChunk = remainder.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !finalChunk.isEmpty {
-            chunks.append(TranscriptChunk(text: finalChunk, separatorAfter: ""))
+    /// Where each sentence but the last ends, before the whitespace after it.
+    private static func sentenceEnds(in text: String) -> [String.Index] {
+        var ends: [String.Index] = []
+        text.enumerateSubstrings(in: text.startIndex..., options: [.bySentences, .substringNotRequired]) { _, range, _, _ in
+            guard range.upperBound < text.endIndex,
+                  let last = text[range].lastIndex(where: { !$0.isWhitespace }) else { return }
+            ends.append(text.index(after: last))
         }
-        return chunks
+        return ends
     }
 }
 

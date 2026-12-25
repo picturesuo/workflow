@@ -15,6 +15,8 @@ struct Case: Codable {
     var learned: [LearnedPreference] = []
     var trained: [String] = []
     var typed: [String] = []
+    /// Leaves the words out of this case's rows.
+    var countsOnly: Bool?
 
     var filter: CleanupFilterSnapshot {
         CleanupFilterSnapshot(
@@ -32,15 +34,23 @@ struct CaseFile: Codable {
 struct Row: Encodable {
     var id: String
     var model: String
+    /// The most characters sent in one part.
+    var partSize: Int
     /// From handing over the recognized words to the final text.
     var seconds: Double
     /// `cleaned`, `partly_cleaned` or `original_kept`, as History saves it.
     var result: String
+    var parts: Int
+    var keptParts: Int
+    var retries: Int
+    var words: Int
+    /// The spoken words in the parts that came back.
+    var cleanedWords: Int
     var guardRejected: Bool
     var failure: String?
     /// The model's words after the guard, before WorkFlow removes "um".
     var reply: String?
-    var text: String
+    var text: String?
     var inputTokens: Int?
     var outputTokens: Int?
 }
@@ -62,23 +72,33 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
-/// Records each reply and stops before the run could pass its cost limit.
-final class Recorder: TranscriptCleanupProviding {
-    static var spentUSD = 0.0
-    static let limitUSD = 0.01
+/// Records each part's reply and stops before the run could pass its cost
+/// limit. Parts arrive side by side, so everything it writes is locked.
+final class Recorder: TranscriptCleanupProviding, @unchecked Sendable {
+    struct Part {
+        var reply: String?
+        var guardRejected = false
+        var failure: String?
+    }
 
     struct OverBudget: Error {}
 
+    static let limitUSD = 0.10
+    private static let lock = NSLock()
+    /// Spent so far, with each request on its way counted at its ceiling.
+    private static var spentUSD = 0.0
+
     let model: Model
-    private(set) var replies: [String] = []
-    private(set) var guardRejected = false
-    private(set) var failure: String?
-    private(set) var overBudget = false
+    private var recorded: [String: Part] = [:]
+    private var stopped = false
 
     init(_ model: Model) { self.model = model }
 
     var providerID: CleanupProviderID { model.provider.providerID }
     var timeout: TimeInterval { model.timeout }
+    /// How each part ended, by its words.
+    var parts: [String: Part] { Self.lock.withLock { recorded } }
+    var overBudget: Bool { Self.lock.withLock { stopped } }
 
     func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
         // One token per two bytes is more than either model counts for English.
@@ -86,34 +106,39 @@ final class Recorder: TranscriptCleanupProviding {
             input: (systemPrompt.utf8.count + transcript.utf8.count + 200) / 2,
             output: CleanupTokenBudget.outputTokenLimit(for: transcript, mode: filter.mode)
         )
-        guard Self.spentUSD + ceiling <= Self.limitUSD else {
-            overBudget = true
-            throw OverBudget()
+        try Self.lock.withLock {
+            guard Self.spentUSD + ceiling <= Self.limitUSD else {
+                stopped = true
+                throw OverBudget()
+            }
+            Self.spentUSD += ceiling
         }
         do {
             let result = try await model.provider.clean(transcript: transcript, systemPrompt: systemPrompt, filter: filter)
-            if let input = result.inputTokens, let output = result.outputTokens {
-                Self.spentUSD += model.usd(input: input, output: output)
-            } else {
-                Self.spentUSD += ceiling
+            Self.lock.withLock {
+                if let input = result.inputTokens, let output = result.outputTokens {
+                    Self.spentUSD += model.usd(input: input, output: output) - ceiling
+                }
+                // A second try that worked leaves nothing refused.
+                recorded[transcript] = Part(reply: result.text)
             }
-            replies.append(result.text)
-            // A second try that worked leaves nothing refused.
-            guardRejected = false
-            failure = nil
             return result
         } catch {
-            // A refused reply was still billed, and its tokens are not known here.
-            Self.spentUSD += ceiling
-            guardRejected = guardRejected || (error as? OpenAIChatCleanupError) == .unsafeRewrite
-                || (error as? BedrockCleanupError) == .unsafeRewrite
-            failure = error.localizedDescription
+            // A refused reply was still billed, and its tokens are not known
+            // here, so its ceiling stays counted.
+            Self.lock.withLock {
+                var part = recorded[transcript] ?? Part()
+                part.guardRejected = part.guardRejected || (error as? OpenAIChatCleanupError) == .unsafeRewrite
+                    || (error as? BedrockCleanupError) == .unsafeRewrite
+                part.failure = error.localizedDescription
+                recorded[transcript] = part
+            }
             throw error
         }
     }
 }
 
-func run(cases path: String, results: String) async throws {
+func run(cases path: String, results: String, partSizes: [Int]) async throws {
     let environment = ProcessInfo.processInfo.environment
     guard let amazon = environment["AWS_BEARER_TOKEN_BEDROCK"], let anthropic = environment["ANTHROPIC_API_KEY"] else {
         fail("Set AWS_BEARER_TOKEN_BEDROCK and ANTHROPIC_API_KEY for this process.")
@@ -140,9 +165,10 @@ func run(cases path: String, results: String) async throws {
     guard FileManager.default.createFile(atPath: results, contents: nil, attributes: [.posixPermissions: 0o600]),
           let output = FileHandle(forWritingAtPath: results) else { fail("Cannot write \(results)") }
 
+    let setups = models.flatMap { model in partSizes.map { (model: model, partSize: $0) } }
     for (index, item) in file.cases.enumerated() {
-        // Each model goes first on half the cases.
-        for model in index.isMultiple(of: 2) ? models : models.reversed() {
+        // Each setup goes first on half the cases.
+        for (model, partSize) in index.isMultiple(of: 2) ? setups : setups.reversed() {
             // The app opens the connection as a dictation starts.
             if let origin = CleanupConnectionWarmer.origin(for: model.provider.providerID, preferences: .shared) {
                 await withCheckedContinuation { done in
@@ -162,20 +188,29 @@ func run(cases path: String, results: String) async throws {
                 typedRulesProvider: { _ in item.typed },
                 autoConfigProvider: { nil },
                 languageProvider: { "en" },
-                failureRecorder: { _ in }
+                failureRecorder: { _ in },
+                partCharacterLimit: partSize
             )
             let clock = ContinuousClock()
             let start = clock.now
             let outcome = await pipeline.finalize(item.text, filterOverride: item.filter)
             let elapsed = start.duration(to: clock.now).components
             if recorder.overBudget { fail("Stopped at the cost limit before case \(index + 1).") }
+            let recorded = recorder.parts
+            let sent = TranscriptChunker.chunks(outcome.cleanupInput ?? item.text, characterLimit: partSize).map(\.text)
+            let replies = sent.compactMap { recorded[$0]?.reply }
+            func words(_ parts: [String]) -> Int { parts.reduce(0) { $0 + $1.split(whereSeparator: \.isWhitespace).count } }
             let row = Row(
-                id: item.id, model: model.name,
+                id: item.id, model: model.name, partSize: partSize,
                 seconds: Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18,
                 result: outcome.disposition?.result.rawValue ?? "none",
-                guardRejected: recorder.guardRejected, failure: recorder.failure,
-                reply: recorder.replies.isEmpty ? nil : recorder.replies.joined(separator: " "),
-                text: outcome.text, inputTokens: outcome.inputTokens, outputTokens: outcome.outputTokens
+                parts: sent.count, keptParts: outcome.disposition?.failedChunks ?? 0, retries: outcome.disposition?.retries ?? 0,
+                words: words(sent), cleanedWords: words(sent.filter { recorded[$0]?.reply != nil }),
+                guardRejected: recorded.values.contains(where: \.guardRejected),
+                failure: sent.lazy.compactMap { recorded[$0]?.failure }.first,
+                reply: item.countsOnly == true || replies.isEmpty ? nil : replies.joined(separator: " "),
+                text: item.countsOnly == true ? nil : outcome.text,
+                inputTokens: outcome.inputTokens, outputTokens: outcome.outputTokens
             )
             output.write(try JSONEncoder().encode(row) + Data([0x0A]))
         }
@@ -183,8 +218,10 @@ func run(cases path: String, results: String) async throws {
 }
 
 /// Takes the newest dictations that hold a hesitation sound or a sentence
-/// that starts like the end of the one before it. History is opened read-only.
-func prepare(history: String, cases path: String, count: Int) throws {
+/// that starts like the end of the one before it, or with `failed` the newest
+/// that kept their words as spoken because no reply could be used, whose rows
+/// then hold counts only. History is opened read-only.
+func prepare(history: String, cases path: String, count: Int, failed: Bool) throws {
     guard let defaults = UserDefaults(suiteName: AppIdentity.bundleIdentifier) else { fail("No WorkFlow preferences.") }
     let vocabulary = defaults.data(forKey: "personalVocabularyData")
         .flatMap { try? JSONDecoder().decode([VocabularyEntry].self, from: $0) } ?? []
@@ -197,6 +234,7 @@ func prepare(history: String, cases path: String, count: Int) throws {
                s.filterID, s.filterWritesDigits, s.learnedPreferences
         FROM recordings r JOIN dictation_sources s ON s.recordingID = r.id
         WHERE r.mode = 'dictation' AND r.status = 'completed' AND r.cleanupRequested = 1
+        \(failed ? "AND json_extract(r.cleanupDisposition, '$.result') = 'original_kept' AND json_extract(r.cleanupDisposition, '$.reason') = 'unusable_reply'" : "")
         ORDER BY r.timestamp DESC
         """
     var statement: OpaquePointer?
@@ -216,12 +254,13 @@ func prepare(history: String, cases path: String, count: Int) throws {
         + #"|\b(?:the|a|an|to|of|and|or|but|for|with|like|is|my|your|that|if)[.!?…]\s"#
     var cases: [Case] = []
     while cases.count < count, sqlite3_step(statement) == SQLITE_ROW {
-        guard let id = uuid(0)?.uuidString, let words = text(1), words.count <= 4_000,
-              words.range(of: hesitation, options: .regularExpression) != nil
-                || words.range(of: pauseBreak, options: .regularExpression) != nil,
+        guard let id = uuid(0)?.uuidString, let words = text(1),
+              failed || words.count <= 4_000 && (words.range(of: hesitation, options: .regularExpression) != nil
+                || words.range(of: pauseBreak, options: .regularExpression) != nil),
               HesitationFilter.applies(toLanguage: "auto", text: words),
               let mode = text(2).flatMap(CleanupMode.init) else { continue }
         var item = Case(id: id, text: words, mode: mode)
+        if failed { item.countsOnly = true }
         item.filterName = text(3)
         item.filterInstructions = text(4)
         item.filterID = uuid(5)
@@ -245,9 +284,16 @@ UserDefaults.standard.register(defaults: ["didMigratePreferencesToWorkFlow": tru
 let arguments = CommandLine.arguments
 switch arguments.dropFirst().first {
 case "prepare" where arguments.count >= 4:
-    try prepare(history: arguments[2], cases: arguments[3], count: arguments.count > 4 ? Int(arguments[4]) ?? 30 : 30)
-case "run" where arguments.count == 4:
-    try await run(cases: arguments[2], results: arguments[3])
+    try prepare(
+        history: arguments[2], cases: arguments[3],
+        count: arguments.count > 4 ? Int(arguments[4]) ?? 30 : 30, failed: arguments.last == "failed"
+    )
+case "run" where arguments.count >= 4:
+    let partSizes = arguments.dropFirst(4).compactMap(Int.init)
+    try await run(
+        cases: arguments[2], results: arguments[3],
+        partSizes: partSizes.isEmpty ? [TranscriptChunker.defaultCharacterLimit] : partSizes
+    )
 default:
-    fail("usage: compare-cleanup prepare <History file> <cases.json> [count] | run <cases.json> <results.jsonl>")
+    fail("usage: compare-cleanup prepare <History file> <cases.json> [count] [failed] | run <cases.json> <results.jsonl> [part size ...]")
 }

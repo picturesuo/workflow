@@ -429,35 +429,71 @@ final class CleanupRetryDeadlineTests: XCTestCase {
     }
 }
 
-/// Fails the chunks whose text it is told to, and cleans the rest by
-/// upper-casing them, so a cleaned chunk is told apart from a raw one.
-private final class ChunkFailingProvider: TranscriptCleanupProviding, @unchecked Sendable {
+/// Answers each part as the test says, and cleans by upper-casing, so a
+/// cleaned part is told apart from a raw one.
+private final class PartProvider: TranscriptCleanupProviding, @unchecked Sendable {
     let providerID: CleanupProviderID = .bedrock
     private let lock = NSLock()
     private var sent: [String] = []
-    let failing: Set<String>
-    let error: Error
+    private var waiting = 0
+    private var mostWaiting = 0
+    private let answer: @Sendable (PartProvider, String) async throws -> Void
 
-    init(failing: Set<String>, error: Error) {
-        self.failing = failing
-        self.error = error
+    init(answer: @escaping @Sendable (PartProvider, String) async throws -> Void) {
+        self.answer = answer
+    }
+
+    /// Fails the parts whose text it is given.
+    convenience init(failing: Set<String>, error: Error) {
+        self.init { _, part in
+            if failing.contains(part) { throw error }
+        }
     }
 
     var calls: [String] { lock.withLock { sent } }
+    var mostAtOnce: Int { lock.withLock { mostWaiting } }
+
+    /// Returns once `condition` holds, or fails the test after 5 seconds.
+    func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<1_000 where !condition() {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(condition(), "The other parts never got that far")
+    }
 
     func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
-        lock.withLock { sent.append(transcript) }
-        if failing.contains(transcript) { throw error }
+        lock.withLock {
+            sent.append(transcript)
+            waiting += 1
+            mostWaiting = max(mostWaiting, waiting)
+        }
+        defer { lock.withLock { waiting -= 1 } }
+        try await answer(self, transcript)
         return CleanupProviderResult(text: transcript.uppercased(), inputTokens: 10, outputTokens: 10, modelID: "fixture-model")
     }
 }
 
-/// Goal: "a failing middle chunk leaves the others cleaned".
+/// Goal: a long dictation goes out in parts side by side, and a part that
+/// fails leaves the others cleaned.
 final class CleanupChunkFallbackTests: XCTestCase {
-    /// Three parts of ordinary words, long enough to be sent separately.
-    private let source = (0..<1_500).map { "word\($0)" }.joined(separator: " ")
+    /// Ordinary words that are sent as this many parts.
+    private func source(parts: Int, line: UInt = #line) -> (text: String, chunks: [TranscriptChunk]) {
+        let length = TranscriptChunker.defaultCharacterLimit * (2 * parts - 1) / 2
+        var text = "word0"
+        for number in 1... where text.count < length { text += " word\(number)" }
+        let chunks = TranscriptChunker.chunks(text)
+        XCTAssertEqual(chunks.count, parts, "The fixture's parts", line: line)
+        return (text, chunks)
+    }
 
-    private func pipeline(_ provider: ChunkFailingProvider, failures: @escaping (String?) -> Void = { _ in }) -> TranscriptCleanupPipeline {
+    /// The text with the parts at `raw` as spoken and the others cleaned.
+    private func text(_ chunks: [TranscriptChunk], raw: Set<Int>) -> String {
+        chunks.enumerated().map { index, chunk in
+            (raw.contains(index) ? chunk.text : chunk.text.uppercased()) + chunk.separatorAfter
+        }.joined()
+    }
+
+    private func pipeline(_ provider: PartProvider, failures: @escaping (String?) -> Void = { _ in }) -> TranscriptCleanupPipeline {
         TranscriptCleanupPipeline(
             isEnabled: { true },
             providerResolver: { provider },
@@ -471,54 +507,100 @@ final class CleanupChunkFallbackTests: XCTestCase {
     }
 
     func testFailingMiddleChunkLeavesTheOthersCleaned() async throws {
-        let chunks = TranscriptChunker.chunks(source)
-        XCTAssertEqual(chunks.count, 3, "The fixture is three parts")
-        let provider = ChunkFailingProvider(
+        let (source, chunks) = source(parts: 3)
+        let provider = PartProvider(
             failing: [chunks[1].text],
             error: BedrockCleanupError.requestFailed(statusCode: 503, message: "x")
         )
         var recorded: [String?] = []
         let outcome = await pipeline(provider, failures: { recorded.append($0) }).finalize(source)
 
-        let expected = chunks[0].text.uppercased() + chunks[0].separatorAfter
-            + chunks[1].text + chunks[1].separatorAfter
-            + chunks[2].text.uppercased()
-        XCTAssertEqual(outcome.text, expected)
+        XCTAssertEqual(outcome.text, text(chunks, raw: [1]))
         XCTAssertEqual(outcome.source, .bedrock)
-        XCTAssertEqual(provider.calls.count, 3, "The part after the failed one is still sent")
+        XCTAssertEqual(Set(provider.calls), Set(chunks.map(\.text)))
         XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 3, failedChunks: 1, retries: 0, reason: .serverError))
         XCTAssertEqual(outcome.disposition?.result, .partlyCleaned)
         XCTAssertEqual(outcome.inputTokens, 20, "Only the parts that came back are counted")
         XCTAssertEqual(recorded, [TranscriptCleanupPipeline.partialFailureMessage])
     }
 
-    /// A failure that would fail every part stops sending; the rest keep
-    /// the words as spoken and the cleaned part is kept.
-    func testRejectedChunkStopsSendingTheRest() async {
-        let chunks = TranscriptChunker.chunks(source)
-        let provider = ChunkFailingProvider(
-            failing: [chunks[1].text],
-            error: OpenAIChatCleanupError.requestFailed(statusCode: 401, message: "x")
-        )
+    /// Up to six parts are on their way at once, and the text keeps the
+    /// spoken order although the last part answers first.
+    func testPartsGoOutSideBySideAndComeBackInOrder() async {
+        let (source, chunks) = source(parts: 8)
+        let provider = PartProvider { provider, part in
+            try await provider.waitUntil { provider.calls.count >= 6 }
+            let index = chunks.firstIndex { $0.text == part }!
+            try await Task.sleep(nanoseconds: UInt64(chunks.count - index) * 20_000_000)
+        }
         let outcome = await pipeline(provider).finalize(source)
 
-        XCTAssertEqual(provider.calls, [chunks[0].text, chunks[1].text])
-        XCTAssertEqual(outcome.text, chunks[0].text.uppercased() + chunks[0].separatorAfter
-            + chunks[1].text + chunks[1].separatorAfter + chunks[2].text)
-        XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 3, failedChunks: 2, retries: 0, reason: .rejected))
+        XCTAssertEqual(outcome.text, text(chunks, raw: []))
+        XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 8, failedChunks: 0, retries: 0, reason: nil))
+        XCTAssertEqual(provider.mostAtOnce, 6)
+        XCTAssertEqual(provider.calls.count, 8)
     }
 
-    /// A first part that timed out already used a whole timeout; the rest
-    /// are not sent, and the dictation keeps its original words.
-    func testTimedOutFirstChunkKeepsTheWholeDictation() async {
-        let chunks = TranscriptChunker.chunks(source)
-        let provider = ChunkFailingProvider(failing: [chunks[0].text], error: URLError(.timedOut))
+    /// The second part's first reply is refused while the first part's
+    /// second try is already on its way, and it still gets its own.
+    func testEveryPartGetsItsOwnSecondTry() async {
+        let (source, chunks) = source(parts: 3)
+        let provider = PartProvider { provider, part in
+            guard !CleanupRetry.isSecondTry else { return }
+            if part == chunks[1].text {
+                try await provider.waitUntil { provider.calls.filter { $0 == chunks[0].text }.count == 2 }
+            }
+            if part != chunks[2].text { throw CleanupGuardError.unsafeRewrite }
+        }
         let outcome = await pipeline(provider).finalize(source)
 
-        XCTAssertEqual(provider.calls.count, 1)
+        XCTAssertEqual(outcome.text, text(chunks, raw: []))
+        XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 3, failedChunks: 0, retries: 2, reason: nil))
+    }
+
+    /// Parts already on their way keep their replies when another part runs
+    /// out of time.
+    func testLatePartKeepsOnlyItsOwnWords() async {
+        let (source, chunks) = source(parts: 4)
+        let provider = PartProvider(failing: [chunks[0].text], error: URLError(.timedOut))
+        let outcome = await pipeline(provider).finalize(source)
+
+        XCTAssertEqual(outcome.text, text(chunks, raw: [0]))
+        XCTAssertEqual(outcome.source, .bedrock)
+        XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 4, failedChunks: 1, retries: 0, reason: .timedOut))
+    }
+
+    /// A failure that would fail every part, or one that used a whole
+    /// timeout, sends no part that was still waiting its turn.
+    func testRejectedKeyAndTimeoutStopSendingTheRest() async {
+        let (source, chunks) = source(parts: 9)
+        for (error, reason) in [
+            (OpenAIChatCleanupError.requestFailed(statusCode: 401, message: "x") as Error, CleanupFailureReason.rejected),
+            (URLError(.timedOut), .timedOut),
+        ] {
+            let provider = PartProvider(failing: Set(chunks.map(\.text)), error: error)
+            let outcome = await pipeline(provider).finalize(source)
+
+            XCTAssertEqual(provider.calls.count, 6)
+            XCTAssertEqual(outcome.text, source)
+            XCTAssertEqual(outcome.source, .rawFallback)
+            XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 9, failedChunks: 9, retries: 0, reason: reason))
+        }
+    }
+
+    /// Cancelling ends the parts on their way and sends no other.
+    func testCancelledDictationSendsNoOtherPart() async throws {
+        let (source, _) = source(parts: 9)
+        let provider = PartProvider { _, _ in try await Task.sleep(nanoseconds: 60_000_000_000) }
+        let pipeline = pipeline(provider)
+        let cleanup = Task { await pipeline.finalize(source) }
+        try await provider.waitUntil { provider.calls.count == 6 }
+        cleanup.cancel()
+        let outcome = await cleanup.value
+
+        XCTAssertEqual(provider.calls.count, 6)
         XCTAssertEqual(outcome.text, source)
-        XCTAssertEqual(outcome.source, .rawFallback)
-        XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 3, failedChunks: 3, retries: 0, reason: .timedOut))
+        XCTAssertEqual(outcome.disposition, CleanupDisposition(chunks: 9, failedChunks: 9, retries: 0, reason: .other))
     }
 
     /// Nothing is sent without a key; the outcome says cleanup wasn't set up.

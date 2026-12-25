@@ -379,7 +379,6 @@ final class RepeatedTakeDictationTests: XCTestCase {
     }
 
     func testOneRestartNoLongerCostsALongDictationItsCleanup() async throws {
-        // Over the 4,800-character chunk limit, so it takes several requests.
         let paragraph = "Um, so for the launch plan, uh, we should move the review to Thursday and, um, send the draft to Priya first. "
         var source = ""
         while source.count < 5_200 { source += paragraph }

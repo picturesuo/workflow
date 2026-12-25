@@ -22,12 +22,15 @@ final class FilterWorkKeptTests: XCTestCase {
     )
 
     private var domain: [String: Any]?
+    private var ollama = ""
     private var host: MainWindowHost!
 
     override func setUp() {
         super.setUp()
         domain = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier!)
+        ollama = AppPreferences.shared.ollamaBaseURL
         _ = MainWindowRequest.takeRequest()
+        _ = SettingsRequest.take()
         CustomCleanupFilterStore.save([Self.lab])
         CustomCleanupFilterStore.select(.builtIn(.everyday))
         // Nothing listens on port 9, so a draft fails as it does when the
@@ -40,7 +43,9 @@ final class FilterWorkKeptTests: XCTestCase {
         host?.close()
         host = nil
         UserDefaults.standard.setPersistentDomain(domain ?? [:], forName: Bundle.main.bundleIdentifier!)
+        AppPreferences.shared.ollamaBaseURL = ollama
         _ = MainWindowRequest.takeRequest()
+        _ = SettingsRequest.take()
         super.tearDown()
     }
 
@@ -60,8 +65,8 @@ final class FilterWorkKeptTests: XCTestCase {
 
     // MARK: Leaving
 
-    /// Each way off a filter page: the sidebar, the toolbar's filter chip and
-    /// the menu bar.
+    /// Each way off a filter page: the sidebar, the toolbar's filter chip,
+    /// the menu bar and the Settings shortcut.
     func testLeavingUnsavedFilterWorkAsksFirst() throws {
         let work: [(name: String, start: () throws -> Void, kept: () throws -> Bool)] = [
             ("a typed description", {
@@ -86,6 +91,7 @@ final class FilterWorkKeptTests: XCTestCase {
                 chip.menu?.performActionForItem(at: chip.indexOfItem(withTitle: "Manage Filters…"))
             }, { self.shows("Auto settings") }),
             ("the menu bar", { MainWindowRequest.open(.learn) }, { self.shows("Learn from finished writing") }),
+            ("the Settings shortcut", { SettingsRequest.open() }, { self.shows("AI cleanup") }),
         ]
         try open()
         for work in work {

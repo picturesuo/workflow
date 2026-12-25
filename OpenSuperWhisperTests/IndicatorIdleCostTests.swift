@@ -83,6 +83,11 @@ final class IndicatorIdleCostTests: XCTestCase {
         XCTAssertTrue(manager.viewModel === b, "The older hide took the panel from the new session")
         XCTAssertTrue(host.rootView.viewModel === b, "The older hide rebound the new session's panel")
         XCTAssertEqual(b.state, .recording)
+
+        // The manager and its session hold each other, so a capsule left
+        // listening would keep the level meter running for every later test.
+        manager.didFinishDecoding(b)
+        XCTAssertTrue(spin(until: { manager.viewModel == nil }, timeout: 5), "hide() did not finish")
     }
 
     /// After the hide, nothing in the panel keeps the finished session alive.

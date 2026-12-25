@@ -1,3 +1,4 @@
+import AVFoundation
 import DictationCore
 import Foundation
 
@@ -37,6 +38,19 @@ final class GrowingWAVReader {
 
     deinit {
         try? handle?.close()
+    }
+
+    /// The samples not read yet of the finished recording at `finished`, or
+    /// nil unless it is the very file read so far and holds nothing else. A
+    /// recorder only adds to its file, so what was read of it stands.
+    func readRest(of finished: URL) throws -> [Float]? {
+        guard let handle else { return nil }
+        var read = stat(), final = stat()
+        guard fstat(handle.fileDescriptor, &read) == 0, stat(finished.path, &final) == 0,
+              read.st_dev == final.st_dev, read.st_ino == final.st_ino else { return nil }
+        let rest = try readAvailable()
+        let length = try AVAudioFile(forReading: finished).length
+        return Int(length) == samplesRead ? rest : nil
     }
 
     /// Returns the samples written since the last call; empty while the

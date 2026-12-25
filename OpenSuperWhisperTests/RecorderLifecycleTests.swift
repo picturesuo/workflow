@@ -17,6 +17,7 @@ final class ScriptedCapture: RecordingCapture {
     private var held = 0.0
     private var finishes = 0
     private var diedUnfinished = false
+    private var readings = 0
     private let onEnded: () -> Void
     private let log: (String) -> Void
 
@@ -41,6 +42,9 @@ final class ScriptedCapture: RecordingCapture {
 
     /// How many times the recorder closed this capture.
     var finishCount: Int { lock.withLock { finishes } }
+
+    /// How many times the recorder asked how loud the microphone is.
+    var levelReadings: Int { lock.withLock { readings } }
 
     /// Seconds of a quiet tone, as a microphone would deliver them. Audio
     /// fed after the capture closed goes nowhere.
@@ -132,7 +136,10 @@ final class ScriptedCapture: RecordingCapture {
         return seconds
     }
 
-    func currentLevel() -> CGFloat { 0.5 }
+    func currentLevel() -> CGFloat {
+        lock.withLock { readings += 1 }
+        return 0.5
+    }
 
     func receivedSeconds() -> TimeInterval { lock.withLock { Double(frames) / 16_000 + held } }
 }

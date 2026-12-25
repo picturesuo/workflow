@@ -37,6 +37,9 @@ struct SpeechSegmenter {
     private var frameEnergy: [Float] = []
     private var partialFrame: [Float] = []
 
+    /// How much more audio `append` needs before it returns a piece.
+    var samplesToNextPiece: Int { holdSamples - (receivedSamples - pieceStart) }
+
     /// Adds the next samples and returns every piece that is now final.
     mutating func append<C: Collection>(_ samples: C) -> [Range<Int>] where C.Element == Float {
         for sample in samples {

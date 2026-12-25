@@ -7,7 +7,7 @@ import Foundation
 /// here is stored: the level exists only while a recording is open.
 @MainActor
 final class InputLevelMeter: ObservableObject {
-    static let shared = InputLevelMeter()
+    nonisolated static let shared = InputLevelMeter()
     /// Bars the indicator's waveform draws.
     static let historyLength = 9
 
@@ -16,7 +16,14 @@ final class InputLevelMeter: ObservableObject {
     /// Recent levels, oldest first.
     @Published private(set) var history: [CGFloat] = Array(repeating: 0, count: historyLength)
 
-    init() {}
+    /// Whether any view shows the level. The recorder reads the microphone's
+    /// loudness only while one does.
+    nonisolated let isShown = CurrentValueSubject<Bool, Never>(false)
+    fileprivate var views = 0 {
+        didSet { if isShown.value != (views > 0) { isShown.send(views > 0) } }
+    }
+
+    nonisolated init() {}
 
     /// Average power in dBFS mapped to 0...1. Quiet rooms sit near -55 dB,
     /// normal speech near -25 dB, and anything from -10 dB up is full scale.
@@ -57,6 +64,22 @@ final class InputLevelMeter: ObservableObject {
     }
 }
 
+/// Keeps the meter running for as long as the view that holds it lives.
+@MainActor
+final class InputLevelDisplay: ObservableObject {
+    private let meter: InputLevelMeter
+
+    init(meter: InputLevelMeter = .shared) {
+        self.meter = meter
+        meter.views += 1
+    }
+
+    deinit {
+        let meter = meter
+        DispatchQueue.main.async { meter.views -= 1 }
+    }
+}
+
 /// The meter's level for one view, which can be switched off. A view that
 /// watches the meter itself is redrawn at the meter's rate whether or not
 /// anyone can see it; a view that watches its feed is redrawn only while the
@@ -68,6 +91,7 @@ final class InputLevelFeed: ObservableObject {
 
     private let meter: InputLevelMeter
     private var subscription: AnyCancellable?
+    private var display: InputLevelDisplay?
 
     /// Nil follows the app's shared meter.
     init(meter: InputLevelMeter? = nil) {
@@ -80,6 +104,7 @@ final class InputLevelFeed: ObservableObject {
         get { subscription != nil }
         set {
             guard newValue != isOn else { return }
+            display = newValue ? InputLevelDisplay(meter: meter) : nil
             if newValue {
                 // The meter publishes on the main actor, where it is pushed.
                 subscription = meter.$level.sink { [weak self] level in

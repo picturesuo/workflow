@@ -697,6 +697,7 @@ struct LiveIndicatorWaveform: View {
     var color: Color = BrandPalette.ivory
     var fade: ClosedRange<Double> = CapsuleInk.neutralFade
     @ObservedObject private var meter = InputLevelMeter.shared
+    @StateObject private var display = InputLevelDisplay()
 
     var body: some View {
         IndicatorWaveform(levels: meter.history, color: color, fade: fade)

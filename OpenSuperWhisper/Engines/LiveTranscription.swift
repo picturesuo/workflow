@@ -1,16 +1,14 @@
-import CryptoKit
-import FluidAudio
 import Foundation
 
 /// Recognizes a dictation while it is being recorded, so that when the key is
 /// released only its last piece is left to recognize.
 ///
-/// It follows the recording file as the recorder writes it and feeds the
-/// same piece-by-piece recognizer that a finished file goes through. When the
-/// recording stops, the audio it heard is checked against the finished file;
-/// if they differ in any sample, or anything went wrong while following, it
-/// returns nil and the finished file is recognized as usual, so the result
-/// never depends on reading a file mid-write.
+/// It follows the recording file as the recorder writes it, reading again only
+/// once there has been time for another whole piece, and feeds the same
+/// piece-by-piece recognizer that a finished file goes through. When the
+/// recording stops it reads the rest. If the finished recording is another file or another
+/// length, or anything went wrong while following, it returns nil and the
+/// finished file is recognized as usual.
 actor LiveTranscription {
     /// Why the finished file is recognized instead; for diagnostics only.
     enum Fallback: Equatable {
@@ -24,7 +22,7 @@ actor LiveTranscription {
         case languageChanged
     }
 
-    /// How often the recording file is read.
+    /// The shortest wait between two reads of the recording file.
     static let pollInterval: Duration = .milliseconds(250)
 
     /// The engine whose model hears the pieces; held so a reloaded engine is
@@ -40,9 +38,6 @@ actor LiveTranscription {
     private var isCancelled = false
     /// Calls to `finish` still running; each ends the recognition on return.
     private var finishesRunning = 0
-    /// The audio heard so far, as Float bit patterns, to compare with the finished file.
-    private var hasher = SHA256()
-    private(set) var samplesHeard = 0
     private(set) var fallback: Fallback?
     /// Runs once when this recognition stops for good: finished, cancelled,
     /// or released unfinished. Its owner releases the model it holds.
@@ -116,50 +111,43 @@ actor LiveTranscription {
             return nil
         }
 
-        // The finished file, exactly as the finished-file path reads it.
-        guard let finalSamples = try? AudioConverter().resampleAudioFile(url),
-              finalSamples.count >= samplesHeard else {
+        guard let rest = try? reader.readRest(of: url) else {
             fallback = .audioChanged
             return nil
         }
-        var check = SHA256()
-        Self.update(&check, with: finalSamples[0..<samplesHeard])
-        guard check.finalize() == hasher.finalize() else {
-            fallback = .audioChanged
+        // The last audio can take it past the limit, where the finished file
+        // goes to the long-form recognizer and could read differently.
+        guard !isTooLong else {
+            fallback = .tooLong
             return nil
         }
-        try await transcriber.append(finalSamples[samplesHeard...])
+        try await transcriber.append(rest)
         return try await transcriber.finish()
+    }
+
+    private var isTooLong: Bool {
+        reader.samplesRead > Int(FluidAudioEngine.segmentedLimitSeconds) * SpeechSegmenter.sampleRate
     }
 
     private func follow() async {
         while !stopRequested, !Task.isCancelled {
             do {
                 let samples = try reader.readAvailable()
-                if !samples.isEmpty {
-                    Self.update(&hasher, with: samples[...])
-                    samplesHeard += samples.count
-                    if Double(samplesHeard) / Double(SpeechSegmenter.sampleRate) > FluidAudioEngine.segmentedLimitSeconds {
-                        fallback = .tooLong
-                        return
-                    }
-                    try await transcriber.append(samples)
+                if isTooLong {
+                    fallback = .tooLong
+                    return
                 }
+                try await transcriber.append(samples)
             } catch {
                 if !isCancelled { fallback = fallback ?? .unreadable }
                 return
             }
             guard !stopRequested else { return }
-            let nap = Task<Void, Never> { try? await Task.sleep(for: Self.pollInterval) }
+            let wait = max(Self.pollInterval, .seconds(Double(transcriber.samplesToNextPiece) / Double(SpeechSegmenter.sampleRate)))
+            let nap = Task<Void, Never> { try? await Task.sleep(for: wait) }
             self.nap = nap
             await nap.value
             self.nap = nil
-        }
-    }
-
-    private static func update(_ hasher: inout SHA256, with samples: ArraySlice<Float>) {
-        samples.withUnsafeBufferPointer { buffer in
-            hasher.update(bufferPointer: UnsafeRawBufferPointer(buffer))
         }
     }
 }

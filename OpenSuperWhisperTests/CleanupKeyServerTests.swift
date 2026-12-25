@@ -82,7 +82,6 @@ class CleanupKeyServerCase: XCTestCase {
             isEnabled: { true },
             providerResolver: { [environment] in try CleanupProviderFactory.makeSelected(environment: environment) },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) },
             failureRecorder: { _ in }

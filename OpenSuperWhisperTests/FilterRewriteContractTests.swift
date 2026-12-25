@@ -120,7 +120,7 @@ private final class DictationHarness {
         CleanupURLProtocol.handler = { try provider.handle($0) }
         pipeline = TranscriptCleanupPipeline(
             isEnabled: { true }, providerResolver: { service }, vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
+            bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
         )
         indicator = IndicatorViewModel(
             latestDictationGate: gate,
@@ -972,7 +972,7 @@ final class CustomFilterDigitsChoiceTests: XCTestCase {
         func finalize(_ text: String, _ filter: CleanupFilterSnapshot) async -> String {
             await TranscriptCleanupPipeline(
                 isEnabled: { true }, providerResolver: { provider }, vocabularyProvider: { [] },
-                appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, filterProvider: { filter }, failureRecorder: { _ in }
+                bedrockBudgetProvider: { nil }, filterProvider: { filter }, failureRecorder: { _ in }
             ).finalize(text).text
         }
         let digits = CleanupFilterSnapshot(mode: .technical, customName: "Lab", customInstructions: "Keep it short.", customWritesDigits: true)

@@ -145,7 +145,6 @@ enum SidebarDestination: Hashable {
     case custom(UUID)
     case newFilter
     case words
-    case apps
     case learn
     case timeSaved
     case settings
@@ -159,7 +158,6 @@ enum SidebarDestination: Hashable {
         case .custom(let id): .page(.filter(.custom(id)))
         case .newFilter: .page(.newFilter)
         case .words: .page(.words)
-        case .apps: .page(.apps)
         case .learn: .page(.learn)
         case .timeSaved: .settings(.month)
         case .settings: .settings(nil)
@@ -212,7 +210,6 @@ struct MainWindowSidebar: View {
 
                     section("Teach")
                     item(.words, "Words", "character.book.closed", isSelected: page == .words)
-                    item(.apps, "Apps", "square.grid.2x2", isSelected: page == .apps)
                     item(.learn, "Learn", "doc.text.magnifyingglass", badge: learnBadge, isSelected: page == .learn)
                 }
                 .padding(.horizontal, WFSpace.sm)
@@ -275,7 +272,6 @@ struct MainWindowSidebar: View {
         case .builtIn, .custom: "\(title) filter"
         case .newFilter: "New filter"
         case .words: "Personal vocabulary"
-        case .apps: "Rules for each app"
         case .learn: "Learn from finished writing"
         case .timeSaved: "Time saved"
         case .settings: "Settings"

@@ -534,7 +534,6 @@ final class FilterAssistantMathCleanupTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { provider },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { filter }
         )

@@ -131,7 +131,7 @@ final class NameLookupTests: XCTestCase {
             recordingStore: store,
             cleanupPipeline: TranscriptCleanupPipeline(
                 isEnabled: { true }, providerResolver: { UnchangedCleanup() }, vocabularyProvider: { VocabularyStore.load() },
-                appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
+                bedrockBudgetProvider: { nil },
                 filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in }
             ),
             delivery: { onPaste($0); return .pasteSent },

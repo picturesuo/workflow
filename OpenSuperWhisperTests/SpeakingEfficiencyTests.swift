@@ -846,7 +846,6 @@ final class SpeakingEfficiencyStoreTests: XCTestCase {
         TranscriptCleanupPipeline(
             isEnabled: { false },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) },
             failureRecorder: { _ in }
@@ -973,7 +972,6 @@ final class SpeakingEfficiencyStoreTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { ExpandingCleanup(times: 10) },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.homework) },
             autoConfigProvider: { nil },

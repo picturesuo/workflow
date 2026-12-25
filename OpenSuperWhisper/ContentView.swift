@@ -582,7 +582,7 @@ class ContentViewModel: ObservableObject {
                 duration: duration,
                 selectedFilter: plan.provisionalFilter,
                 autoConfig: plan.autoConfig,
-                cleanupRequested: cleanupPipeline.cleanupRequested(targetBundleID: nil),
+                cleanupRequested: cleanupPipeline.cleanupRequested(),
                 targetBundleID: nil,
                 recordingStartedAt: nil,
                 keepAudio: recorder.keepTemporaryRecording
@@ -920,6 +920,7 @@ struct ContentView: View {
                 HistoryProblemNotice(store: viewModel.recordingStore)
                 SaveFailureNotice(store: viewModel.recordingStore)
                 RegenerationNotices(queue: viewModel.transcriptionQueue)
+                RemovedAppRulesNotice()
 
                 if page == .history(.meetings) {
                     MeetingStartHeader(
@@ -1067,8 +1068,6 @@ struct ContentView: View {
             .id(newFilterSeed?.id)
         case .words:
             WordsPage()
-        case .apps:
-            AppsPage()
         case .learn:
             LearnPage(finishedFolder: finishedFolder, training: trainingSession, teaches: learnTarget, onOpen: show)
         case .settings:

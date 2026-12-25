@@ -66,7 +66,7 @@ struct AISettingsSection: View {
             SettingsPagePicker("Monthly stop", hint: monthlyStopHint, selection: $viewModel.monthlyStop) {
                 ForEach(viewModel.monthlyStop.choices, id: \.self) { Text($0.title).tag($0) }
             }
-            SettingsPageNote("Audio never leaves this Mac. Cleanup sends only transcript text, the filter’s and app’s rules, and your 50 newest vocabulary spellings, with their Heard as words.")
+            SettingsPageNote("Audio never leaves this Mac. Cleanup sends only transcript text, the filter’s rules, and your 50 newest vocabulary spellings, with their Heard as words.")
         }
         .task {
             await viewModel.refreshBedrockUsage()

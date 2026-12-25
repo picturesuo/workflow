@@ -517,7 +517,6 @@ final class MainWindowLayoutTests: XCTestCase {
             (.custom(id), .page(.filter(.custom(id)))),
             (.newFilter, .page(.newFilter)),
             (.words, .page(.words)),
-            (.apps, .page(.apps)),
             (.learn, .page(.learn)),
             (.timeSaved, .settings(.month)),
             (.settings, .settings(nil)),
@@ -821,9 +820,9 @@ final class MainWindowLayoutTests: XCTestCase {
         // Learn carries the count of files waiting the sidebar would show.
         let narrow = MoreMenuItem.items(canStartMeeting: true, canDeleteAll: true, showsPages: true, learnBadge: 2)
         XCTAssertEqual(narrow.map(\.title),
-                       ["Start Meeting Recording…", "Filters", "Words", "Apps", "Learn", "Settings…", "Delete All Recordings…"])
-        XCTAssertEqual(narrow.map(\.action), [.startMeeting, .open(.filters), .open(.words), .open(.apps), .open(.learn), .settings, .deleteAll])
-        XCTAssertEqual(narrow.map(\.badge), [0, 0, 0, 0, 2, 0, 0])
+                       ["Start Meeting Recording…", "Filters", "Words", "Learn", "Settings…", "Delete All Recordings…"])
+        XCTAssertEqual(narrow.map(\.action), [.startMeeting, .open(.filters), .open(.words), .open(.learn), .settings, .deleteAll])
+        XCTAssertEqual(narrow.map(\.badge), [0, 0, 0, 2, 0, 0])
 
         let badged = OffscreenHost(
             HistoryToolbar(
@@ -964,7 +963,7 @@ final class MainWindowLayoutTests: XCTestCase {
             recordingStore: store,
             cleanupPipeline: TranscriptCleanupPipeline(
                 isEnabled: { true }, providerResolver: { model }, vocabularyProvider: { [] },
-                appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
+                bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
             ),
             delivery: { _ in .pasteSent }
         )
@@ -1231,7 +1230,6 @@ final class MainWindowHost: HostedControls {
                 isEnabled: { false },
                 providerResolver: { throw CleanupProviderError.missingCredential("none") },
                 vocabularyProvider: { [] },
-                appRuleProvider: { _ in nil },
                 bedrockBudgetProvider: { nil },
                 filterProvider: { .builtIn(.homework) },
                 failureRecorder: { _ in }

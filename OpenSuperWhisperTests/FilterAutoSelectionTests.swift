@@ -442,13 +442,12 @@ final class FilterAutoPipelineTests: XCTestCase {
         super.tearDown()
     }
 
-    private func pipeline(_ provider: CountingProvider, rules: [TargetAppRule] = []) -> TranscriptCleanupPipeline {
+    private func pipeline(_ provider: CountingProvider) -> TranscriptCleanupPipeline {
         let defaults = defaults!
         return TranscriptCleanupPipeline(
             isEnabled: { true },
             providerResolver: { provider },
             vocabularyProvider: { [] },
-            appRuleProvider: { TargetAppRuleStore.rule(for: $0, in: rules) },
             bedrockBudgetProvider: { nil },
             filterProvider: { CustomCleanupFilterStore.currentSnapshot(in: defaults) },
             autoConfigProvider: { FilterAutoSettings.currentConfig(in: defaults) },
@@ -483,7 +482,7 @@ final class FilterAutoPipelineTests: XCTestCase {
             CustomCleanupFilterStore.select(selection, in: defaults)
             for text in Self.corpus {
                 let result = await run(text)
-                let expected = CleanupPromptBuilder.systemPrompt(filter: CustomCleanupFilterStore.currentSnapshot(in: defaults), instruction: nil)
+                let expected = CleanupPromptBuilder.systemPrompt(filter: CustomCleanupFilterStore.currentSnapshot(in: defaults))
                 XCTAssertEqual(result.prompt, expected)
                 XCTAssertEqual(result.reason, .manual)
                 baseline["\(selection.tag)|\(text)"] = [try XCTUnwrap(result.prompt), result.text, "\(String(describing: result.filter))"]
@@ -604,7 +603,7 @@ final class FilterAutoPipelineTests: XCTestCase {
         // Cleanup off: Auto still chooses on this Mac and nothing is sent.
         let off = CountingProvider()
         let disabled = await TranscriptCleanupPipeline(
-            isEnabled: { false }, providerResolver: { off }, vocabularyProvider: { [] }, appRuleProvider: { _ in nil },
+            isEnabled: { false }, providerResolver: { off }, vocabularyProvider: { [] },
             bedrockBudgetProvider: { nil }, filterProvider: { .builtIn(.everyday) },
             autoConfigProvider: { [defaults] in FilterAutoSettings.currentConfig(in: defaults!) },
             failureRecorder: { _ in }
@@ -621,7 +620,7 @@ final class FilterAutoPipelineTests: XCTestCase {
         let outcome = await TranscriptCleanupPipeline(
             isEnabled: { true }, providerResolver: { provider },
             vocabularyProvider: { [VocabularyEntry(spoken: "tie tray shun", replacement: "titration")] },
-            appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
+            bedrockBudgetProvider: { nil },
             filterProvider: { CustomCleanupFilterStore.currentSnapshot(in: defaults) },
             autoConfigProvider: { FilterAutoSettings.currentConfig(in: defaults) },
             failureRecorder: { _ in }
@@ -698,7 +697,7 @@ private final class TitleReads: @unchecked Sendable {
 final class FilterAutoQueueAndHistoryTests: XCTestCase {
     private static let savedKeys = [
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
-        FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey, "targetAppRulesData",
+        FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey,
         LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey, FilterAutoSettings.recognizesMathKey,
         FilterTrainingStore.dataKey, TypedRuleStore.dataKey,
     ]
@@ -740,7 +739,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         CleanupURLProtocol.handler = { request in try Self.handle(request, replies: replies) }
         pipeline = TranscriptCleanupPipeline(
             isEnabled: { replies.isCleanupOn }, providerResolver: { service }, vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
+            bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
         )
     }
 

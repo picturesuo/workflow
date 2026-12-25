@@ -326,7 +326,7 @@ final class HomeworkNumberFormattingTests: XCTestCase {
         let model = provider ?? WordKeepingCleanup()
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { true }, providerResolver: { model }, vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, filterProvider: { filter },
+            bedrockBudgetProvider: { nil }, filterProvider: { filter },
             failureRecorder: { _ in }
         )
         return await pipeline.finalize(spoken)
@@ -364,7 +364,7 @@ final class HomeworkNumberFormattingTests: XCTestCase {
 
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { true }, providerResolver: { throw CleanupProviderError.missingCredential("Bedrock") },
-            vocabularyProvider: { [] }, appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
+            vocabularyProvider: { [] }, bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.homework) }, failureRecorder: { _ in }
         )
         let fallback = await pipeline.finalize(spoken)

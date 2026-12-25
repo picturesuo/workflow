@@ -64,8 +64,8 @@ final class NameLookup {
     /// How many times Delete All has cleared the names.
     var deletions: Int { log.deletions }
 
-    /// Looks for new names in one pasted dictation. Turning cleanup off for
-    /// an app keeps its text off the network, so its names stay here too.
+    /// Looks for new names in one pasted dictation. Turning cleanup off
+    /// keeps its text off the network, so its names stay here too.
     /// Call once History has saved or refused the dictation: a found name is
     /// fixed in its row, if it has one, and always goes to Words.
     /// `deletions` is read before that save: read here, it would miss a

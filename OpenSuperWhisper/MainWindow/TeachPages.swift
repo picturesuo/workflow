@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 // MARK: - Page layout
 
@@ -74,7 +73,7 @@ extension PageCard where Accessory == EmptyView {
 // MARK: - Words
 
 /// Words: names and terms the recognizer gets wrong, fixed on this Mac
-/// before cleanup, and the backup that carries them with the app rules.
+/// before cleanup.
 struct WordsPage: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var vocabulary = VocabularyStore.load()
@@ -96,9 +95,6 @@ struct WordsPage: View {
         WritingPage(intro: Self.intro) {
             SetAsideCopyLine(entries: "words", listKeys: [VocabularyStore.dataKey])
             vocabularyCard
-            PersonalizationBackupCard {
-                vocabulary = VocabularyStore.load()
-            }
         }
         // Tab goes on to rows out of view, but AppKit does not scroll to them, so
         // it would run out of built ones. This shows the rows on either side
@@ -155,13 +151,13 @@ struct WordsPage: View {
         newWritten = ""
     }
 
-    /// The list with the typed word added last, where the newest go; nil
-    /// when nothing is written as, or the list is full.
+    /// The list with the typed word added; nil when nothing is written as,
+    /// or the list is full.
     static func adding(heard: String, written: String, to vocabulary: [VocabularyEntry]) -> [VocabularyEntry]? {
         let spoken = heard.trimmingCharacters(in: .whitespacesAndNewlines)
         let replacement = written.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !replacement.isEmpty, vocabulary.count < VocabularyStore.maximumEntries else { return nil }
-        return vocabulary + [VocabularyEntry(spoken: spoken, replacement: replacement)]
+        guard !replacement.isEmpty else { return nil }
+        return VocabularyStore.adding(VocabularyEntry(spoken: spoken, replacement: replacement), to: vocabulary)
     }
 
     private var vocabularyCard: some View {
@@ -324,178 +320,5 @@ private extension NSView {
             return abs(down) < 8 ? one.place.minX < other.place.minX : down < 0
         }
         for (stop, next) in zip(stops, stops.dropFirst()) { stop.view.nextKeyView = next.view }
-    }
-}
-
-/// Vocabulary and per-app rules as one JSON file. API keys are never in it.
-struct PersonalizationBackupCard: View {
-    struct Archive: Codable {
-        let formatVersion: Int
-        let vocabulary: [VocabularyEntry]
-        let appRules: [TargetAppRule]
-    }
-
-    /// Called after an import replaced the saved words and rules.
-    var onImport: () -> Void = {}
-    @State private var archiveStatus = ""
-
-    var body: some View {
-        SettingsGroup(
-            title: "Backup",
-            footer: "Vocabulary and per-app rules as JSON. API keys are never included."
-        ) {
-            SettingsRow(title: "Personalization file", detail: archiveStatus.isEmpty ? nil : archiveStatus) {
-                HStack(spacing: WFSpace.sm) {
-                    Button("Export…") { exportArchive() }
-                    Button("Import…") { importArchive() }
-                }
-                .controlSize(.small)
-            }
-        }
-    }
-
-    private func exportArchive() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "WorkFlow-personalization.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let archive = Archive(formatVersion: 1, vocabulary: VocabularyStore.load(), appRules: TargetAppRuleStore.load())
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(archive).write(to: url, options: .atomic)
-            archiveStatus = "Exported."
-        } catch {
-            archiveStatus = "Export failed: \(error.localizedDescription)"
-        }
-    }
-
-    private func importArchive() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let archive = try JSONDecoder().decode(Archive.self, from: Data(contentsOf: url))
-            guard archive.formatVersion == 1 else {
-                archiveStatus = "Unsupported file version."
-                return
-            }
-            VocabularyStore.save(Array(archive.vocabulary.prefix(VocabularyStore.maximumEntries)))
-            TargetAppRuleStore.save(TargetAppRuleStore.sanitized(archive.appRules))
-            onImport()
-            archiveStatus = "Imported."
-        } catch {
-            archiveStatus = "Import failed: \(error.localizedDescription)"
-        }
-    }
-}
-
-// MARK: - Apps
-
-/// Apps: how cleanup and paste behave in a particular app.
-struct AppsPage: View {
-    private struct RunningApp: Identifiable, Hashable {
-        let bundleID: String
-        let name: String
-        var id: String { bundleID }
-    }
-
-    @State private var rules = TargetAppRuleStore.load()
-    @State private var runningApps: [RunningApp] = []
-    @State private var selectedBundleID = ""
-
-    var body: some View {
-        WritingPage(intro: "How cleanup and paste behave in a particular app. A rule applies to the app that was in front when recording began.") {
-            SettingsGroup(title: "Rules") {
-                SettingsRow(title: "Add an app", detail: "Change cleanup, pasting, or style for one app.") {
-                    HStack(spacing: WFSpace.sm) {
-                        Picker("Running app", selection: $selectedBundleID) {
-                            Text("Choose a running app").tag("")
-                            ForEach(runningApps) { app in
-                                Text(app.name).tag(app.bundleID)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .labelsHidden()
-                        .frame(maxWidth: 200)
-                        Button("Add") { addSelectedApp() }
-                            .disabled(selectedBundleID.isEmpty || rules.contains { $0.bundleID == selectedBundleID })
-                            .accessibilityLabel("Add a rule for the chosen app")
-                        Button {
-                            refreshRunningApps()
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Refresh running apps")
-                        .accessibilityLabel("Refresh running apps")
-                    }
-                }
-                ForEach($rules) { $rule in
-                    SettingsDivider()
-                    ruleRow($rule)
-                }
-            }
-        }
-        .onAppear { refreshRunningApps() }
-        .onChange(of: rules) { _, value in TargetAppRuleStore.save(value) }
-    }
-
-    private func ruleRow(_ rule: Binding<TargetAppRule>) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: WFSpace.sm) {
-                AppIconView(bundleID: rule.wrappedValue.bundleID, fallbackSymbol: "app", size: 18)
-                Text(rule.wrappedValue.appName)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(rule.wrappedValue.bundleID)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer()
-                Button(role: .destructive) {
-                    rules.removeAll { $0.id == rule.wrappedValue.id }
-                } label: {
-                    Image(systemName: "trash")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Delete this rule")
-                .accessibilityLabel("Delete the rule for \(rule.wrappedValue.appName)")
-            }
-            HStack {
-                Picker("Cleanup", selection: rule.cleanupBehavior) {
-                    ForEach(TargetCleanupBehavior.allCases) { Text($0.displayName).tag($0) }
-                }
-                .fixedSize()
-                Picker("Paste", selection: rule.pasteBehavior) {
-                    ForEach(TargetPasteBehavior.allCases) { Text($0.displayName).tag($0) }
-                }
-                .fixedSize()
-            }
-            TextField("Optional style, e.g. concise Slack message", text: rule.cleanupInstruction)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Cleanup style for \(rule.wrappedValue.appName)")
-        }
-        .settingsRowPadding()
-    }
-
-    private func refreshRunningApps() {
-        var seen = Set<String>()
-        runningApps = NSWorkspace.shared.runningApplications.compactMap { app in
-            guard let bundleID = app.bundleIdentifier,
-                  let name = app.localizedName,
-                  bundleID != Bundle.main.bundleIdentifier,
-                  seen.insert(bundleID).inserted else { return nil }
-            return RunningApp(bundleID: bundleID, name: name)
-        }
-        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
-    private func addSelectedApp() {
-        guard let app = runningApps.first(where: { $0.bundleID == selectedBundleID }) else { return }
-        rules.append(TargetAppRule(bundleID: app.bundleID, appName: app.name))
-        selectedBundleID = ""
     }
 }

@@ -160,7 +160,7 @@ enum RecordingRecovery {
         // Regenerate uses the filter selected now, as for a queued recording:
         // the one selected when it was recorded is not known.
         let plan = cleanupPipeline.selectedPlan()
-        let cleanupRequested = cleanupPipeline.cleanupRequested(targetBundleID: nil)
+        let cleanupRequested = cleanupPipeline.cleanupRequested()
         for orphan in orphans {
             guard let modified = orphan.modified, let duration = orphan.duration else { continue }
             let path = orphan.url.standardizedFileURL.path

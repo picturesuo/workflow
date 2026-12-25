@@ -150,7 +150,6 @@ struct MoreMenuItem: Identifiable, Equatable {
             items += [
                 MoreMenuItem(title: "Filters", action: .open(.filters), isEnabled: true),
                 MoreMenuItem(title: "Words", action: .open(.words), isEnabled: true),
-                MoreMenuItem(title: "Apps", action: .open(.apps), isEnabled: true),
                 MoreMenuItem(title: "Learn", action: .open(.learn), isEnabled: true, badge: learnBadge),
             ]
         }

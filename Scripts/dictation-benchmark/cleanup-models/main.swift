@@ -187,7 +187,6 @@ func run(cases path: String, results: String, partSizes: [Int?]) async throws {
                 isEnabled: { true },
                 providerResolver: { recorder },
                 vocabularyProvider: { file.vocabulary },
-                appRuleProvider: { _ in nil },
                 bedrockBudgetProvider: { nil },
                 trainedRulesProvider: { _ in item.trained.map { CleanupTrainedRule(text: $0, file: "") } },
                 typedRulesProvider: { _ in item.typed },

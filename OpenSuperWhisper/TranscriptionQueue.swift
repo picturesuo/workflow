@@ -563,7 +563,6 @@ class TranscriptionQueue: ObservableObject {
                     }
                     let cleanup = await cleanupPipeline.finalize(
                         text,
-                        targetBundleID: recording.targetBundleID,
                         cleanupOverride: true,
                         filterPlan: plan
                     )

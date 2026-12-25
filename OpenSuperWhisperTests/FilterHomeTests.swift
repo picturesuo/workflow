@@ -15,21 +15,18 @@ final class FilterHomeTests: XCTestCase {
     private var suiteName = ""
     private var defaults: UserDefaults!
     private var savedVocabulary: [VocabularyEntry] = []
-    private var savedRules: [TargetAppRule] = []
 
     override func setUp() {
         super.setUp()
         suiteName = testSuiteName("FilterHomeTests")
         defaults = UserDefaults(suiteName: suiteName)
         savedVocabulary = VocabularyStore.load()
-        savedRules = TargetAppRuleStore.load()
         _ = MainWindowRequest.takeRequest()
         _ = SettingsRequest.take()
     }
 
     override func tearDown() {
         VocabularyStore.save(savedVocabulary)
-        TargetAppRuleStore.save(savedRules)
         defaults.removePersistentDomain(forName: suiteName)
         _ = MainWindowRequest.takeRequest()
         _ = SettingsRequest.take()
@@ -1171,7 +1168,7 @@ final class FilterHomeTests: XCTestCase {
     private enum Place: String, CaseIterable {
         case settings
         case overview, builtInPage, customPage, autoPage, newFilterPage, editor
-        case words, apps, learn
+        case words, learn
     }
 
     /// One control of the old Cleanup or Personalize pane, by the name
@@ -1231,13 +1228,6 @@ final class FilterHomeTests: XCTestCase {
             Moved(old: "Write as, \(vocabularyName)", new: "Write as, \(vocabularyName)", place: .words),
             Moved(old: "Delete \(vocabularyName)", new: "Delete \(vocabularyName)", place: .words),
             Moved(old: "Help Parakeet hear vocabulary words", new: "Help Parakeet hear vocabulary words", place: .words),
-            Moved(old: "Export…", new: "Export…", place: .words),
-            Moved(old: "Import…", new: "Import…", place: .words),
-            Moved(old: "Running app", new: "Running app", place: .apps),
-            Moved(old: "Add a rule for the chosen app", new: "Add a rule for the chosen app", place: .apps),
-            Moved(old: "Refresh running apps", new: "Refresh running apps", place: .apps),
-            Moved(old: "Delete the rule for Notes", new: "Delete the rule for Notes", place: .apps),
-            Moved(old: "Cleanup style for Notes", new: "Cleanup style for Notes", place: .apps),
             Moved(old: "Finished document", new: "Finished writing", place: .learn),
             Moved(old: "Learn from finished writing", new: "Learn from finished writing", place: .learn),
             Moved(old: "Add File…", new: "Choose a file of finished writing", place: .learn),
@@ -1257,7 +1247,6 @@ final class FilterHomeTests: XCTestCase {
         defaults.set(true, forKey: FilterAutoSettings.recognizesMathKey)
         LearnedPreferenceStore.save([Self.semicolons], to: defaults)
         VocabularyStore.save([VocabularyEntry(spoken: "note book", replacement: "notebook")])
-        TargetAppRuleStore.save([TargetAppRule(bundleID: "com.apple.Notes", appName: "Notes")])
 
         let finished = try await suggestingSession()
         var labels: [Place: [String]] = [:]
@@ -1271,7 +1260,7 @@ final class FilterHomeTests: XCTestCase {
             XCTAssertEqual(places, [moved.place],
                            "“\(moved.old)” is now “\(moved.new)” on \(moved.place.rawValue) only; found on \(places.map(\.rawValue))")
         }
-        for gone in ["Learned preferences for", "Running app", "Search custom filters", "Add a vocabulary replacement"] {
+        for gone in ["Learned preferences for", "Search custom filters", "Add a vocabulary replacement"] {
             XCTAssertFalse(labels[.settings, default: []].contains(gone), "Settings no longer holds “\(gone)”")
         }
     }
@@ -1373,7 +1362,6 @@ final class FilterHomeTests: XCTestCase {
         case .newFilterPage: return names(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in }))
         case .editor: return names(FilterEditor(draft: Self.lab, defaults: defaults) { _ in }.padding(), size: CGSize(width: 520, height: 600))
         case .words: return names(WordsPage())
-        case .apps: return names(AppsPage())
         case .learn: return names(LearnPage(finishedFolder: finished, training: trainingSession(chat: Drafter(reply: "")), defaults: defaults))
         }
     }

@@ -199,7 +199,6 @@ final class CleanupReplyCompletenessTransportTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { provider },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) },
             failureRecorder: { [weak self] in self?.failures.append($0) }
@@ -386,7 +385,6 @@ final class RecognizerToCleanupTraceTests: XCTestCase {
                 )
             },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) },
             failureRecorder: { [weak self] in self?.failures.append($0) }

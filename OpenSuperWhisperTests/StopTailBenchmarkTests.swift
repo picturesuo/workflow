@@ -590,7 +590,7 @@ final class StopTailBenchmarkTests: XCTestCase {
         addTeardownBlock { try? await store.deleteAllRecordingsSync() }
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { false }, providerResolver: { throw CleanupProviderError.missingCredential("none") },
-            vocabularyProvider: { [] }, appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
+            vocabularyProvider: { [] }, bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in }
         )
         let gate = LatestDictationGate()

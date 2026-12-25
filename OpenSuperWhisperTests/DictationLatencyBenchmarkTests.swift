@@ -151,7 +151,6 @@ final class DictationLatencyBenchmarkTests: XCTestCase {
             isEnabled: { false },
             providerResolver: { throw CleanupProviderError.missingCredential("none") },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) },
             failureRecorder: { _ in }
@@ -197,7 +196,6 @@ final class DictationLatencyBenchmarkTests: XCTestCase {
             isEnabled: { false },
             providerResolver: { throw CleanupProviderError.missingCredential("none") },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) },
             failureRecorder: { _ in }
@@ -283,7 +281,7 @@ final class LiveDictationBenchmarkTests: XCTestCase {
         )
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { false }, providerResolver: { throw CleanupProviderError.missingCredential("none") },
-            vocabularyProvider: { [] }, appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
+            vocabularyProvider: { [] }, bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in }
         )
         let gate = LatestDictationGate()

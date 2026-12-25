@@ -218,7 +218,6 @@ final class DictationSourceEvidenceTests: XCTestCase {
             isEnabled: { false },
             providerResolver: { XCTFail("No provider while cleanup is off"); return FakeCleanupProvider() },
             vocabularyProvider: { [VocabularyEntry(spoken: "note book", replacement: "notebook")] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { CleanupFilterSnapshot(filter: filter) },
             failureRecorder: { _ in }
@@ -820,7 +819,7 @@ final class LearnedPreferenceScopeTests: XCTestCase {
         let provider = ScriptedCleanup(output: "About 10% of the 105 students finished by 2026, and 15% did not.")
         let homework = TranscriptCleanupPipeline(
             isEnabled: { true }, providerResolver: { provider }, vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, filterProvider: { .builtIn(.homework) },
+            bedrockBudgetProvider: { nil }, filterProvider: { .builtIn(.homework) },
             failureRecorder: { _ in }
         )
         let spoken = "about ten percent of the one hundred five students finished by twenty twenty six and fifteen percent did not"
@@ -878,7 +877,6 @@ final class CorrectionLearningSessionTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { [cleanup] in cleanup },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: {
                 CleanupFilterSnapshot(mode: mode, learned: learning ? LearnedPreferenceStore.activePreferences(for: mode, in: defaults) : [])

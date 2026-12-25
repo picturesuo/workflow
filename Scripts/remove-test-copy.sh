@@ -26,5 +26,5 @@ for settings in ~/Library/Preferences/$id(|.*).plist(N); do
     rm -f -- "$settings"
 done
 
-rm -rf -- ~/Library/{'Application Support',Caches}/$id \
+rm -rf -- ~/Library/{'Application Support',Caches,HTTPStorages}/$id ~/Library/HTTPStorages/$id.binarycookies \
     "$(getconf DARWIN_USER_TEMP_DIR)$id.savedState" "$(getconf DARWIN_USER_CACHE_DIR)$id"

@@ -58,7 +58,7 @@ jobs:
           sleep 15
           shopt -s nullglob
           left=()
-          for folder in ~/Library/{Preferences,Caches,'Application Support'} \
+          for folder in ~/Library/{Preferences,Caches,HTTPStorages,'Application Support'} \
             "$(getconf DARWIN_USER_TEMP_DIR)" "$(getconf DARWIN_USER_CACHE_DIR)"; do
             left+=("$folder"/com.picturesuo.WorkFlow.fmtest* "$folder"/*-????-????-????-????????????.plist)
           done

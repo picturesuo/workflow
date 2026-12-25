@@ -53,18 +53,25 @@ final class RecordingLane {
     var endedForFullDisk = false
     var recordingURL: URL?
     var connectionCheckTimer: DispatchSourceTimer?
-    /// Asks the long-silence watch while a dictation records.
+    /// Asks the long-silence watch while the lane records.
     var silenceTimer: DispatchSourceTimer?
-    /// Seconds into the recording where speech was last heard; the start
-    /// counts as speech, so a dictation with none ends one limit in.
-    var heardSpeechUntil: TimeInterval = 0
-    /// Seconds of the recording the watch has read so far.
-    var judgedUntil: TimeInterval = 0
+    /// What the watch has heard of the open recording.
+    var silence: LongSilenceCore?
     var isJudgingSilence = false
 
     init(purpose: RecordingPurpose) {
         self.purpose = purpose
     }
+}
+
+/// Why a session ended before its owner stopped it.
+enum EarlyCaptureEnd {
+    /// The capture stopped on its own, or the Mac was left.
+    case stopped
+    /// No speech was heard for as long as its lane allows.
+    case longSilence
+    /// The disk filled.
+    case diskFull
 }
 
 class AudioRecorder: NSObject, ObservableObject {
@@ -78,13 +85,17 @@ class AudioRecorder: NSObject, ObservableObject {
     @Published var isMeetingConnecting = false
     /// Sends, on the main queue, the session that ended before its owner
     /// stopped it: its capture stopped on its own, the Mac was left (see
-    /// `endDictationLeftOpen`), a dictation went silent too long, or the
-    /// disk filled (see `endedForFullDisk`). The owner ends it through its
-    /// usual stop, which keeps the audio recorded until then; a capture
-    /// still running keeps the microphone open until that stop.
+    /// `endDictationLeftOpen`), it went silent too long, or the disk filled.
+    /// The owner ends it through its usual stop, which keeps the audio
+    /// recorded until then; a capture still running keeps the microphone open
+    /// until that stop.
+    ///
+    /// Owners receive this and the states above on `DispatchQueue.main`:
+    /// `RunLoop.main` delivers nothing while an alert is open, and an alert
+    /// nobody answers would keep the microphone on.
     let captureStopped = PassthroughSubject<UUID, Never>()
-    /// The sessions `captureStopped` sent because the disk filled. Main queue only.
-    private var fullDiskSessions: Set<UUID> = []
+    /// Why `captureStopped` sent each session. Main queue only.
+    private var earlyEnds: [UUID: EarlyCaptureEnd] = [:]
     
     /// Short commands such as “yes”, “stop”, or a single name are valid
     /// dictations. Blank-audio suppression remains the authority for silence.
@@ -123,6 +134,8 @@ class AudioRecorder: NSObject, ObservableObject {
     private let silenceWatch: LongSilenceWatch?
     /// See `minimumFreeDiskSpace`.
     private let minimumFreeSpace: Int64
+    /// Ends a forgotten meeting, after a longer silence; nil never does.
+    private let meetingSilenceWatch: LongSilenceWatch?
     private var workspaceObservers: [NSObjectProtocol] = []
     /// The session whose stop may end the tail early: a hotkey dictation.
     /// Meetings keep the whole tail.
@@ -148,7 +161,11 @@ class AudioRecorder: NSObject, ObservableObject {
 
     // MARK: - Singleton Instance
 
-    static let shared = AudioRecorder(stopTailDecider: SileroStopTailDecider(), silenceWatch: LongSilenceWatch())
+    static let shared = AudioRecorder(
+        stopTailDecider: SileroStopTailDecider(),
+        silenceWatch: LongSilenceWatch(),
+        meetingSilenceWatch: LongSilenceWatch(limit: LongSilenceWatch.meetingLimit)
+    )
     
     /// Where a recording is written and waits until History has it.
     static var temporaryRecordingsDirectory: URL {
@@ -193,6 +210,7 @@ class AudioRecorder: NSObject, ObservableObject {
         stopTailDecider: StopTailDeciding? = nil,
         silenceWatch: LongSilenceWatch? = nil,
         minimumFreeSpace: Int64 = AudioRecorder.minimumFreeDiskSpace,
+        meetingSilenceWatch: LongSilenceWatch? = nil,
         screenLockNotification: Notification.Name = AudioRecorder.screenIsLockedNotification
     ) {
         self.hardware = hardware
@@ -201,6 +219,7 @@ class AudioRecorder: NSObject, ObservableObject {
         self.stopTailDecider = stopTailDecider
         self.silenceWatch = silenceWatch
         self.minimumFreeSpace = minimumFreeSpace
+        self.meetingSilenceWatch = meetingSilenceWatch
         
         super.init()
         createTemporaryDirectoryIfNeeded()
@@ -438,7 +457,7 @@ class AudioRecorder: NSObject, ObservableObject {
         openCaptureCount += 1
         refreshRecordingTimers()
         if adaptiveTailSessionID == sessionID { stopTailDecider?.prepare() }
-        if lane.purpose == .dictation { startSilenceWatch(lane, sessionID: sessionID) }
+        startSilenceWatch(lane, sessionID: sessionID)
     }
 
     /// A standard capture stopped on its own: the device went away, the
@@ -451,29 +470,33 @@ class AudioRecorder: NSObject, ObservableObject {
     }
 
     /// The session of `lane` ended without its owner: its capture stopped on
-    /// its own, the Mac was left, or a dictation went silent too long. The
+    /// its own, the Mac was left, or it went silent too long. The
     /// session stays with its owner, who is told once and ends it through its
     /// usual stop, which keeps the audio recorded until then; a capture still
     /// running records until that stop. Runs on the work queue.
-    private func captureEnded(sessionID: UUID, in lane: RecordingLane, diskIsFull: Bool = false) {
+    private func captureEnded(sessionID: UUID, in lane: RecordingLane, why: EarlyCaptureEnd = .stopped) {
         guard lane.captureSessionID == sessionID, lane.capture != nil, lane.endedSessionID != sessionID,
               lane.gate.isCurrent(sessionID) else { return }
         lane.endedSessionID = sessionID
-        lane.endedForFullDisk = diskIsFull
+        lane.endedForFullDisk = why == .diskFull
         stopConnectionMonitoring(lane)
         stopSilenceWatch(lane)
         updateRecordingState(of: lane, isRecording: false, isConnecting: false)
         refreshRecordingTimers()
         DispatchQueue.main.async {
-            if diskIsFull { self.fullDiskSessions.insert(sessionID) }
+            self.earlyEnds[sessionID] = why
             self.captureStopped.send(sessionID)
         }
     }
 
-    /// Whether `captureStopped` sent `sessionID` because the disk filled, so
-    /// its owner can say so. Asked on the main queue.
+    /// Why `captureStopped` sent `sessionID`, so its owner can say so. Asked
+    /// on the main queue.
+    func earlyEnd(of sessionID: UUID) -> EarlyCaptureEnd? {
+        earlyEnds[sessionID]
+    }
+
     func endedForFullDisk(_ sessionID: UUID) -> Bool {
-        fullDiskSessions.contains(sessionID)
+        earlyEnd(of: sessionID) == .diskFull
     }
 
     private var hasRoomToRecord: Bool {
@@ -482,7 +505,7 @@ class AudioRecorder: NSObject, ObservableObject {
 
     private func endOpenRecordings(diskIsFull: Bool) {
         for lane in lanes {
-            if let open = lane.captureSessionID { captureEnded(sessionID: open, in: lane, diskIsFull: diskIsFull) }
+            if let open = lane.captureSessionID { captureEnded(sessionID: open, in: lane, why: diskIsFull ? .diskFull : .stopped) }
         }
     }
 
@@ -930,10 +953,9 @@ class AudioRecorder: NSObject, ObservableObject {
     /// until the session stops; see `LongSilenceWatch`.
     private func startSilenceWatch(_ lane: RecordingLane, sessionID: UUID) {
         stopSilenceWatch(lane)
-        guard let watch = silenceWatch else { return }
+        guard let watch = lane.purpose == .meeting ? meetingSilenceWatch : silenceWatch else { return }
         Task.detached(priority: .utility) { await watch.prepare() }
-        lane.heardSpeechUntil = 0
-        lane.judgedUntil = 0
+        lane.silence = LongSilenceCore(limit: watch.limit)
         lane.isJudgingSilence = false
         let timer = DispatchSource.makeTimerSource(queue: workQueue)
         timer.schedule(deadline: .now() + watch.checkInterval, repeating: watch.checkInterval)
@@ -951,32 +973,22 @@ class AudioRecorder: NSObject, ObservableObject {
     }
 
     /// Reads the audio not judged yet off the work queue, then ends the
-    /// session once `watch.limit` seconds of it passed with no speech.
-    /// Reading more than the limit never changes the answer, since that much
-    /// silence ends the dictation whatever came before it.
+    /// session once `LongSilenceCore` says its silence reached the limit.
     private func judgeSilence(in lane: RecordingLane, sessionID: UUID, with watch: LongSilenceWatch) {
         guard lane.captureSessionID == sessionID, lane.endedSessionID != sessionID, !lane.isJudgingSilence,
-              let capture = lane.capture, let url = lane.recordingURL else { return }
+              let capture = lane.capture, let url = lane.recordingURL, let silence = lane.silence else { return }
         lane.isJudgingSilence = true
-        // One second of overlap, so speech split by the previous read is heard whole.
-        let unjudged = capture.receivedSeconds() - lane.judgedUntil + 1
-        let seconds = min(max(unjudged, 1), watch.limit + 1)
+        let seconds = silence.secondsToRead(received: capture.receivedSeconds())
         // Runs on the work queue, which owns the lane.
         let judge = { (reading: LongSilenceWatch.Reading?) in
             guard lane.captureSessionID == sessionID, lane.endedSessionID != sessionID else { return }
             lane.isJudgingSilence = false
-            // Audio the watch could not judge counts as speech, so a
-            // doubt never ends a dictation.
             guard let reading else {
-                lane.heardSpeechUntil = max(lane.heardSpeechUntil, capture.receivedSeconds())
+                lane.silence?.couldNotRead(received: capture.receivedSeconds())
                 return
             }
-            lane.judgedUntil = reading.totalSeconds
-            if let end = reading.lastSpeechEnd {
-                lane.heardSpeechUntil = max(lane.heardSpeechUntil, end)
-            }
-            if reading.totalSeconds - lane.heardSpeechUntil >= watch.limit {
-                self.captureEnded(sessionID: sessionID, in: lane)
+            if lane.silence?.read(total: reading.totalSeconds, lastSpeechEnd: reading.lastSpeechEnd) == true {
+                self.captureEnded(sessionID: sessionID, in: lane, why: .longSilence)
             }
         }
         let workQueue = self.workQueue

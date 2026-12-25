@@ -106,7 +106,7 @@ class IndicatorViewModel: ObservableObject {
         self.nameLookup = nameLookup ?? .shared
         
         recorder.$isConnecting
-            .receive(on: RunLoop.main)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] isConnecting in
                 guard let self, let sessionID = self.recorderSessionID,
                       self.recorder.ownsRecordingSession(sessionID) else { return }
@@ -120,7 +120,7 @@ class IndicatorViewModel: ObservableObject {
         $recorder
             .map(\.$isRecording)
             .switchToLatest()
-            .receive(on: RunLoop.main)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] isRecording in
                 guard let self, let sessionID = self.recorderSessionID,
                       self.recorder.ownsRecordingSession(sessionID) else { return }
@@ -136,7 +136,7 @@ class IndicatorViewModel: ObservableObject {
         $recorder
             .map(\.captureStopped)
             .switchToLatest()
-            .receive(on: RunLoop.main)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] sessionID in
                 guard let self, self.recorderSessionID == sessionID else { return }
                 self.isCaptureCutShort = true

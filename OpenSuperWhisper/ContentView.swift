@@ -348,7 +348,7 @@ class ContentViewModel: ObservableObject {
         if let recorder { self.recorder = recorder }
         let recorder = self.recorder
         recorder.$isRecording.combineLatest(recorder.$isConnecting)
-            .receive(on: RunLoop.main)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self, let sessionID = self.recorderSessionID else { return }
                 // Both flags publish in the same main-queue block. Read the
@@ -362,7 +362,7 @@ class ContentViewModel: ObservableObject {
             .store(in: &cancellables)
 
         recorder.captureStopped
-            .receive(on: RunLoop.main)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] sessionID in
                 guard let self, self.recorderSessionID == sessionID else { return }
                 self.startDecoding()

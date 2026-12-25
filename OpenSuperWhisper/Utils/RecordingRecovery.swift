@@ -120,8 +120,9 @@ enum RecordingRecovery {
         keepAudio: (URL, URL) -> URL?
     ) async -> Outcome? {
         let recoveryActiveSince = activeSince(launchedAt: launchedAt, in: defaults)
-        // Every WorkFlow build shares the folders, so a file with no row here
-        // may be one the other process is still recording or transcribing.
+        // A file with no row here may be one another WorkFlow is still
+        // recording or transcribing: one with this build's identifier shares
+        // the recorder's own folder, and older builds the temporary one.
         guard !anotherWorkFlowIsRunning() else { return nil }
         // If History cannot say what it references, nothing is adopted.
         guard let referenced = try? await store.referencedAudioPaths() else { return nil }
@@ -309,9 +310,9 @@ enum RecordingRecovery {
         }
     }
 
-    /// Whether a running application is another WorkFlow that shares the
-    /// recorder's folders: any process but this one whose bundle
-    /// identifier is this build's, WorkFlow's, or an earlier identity's.
+    /// Whether a running application is another WorkFlow, which may be
+    /// recording into a folder this pass reads: any process but this one whose
+    /// bundle identifier is this build's, WorkFlow's, or an earlier identity's.
     nonisolated static func isAnotherWorkFlow(
         bundleIdentifier: String?,
         processIdentifier: pid_t,

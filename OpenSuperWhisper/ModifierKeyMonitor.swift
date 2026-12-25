@@ -545,8 +545,4 @@ class ModifierKeyMonitor {
             }
         }
     }
-    
-    deinit {
-        stop()
-    }
 }

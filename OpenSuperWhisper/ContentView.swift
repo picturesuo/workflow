@@ -891,6 +891,7 @@ struct ContentView: View {
                 }
 
                 HistoryProblemNotice(store: viewModel.recordingStore)
+                RegenerationNotices(queue: viewModel.transcriptionQueue)
 
                 if page == .history(.meetings) {
                     MeetingStartHeader(
@@ -1220,6 +1221,34 @@ struct InspectorPane: View {
 struct InputMonitoringNotice: View {
     let shortcut: String
     let onEnable: () -> Void
+
+    var body: some View {
+        NoticeBanner(
+            message: "Enable Input Monitoring to use \(shortcut).",
+            button: "Enable", buttonLabel: "Enable Input Monitoring", action: onEnable
+        )
+    }
+}
+
+/// The newest failed Regenerate; dismissing it shows the one before.
+struct RegenerationNotices: View {
+    @ObservedObject var queue: TranscriptionQueue
+
+    var body: some View {
+        if let notice = queue.regenerationNotices.last {
+            NoticeBanner(message: notice.message, button: "Dismiss", buttonLabel: "Dismiss") {
+                queue.dismissRegenerationNotice(notice.id)
+            }
+        }
+    }
+}
+
+/// One line under the toolbar that needs the person's attention.
+private struct NoticeBanner: View {
+    let message: String
+    let button: String
+    let buttonLabel: String
+    let action: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -1227,13 +1256,13 @@ struct InputMonitoringNotice: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(ThemePalette.caution(colorScheme))
                 .accessibilityHidden(true)
-            Text("Enable Input Monitoring to use \(shortcut).")
+            Text(message)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: WFSpace.sm)
-            Button("Enable", action: onEnable)
+            Button(button, action: action)
                 .controlSize(.small)
-                .accessibilityLabel("Enable Input Monitoring")
+                .accessibilityLabel(buttonLabel)
         }
         .padding(.horizontal, WFSpace.md)
         .padding(.vertical, WFSpace.sm)

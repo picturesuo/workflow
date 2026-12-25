@@ -460,6 +460,125 @@ final class QueuedAudioRetentionTests: XCTestCase {
         let saved = try await store.fetchRecordings(limit: 1, offset: 0).first
         XCTAssertEqual(saved?.transcription, "Call the vendor at noon", "Before the fix the transcript became an error message")
         XCTAssertEqual(saved?.status, .completed)
+        let notice = try XCTUnwrap(queue.regenerationNotices.first, "Before the fix nothing said why")
+        XCTAssertTrue(notice.message.hasPrefix("Couldn’t regenerate the dictation from "), notice.message)
+        XCTAssertTrue(notice.message.hasSuffix(". Its audio file is missing. Its text is unchanged."), notice.message)
+        queue.dismissRegenerationNotice(notice.id)
+        XCTAssertEqual(queue.regenerationNotices, [])
+    }
+
+    /// Asked for: "When Regenerate fails, finds no audio file or hears no
+    /// speech, the recording keeps its old text and a notice says it failed."
+    func testARegenerateThatFailsKeepsTheTextAndSaysWhy() async throws {
+        struct Stopped: LocalizedError { var errorDescription: String? { "The speech model stopped." } }
+        let store = try makeIsolatedStore()
+        let engine = ScriptedEngine(.failure(Stopped()))
+        let queue = makeQueue(store, engine)
+        let row = try await addMeeting(to: store, text: "We agreed to ship on Friday")
+
+        await queue.requeueRecording(row)
+        var saved = try await settledRow(in: store, queue: queue)
+        XCTAssertEqual(saved.transcription, "We agreed to ship on Friday")
+        XCTAssertEqual(saved.status, .completed)
+        XCTAssertNil(saved.regeneration)
+        XCTAssertEqual(queue.regenerationNotices.map(\.message), [
+            "Couldn’t regenerate the meeting “Planning sync”. The speech model stopped. Its text is unchanged.",
+        ])
+
+        engine.result = .success("  ")
+        await queue.requeueRecording(saved)
+        saved = try await settledRow(in: store, queue: queue)
+        XCTAssertEqual(saved.transcription, "We agreed to ship on Friday")
+        XCTAssertEqual(saved.status, .completed)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: row.url.path))
+        XCTAssertEqual(queue.regenerationNotices.map(\.message), [
+            "Couldn’t regenerate the meeting “Planning sync”. No speech was heard in its audio. Its text is unchanged.",
+        ], "One notice for each recording, the newest")
+
+        engine.result = .success("We agreed to ship on Monday")
+        await queue.requeueRecording(saved)
+        saved = try await settledRow(in: store, queue: queue)
+        XCTAssertEqual(saved.transcription, "We agreed to ship on Monday")
+        XCTAssertEqual(queue.regenerationNotices, [], "Trying again takes the notice away")
+    }
+
+    /// The same promise across a quit: the next launch ends the Regenerate.
+    func testARegenerateCutOffByAQuitKeepsTheTextWhenItsAudioIsGone() async throws {
+        let store = try makeIsolatedStore()
+        let row = try await addMeeting(to: store, text: "We agreed to ship on Friday")
+        guard case .claimed = try store.claimForRegeneration(row.id, pick: nil) else { return XCTFail("Claimed") }
+        try FileManager.default.removeItem(at: row.url)
+
+        let relaunched = makeQueue(store, ScriptedEngine(.success("unused")))
+        relaunched.startProcessingQueue()
+        let saved = try await settledRow(in: store, queue: relaunched)
+
+        XCTAssertEqual(saved.transcription, "We agreed to ship on Friday")
+        XCTAssertEqual(saved.status, .completed)
+        XCTAssertEqual(relaunched.regenerationNotices.map(\.message), [
+            "Couldn’t regenerate the meeting “Planning sync”. Its audio file is missing. Its text is unchanged.",
+        ])
+    }
+
+    /// A row that never had text has none to keep, so it says what happened,
+    /// and its audio stays for another try. The audio is still in the
+    /// temporary folder, where a new dictation without words is discarded.
+    func testAFailedDictationRegeneratedInSilenceKeepsItsAudio() async throws {
+        let store = try makeIsolatedStore()
+        let queue = makeQueue(store, ScriptedEngine(.success("")))
+        try FileManager.default.createDirectory(at: AudioRecorder.temporaryRecordingsDirectory, withIntermediateDirectories: true)
+        let recorded = AudioRecorder.temporaryRecordingsDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+        try Data("synthetic audio".utf8).write(to: recorded)
+        temporaryAudio.append(recorded)
+        let row = Recording(id: UUID(), timestamp: Date(), fileName: "\(UUID().uuidString).wav",
+                            transcription: "Failed to transcribe: The speech model stopped.", duration: 4, status: .failed, progress: 0,
+                            sourceFileURL: recorded.path)
+        try await store.addRecordingSync(row)
+
+        await queue.requeueRecording(row)
+        let saved = try await settledRow(in: store, queue: queue)
+        temporaryAudio.append(row.url)
+
+        XCTAssertEqual(saved.status, .failed)
+        XCTAssertEqual(saved.transcription, "No speech was detected. The audio was saved for playback or retry.")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: row.url.path))
+        XCTAssertEqual(queue.regenerationNotices, [], "The row itself says so")
+    }
+
+    /// "A finished recording is never deleted or overwritten by another
+    /// WorkFlow": this one fails after the other has finished the row.
+    func testAFailureNeverReplacesARowThatIsAlreadyFinished() async throws {
+        let store = try makeIsolatedStore()
+        let row = try await addMeeting(to: store, text: "We agreed to ship on Friday")
+
+        let kept = await store.failRecording(row.id, message: "Failed to transcribe: The speech model stopped.")
+
+        XCTAssertNil(kept, "No Regenerate failed here, so there is nothing to say")
+        let saved = try await store.recording(row.id)
+        XCTAssertEqual(saved?.transcription, "We agreed to ship on Friday")
+        XCTAssertEqual(saved?.status, .completed)
+    }
+
+    private func makeQueue(_ store: RecordingStore, _ engine: ScriptedEngine) -> TranscriptionQueue {
+        TranscriptionQueue(
+            transcriptionService: TranscriptionService(engine: engine),
+            recordingStore: store,
+            cleanupPipeline: makeLocalPipeline()
+        )
+    }
+
+    private func addMeeting(to store: RecordingStore, text: String) async throws -> Recording {
+        let row = Recording(id: UUID(), timestamp: Date(), fileName: "\(UUID().uuidString).wav", transcription: text,
+                            duration: 4, status: .completed, progress: 1, title: "Planning sync", mode: .meeting)
+        try await store.addRecordingSync(row)
+        try writeAudio(for: row)
+        return row
+    }
+
+    private func writeAudio(for row: Recording) throws {
+        try FileManager.default.createDirectory(at: Recording.recordingsDirectory, withIntermediateDirectories: true)
+        try Data("synthetic audio".utf8).write(to: row.url)
+        temporaryAudio.append(row.url)
     }
 
     /// Waits for the queue to finish and returns the newest row.

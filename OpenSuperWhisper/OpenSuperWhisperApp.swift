@@ -102,14 +102,24 @@ class AppState: ObservableObject {
 @MainActor
 class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private var statusItem: NSStatusItem?
+    private(set) var statusMenu: NSMenu?
+    private let meeting: MeetingSessionController
     private var mainWindow: NSWindow?
     private var languageSubmenu: NSMenu?
     private var microphoneService = MicrophoneService.shared
     private var microphoneObserver: AnyCancellable?
     private var meetingObserver: AnyCancellable?
-    private var meetingErrorObserver: AnyCancellable?
     private var recordingRetentionTimer: Timer?
     private var hideMainWindowAtLaunch = false
+
+    override convenience init() {
+        self.init(meeting: .shared)
+    }
+
+    init(meeting: MeetingSessionController) {
+        self.meeting = meeting
+        super.init()
+    }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // The XCTest host renders views offscreen. Keeping it out of the Dock
@@ -273,19 +283,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         return UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) ?? false
     }
     
-    private func observeMicrophoneChanges() {
+    // `@Published` sends a value before storing it. The menu reads the stored
+    // one, so both observers wait for the next main-queue turn.
+
+    func observeMicrophoneChanges() {
         microphoneObserver = microphoneService.$availableMicrophones
+            .combineLatest(microphoneService.$currentMicrophone)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.updateStatusBarMenu()
             }
     }
 
-    private func observeMeetingChanges() {
-        meetingObserver = MeetingSessionController.shared.$state
-            .sink { [weak self] _ in
-                self?.updateStatusBarMenu()
-            }
-        meetingErrorObserver = MeetingSessionController.shared.$issue
+    func observeMeetingChanges() {
+        meetingObserver = meeting.$state
+            .combineLatest(meeting.$issue)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.updateStatusBarMenu()
             }
@@ -319,7 +332,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         // Meetings are occasional: Start sits low in the menu, but a meeting
         // that is recording, saving, or failed comes first so it can be stopped
         // or explained.
-        let meeting = MeetingSessionController.shared
         let meetingItem = NSMenuItem(
             title: Self.meetingMenuTitle(meeting),
             action: #selector(toggleMeeting),
@@ -431,13 +443,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(quitApp), keyEquivalent: "q"))
         
+        statusMenu = menu
         statusItem?.menu = menu
     }
     
     @objc private func selectMicrophone(_ sender: NSMenuItem) {
         guard let device = sender.representedObject as? MicrophoneService.AudioDevice else { return }
         microphoneService.selectMicrophone(device)
-        updateStatusBarMenu()
     }
     
     @objc private func statusBarButtonClicked(_ sender: Any) {
@@ -464,7 +476,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc private func toggleMeeting() {
-        Self.performMeetingMenuItem(MeetingSessionController.shared, showMainWindow: showMainWindow)
+        Self.performMeetingMenuItem(meeting, showMainWindow: showMainWindow)
     }
 
     /// Stops a recording meeting; otherwise opens Meetings with its name

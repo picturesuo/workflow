@@ -77,7 +77,7 @@ final class SharedHistoryTests: XCTestCase {
                 UPDATE recordings SET status = 'archived', mode = 'interview', cleanupSource = 'new_provider',
                     cleanupMode = 'podcast', cleanupFilterReason = '{"moonPhase":{}}', cleanupFilterAuto = '{"v":9}',
                     cleanupDisposition = '{"v":9}',
-                    cleanupLearned = '{"v":9}'
+                    cleanupLearned = '{"v":9}', regeneration = '{"v":9}'
                 WHERE id = ?
                 """, arguments: [newer])
             try db.execute(sql: """

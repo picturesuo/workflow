@@ -15,6 +15,35 @@ enum RecordingMode: String, Codable {
     case meeting
 }
 
+/// A Regenerate that is waiting or running. The row keeps its text, filter
+/// and learned preferences until the new ones are written, so one that fails
+/// or is cut off by a quit has nothing to put back.
+struct RegenerationRequest: Codable, Equatable {
+    /// The filter picked in Regenerate With, captured when it was picked.
+    struct Pick: Codable, Equatable {
+        /// The `CleanupFilterSelection` tag.
+        let tag: String
+        let mode: CleanupMode
+        let customName: String?
+        let customInstructions: String?
+        let customWritesDigits: Bool
+
+        init(_ selection: CleanupFilterSelection, filter: CleanupFilterSnapshot) {
+            tag = selection.tag
+            mode = filter.mode
+            customName = filter.customName
+            customInstructions = filter.customInstructions
+            customWritesDigits = filter.customWritesDigits
+        }
+    }
+
+    /// Nil for a plain Regenerate, which keeps the row's own filter.
+    var pick: Pick?
+    /// The row was finished when Regenerate was pressed, so a failure leaves
+    /// it finished; a row that had already failed says why it failed again.
+    let keepsText: Bool
+}
+
 struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equatable {
     let id: UUID
     let timestamp: Date
@@ -64,6 +93,8 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     /// why. Nil when cleanup was off or the cost stop was reached, and for
     /// rows saved before it.
     var cleanupDisposition: CleanupDisposition? = nil
+    /// Set while a Regenerate of this row waits or runs.
+    var regeneration: RegenerationRequest? = nil
     
     var isRegeneration: Bool = false
     /// Not stored: History attaches it from the dictation's evidence when it loads.
@@ -78,7 +109,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         case title, mode, cleanupRequested, targetBundleID
         case cleanupMode, rawTokenEstimate, finalTokenEstimate, tokenEstimatorID, cleanupDisposition
         case cleanupFilterName, cleanupFilterInstructions, cleanupFilterWritesDigits, cleanupFilterEveryQuantityAsDigits
-        case cleanupFilterReason, cleanupFilterAuto, cleanupFilterPicked, cleanupLearned
+        case cleanupFilterReason, cleanupFilterAuto, cleanupFilterPicked, cleanupLearned, regeneration
     }
 
     /// `==` plus the stored properties it leaves out, for deciding whether a
@@ -114,6 +145,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
                lhs.finalTokenEstimate == rhs.finalTokenEstimate &&
                lhs.tokenEstimatorID == rhs.tokenEstimatorID &&
                lhs.cleanupDisposition == rhs.cleanupDisposition &&
+               lhs.regeneration == rhs.regeneration &&
                lhs.isRegeneration == rhs.isRegeneration &&
                lhs.speaking == rhs.speaking &&
                lhs.captureOrigin == rhs.captureOrigin
@@ -154,6 +186,17 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         return nil
     }
     
+    /// Whether this row's text was cleaned up, or was meant to be.
+    var usesCleanup: Bool {
+        cleanupRequested || (cleanupSource != nil && cleanupSource != .disabled)
+    }
+
+    /// Whether this outcome is a Regenerate with cleanup switched off since:
+    /// the row keeps its filter, so the next one with cleanup on uses it.
+    fileprivate func keepsFilter(after cleanup: TranscriptCleanupOutcome) -> Bool {
+        cleanup.source == .disabled && usesCleanup
+    }
+
     var isPending: Bool {
         status == .pending || status == .converting || status == .transcribing
     }
@@ -198,6 +241,7 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         static let finalTokenEstimate = Column(CodingKeys.finalTokenEstimate)
         static let tokenEstimatorID = Column(CodingKeys.tokenEstimatorID)
         static let cleanupDisposition = Column(CodingKeys.cleanupDisposition)
+        static let regeneration = Column(CodingKeys.regeneration)
     }
 }
 
@@ -214,6 +258,7 @@ extension Recording {
             "cleanupFilterAuto": .init(json: FilterAutoConfig.self),
             "cleanupDisposition": .init(json: CleanupDisposition.self),
             "cleanupLearned": .init(json: [String].self),
+            "regeneration": .init(json: RegenerationRequest.self),
         ])
     }
 }
@@ -605,6 +650,15 @@ class RecordingStore: ObservableObject {
             }
         }
 
+        // The Regenerate a row waits for, as JSON; empty on every settled row.
+        migrator.registerMigration("v18_add_regeneration_request") { db in
+            if !(try db.columns(in: Recording.databaseTableName).map(\.name).contains("regeneration")) {
+                try db.alter(table: Recording.databaseTableName) { t in
+                    t.add(column: "regeneration", .text)
+                }
+            }
+        }
+
         return migrator
     }
 
@@ -677,12 +731,14 @@ class RecordingStore: ObservableObject {
     /// The newest dictations a filter wrote last, newest first. Rows that
     /// keep the saved filter's id match by id, so a rename keeps them and a
     /// new filter reusing a deleted one's name starts empty; older rows match
-    /// by name. A row waiting for its regeneration, or whose regeneration
-    /// failed, names a filter that has not written it.
+    /// by name. A failed row, or one written with cleanup off, names a filter
+    /// that has not written it.
     nonisolated func recentDictations(by filter: FilterUse, limit: Int) async throws -> [Recording] {
         try await dbQueue.read { db in
             try Self.written(by: filter, Recording.filter(Recording.Columns.mode == RecordingMode.dictation.rawValue))
                 .filter(Recording.Columns.status == RecordingStatus.completed.rawValue)
+                // IS NOT keeps older rows, which have no source.
+                .filter(sql: "cleanupSource IS NOT ?", arguments: [TranscriptCleanupOutcome.Source.disabled.rawValue])
                 .order(Recording.Columns.timestamp.desc)
                 .limit(limit)
                 .fetchAll(db)
@@ -1047,31 +1103,49 @@ class RecordingStore: ObservableObject {
         }
     }
 
+    enum RegenerationClaim {
+        case claimed
+        /// The row is already waiting or being transcribed.
+        case busy
+        /// No audio is left; the row was not touched.
+        case noAudio(Recording)
+        /// The row was deleted.
+        case missing
+    }
+
     /// Claims a row for Regenerate: in one main-actor turn and one
     /// transaction, finds its audio from the committed row, then marks it
     /// pending with that audio as its source. Compression repoints audio
     /// only in another main-actor turn and only on a settled row, so the
-    /// file returned is not removed after this, and a worker never sees the
-    /// row pending with an older source. Nil when no audio is left.
-    func claimForRegeneration(_ id: UUID, cleanupRequested: Bool) -> URL? {
-        let claimed = try? dbQueue.write { db -> URL? in
-            guard let row = try Recording.fetchOne(db, key: id),
-                  let audio = TranscriptionQueue.existingAudio(of: row) else { return nil }
+    /// claimed file is not removed after this, and a worker never sees the
+    /// row pending with an older source.
+    func claimForRegeneration(_ id: UUID, pick: RegenerationRequest.Pick?) throws -> RegenerationClaim {
+        var request: RegenerationRequest?
+        var audioPath: String?
+        let claim = try dbQueue.write { db -> RegenerationClaim in
+            guard let row = try Recording.fetchOne(db, key: id) else { return .missing }
+            guard !row.isPending else { return .busy }
+            guard let audio = TranscriptionQueue.existingAudio(of: row) else {
+                return .noAudio(try Self.attachEvidence([row], db: db).first ?? row)
+            }
+            let claimed = RegenerationRequest(pick: pick, keepsText: row.status == .completed)
             try Recording.filter(Recording.Columns.id == id).updateAll(db, [
                 Recording.Columns.progress.set(to: 0),
                 Recording.Columns.status.set(to: RecordingStatus.pending.rawValue),
                 Recording.Columns.sourceFileURL.set(to: audio.path),
-                Recording.Columns.cleanupRequested.set(to: cleanupRequested)
+                Recording.Columns.regeneration.set(to: Self.encoded(claimed))
             ])
-            return audio
+            request = claimed
+            audioPath = audio.path
+            return .claimed
         }
-        guard let audio = claimed ?? nil else { return nil }
+        guard case .claimed = claim else { return claim }
         applyLocalProgressUpdate(id, progress: 0, status: .pending, isRegeneration: true)
         if let index = recordings.firstIndex(where: { $0.id == id }) {
-            recordings[index].cleanupRequested = cleanupRequested
-            recordings[index].sourceFileURL = audio.path
+            recordings[index].regeneration = request
+            recordings[index].sourceFileURL = audioPath
         }
-        return audio
+        return claim
     }
 
     /// The row as History last committed it.
@@ -1139,24 +1213,31 @@ class RecordingStore: ObservableObject {
                 updated.isRegeneration = isRegeneration
             }
             if let cleanup = cleanup {
+                if updated.keepsFilter(after: cleanup) {
+                    updated.cleanupRequested = true
+                } else {
+                    updated.cleanupRequested = cleanup.source != .disabled
+                    updated.cleanupFilterPicked = updated.regeneration?.pick?.tag ?? updated.cleanupFilterPicked
+                    updated.cleanupMode = cleanup.cleanupMode
+                    updated.cleanupFilterName = cleanup.customFilterName
+                    updated.cleanupFilterInstructions = cleanup.customFilterInstructions
+                    updated.cleanupFilterWritesDigits = cleanup.customFilterWritesDigits
+                    updated.cleanupFilterEveryQuantityAsDigits = cleanup.everyQuantityAsDigits
+                    if let reason = cleanup.filterReason {
+                        updated.cleanupFilterReason = reason
+                        updated.cleanupFilterAuto = nil
+                    }
+                }
                 updated.cleanupSource = cleanup.source
                 updated.cleanupInputTokens = cleanup.inputTokens
                 updated.cleanupOutputTokens = cleanup.outputTokens
                 updated.cleanupModelID = cleanup.modelID
-                updated.cleanupMode = cleanup.cleanupMode
-                updated.cleanupFilterName = cleanup.customFilterName
-                updated.cleanupFilterInstructions = cleanup.customFilterInstructions
-                updated.cleanupFilterWritesDigits = cleanup.customFilterWritesDigits
-                updated.cleanupFilterEveryQuantityAsDigits = cleanup.everyQuantityAsDigits
-                if let reason = cleanup.filterReason {
-                    updated.cleanupFilterReason = reason
-                    updated.cleanupFilterAuto = nil
-                }
                 updated.cleanupLearned = cleanup.learnedInstructions
                 updated.rawTokenEstimate = cleanup.rawTokenEstimate
                 updated.finalTokenEstimate = cleanup.finalTokenEstimate
                 updated.tokenEstimatorID = cleanup.tokenEstimatorID
                 updated.cleanupDisposition = cleanup.disposition
+                updated.regeneration = nil
             }
             recordings[index] = updated
         }
@@ -1233,10 +1314,26 @@ class RecordingStore: ObservableObject {
 
     func completeRecording(_ id: UUID, transcription: String, cleanup: TranscriptCleanupOutcome) async {
         do {
-            _ = try await dbQueue.write { db -> Int in
+            try await dbQueue.write { db in
+                guard let row = try Recording.fetchOne(db, key: id) else { return }
+                let filter: [ColumnAssignment] = if row.keepsFilter(after: cleanup) {
+                    [Recording.Columns.cleanupRequested.set(to: true)]
+                } else {
+                    [
+                        Recording.Columns.cleanupRequested.set(to: cleanup.source != .disabled),
+                        Recording.Columns.cleanupFilterPicked.set(to: row.regeneration?.pick?.tag ?? row.cleanupFilterPicked),
+                        Recording.Columns.cleanupMode.set(to: cleanup.cleanupMode?.rawValue),
+                        Recording.Columns.cleanupFilterName.set(to: cleanup.customFilterName),
+                        Recording.Columns.cleanupFilterInstructions.set(to: cleanup.customFilterInstructions),
+                        Recording.Columns.cleanupFilterWritesDigits.set(to: cleanup.customFilterWritesDigits),
+                        Recording.Columns.cleanupFilterEveryQuantityAsDigits.set(to: cleanup.everyQuantityAsDigits),
+                        Recording.Columns.cleanupFilterReason.set(to: cleanup.filterReason.flatMap(Self.encoded)),
+                        Recording.Columns.cleanupFilterAuto.set(to: nil)
+                    ]
+                }
                 try Recording
                     .filter(Recording.Columns.id == id)
-                    .updateAll(db, [
+                    .updateAll(db, filter + [
                         Recording.Columns.transcription.set(to: transcription),
                         Recording.Columns.progress.set(to: 1.0),
                         Recording.Columns.status.set(to: RecordingStatus.completed.rawValue),
@@ -1244,18 +1341,12 @@ class RecordingStore: ObservableObject {
                         Recording.Columns.cleanupInputTokens.set(to: cleanup.inputTokens),
                         Recording.Columns.cleanupOutputTokens.set(to: cleanup.outputTokens),
                         Recording.Columns.cleanupModelID.set(to: cleanup.modelID),
-                        Recording.Columns.cleanupMode.set(to: cleanup.cleanupMode?.rawValue),
-                        Recording.Columns.cleanupFilterName.set(to: cleanup.customFilterName),
-                        Recording.Columns.cleanupFilterInstructions.set(to: cleanup.customFilterInstructions),
-                        Recording.Columns.cleanupFilterWritesDigits.set(to: cleanup.customFilterWritesDigits),
-                        Recording.Columns.cleanupFilterEveryQuantityAsDigits.set(to: cleanup.everyQuantityAsDigits),
-                        Recording.Columns.cleanupFilterReason.set(to: cleanup.filterReason.flatMap(Self.encoded)),
-                        Recording.Columns.cleanupFilterAuto.set(to: nil),
                         Recording.Columns.cleanupLearned.set(to: cleanup.learnedInstructions.flatMap(Self.encoded)),
                         Recording.Columns.rawTokenEstimate.set(to: cleanup.rawTokenEstimate),
                         Recording.Columns.finalTokenEstimate.set(to: cleanup.finalTokenEstimate),
                         Recording.Columns.tokenEstimatorID.set(to: cleanup.tokenEstimatorID),
-                        Recording.Columns.cleanupDisposition.set(to: cleanup.disposition.flatMap(Self.encoded))
+                        Recording.Columns.cleanupDisposition.set(to: cleanup.disposition.flatMap(Self.encoded)),
+                        Recording.Columns.regeneration.set(to: nil)
                     ])
             }
             applyLocalProgressUpdate(
@@ -1276,40 +1367,43 @@ class RecordingStore: ObservableObject {
         (try? JSONEncoder().encode(value)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
-    /// Sets the filter a regeneration uses, picked by hand from History. The
-    /// original evidence keeps the filter the dictation was made with.
-    func setRegenerationFilter(_ id: UUID, selection: CleanupFilterSelection, filter: CleanupFilterSnapshot) async {
+    /// Ends a row that could not be transcribed. A row regenerated from a
+    /// finished one goes back to how it was, and is returned. A row another
+    /// WorkFlow finished meanwhile is left alone. Any other row becomes a
+    /// failed one that says `message`.
+    func failRecording(_ id: UUID, message: String) async -> Recording? {
         do {
-            _ = try await dbQueue.write { db -> Int in
-                try Recording
-                    .filter(Recording.Columns.id == id)
-                    .updateAll(db, [
-                        Recording.Columns.cleanupRequested.set(to: true),
-                        Recording.Columns.cleanupMode.set(to: filter.mode.rawValue),
-                        Recording.Columns.cleanupFilterName.set(to: filter.customName),
-                        Recording.Columns.cleanupFilterInstructions.set(to: filter.customInstructions),
-                        Recording.Columns.cleanupFilterWritesDigits.set(to: filter.customWritesDigits),
-                        Recording.Columns.cleanupFilterEveryQuantityAsDigits.set(to: filter.everyQuantityAsDigits),
-                        Recording.Columns.cleanupFilterReason.set(to: Self.encoded(FilterChoiceReason.manual)),
-                        Recording.Columns.cleanupFilterAuto.set(to: nil),
-                        Recording.Columns.cleanupFilterPicked.set(to: selection.tag),
-                        Recording.Columns.cleanupLearned.set(to: nil),
-                    ])
+            let row = try await dbQueue.write { db -> Recording? in
+                guard var row = try Self.unfinished(id).fetchOne(db) else { return nil }
+                if row.regeneration?.keepsText == true {
+                    row.status = .completed
+                    row.progress = 1
+                } else {
+                    row.transcription = message
+                    row.status = .failed
+                    row.progress = 0
+                }
+                try Recording.filter(Recording.Columns.id == id).updateAll(db, [
+                    Recording.Columns.transcription.set(to: row.transcription),
+                    Recording.Columns.progress.set(to: row.progress),
+                    Recording.Columns.status.set(to: row.status.rawValue),
+                    Recording.Columns.regeneration.set(to: nil)
+                ])
+                row.regeneration = nil
+                return try Self.attachEvidence([row], db: db).first
             }
+            guard let row else { return nil }
+            applyLocalProgressUpdate(
+                id, transcription: row.transcription, progress: row.progress, status: row.status, isRegeneration: false
+            )
             if let index = recordings.firstIndex(where: { $0.id == id }) {
-                recordings[index].cleanupRequested = true
-                recordings[index].cleanupMode = filter.mode
-                recordings[index].cleanupFilterName = filter.customName
-                recordings[index].cleanupFilterInstructions = filter.customInstructions
-                recordings[index].cleanupFilterWritesDigits = filter.customWritesDigits
-                recordings[index].cleanupFilterEveryQuantityAsDigits = filter.everyQuantityAsDigits
-                recordings[index].cleanupFilterReason = .manual
-                recordings[index].cleanupFilterAuto = nil
-                recordings[index].cleanupFilterPicked = selection.tag
-                recordings[index].cleanupLearned = nil
+                recordings[index].regeneration = nil
             }
+            NotificationCenter.default.post(name: Self.recordingsDidUpdateNotification, object: nil)
+            return row.status == .completed ? row : nil
         } catch {
-            print("Failed to save the regeneration filter.")
+            print("Failed to save a failed transcription.")
+            return nil
         }
     }
 

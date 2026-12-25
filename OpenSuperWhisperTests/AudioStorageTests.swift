@@ -1122,17 +1122,21 @@ final class RecordingCompressionStoreTests: XCTestCase {
 
     /// The launch pass, with nothing pressed, over every kind of row a real
     /// History holds, the oldest 120 days old. The install is one updating
-    /// from the version that compressed only from a saved date, an hour old
-    /// and later than every finished recording.
+    /// from the version that compressed only from a saved date: its switch
+    /// was never touched, and the date it saved is an hour old, later than
+    /// every finished recording.
     func testAHistoryShapedLikeARealOneIsCompressedByItselfAndOnlyItsAudioFilesChange() async throws {
         let preferences = AppPreferences.shared
         let defaults = UserDefaults.standard
-        let savedKeys = ["compressRecordings", "compressRecordingsSince"]
-        let saved = savedKeys.map { ($0, defaults.object(forKey: $0)) }
-        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
-        // Compression has no switch any more, so one left off changes nothing.
-        defaults.set(false, forKey: "compressRecordings")
+        let savedSwitch = defaults.object(forKey: "compressRecordings")
+        let savedCutoff = defaults.object(forKey: "compressRecordingsSince")
+        defer {
+            defaults.set(savedSwitch, forKey: "compressRecordings")
+            defaults.set(savedCutoff, forKey: "compressRecordingsSince")
+        }
+        defaults.removeObject(forKey: "compressRecordings")
         defaults.set(Date().addingTimeInterval(-3_600), forKey: "compressRecordingsSince")
+        XCTAssertTrue(preferences.compressRecordings, "On unless it was turned off")
         let rows = try await RealShapedHistory.build(RealShapedHistory.small, lengths: [1, 2, 4], in: store, directory: directory, scratch: folder)
         _ = try files(of: rows)
         let broken = Set(rows.filter { !$0.value.isPlayable }.keys)
@@ -1156,6 +1160,27 @@ final class RecordingCompressionStoreTests: XCTestCase {
         XCTAssertEqual(after.unplayable(except: broken), [])
         XCTAssertEqual(after.audio.values.filter { $0.formatID == kAudioFormatMPEG4AAC }.count, 9, "The seven and the two compressed earlier")
         XCTAssertEqual(compaction.staysUncompressed, staying, "Read once and remembered, so later passes leave them")
+    }
+
+    /// Intent: compressing cannot be undone, so a Mac where an earlier version
+    /// turned it off keeps its recordings, although no switch shows it now.
+    func testNothingIsCompressedWhereAnEarlierVersionTurnedItOff() async throws {
+        let defaults = UserDefaults.standard
+        let saved = defaults.object(forKey: "compressRecordings")
+        defer { defaults.set(saved, forKey: "compressRecordings") }
+        defaults.set(false, forKey: "compressRecordings")
+        let old = try await addRow("from last month", daysAgo: 30)
+        let compaction = RecordingCompaction(store: store, preferences: .shared, settleDelay: .milliseconds(100))
+
+        await compaction.start()
+        await compaction.compressRecordings()
+        XCTAssertEqual(try files(), [old.fileName], "Its WAV stays after a launch and a whole pass")
+        XCTAssertEqual(defaults.object(forKey: "compressRecordings") as? Bool, false, "The saved choice stays")
+
+        defaults.set(true, forKey: "compressRecordings")
+        compaction.schedulePass()
+        let compressed = try await eventually(60) { try self.files() == [self.aac(old)] }
+        XCTAssertTrue(compressed, "The same recording is compressed where it was left on")
     }
 
     /// The quit is stood in for by turning the setting off under a running
@@ -1480,8 +1505,8 @@ final class StorageSettingsRenderTests: XCTestCase {
         if let folder { try? FileManager.default.removeItem(at: folder) }
     }
 
-    /// Compression is always on and needs no button, so Storage has neither a
-    /// switch for it nor anything to convert.
+    /// Compression needs no button, so Storage has neither a switch for it nor
+    /// anything to convert.
     func testStorageShowsRecordingsAndDeletionWithNothingAboutCompression() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowStorageRender-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

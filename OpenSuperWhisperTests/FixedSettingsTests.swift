@@ -7,7 +7,6 @@ import XCTest
 /// in the preferences file and no longer changes what WorkFlow does.
 ///
 /// Each test saves the opposite of the fixed value and watches the behavior.
-/// Compression's is in `RecordingCompressionStoreTests`' History pass.
 @MainActor
 final class FixedSettingsTests: XCTestCase {
     private var saved: [String: Any] = [:]
@@ -214,7 +213,7 @@ final class FixedSettingsTests: XCTestCase {
             "reduceBackgroundAudio": { prefs.reduceBackgroundAudio },
             "escCancelWithoutConfirmation": { prefs.escCancelWithoutConfirmation },
             "addSpaceAfterSentence": { prefs.addSpaceAfterSentence }, "meetingCleanupEnabled": { prefs.meetingCleanupEnabled },
-            "compressRecordings": { prefs.compressRecordings }, "bedrockRegion": { prefs.bedrockRegion },
+            "bedrockRegion": { prefs.bedrockRegion },
             "bedrockModelID": { prefs.bedrockModelID }, "bedrockTimeoutSeconds": { prefs.bedrockTimeoutSeconds },
             "ollamaBaseURL": { prefs.ollamaBaseURL }, "ollamaTimeoutSeconds": { prefs.ollamaTimeoutSeconds },
             "openAICompatibleTimeoutSeconds": { prefs.openAICompatibleTimeoutSeconds },
@@ -229,7 +228,7 @@ final class FixedSettingsTests: XCTestCase {
             "holdToRecord": "true", "doublePressToTrigger": "false", "mouseButtonHotkey": "none", "modifierChordHotkey": "none",
             "fluidAudioModelVersion": "v3", "playSoundOnRecordStart": "false", "reduceBackgroundAudio": "false",
             "escCancelWithoutConfirmation": "false", "addSpaceAfterSentence": "true", "meetingCleanupEnabled": "false",
-            "compressRecordings": "true", "bedrockRegion": "us-east-1", "bedrockModelID": "us.amazon.nova-micro-v1:0",
+            "bedrockRegion": "us-east-1", "bedrockModelID": "us.amazon.nova-micro-v1:0",
             "bedrockTimeoutSeconds": "3.0", "ollamaBaseURL": "http://localhost:11434", "ollamaTimeoutSeconds": "15.0",
             "openAICompatibleTimeoutSeconds": "10.0", "azureOpenAITimeoutSeconds": "10.0", "openAIModelID": "gpt-6-luna",
             "openAIReasoningEffort": "none", "openAITimeoutSeconds": "10.0", "anthropicModelID": "claude-haiku-5-5",

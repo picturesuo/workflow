@@ -155,15 +155,19 @@ final class OldAppFoldersTests: XCTestCase {
 
     func testAnInterruptedWritesJournalIsUsedAndNotCopied() async throws {
         let mac = try mac("mac")
-        let folder = try OldAppFixture.make(Self.chat, in: mac.root, texts: ["book the dentist", "buy oat milk"])
-        // Chat crashed while it was saving: some pages are half changed, and
+        // Long and many, so the unfinished save below reaches the file before
+        // it ends: SQLite keeps a shorter one in memory.
+        let spoken = (0..<60).map { "\($0) " + String(repeating: "book the dentist ", count: 200) }.sorted()
+        let folder = try OldAppFixture.make(Self.chat, in: mac.root, texts: spoken)
+        // Chat crashed while it was saving: some rows are half saved, and
         // the journal holds them as they were.
         let writing = root.appendingPathComponent("writing.sqlite")
         try FileManager.default.copyItem(at: folder.appendingPathComponent("recordings.sqlite"), to: writing)
         try await DatabaseQueue(path: writing.path).writeWithoutTransaction { db in
-            try db.execute(sql: "PRAGMA cache_size = 1; BEGIN IMMEDIATE; UPDATE recordings SET transcription = 'half saved'")
-            try db.execute(sql: "INSERT INTO recordings (id, timestamp, fileName, transcription, duration) VALUES ('x', 0, 'x', ?, 1)",
-                           arguments: [String(repeating: "half saved ", count: 5_000)])
+            try db.execute(sql: """
+                PRAGMA cache_size = 1; PRAGMA cache_spill = 1;
+                BEGIN IMMEDIATE; UPDATE recordings SET transcription = 'half saved'
+                """)
             for suffix in ["", "-journal"] {
                 let file = folder.path + "/recordings.sqlite" + suffix
                 try? FileManager.default.removeItem(atPath: file)
@@ -176,8 +180,8 @@ final class OldAppFoldersTests: XCTestCase {
 
         let store = try launch(mac)
 
-        let texts = try await texts(store)
-        XCTAssertEqual(texts, ["book the dentist", "buy oat milk"])
+        let texts = try await store.fetchRecordings(limit: 100, offset: 0).map(\.transcription).sorted()
+        XCTAssertEqual(texts, spoken)
         XCTAssertFalse(try names(in: mac.current).contains("recordings.sqlite-journal"))
         XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("recordings.sqlite")), before, "The old folder is never written")
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path + "/recordings.sqlite-journal"))

@@ -769,8 +769,9 @@ final class FilterHomeTests: XCTestCase {
 
     /// The ask: a list's page says in one line that a copy was set aside,
     /// with one way to save it and one to delete it, only while one exists.
-    func testEachListsPageSaysACopyWasSetAside() async throws {
-        let finished = try await suggestingSession()
+    func testEachListsPageSaysACopyWasSetAside() throws {
+        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] },
+                                             chatResolver: { throw URLError(.cancelled) })
         let savedCopies = [VocabularyStore.dataKey, CustomCleanupFilterStore.dataKey].map {
             ($0 + ".unreadableCopies", UserDefaults.standard.object(forKey: $0 + ".unreadableCopies"))
         }

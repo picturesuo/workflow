@@ -26,7 +26,6 @@ final class MicrophoneRequestTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { rewriter },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) },
             autoConfigProvider: { nil },

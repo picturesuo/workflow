@@ -50,7 +50,7 @@ An agent can handle the terminal steps, but the user should complete Apple-accou
 When WorkFlow opens, allow:
 
 1. **Microphone**: records speech locally.
-2. **Accessibility**: pastes into the app that was focused when recording began, and, under Auto with a Use in rule that names title words, reads that app's window title as recording begins.
+2. **Accessibility**: pastes into the app that was focused when recording began, and, under Auto with a Use in rule that names title words, reads that app's window title as recording begins. While secure typing is on, as it is in a password field, a dictation's start also reads what kind of field has focus in that app.
 3. **Input Monitoring**: needed only when you choose `Fn`/globe, another single-modifier shortcut, or `Control`+`Fn`.
 
 If a prompt is missed, open System Settings → Privacy & Security and enable the missing permission. WorkFlow detects a newly granted Input Monitoring permission and activates the selected shortcut automatically.

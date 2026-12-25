@@ -19,7 +19,9 @@ enum PasswordField {
     ///
     /// Chrome builds its page information only once something asks, so its
     /// first answer names no element and one a moment later names the field.
-    /// The wait for that runs on the main thread, for one time limit at most.
+    /// The wait for that runs on the main thread. No round of questions starts
+    /// after one time limit, but the last may ask three, each with its own
+    /// limit, so an app that answers slowly can hold the press for about 1 s.
     static func hasFocus(
         in pid: pid_t?,
         secureTyping: () -> Bool = { IsSecureEventInputEnabled() },

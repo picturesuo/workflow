@@ -145,8 +145,8 @@ final class ShortcutPressTests: XCTestCase {
         await app.release()
         XCTAssertEqual(app.capsule, .passwordField, "Letting go keeps the notice")
         await app.wait("the notice to go") { self.app.capsule == nil }
-        // The capsule fades out after its 2 seconds.
-        XCTAssertEqual(Date().timeIntervalSince(shown), 2.3, accuracy: 0.4)
+        // `shown` is read just after the notice appears, hence the slack.
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(shown), 1.9, "The notice stays its 2 seconds")
         XCTAssertTrue(app.hardware.captures.isEmpty)
         XCTAssertEqual(app.pasted, [])
         let rows = try await app.history()

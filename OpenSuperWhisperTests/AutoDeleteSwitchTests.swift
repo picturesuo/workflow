@@ -119,9 +119,11 @@ final class AutoDeleteSwitchTests: XCTestCase {
         )
         try AccessibilityTree.withSwiftUITree {
             try body(OffscreenHost(
-                AnyView(StorageSettingsSection(viewModel: model, store: store)
-                .frame(width: 560)
-                .padding(20)),
+                AnyView(OnThePage {
+                    StorageSettingsSection(viewModel: model, store: store)
+                        .frame(width: 560)
+                        .padding(20)
+                }),
                 size: CGSize(width: 600, height: 380)
             ))
         }
@@ -152,5 +154,18 @@ final class AutoDeleteSwitchTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
             pane.host.layoutSubtreeIfNeeded()
         } while !isDone() && Date() < deadline
+    }
+}
+
+/// The page's own background, which follows the window's appearance. Without
+/// it a dark picture shows white words on nothing.
+private struct OnThePage<Content: View>: View {
+    @Environment(\.colorScheme) private var scheme
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(ThemePalette.contentBackground(scheme))
     }
 }

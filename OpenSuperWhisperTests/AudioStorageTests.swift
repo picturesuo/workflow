@@ -1536,7 +1536,10 @@ final class StorageSettingsRenderTests: XCTestCase {
     private func render<V: View>(_ view: V, scheme: ColorScheme) throws {
         let size = CGSize(width: 600, height: 330)
         let (host, window, texts) = AccessibilityTree.withSwiftUITree { () -> (NSView, NSWindow, [String]) in
-            let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
+            let host = NSHostingView(rootView: view
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(ThemePalette.contentBackground(scheme))
+                .environment(\.colorScheme, scheme))
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             window.contentView = host

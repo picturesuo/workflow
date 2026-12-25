@@ -354,7 +354,7 @@ struct AISettingsSection: View {
         let otherServer = providerID.credentialAccount.flatMap(otherServer(of:))
         let isStored = viewModel.hasStoredKey(for: providerID)
         let prompt = !isStored ? "\(providerName) API key"
-            : otherServer == nil ? "Enter a new key to replace it" : "Enter this server’s key"
+            : otherServer == nil ? "Enter a new key" : "Enter this server’s key"
         return SettingsPageRow(title: "API key", isWide: true) {
             if let otherServer {
                 Label("Saved key is only for \(otherServer)", systemImage: "lock.fill")

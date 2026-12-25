@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Clean long dictations in short parts: WorkFlow cuts a dictation longer than about 105 words at the ends of sentences and cleans the parts side by side, so one word the model loses leaves only its own part as spoken, not the whole dictation. Each part carries the cleanup instructions, so a one-minute dictation costs about a third more to clean.
 - Paste fewer of the cleanup model's own lines: an English introduction such as "Sure! Here's the rewritten transcript:" is removed from a good rewrite, and a common closing such as "Let me know if you'd like any changes." makes WorkFlow ask once more. The same line stays when you said it.
 - Keep the quotation marks of a dictation that opens and ends with a quote, such as "Stop," he said, "or I will call the police.", which lost its first and last mark, and keep "Uh oh", which became "Oh".
 - Paste fewer dictations uncleaned: when a cleanup reply can't be used, WorkFlow asks once more, inside the timeout it already had, instead of keeping the words as spoken at once. A good rewrite is no longer refused because you yourself opened with "Here's", "Sure" or "I can help".

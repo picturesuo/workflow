@@ -17,10 +17,10 @@ WorkFlow is my personal Mac dictation and meeting-transcription app, built by [B
 
 ## What it costs
 
-**If you dictated continuously for 30 days**, around the clock, with cleanup on Amazon Bedrock's Nova Micro, AWS would charge roughly **$1.60-$2.35** for cleanup at its current price. Transcription on your Mac has no API fees.
+**If you dictated continuously for 30 days**, around the clock, with cleanup on Amazon Bedrock's Nova Micro, AWS would charge roughly **$2.50-$3.20** for cleanup at its current price. Transcription on your Mac has no API fees.
 
 - That's a rough estimate of the provider's cleanup charge only, not a quote or a promise. Hardware and electricity aren't included, mode, language, and model change it, and WorkFlow isn't built to record nonstop.
-- By default WorkFlow pauses Bedrock cleanup once its own estimate for the month reaches $0.25, about 3-5 days at that pace. The stop is WorkFlow's estimate, not an AWS billing cap.
+- By default WorkFlow pauses Bedrock cleanup once its own estimate for the month reaches $0.25, about 2-3 days at that pace. The stop is WorkFlow's estimate, not an AWS billing cap.
 - With **Sign in with ChatGPT**, cleanup draws on your ChatGPT plan's allowance instead of a bill. Claude Max, Ultra, and Team plans include monthly API credits WorkFlow can use through a key from the linked organization.
 - OpenAI and Anthropic API keys bill at their own rates, which WorkFlow doesn't estimate or cap.
 

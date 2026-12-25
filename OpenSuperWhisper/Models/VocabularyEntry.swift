@@ -47,6 +47,27 @@ enum VocabularyStore {
     }
 }
 
+/// Words deleted on the Words page, so Undo can put each back in its place.
+struct DeletedWords {
+    private var deletions: [(entry: VocabularyEntry, index: Int)] = []
+
+    /// The word Undo brings back next.
+    var last: VocabularyEntry? { deletions.last?.entry }
+
+    mutating func delete(_ id: UUID, from words: inout [VocabularyEntry]) {
+        guard let index = words.firstIndex(where: { $0.id == id }) else { return }
+        deletions.append((words.remove(at: index), index))
+    }
+
+    /// The list can have changed since the deletion: a lookup adds words, and
+    /// an imported backup replaces them all and may hold this one again.
+    mutating func undo(in words: inout [VocabularyEntry]) {
+        guard words.count < VocabularyStore.maximumEntries, let (entry, index) = deletions.popLast(),
+              !words.contains(where: { $0.id == entry.id }) else { return }
+        words.insert(entry, at: min(index, words.count))
+    }
+}
+
 extension Notification.Name {
     /// Posted when Vocabulary changed outside its editor.
     static let vocabularyDidChange = Notification.Name("WorkFlowVocabularyDidChange")

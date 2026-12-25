@@ -8,8 +8,7 @@ struct HistoryList: View {
     @ObservedObject var history: RecordingHistoryModel
     @ObservedObject var search: HistorySearch
     @ObservedObject var live: LiveDictation
-    /// Only the list of every recording shows a dictation being recorded.
-    var showsLiveRow = true
+    var scope = HistoryScope.all
     @Binding var selection: UUID?
     let regenerationFilters: [CustomCleanupFilter]
     let shortcut: String
@@ -18,8 +17,9 @@ struct HistoryList: View {
 
     private static let topAnchor = "history-list-top"
 
+    /// Only the list of every recording shows a dictation being recorded.
     private var livePhase: LiveDictation.Phase? {
-        showsLiveRow && search.debounced.isEmpty ? live.phase : nil
+        scope == .all && search.debounced.isEmpty ? live.phase : nil
     }
 
     var body: some View {
@@ -30,7 +30,7 @@ struct HistoryList: View {
                 } else if let error = history.errorMessage {
                     HistoryLoadError(message: error, onRetry: { history.loadMore() })
                 } else {
-                    HistoryEmptyState(isSearching: !search.debounced.isEmpty, query: search.debounced,
+                    HistoryEmptyState(scope: scope, isSearching: !search.debounced.isEmpty, query: search.debounced,
                                       shortcut: shortcut)
                 }
             }

@@ -191,6 +191,14 @@ class PermissionsManager: ObservableObject {
         }
     }
 
+    /// Asks for the microphone when macOS does not allow it, and says so.
+    /// Recording without it would save silence, with no error from macOS.
+    func asksForMicrophoneInstead() -> Bool {
+        guard hasCompletedInitialCheck, !isMicrophonePermissionGranted else { return false }
+        requestMicrophonePermissionOrOpenSystemPreferences()
+        return !isMicrophonePermissionGranted
+    }
+
     func requestMicrophonePermissionOrOpenSystemPreferences() {
 
         let status = AVCaptureDevice.authorizationStatus(for: .audio)

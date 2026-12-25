@@ -341,6 +341,7 @@ struct ToolbarRecordControl: View {
     @ObservedObject var microphoneService: MicrophoneService
     @ObservedObject var meetingController: MeetingSessionController
     let shortcut: String
+    var asksForMicrophoneInstead: () -> Bool = { false }
 
     var status: DictationStatus {
         DictationStatus.current(
@@ -383,7 +384,7 @@ struct ToolbarRecordControl: View {
                 viewModel.startDecoding()
             } else if meetingController.isRecording {
                 Task { await meetingController.stop() }
-            } else {
+            } else if !asksForMicrophoneInstead() {
                 viewModel.startRecording()
             }
         }

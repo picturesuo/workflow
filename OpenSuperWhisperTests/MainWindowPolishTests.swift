@@ -70,15 +70,22 @@ final class MainWindowPolishTests: XCTestCase {
 
     // MARK: Permissions
 
-    func testPermissionRowSpeaksTitleDescriptionAndButton() {
+    func testPermissionNoticesSpeakWhatEachPermissionIsForAndItsButton() {
         let spoken = AccessibilityTree.withSwiftUITree {
-            let row = OffscreenHost(
-                PermissionRow(isGranted: false, title: "Microphone Access", description: "Required for audio recording", action: {}),
-                size: CGSize(width: 480, height: 90)
+            let notices = OffscreenHost(
+                VStack(spacing: 0) {
+                    PermissionNotices(
+                        permissions: PermissionsManager(microphone: false, accessibility: false, inputMonitoring: false),
+                        inputMonitoringShortcut: "fn"
+                    )
+                },
+                size: CGSize(width: 480, height: 160)
             )
-            return Self.spokenText(in: row.host)
+            return Self.spokenText(in: notices.host)
         }
-        for text in ["Microphone Access", "Required for audio recording", "Grant Microphone Access"] {
+        for text in ["Enable Microphone to record.", "Enable Microphone",
+                     "Enable Accessibility to paste into other apps.", "Enable Accessibility",
+                     "Enable Input Monitoring to use fn.", "Enable Input Monitoring"] {
             XCTAssertTrue(spoken.contains(text), "\(text): \(spoken)")
         }
     }

@@ -77,6 +77,7 @@ extension PageCard where Accessory == EmptyView {
 struct WordsPage: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var vocabulary = VocabularyStore.load()
+    @State private var deleted = DeletedWords()
     @State private var newHeard = ""
     @State private var newWritten = ""
     @ObservedObject private var boosting = VocabularyBoosting.shared
@@ -112,11 +113,31 @@ struct WordsPage: View {
             if press.key == .tab { window.selectKeyView(following: control) } else { window.selectKeyView(preceding: control) }
             return .handled
         }
+        // Below the page rather than in it, so it shows wherever the deleted row was.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let word = deleted.last, !isFull { undoBar(word) }
+        }
         .onChange(of: vocabulary) { _, value in VocabularyStore.save(value) }
         // Learn and name lookups add words while this page may be open.
         .onReceive(NotificationCenter.default.publisher(for: .vocabularyDidChange)) { _ in
             vocabulary = VocabularyStore.load()
         }
+    }
+
+    private func undoBar(_ word: VocabularyEntry) -> some View {
+        let name = word.replacement.isEmpty ? word.spoken : word.replacement
+        return HStack(spacing: WFSpace.sm) {
+            Text(name.isEmpty ? "Deleted a word" : "Deleted “\(name)”")
+                .font(.callout)
+                .lineLimit(1)
+            Spacer(minLength: WFSpace.sm)
+            Button("Undo") { deleted.undo(in: &vocabulary) }
+                .controlSize(.small)
+        }
+        .padding(.horizontal, WFSpace.xl)
+        .padding(.vertical, WFSpace.sm)
+        .background(ThemePalette.chromeBackground(colorScheme))
+        .overlay(alignment: .top) { WFHairline() }
     }
 
     private var isFull: Bool { vocabulary.count >= VocabularyStore.maximumEntries }
@@ -190,7 +211,7 @@ struct WordsPage: View {
                         .textFieldStyle(.roundedBorder)
                         .accessibilityLabel("Write as, \(name)")
                     Button(role: .destructive) {
-                        vocabulary.removeAll { $0.id == entry.id }
+                        deleted.delete(entry.id, from: &vocabulary)
                     } label: {
                         Image(systemName: "trash")
                             .foregroundStyle(.secondary)

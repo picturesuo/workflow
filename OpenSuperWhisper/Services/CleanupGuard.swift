@@ -271,23 +271,50 @@ enum CleanupGuard {
     /// Behind a "Sure!" the speaker said, or a "Done." they did not, the next
     /// sentence is judged too, against all they said.
     private static func opensWithChatter(_ cleaned: String, source: String) -> Bool {
-        let spoken = { (text: String) in
-            let text = text.replacingOccurrences(of: #"\bhere (?:is|are)\b"#, with: "here's", options: [.regularExpression, .caseInsensitive])
-            return words(in: text).map { $0.text == "ok" ? "okay" : $0.text }.filter { !hesitationSounds.contains($0) }
-        }
-        let said = spoken(source), heard = contentWords(in: source)
+        let heard = contentWords(in: source)
         for (index, sentence) in sentences(in: cleaned).prefix(introductionSentenceCount).enumerated() {
-            let opened = index == 0 ? said.prefix(openingWordCount) : said[...]
             var rest = sentence.text
             while let opening = matches(openingPattern, in: rest).first {
                 let isAcknowledgement = opening.upperBound == rest.endIndex || rest[opening].last?.isLetter == false
-                let chatter = spoken(rest).prefix(spoken(String(rest[opening])).count + (isAcknowledgement ? 0 : 1))
-                guard opened.indices.contains(where: { opened[$0...].starts(with: chatter) }) else { return true }
+                // The next word is the reply's digits, or the one behind them:
+                // "Here's $20." may drop the "like" of "here's like twenty bucks".
+                guard [false, true].contains(where: { digits in
+                    let said = openingWords(in: source, digits: digits)
+                    let opened = index == 0 ? said.prefix(openingWordCount) : said[...]
+                    let length = openingWords(in: String(rest[opening]), digits: digits).count + (isAcknowledgement ? 0 : 1)
+                    let chatter = openingWords(in: rest, digits: digits).prefix(length)
+                    return opened.indices.contains { opened[$0...].starts(with: chatter) { !$0.isDisjoint(with: $1) } }
+                }) else { return true }
                 rest.removeSubrange(..<opening.upperBound)
             }
             guard !contentWords(in: rest).contains(where: heard.contains) else { return false }
         }
         return false
+    }
+
+    /// The words an opening is compared by, each with every form that writes
+    /// it: "fifteen" is also "15", and the "a" of "a hundred" also "100".
+    /// `digits` tells whether a number the text has in digits is a word too.
+    private static func openingWords(in text: String, digits: Bool) -> [Set<String>] {
+        let text = text.replacingOccurrences(of: #"\bhere (?:is|are)\b"#, with: "here's", options: [.regularExpression, .caseInsensitive])
+        var forms: [String.Index: Set<String>] = [:]
+        for word in words(in: text) where !hesitationSounds.contains(word.text) {
+            forms[word.range.lowerBound] = [word.text == "ok" ? "okay" : word.text]
+        }
+        for number in SpokenNumberParser.occurrences(in: text) {
+            // The parser starts "a hundred" at "hundred" and "minus five" at "five".
+            let leadIn = ["hundred", "thousand", "million", "billion"].contains(number.words[0]) ? "a" : "minus|negative"
+            let before = text[..<number.range.lowerBound].suffix(12).range(of: #"\b(?:\#(leadIn))\s+$"#, options: [.regularExpression, .caseInsensitive])
+            // "three two-step" is the run 32, and may be written "3 two-step".
+            let run = number.words.compactMap(SpokenNumberParser.digit)
+            forms[before?.lowerBound ?? number.range.lowerBound]?
+                .formUnion(number.values.union(run.count == number.words.count ? run.prefix(1) : []))
+        }
+        for number in numericMatches(in: text) where digits {
+            // "2-3" for "two to three" opens with the first of them.
+            forms[number.range.lowerBound] = [canonicalNumericToken(String(number.token.prefix { $0 != "-" }))]
+        }
+        return forms.sorted { $0.key < $1.key }.map(\.value)
     }
 
     /// Words a model introduces its own rewrite with. "Here's a summary:" and

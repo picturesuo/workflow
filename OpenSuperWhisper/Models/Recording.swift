@@ -151,18 +151,10 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
                lhs.captureOrigin == rhs.captureOrigin
     }
 
-    /// The test host's recordings folder: the one a run names in
-    /// `TEST_RUNNER_WF_TEST_RECORDINGS_DIR`, for a run whose audio no other
-    /// test run on this Mac may read or reconcile, else the folder all of
-    /// this Mac's test runs share.
-    private static let testRecordingsDirectory = ProcessInfo.processInfo.environment["WF_TEST_RECORDINGS_DIR"]
-        .map { URL(fileURLWithPath: $0) }
-        ?? FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowTestRecordings")
-
     static var recordingsDirectory: URL {
         // The test host is the real-identity app: its audio never goes into the user's History folder.
         if OpenSuperWhisperApp.isRunningTests {
-            return testRecordingsDirectory
+            return FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowTestRecordings")
         }
         let applicationSupport = FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask

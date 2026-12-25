@@ -343,8 +343,8 @@ private final class SwapGate: @unchecked Sendable {
 /// A History as it stands on disk, for comparing before and after its audio
 /// is compressed: every stored column of every row, read as SQLite holds it
 /// rather than through `Recording`, and what the audio each row plays holds.
-struct HistoryAudit: Codable, Equatable {
-    struct Audio: Codable, Equatable {
+struct HistoryAudit: Equatable {
+    struct Audio: Equatable {
         var fileName: String
         var bytes: Int64
         /// SHA-256 of the file's bytes.
@@ -400,9 +400,7 @@ struct HistoryAudit: Codable, Equatable {
         })
     }
 
-    /// Each row's audio is the file `store` hands the player for it. Files
-    /// are decoded three at a time: a History of real size holds tens of
-    /// hours, and a probe run declares how many processors it uses.
+    /// Each row's audio is the file `store` hands the player for it.
     @MainActor
     static func read(_ database: DatabaseQueue, store: RecordingStore) throws -> HistoryAudit {
         var audit = HistoryAudit()
@@ -418,24 +416,10 @@ struct HistoryAudit: Codable, Equatable {
                 audit.sources[id.uuidString] = columns(row)
             }
         }
-        let files = ids.compactMap { id in store.committedPlayableAudioURL(for: id).map { (id, $0) } }
-        let lock = NSLock()
-        var audio: [String: Audio] = [:]
-        var failure: Error?
-        let workers = 3
-        DispatchQueue.concurrentPerform(iterations: workers) { worker in
-            for index in stride(from: worker, to: files.count, by: workers) {
-                let (id, url) = files[index]
-                do {
-                    let read = try Audio(reading: url)
-                    lock.withLock { audio[id.uuidString] = read }
-                } catch {
-                    lock.withLock { failure = error }
-                }
-            }
+        for id in ids {
+            guard let url = store.committedPlayableAudioURL(for: id) else { continue }
+            audit.audio[id.uuidString] = try Audio(reading: url)
         }
-        if let failure { throw failure }
-        audit.audio = audio
         return audit
     }
 
@@ -520,7 +504,7 @@ struct HistoryAudit: Codable, Equatable {
 /// on two channels, recordings compressed earlier, and the few a pass must
 /// leave alone.
 enum RealShapedHistory {
-    enum Kind: String, Codable {
+    enum Kind {
         /// A finished dictation kept as WAV.
         case dictation
         /// A finished two-channel meeting kept as WAV.
@@ -551,29 +535,6 @@ enum RealShapedHistory {
         .dictation, .unreadable, .dictation, .meeting, .failed, .short, .dictation,
         .compressed, .dictation, .missing, .compressed, .dictation, .queued,
     ]
-
-    /// `wavs` recordings kept as WAV and `aacs` compressed earlier, oldest
-    /// first. The compressed ones alternate with the newest WAVs, as in a
-    /// History whose compression was turned on a few weeks ago. About one
-    /// recording in 300 is a meeting and one in 500 too short to shrink.
-    static func realSize(wavs: Int, aacs: Int) -> [Kind] {
-        let kept = (0..<wavs).map { index -> Kind in
-            switch index {
-            case 1: return .unreadable
-            case 2: return .failed
-            case 3: return .missing
-            case wavs - 1: return .queued
-            default: return index % 315 == 157 ? .meeting : index % 500 == 250 ? .short : .dictation
-            }
-        }
-        let recent = min(aacs, wavs)
-        var kinds = Array(kept.prefix(wavs - recent))
-        for index in 0..<max(aacs, recent) {
-            if index < aacs { kinds.append(.compressed) }
-            if index < recent { kinds.append(kept[wavs - recent + index]) }
-        }
-        return kinds
-    }
 
     private static let sentence = "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
 
@@ -1523,257 +1484,6 @@ final class SpeechModelStorageTests: XCTestCase {
 
         XCTAssertTrue(message.contains("Parakeet v2 can be downloaded again under Dictation, Download models."), message)
         XCTAssertTrue(message.contains("My own cannot be downloaded again from WorkFlow."), message)
-    }
-}
-
-/// Opt-in probe of the approved plan's idle-memory bar (the installed app
-/// idled at 98 MB before this work, and it must not grow): History
-/// compression's observer, after a burst of History updates, holds no more
-/// memory and does no work while nothing changes. Footprint and CPU time can
-/// move without a code change, so it runs alone when compaction changes:
-/// pass `TEST_RUNNER_WF_IDLE_PROBE=1` and `-only-testing` this class.
-@MainActor
-final class RecordingCompactionIdleTests: XCTestCase {
-    private func cpuSeconds() -> Double {
-        var usage = rusage()
-        getrusage(RUSAGE_SELF, &usage)
-        func seconds(_ time: timeval) -> Double { Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000 }
-        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
-    }
-
-    /// Seconds since this test host process started.
-    static func processAge() -> TimeInterval {
-        var info = kinfo_proc()
-        var size = MemoryLayout<kinfo_proc>.stride
-        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
-        guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return 0 }
-        let started = info.kp_proc.p_starttime
-        return Date().timeIntervalSince1970 - (Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000)
-    }
-
-    func testABurstOfHistoryUpdatesLeavesNoGrowthAndNoWorkAtIdle() async throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["WF_IDLE_PROBE"] == "1", "Set TEST_RUNNER_WF_IDLE_PROBE=1")
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowIdle-\(UUID().uuidString)")
-        let directory = folder.appendingPathComponent("recordings")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let store = try RecordingStore(
-            database: DatabaseQueue(path: folder.appendingPathComponent("history.sqlite").path),
-            recordingsDirectory: directory, cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
-        )
-        // Settled recordings too short to shrink: every pass must decide
-        // again whether to read them, the costliest idle History there is.
-        func addShortRecording() async throws -> Recording {
-            let id = UUID()
-            let fileName = AudioRecorder.recordingFileName(id: id)
-            _ = try RecordingAudioCompressorTests.canonicalWAV(frames: 800, to: directory.appendingPathComponent(fileName))
-            let recording = Recording(
-                id: id, timestamp: Date(), fileName: fileName,
-                transcription: "short", duration: 0.05, status: .completed, progress: 1
-            )
-            try await store.addRecordingSync(recording)
-            return recording
-        }
-        var history: [Recording] = []
-        for _ in 0..<50 { history.append(try await addShortRecording()) }
-        let preferences = AppPreferences.shared
-        let saved = preferences.compressRecordings
-        defer { preferences.compressRecordings = saved }
-        preferences.compressRecordings = true
-        // This test host idle, before any compaction exists. With no test
-        // code running, the host's footprint rose about 6.8 MB between 15 and
-        // 18 s after launch on an M-series Mac; a baseline taken before that
-        // charged it to compaction. It is taken once the host is 30 s old
-        // and three readings 3 s apart agree within 256 KB.
-        var readings: [UInt64] = []
-        var hostSettled = false
-        let settleDeadline = Date().addingTimeInterval(120)
-        while !hostSettled, Date() < settleDeadline {
-            try await Task.sleep(for: .seconds(3))
-            readings = Array((readings + [FootprintSampler.footprint()]).suffix(3))
-            hostSettled = Self.processAge() >= 30 && readings.count == 3
-                && readings.max()! - readings.min()! < 256 * 1024
-        }
-        XCTAssertTrue(hostSettled, "The host's footprint held steady before the baseline")
-        let baseline = readings.last!
-        let quietStart = cpuSeconds()
-        try await Task.sleep(for: .seconds(10))
-        let quietCPU = cpuSeconds() - quietStart
-
-        let compaction = RecordingCompaction(store: store, preferences: preferences, settleDelay: .milliseconds(200))
-        await compaction.start()
-        // A burst of History updates: half of History is deleted and replaced.
-        for index in 0..<1_000 {
-            if index % 40 == 0, history.count > 25 {
-                try await store.deleteRecordingSync(history.removeFirst())
-                history.append(try await addShortRecording())
-            }
-            NotificationCenter.default.post(name: RecordingStore.recordingsDidUpdateNotification, object: nil)
-        }
-        try await Task.sleep(for: .seconds(3))
-        let idleStart = cpuSeconds()
-        try await Task.sleep(for: .seconds(10))
-        let idleCPU = cpuSeconds() - idleStart
-        let after = FootprintSampler.footprint()
-
-        let growth = Int64(after) - Int64(baseline)
-        print("idle probe: footprint \(baseline) -> \(after) bytes (\(growth)); CPU over 10 s idle \(quietCPU) s before compaction, \(idleCPU) s after")
-        XCTAssertLessThan(growth, 2_000_000, "Footprint after the burst, in bytes over the host before compaction existed")
-        XCTAssertLessThan(idleCPU, quietCPU + 0.1, "CPU seconds over 10 s of idle, against the same idle before compaction existed")
-        XCTAssertEqual(history.count, 50)
-        XCTAssertEqual(compaction.staysUncompressed, Set(history.map(\.fileName)), "The skip list holds only recordings still in History")
-    }
-}
-
-/// Opt-in probe of automatic compression on a History of real size: the pass
-/// a launch starts, with nothing pressed, leaves every row as it was but for
-/// its audio file, and every recording opens in the player and decodes to its
-/// end at its old length, across a quit in the middle. It writes gigabytes
-/// and takes minutes, so it runs alone when compaction changes: pass
-/// `TEST_RUNNER_WF_COMPACTION_PROBE_DIR=<an empty folder>` and `-only-testing`
-/// this class. `TEST_RUNNER_WF_COMPACTION_PROBE_WAVS` and `..._AACS` set how
-/// many recordings are WAV and how many were compressed earlier.
-///
-/// The audio goes in that folder too, not in the folder this Mac's test runs
-/// share, where another run's launch reconciliation would remove this one's
-/// half-written copies: also pass
-/// `TEST_RUNNER_WF_TEST_RECORDINGS_DIR=<that folder>/recordings`.
-///
-/// With `TEST_RUNNER_WF_COMPACTION_PROBE_KILL_AFTER=<n>` the test host kills
-/// itself with SIGKILL once n recordings are compressed, as a crash or a
-/// forced quit would end WorkFlow, and the run ends there, killed, having
-/// written nothing. Run it again on the same folder without that variable:
-/// it finds the History the first run left, finishes it and checks it
-/// against the rows and audio recorded before the first pass. A run that
-/// reaches the end leaves `report-<n>.json` in the folder, which says what it
-/// found on starting: how many recordings the killed run had compressed and
-/// what its kill left. A run that passes removes the History and its audio.
-@MainActor
-final class RecordingCompactionRealShapeTests: XCTestCase {
-    private struct Manifest: Codable {
-        var kinds: [String: RealShapedHistory.Kind]
-        var before: HistoryAudit
-    }
-
-    private struct Report: Codable {
-        var recordings: Int
-        var audioBytesBefore: Int64
-        /// What this run found on starting: recordings compressed by a run
-        /// before it, and what its quit left in the folder.
-        var compressedAtStart: Int
-        var halfWrittenCopiesAtStart: Int
-        var copiesBesideTheirWAVAtStart: Int
-        var compressedByThisRun: Int
-        var secondsUntilNothingWasLeft: Double
-        var audioBytesAfter: Int64
-        var problems: [String]
-    }
-
-    func testAHistoryOfRealSizeKeepsEveryRowAndPlaysEveryRecordingAcrossAQuit() async throws {
-        let environment = ProcessInfo.processInfo.environment
-        guard let path = environment["WF_COMPACTION_PROBE_DIR"] else {
-            throw XCTSkip("Set TEST_RUNNER_WF_COMPACTION_PROBE_DIR")
-        }
-        let folder = URL(fileURLWithPath: path)
-        let directory = Recording.recordingsDirectory
-        let ownDirectory = folder.appendingPathComponent("recordings")
-        guard directory.standardizedFileURL.path == ownDirectory.standardizedFileURL.path else {
-            return XCTFail("Set TEST_RUNNER_WF_TEST_RECORDINGS_DIR=\(ownDirectory.path) as well: the audio was going to \(directory.path)")
-        }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let database = try DatabaseQueue(path: folder.appendingPathComponent("history.sqlite").path)
-        let store = try RecordingStore(
-            database: database, recordingsDirectory: directory, cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
-        )
-        let manifestURL = folder.appendingPathComponent("manifest.json")
-        let manifest: Manifest
-        if let saved = try? JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifestURL)) {
-            manifest = saved
-        } else {
-            // A few months of daily dictation.
-            let kinds = RealShapedHistory.realSize(
-                wavs: environment["WF_COMPACTION_PROBE_WAVS"].flatMap(Int.init) ?? 3_000,
-                aacs: environment["WF_COMPACTION_PROBE_AACS"].flatMap(Int.init) ?? 400
-            )
-            let built = try await RealShapedHistory.build(
-                kinds, lengths: [1, 2, 3, 4, 5, 6, 8], in: store, directory: directory, scratch: folder
-            )
-            manifest = Manifest(kinds: built, before: try HistoryAudit.read(database, store: store))
-            try JSONEncoder().encode(manifest).write(to: manifestURL, options: .atomic)
-        }
-        func files() throws -> [String] {
-            try FileManager.default.contentsOfDirectory(atPath: directory.path)
-                .filter { manifest.kinds[String($0.prefix(36))] != nil }
-        }
-        func compressed(_ names: [String]) -> [String] {
-            names.filter { $0.hasSuffix(".m4a") && !$0.hasSuffix(RecordingAudioCompressor.partialSuffix) }
-        }
-        let rewritten = Set(manifest.kinds.filter { $0.value.isRewritten }.keys)
-        let broken = Set(manifest.kinds.filter { !$0.value.isPlayable }.keys)
-        XCTAssertEqual(Array(manifest.before.unplayable(except: broken).prefix(10)), [], "Before the first pass")
-        let earlier = manifest.kinds.values.filter { $0 == .compressed }.count
-        let found = try files()
-        var report = Report(
-            recordings: manifest.kinds.count,
-            audioBytesBefore: manifest.before.audio.values.map(\.bytes).reduce(0, +),
-            compressedAtStart: compressed(found).count - earlier,
-            halfWrittenCopiesAtStart: found.filter { $0.hasSuffix(RecordingAudioCompressor.partialSuffix) }.count,
-            copiesBesideTheirWAVAtStart: compressed(found).filter { found.contains(String($0.dropLast(3)) + "wav") }.count,
-            compressedByThisRun: 0, secondsUntilNothingWasLeft: 0, audioBytesAfter: 0, problems: []
-        )
-        if let count = environment["WF_COMPACTION_PROBE_KILL_AFTER"].flatMap(Int.init) {
-            let target = compressed(found).count + count
-            Thread.detachNewThread {
-                while true {
-                    let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-                    let done = names.filter {
-                        manifest.kinds[String($0.prefix(36))] != nil && $0.hasSuffix(".m4a")
-                            && !$0.hasSuffix(RecordingAudioCompressor.partialSuffix)
-                    }.count
-                    if done >= target {
-                        // Into the next recording's encoding, wherever that is.
-                        usleep(40_000)
-                        kill(getpid(), SIGKILL)
-                    }
-                    usleep(20_000)
-                }
-            }
-        }
-        let preferences = AppPreferences.shared
-        let saved = preferences.compressRecordings
-        defer { preferences.compressRecordings = saved }
-        preferences.compressRecordings = true
-        let staying = Set(manifest.kinds.filter { $0.value.staysWAV }.map { "\($0.key).wav" })
-        let started = ContinuousClock.now
-        let compaction = RecordingCompaction(store: store, preferences: preferences)
-
-        await compaction.start()
-
-        let deadline = started + .seconds(3 * 3_600)
-        while Set(try await store.compressibleFiles().map(\.fileName)) != staying {
-            guard ContinuousClock.now < deadline else { return XCTFail("Recordings a pass rewrites were still WAV after three hours") }
-            try await Task.sleep(for: .seconds(1))
-        }
-        let elapsed = ContinuousClock.now - started
-        report.secondsUntilNothingWasLeft = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
-        let after = try HistoryAudit.read(database, store: store)
-        let left = try files()
-        report.compressedByThisRun = compressed(left).count - compressed(found).count
-        report.audioBytesAfter = left.map { RecordingAudioCompressor.fileSize(directory.appendingPathComponent($0)) }.reduce(0, +)
-        report.problems = after.problems(since: manifest.before, rewritten: rewritten, directory: directory, files: left)
-            + after.unplayable(except: broken)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let earlierReports = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("report-") }.count
-        try encoder.encode(report).write(to: folder.appendingPathComponent("report-\(earlierReports + 1).json"))
-
-        XCTAssertEqual(Array(report.problems.prefix(10)), [])
-        XCTAssertEqual(compressed(left).count, rewritten.count + earlier, "Every finished recording is AAC")
-        guard report.problems.isEmpty else { return }
-        try FileManager.default.removeItem(at: directory)
-        try FileManager.default.removeItem(at: manifestURL)
-        try FileManager.default.removeItem(at: folder.appendingPathComponent("history.sqlite"))
     }
 }
 

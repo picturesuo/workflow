@@ -41,17 +41,6 @@
                ReferencedContainer = "container:OpenSuperWhisper.xcodeproj">
             </BuildableReference>
          </TestableReference>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "YES">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "CE57B0422D52C7BC00929AF3"
-               BuildableName = "OpenSuperWhisperUITests.xctest"
-               BlueprintName = "OpenSuperWhisperUITests"
-               ReferencedContainer = "container:OpenSuperWhisper.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

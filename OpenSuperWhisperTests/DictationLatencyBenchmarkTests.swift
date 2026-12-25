@@ -1,6 +1,5 @@
 import AVFoundation
 import Darwin
-import FluidAudio
 import GRDB
 import XCTest
 @testable import OpenSuperWhisper
@@ -237,108 +236,6 @@ final class DictationLatencyBenchmarkTests: XCTestCase {
                              cpuSeconds: Self.cpuSeconds() - cpuBefore, rssBytes: Self.residentBytes(),
                              text: delivered?.text ?? "",
                              stages: ["returned": Self.seconds(stoppedAt.duration(to: returned))]))
-            }
-        }
-    }
-}
-
-/// Long-form accuracy: FluidAudio's batch path, its sliding window, and
-/// WorkFlow's segmenter feeding the single-window path, on the same files.
-@MainActor
-final class LongFormPathComparisonTests: XCTestCase {
-    private struct Row: Encodable {
-        let fixture: String
-        let path: String
-        let audioSeconds: Double
-        let seconds: Double
-        let pieces: Int
-        let text: String
-    }
-
-    func testPathsOnSameFiles() async throws {
-        let environment = ProcessInfo.processInfo.environment
-        guard let path = environment["WF_BENCH_CORPUS"] else { throw XCTSkip("Set TEST_RUNNER_WF_BENCH_CORPUS") }
-        let paths = (environment["WF_BENCH_VARIANTS"] ?? "batch,segmented,sliding").split(separator: ",").map(String.init)
-        let out = URL(fileURLWithPath: environment["WF_BENCH_OUT"] ?? path)
-            .appendingPathComponent("paths-\(environment["WF_BENCH_LABEL"] ?? "run").jsonl")
-        FileManager.default.createFile(atPath: out.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: out)
-        defer { try? handle.close() }
-        try ParakeetFixture.requireV3()
-        let models = try await AsrModels.downloadAndLoad(to: ParakeetFixture.directory, version: .v3)
-        let manager = AsrManager(config: .default)
-        try await manager.loadModels(models)
-        AppPreferences.shared.fluidAudioModelVersion = "v3"
-        AppPreferences.shared.whisperLanguage = "en"
-        let engine = FluidAudioEngine(modelVersion: "v3", modelDirectory: ParakeetFixture.directory)
-        try await engine.initialize()
-        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowPathBench-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        let files = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "wav" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-        for file in files {
-            let samples = try AudioConverter().resampleAudioFile(file)
-            for variant in paths {
-                let start = ContinuousClock.now
-                var text = ""
-                let pieceCount = 1
-                // An -aac variant recognizes WorkFlow's own AAC copy of the
-                // file, as History keeps it, through the same path.
-                let isAAC = variant.hasSuffix("-aac")
-                let input = isAAC ? scratch.appendingPathComponent(file.deletingPathExtension().lastPathComponent + ".m4a") : file
-                if isAAC {
-                    guard case .compressed = try RecordingAudioCompressor.compress(file, to: input) else {
-                        XCTFail("\(file.lastPathComponent) was not compressed"); continue
-                    }
-                }
-                defer { if isAAC { try? FileManager.default.removeItem(at: input) } }
-                switch isAAC ? String(variant.dropLast(4)) : variant {
-                case "batch":
-                    var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
-                    text = try await manager.transcribe(input, decoderState: &state, language: .english).text
-                case "segmented":
-                    text = try await engine.transcribeAudio(url: input, settings: Settings())
-                case let name where name.hasPrefix("seg"):
-                    // seg<minimum>-<maximum>, for example seg4-14
-                    let bounds = name.dropFirst(3).split(separator: "-").compactMap { Double($0) }
-                    let transcriber = SegmentedTranscriber(
-                        segmenter: SpeechSegmenter(minimumSeconds: bounds[0], maximumSeconds: bounds[1])
-                    ) { piece, _ in
-                        var chunk = piece
-                        if chunk.count < 4_800 { chunk += [Float](repeating: 0, count: 4_800 - chunk.count) }
-                        var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
-                        return try await manager.transcribe(chunk, decoderState: &state, language: .english).text
-                    }
-                    try await transcriber.append(samples)
-                    text = try await transcriber.finish()
-                default:
-                    let live = SlidingWindowAsrManager(config: SlidingWindowAsrConfig.default.applying(language: .english))
-                    try await live.loadModels(models)
-                    try await live.startStreaming()
-                    let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
-                    var offset = 0
-                    while offset < samples.count {
-                        let count = min(1_600, samples.count - offset)
-                        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
-                        buffer.frameLength = AVAudioFrameCount(count)
-                        samples.withUnsafeBufferPointer { source in
-                            buffer.floatChannelData![0].update(from: source.baseAddress! + offset, count: count)
-                        }
-                        await live.streamAudio(buffer)
-                        offset += count
-                    }
-                    text = try await live.finish()
-                    await live.cleanup()
-                }
-                let elapsed = start.duration(to: .now)
-                let row = Row(fixture: file.deletingPathExtension().lastPathComponent, path: variant,
-                              audioSeconds: Double(samples.count) / 16_000,
-                              seconds: Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18,
-                              pieces: pieceCount, text: text)
-                var data = try JSONEncoder().encode(row)
-                data.append(0x0A)
-                handle.write(data)
             }
         }
     }

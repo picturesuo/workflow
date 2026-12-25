@@ -848,7 +848,6 @@ final class UIScreenshotCatalogTests: XCTestCase {
     /// Settings → Dictation → Recording capsule in each kind of pick, with
     /// Reduce Transparency pinned on so the sample draws the charcoal
     /// capsule: offscreen renders draw no Liquid Glass.
-    /// CapsuleColorOnScreenTests photographs the glass sample on screen.
     func testRecordingCapsuleSettingsGroup() throws {
         let states: [(String, CapsuleColorChoice, CapsuleColorTarget, String)] = [
             ("default", .standard, .waveform, "Everyone's starting value: today's capsule"),

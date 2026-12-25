@@ -2,9 +2,9 @@
 latency percentiles, per measured cell.
 
 Usage: python3 -I report.py <refs.json> <results.jsonl>... [--label NAME]... [--groups sentences.tsv]...
-Each results file may come from any DictationLatencyBenchmarkTests,
-LongFormPathComparisonTests or LiveDictationBenchmarkTests run; a --label
-after a file prefixes its cells, so two builds can be compared side by side.
+Each results file may come from any DictationLatencyBenchmarkTests or
+LiveDictationBenchmarkTests run; a --label after a file prefixes its cells,
+so two builds can be compared side by side.
 --groups reads a sentence table with id and label columns, such as
 numbers-vs-math/heldout.tsv, and also prints each cell split by the table's
 name and label, for example run:recognize-first/heldout/math.

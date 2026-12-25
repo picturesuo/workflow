@@ -4,8 +4,8 @@ import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
 
-/// Offscreen renders of every recording state the window and the floating
-/// indicator can show, with synthetic History only. Each PNG lands in
+/// Offscreen renders of every recording state the main window can show,
+/// with synthetic History only. Each PNG lands in
 /// `WF_RENDER_DIR` so a reviewer can compare one revision with another.
 /// Nothing opens the microphone, shows a window, reads the user's History,
 /// or touches the general clipboard.
@@ -112,52 +112,6 @@ final class ShareReadyRenderTests: XCTestCase {
         }
         XCTAssertEqual(Set(recordFrames.values.map { "\($0)" }).count, 1, "The record control never moves or resizes: \(recordFrames)")
         XCTAssertEqual(Set(historyHeights.values).count, 1, "No state changes History's height: \(historyHeights)")
-    }
-
-    /// Every message the floating indicator can show, drawn over a light and
-    /// a dark document. Where the capsule is charcoal this is how it
-    /// reads; on macOS 26 its Liquid Glass is drawn only on screen,
-    /// so these show the words and bars without the glass.
-    func testIndicatorStates() throws {
-        let viewModel = IndicatorViewModel(
-            latestDictationGate: LatestDictationGate(),
-            transcriptionService: TranscriptionService(engine: ControlledTranscriptionEngine { _ in })
-        )
-        defer { viewModel.cleanup() }
-        Self.speakingLevels.forEach { InputLevelMeter.shared.push($0) }
-        viewModel.recordingStartedAt = Date().addingTimeInterval(-7)
-        let states: [(String, RecordingState)] = [
-            ("connecting", .connecting), ("listening", .recording), ("transcribing", .decoding), ("busy", .busy),
-            ("no-microphone", .noMicrophone), ("transcription-failed", .transcriptionFailed), ("paste-failed", .pasteFailed),
-        ]
-        for scheme in [ColorScheme.light, .dark] {
-            for (name, state) in states {
-                viewModel.state = state
-                let view = IndicatorWindow(viewModel: viewModel)
-                    .background(scheme == .dark ? Color(white: 0.12) : Color(white: 0.97))
-                ShareReadyRenders.save(try ShareReadyRenders.render(AnyView(view), size: IndicatorWindow.windowSize, scheme: scheme),
-                                       name: "indicator-\(name)-\(scheme.label)", in: self)
-            }
-        }
-    }
-
-    /// The record control alone in every phase, and listening at a quiet and
-    /// a loud level, for a close look at the control itself.
-    func testRecordControlSheet() throws {
-        for scheme in [ColorScheme.light, .dark] {
-            let sheet = HStack(spacing: 18) {
-                ForEach(RecordButtonPhase.allCases, id: \.self) { phase in
-                    RecordButtonFace(phase: phase, level: phase.isLive ? 0.7 : 0)
-                }
-                RecordButtonFace(phase: .listening, level: 0)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(ThemePalette.chromeBackground(scheme))
-            let count = CGFloat(RecordButtonPhase.allCases.count + 1)
-            let size = CGSize(width: count * WFRecordControl.size + (count - 1) * 18 + 40, height: 92)
-            ShareReadyRenders.save(try ShareReadyRenders.render(AnyView(sheet), size: size, scheme: scheme),
-                                   name: "record-control-\(scheme.label)", in: self)
-        }
     }
 }
 

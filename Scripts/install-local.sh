@@ -20,6 +20,28 @@ if (( macos_major < 14 )); then
     exit 1
 fi
 
+app_executables=(
+    "$destination_app/Contents/MacOS/WorkFlow"
+    "$previous_app/Contents/MacOS/Chat"
+    "$legacy_app/Contents/MacOS/GlowScribe"
+)
+
+# Replacing the app ends it, and a recording with it. An app that records has
+# a WAV open for writing in its temp_recordings folder.
+refuse_while_recording() {
+    local executable pid
+    for executable in "${app_executables[@]}"; do
+        for pid in $(pgrep -f -x "$executable" || true); do
+            if /usr/sbin/lsof -a -p "$pid" -d 0-9999 2>/dev/null \
+                | awk '$4 ~ /^[0-9]+[uw]/ && /\/temp_recordings\/.*\.wav$/ { found = 1 } END { exit !found }'; then
+                echo "${executable:t} is recording. Stop the recording, then run this again." >&2
+                exit 1
+            fi
+        done
+    done
+}
+refuse_while_recording
+
 if ! command -v xcodebuild >/dev/null 2>&1; then
     echo "xcodebuild is missing. Install Xcode, then run this again." >&2
     exit 1
@@ -131,9 +153,11 @@ codesign --force --sign "$signing_identity" --timestamp=none --options runtime \
     --entitlements "$entitlements_file" "$staged_app"
 codesign --verify --deep --strict "$staged_app"
 
-pkill -f -x "$destination_app/Contents/MacOS/WorkFlow" 2>/dev/null || true
-pkill -f -x "$previous_app/Contents/MacOS/Chat" 2>/dev/null || true
-pkill -f -x "$legacy_app/Contents/MacOS/GlowScribe" 2>/dev/null || true
+# A recording may have started during the build.
+refuse_while_recording
+for executable in "${app_executables[@]}"; do
+    pkill -f -x "$executable" 2>/dev/null || true
+done
 
 old_apps=("$destination_app" "$previous_app" "$legacy_app")
 for old_app in "${old_apps[@]}"; do

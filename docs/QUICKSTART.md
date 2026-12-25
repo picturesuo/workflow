@@ -201,6 +201,10 @@ When the microphone goes away in the middle of a recording, for example a device
 
 A dictation also ends this way, with its words delivered and **Recording cut short** shown, when the Mac goes to sleep, the lid closes, the screen locks or another user takes over, and after 2 minutes in which WorkFlow hears no speech, so a stray quick tap cannot leave the microphone on. A meeting keeps recording through all of these.
 
+While a meeting records, WorkFlow's menu bar icon has a red dot and the running time beside it, in hours and minutes. After 60 minutes in which WorkFlow hears no speech, the meeting ends by itself: everything recorded is saved to History and transcribed, and WorkFlow says why it ended. With headphones on, WorkFlow hears only you, so an hour of listening without a word ends it too.
+
+Quitting WorkFlow while a meeting records asks first. If you end the meeting, what was recorded is saved to History under the meeting's name and transcribed when WorkFlow next opens.
+
 Starting a recording also stops a History recording that is playing, so the microphone doesn't record it.
 
 ## Microphones with several inputs

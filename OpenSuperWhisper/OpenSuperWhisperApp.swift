@@ -103,6 +103,11 @@ class AppState: ObservableObject {
 @MainActor
 class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private var statusItem: NSStatusItem?
+    /// The status item's button. Tests set one of their own, so a test run
+    /// adds nothing to the menu bar.
+    var statusButton: NSButton?
+    /// Fires when the meeting's time in the menu bar next changes.
+    private var meetingMinuteTimer: Timer?
     private(set) var statusMenu: NSMenu?
     private let meeting: MeetingSessionController
     private var mainWindow: NSWindow?
@@ -112,14 +117,52 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private var meetingObserver: AnyCancellable?
     private var recordingRetentionTimer: Timer?
     private var hideMainWindowAtLaunch = false
+    private let now: () -> Date
+    private let confirmsEndingMeeting: @MainActor (_ title: String) -> Bool
+    private let finishQuitting: @MainActor () -> Void
 
     override convenience init() {
         self.init(meeting: .shared)
     }
 
-    init(meeting: MeetingSessionController) {
+    init(
+        meeting: MeetingSessionController,
+        now: @escaping () -> Date = Date.init,
+        confirmsEndingMeeting: @escaping @MainActor (_ title: String) -> Bool = AppDelegate.askToEndMeeting,
+        finishQuitting: @escaping @MainActor () -> Void = { NSApplication.shared.reply(toApplicationShouldTerminate: true) }
+    ) {
         self.meeting = meeting
+        self.now = now
+        self.confirmsEndingMeeting = confirmsEndingMeeting
+        self.finishQuitting = finishQuitting
         super.init()
+    }
+
+    /// A recording meeting is not lost to a quit: the person is asked, and
+    /// what was recorded is in History, under the meeting's name, before
+    /// WorkFlow closes. The next launch transcribes it.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard meeting.isBusy else { return .terminateNow }
+        if case .recording(let title) = meeting.state, !confirmsEndingMeeting(title) { return .terminateCancel }
+        Task {
+            await meeting.saveBeforeQuitting()
+            finishQuitting()
+        }
+        return .terminateLater
+    }
+
+    private static func askToEndMeeting(_ title: String) -> Bool {
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        return endMeetingAlert(title).runModal() == .alertFirstButtonReturn
+    }
+
+    static func endMeetingAlert(_ title: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "End this meeting and quit \(AppIdentity.productName)?"
+        alert.informativeText = "“\(title)” is still recording. What it recorded so far will be in History, and is transcribed when \(AppIdentity.productName) opens again."
+        alert.addButton(withTitle: "End Meeting and Quit")
+        alert.addButton(withTitle: "Keep Recording").keyEquivalent = "\u{1b}"
+        return alert
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -305,29 +348,42 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     func observeMeetingChanges() {
         meetingObserver = meeting.$state
-            .combineLatest(meeting.$issue)
+            .combineLatest(meeting.$issue, meeting.$startedAt)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.updateStatusBarMenu()
+                self?.updateMeetingSign()
             }
+    }
+
+    private func updateMeetingSign() {
+        meetingMinuteTimer?.invalidate()
+        meetingMinuteTimer = nil
+        // The time stays at 0:00 until the microphone delivers audio.
+        let elapsed = meeting.isRecording ? meeting.startedAt.map { now().timeIntervalSince($0) } ?? 0 : nil
+        if let statusButton {
+            MeetingMenuBarSign.show(elapsed, on: statusButton)
+        }
+        statusItem?.length = elapsed == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        guard let elapsed, meeting.startedAt != nil else { return }
+        let timer = Timer(timeInterval: MeetingMenuBarSign.untilNextMinute(elapsed), repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateMeetingSign() }
+        }
+        // Common modes: the time also moves on while a menu is open.
+        RunLoop.main.add(timer, forMode: .common)
+        meetingMinuteTimer = timer
     }
     
     private func setupStatusBarItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         
         if let button = statusItem?.button {
-            if let iconImage = NSImage(named: "tray_icon") {
-                iconImage.size = NSSize(width: 48, height: 48)
-                iconImage.isTemplate = true
-                button.image = iconImage
-            } else {
-                button.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: AppIdentity.productName)
-            }
-            
             button.action = #selector(statusBarButtonClicked(_:))
             button.target = self
+            statusButton = button
         }
         
+        updateMeetingSign()
         updateStatusBarMenu()
     }
     

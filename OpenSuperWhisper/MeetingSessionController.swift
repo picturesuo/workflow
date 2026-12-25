@@ -38,6 +38,16 @@ final class MeetingSessionController: ObservableObject {
             message: "This Mac’s disk is full, so the meeting stopped recording. The audio recorded until then is saved in History and is being transcribed.",
             menuTitle: stoppedEarly.menuTitle
         )
+
+        /// An hour passed without speech: the meeting was probably forgotten.
+        static let longSilence: Issue = {
+            let minutes = Int(LongSilenceWatch.meetingLimit / 60)
+            return Issue(
+                title: "Meeting recording ended",
+                message: "No speech was heard for \(minutes) minutes, so \(AppIdentity.productName) ended this meeting. Everything recorded is in History.",
+                menuTitle: "Meeting ended after \(minutes) silent minutes - open \(AppIdentity.productName) for details"
+            )
+        }()
     }
 
     static let shared = MeetingSessionController()
@@ -86,13 +96,17 @@ final class MeetingSessionController: ObservableObject {
             .store(in: &cancellables)
 
         // The capture stopped on its own, for example when the microphone
-        // was unplugged or the disk filled: the meeting ends there and keeps
-        // its audio.
+        // was unplugged or the disk filled, or an hour passed without speech:
+        // the meeting ends there and keeps its audio.
         recorder.captureStopped
             .receive(on: RunLoop.main)
             .sink { [weak self] sessionID in
                 guard let self, self.activeSessionID == sessionID else { return }
-                let early: Issue = self.recorder.endedForFullDisk(sessionID) ? .diskFull : .stoppedEarly
+                let early: Issue = switch self.recorder.earlyEnd(of: sessionID) {
+                case .diskFull: .diskFull
+                case .longSilence: .longSilence
+                case .stopped, nil: .stoppedEarly
+                }
                 Task { await self.stop(stoppedEarly: early) }
             }
             .store(in: &cancellables)
@@ -163,8 +177,14 @@ final class MeetingSessionController: ObservableObject {
         await stop(cleanupRequested: cleanupRequested, stoppedEarly: nil)
     }
 
-    /// `stoppedEarly` says why the capture ended on its own, so the saved
-    /// meeting is shorter than the person meant it to be.
+    /// Stops and saves the meeting under its name, and returns once it is
+    /// saved, a save already under way included.
+    func saveBeforeQuitting() async {
+        await stop()
+        for await state in $state.values where state == .idle { return }
+    }
+
+    /// `stoppedEarly` says why the meeting ended before anyone stopped it.
     private func stop(cleanupRequested: Bool? = nil, stoppedEarly: Issue?) async {
         guard case .recording(let title) = state, let sessionID = activeSessionID else { return }
         activeSessionID = nil

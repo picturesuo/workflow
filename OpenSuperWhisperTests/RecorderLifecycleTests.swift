@@ -396,6 +396,30 @@ struct SeededGenerator: RandomNumberGenerator {
     }
 }
 
+/// The real watch, which also says how far into the recording it has read.
+final class ObservedSilenceWatch: LongSilenceWatch {
+    private let lock = NSLock()
+    private var read: TimeInterval = 0
+    private var unread = 0
+
+    var secondsRead: TimeInterval { lock.withLock { read } }
+    var unreadableChecks: Int { lock.withLock { unread } }
+
+    override func reading(of url: URL, lastSeconds seconds: TimeInterval) async -> Reading? {
+        let reading = await super.reading(of: url, lastSeconds: seconds)
+        lock.withLock {
+            if let reading { read = reading.totalSeconds } else { unread += 1 }
+        }
+        return reading
+    }
+}
+
+/// A quiet room, as `SpeakingEfficiencyTests` measures it, not digital silence.
+func quietRoom(seconds: Int) -> [Float] {
+    var generator = SeededGenerator(state: 1)
+    return (0..<(seconds * 16_000)).map { _ in Float.random(in: -0.01...0.01, using: &generator) }
+}
+
 // MARK: - The recorder
 
 /// The real `AudioRecorder` on scripted hardware: what it asks of the
@@ -439,13 +463,15 @@ final class RecorderLifecycleTests: XCTestCase {
         stopTail: TimeInterval = 0.05,
         silenceWatch: LongSilenceWatch? = nil,
         minimumFreeSpace: Int64 = AudioRecorder.minimumFreeDiskSpace,
+        meetingSilenceWatch: LongSilenceWatch? = nil,
         screenLock: Notification.Name = AudioRecorder.screenIsLockedNotification
     ) {
         cancellables.removeAll()
         stoppedCaptures = []
         recorder = AudioRecorder(
             hardware: hardware, temporaryDirectory: directory, stopTail: stopTail,
-            silenceWatch: silenceWatch, minimumFreeSpace: minimumFreeSpace, screenLockNotification: screenLock
+            silenceWatch: silenceWatch, minimumFreeSpace: minimumFreeSpace, meetingSilenceWatch: meetingSilenceWatch,
+            screenLockNotification: screenLock
         )
         recorder.captureStopped
             .sink { [weak self] id in self?.stoppedCaptures.append(id) }
@@ -1192,9 +1218,7 @@ final class RecorderLifecycleTests: XCTestCase {
         XCTAssertTrue(stoppedCaptures.isEmpty, "Speech keeps the dictation open")
         XCTAssertTrue(recorder.isRecording)
 
-        // A quiet room, as `SpeakingEfficiencyTests` measures it, not digital silence.
-        var generator = SeededGenerator(state: 1)
-        capture.feed(samples: (0..<(4 * 16_000)).map { _ in Float.random(in: -0.01...0.01, using: &generator) })
+        capture.feed(samples: quietRoom(seconds: 4))
         await wait("the silence to end the dictation") { !stoppedCaptures.isEmpty }
         XCTAssertEqual(stoppedCaptures, [id], "Told once, like a microphone that went away")
         XCTAssertFalse(recorder.isRecording, "The capsule stops showing it as recording")
@@ -1222,8 +1246,7 @@ final class RecorderLifecycleTests: XCTestCase {
             try await Task.sleep(nanoseconds: 1_500_000_000)
             XCTAssertTrue(stoppedCaptures.isEmpty, "Speech on input 2 of \(channels) keeps the dictation open")
 
-            var generator = SeededGenerator(state: 1)
-            capture.feed(samples: (0..<(4 * 16_000)).map { _ in Float.random(in: -0.01...0.01, using: &generator) })
+            capture.feed(samples: quietRoom(seconds: 4))
             await wait("the silence to end the \(channels)-channel dictation") { !stoppedCaptures.isEmpty }
             XCTAssertEqual(stoppedCaptures, [id])
 
@@ -1235,25 +1258,73 @@ final class RecorderLifecycleTests: XCTestCase {
     }
 
     /// Silence is normal in a meeting, and a meeting is started on purpose,
-    /// so neither the silence watch, the Mac going to sleep, a locked screen
-    /// nor a switch of user ends one.
-    func testSleepLockUserSwitchAndALongSilenceLeaveAMeetingRecording() async throws {
+    /// so neither a silence that would end a dictation, the Mac going to
+    /// sleep, a locked screen nor a switch of user ends one.
+    func testSleepLockUserSwitchAndADictationsSilenceLeaveAMeetingRecording() async throws {
         let watch = LongSilenceWatch(limit: 1, checkInterval: 0.1)
-        await watch.prepare()
+        let meetingWatch = ObservedSilenceWatch(limit: 60, checkInterval: 0.1)
+        await meetingWatch.prepare()
         let screenLock = Notification.Name("com.picturesuo.WorkFlow.tests.screenIsLocked.\(UUID())")
         hardware.setChannels(2)
-        makeRecorder(silenceWatch: watch, screenLock: screenLock)
+        makeRecorder(silenceWatch: watch, meetingSilenceWatch: meetingWatch, screenLock: screenLock)
         let (id, capture) = await startLive(purpose: .meeting)
         capture.feed(samples: [Float](repeating: 0, count: 3 * 16_000))
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: NSWorkspace.shared)
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.sessionDidResignActiveNotification, object: NSWorkspace.shared)
         DistributedNotificationCenter.default().postNotificationName(screenLock, object: nil, userInfo: nil, deliverImmediately: true)
-        try await Task.sleep(nanoseconds: 800_000_000)
+        await wait("the silence to be heard") { meetingWatch.secondsRead >= 3 }
+        try await Task.sleep(nanoseconds: 200_000_000)
 
         XCTAssertTrue(stoppedCaptures.isEmpty, "The meeting was not ended")
         XCTAssertTrue(recorder.isMeetingRecording)
         let stopped = await recorder.stopRecording(sessionID: id)
         XCTAssertEqual(try seconds(of: try XCTUnwrap(stopped)), 3, accuracy: 0.01)
+    }
+
+    /// Asked for: "Dictations keep their 120 second limit, beside a meeting
+    /// too." Both of the app's limits, over the same quiet room.
+    func testADictationBesideAMeetingEndsAtItsOwnSilenceLimit() async throws {
+        let dictationWatch = ObservedSilenceWatch(checkInterval: 0.1)
+        let meetingWatch = ObservedSilenceWatch(limit: LongSilenceWatch.meetingLimit, checkInterval: 0.1)
+        await dictationWatch.prepare()
+        await meetingWatch.prepare()
+        makeRecorder(silenceWatch: dictationWatch, meetingSilenceWatch: meetingWatch)
+        let (meeting, meetingCapture) = await startLive(purpose: .meeting)
+        let (dictation, dictationCapture) = await startLive()
+        for capture in [meetingCapture, dictationCapture] { capture.feed(samples: quietRoom(seconds: 119)) }
+        await wait("119 seconds to be heard", timeout: 30) { min(dictationWatch.secondsRead, meetingWatch.secondsRead) >= 119 }
+        await settle()
+        XCTAssertEqual(stoppedCaptures, [], "Neither ends before 120 seconds")
+
+        for capture in [meetingCapture, dictationCapture] { capture.feed(samples: quietRoom(seconds: 2)) }
+        await wait("the dictation to end") { !stoppedCaptures.isEmpty }
+        await wait("the meeting's silence to be heard") { meetingWatch.secondsRead >= 121 }
+        await settle()
+        XCTAssertEqual(stoppedCaptures, [dictation], "The dictation ends and the meeting records on")
+        XCTAssertTrue(recorder.isMeetingRecording)
+        recorder.cancelRecording(sessionID: dictation)
+        recorder.cancelRecording(sessionID: meeting)
+        await settle()
+    }
+
+    /// Asked for: "Audio the watch cannot read counts as speech."
+    func testAudioTheWatchCannotReadNeverEndsAMeeting() async throws {
+        let watch = ObservedSilenceWatch(limit: 1, checkInterval: 0.1)
+        await watch.prepare()
+        makeRecorder(meetingSilenceWatch: watch)
+        let (id, capture) = await startLive(purpose: .meeting)
+        // The recorder still has its own file open; the name now leads to
+        // one that is not audio.
+        try FileManager.default.removeItem(at: capture.url)
+        try Data(repeating: 0x20, count: 64_000).write(to: capture.url)
+        let before = watch.unreadableChecks
+        capture.feed(samples: quietRoom(seconds: 3))
+        await wait("checks that cannot read it") { watch.unreadableChecks >= before + 3 }
+        await settle()
+        XCTAssertEqual(stoppedCaptures, [])
+        XCTAssertTrue(recorder.isMeetingRecording)
+        recorder.cancelRecording(sessionID: id)
+        await settle()
     }
 
     /// Each lane takes one session: a second dictation or a second meeting
@@ -1510,6 +1581,60 @@ final class MeetingLifecycleTests: XCTestCase {
         meeting.clearError()
         XCTAssertNil(meeting.issue)
         XCTAssertTrue(meeting.start(title: "Next"), "The recorder is free for the next meeting")
+        meeting.cancel()
+    }
+
+    // MARK: A forgotten meeting
+
+    /// A meeting under the app's own 60-minute limit, checked more often
+    /// than the app does, since a test feeds an hour in seconds.
+    private func startForgottenMeeting() async -> (watch: ObservedSilenceWatch, capture: ScriptedCapture) {
+        let watch = ObservedSilenceWatch(limit: LongSilenceWatch.meetingLimit, checkInterval: 0.1)
+        await watch.prepare()
+        recorder = AudioRecorder(hardware: hardware, temporaryDirectory: directory, stopTail: 0.05, meetingSilenceWatch: watch)
+        meeting = MeetingSessionController(recorder: recorder) { [weak self] url, title, cleanup in
+            self?.queued.append((url, title, cleanup))
+        }
+        XCTAssertTrue(meeting.start(title: "Weekly sync"))
+        await wait("the meeting's clock to start") { meeting.startedAt != nil }
+        return (watch, hardware.captures[0])
+    }
+
+    /// Asked for: 61 silent minutes end a meeting, its audio is kept and
+    /// transcribed, and the notice does not blame the microphone.
+    func testAMeetingEndsAfterAnHourWithoutSpeechAndKeepsItsAudio() async throws {
+        let (watch, capture) = await startForgottenMeeting()
+        let minute = quietRoom(seconds: 60)
+        for _ in 0..<59 { capture.feed(samples: minute) }
+        await wait("59 minutes to be heard", timeout: 240) { watch.secondsRead >= 59 * 60 }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(meeting.isRecording, "Not before the hour is over")
+
+        for _ in 0..<2 { capture.feed(samples: minute) }
+        await wait("the meeting to be saved", timeout: 60) { meeting.state == .idle && !queued.isEmpty }
+        XCTAssertEqual(queued.map(\.title), ["Weekly sync"], "Queued once for transcription, under its name")
+        let file = try AVAudioFile(forReading: try XCTUnwrap(queued.first).url)
+        XCTAssertEqual(Double(file.length) / 16_000, 61 * 60, accuracy: 0.01, "With everything it recorded")
+        XCTAssertEqual(capture.finishCount, 1, "The microphone is released")
+        XCTAssertEqual(meeting.issue?.message, "No speech was heard for 60 minutes, so WorkFlow ended this meeting. Everything recorded is in History.")
+        XCTAssertEqual(meeting.issue?.title, "Meeting recording ended")
+    }
+
+    /// Asked for: speech at minute 59 does not end it.
+    func testAMeetingWithSpeechAtMinute59RecordsOn() async throws {
+        let (watch, capture) = await startForgottenMeeting()
+        let minute = quietRoom(seconds: 60)
+        for _ in 0..<59 { capture.feed(samples: minute) }
+        let jfk = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("jfk.wav")
+        let speech = try await SpeechAudioReader.samples(of: jfk)
+        capture.feed(samples: try XCTUnwrap(speech))
+        for _ in 0..<2 { capture.feed(samples: minute) }
+        await wait("61 minutes to be heard", timeout: 240) { watch.secondsRead >= 61 * 60 + 10 }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(meeting.isRecording)
+        XCTAssertTrue(recorder.isMeetingRecording)
+        XCTAssertNil(meeting.issue)
+        XCTAssertEqual(queued.count, 0)
         meeting.cancel()
     }
 

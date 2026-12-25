@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import KeyboardShortcuts
 
 /// The one shortcut that starts dictation, resolved from the stored
 /// preferences. A mouse button wins over the Control+Fn chord, which wins
@@ -56,5 +57,26 @@ enum RecordingTriggerConfiguration: Equatable {
         case .keyCombination:
             return nil
         }
+    }
+
+    /// The cancel key with the modifiers this shortcut holds down, one for each
+    /// way of holding it. macOS fires a hot key only with exactly its own
+    /// modifiers held, Fn included, so `escape` alone never covers these.
+    /// The key combination itself is left out: macOS would then report one
+    /// press as both, and giving it back would turn the dictation shortcut off.
+    func heldEscapes(of escape: KeyboardShortcuts.Key, keyCombination: KeyboardShortcuts.Shortcut?) -> [KeyboardShortcuts.Shortcut] {
+        let held: [NSEvent.ModifierFlags] = switch self {
+        case .mouseButton, .chord(.none): []
+        case .chord(.controlFn): [[.control, .function]]
+        case .modifierKeys(let primary, let secondary): [primary.eventModifier, secondary.eventModifier]
+        // F5 or Home can need Fn held, which a recorded combination leaves out.
+        case .keyCombination: keyCombination.map { [$0.modifiers, $0.modifiers.union(.function)] } ?? []
+        }
+        var escapes: [KeyboardShortcuts.Shortcut] = []
+        for modifiers in held where !modifiers.isEmpty {
+            let shortcut = KeyboardShortcuts.Shortcut(escape, modifiers: modifiers)
+            if shortcut != keyCombination, !escapes.contains(shortcut) { escapes.append(shortcut) }
+        }
+        return escapes
     }
 }

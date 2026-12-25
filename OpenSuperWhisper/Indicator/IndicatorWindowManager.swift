@@ -458,6 +458,7 @@ class IndicatorWindowManager: IndicatorViewDelegate {
             // If a new session started during the animation, the guard above
             // already returned and the shortcut stays enabled for it.
             KeyboardShortcuts.disable(.escape)
+            KeyboardShortcuts.takeHeldEscapes([])
             
             // The panel is kept; its hosting view is replaced by a fresh idle one.
             self.window?.orderOut(nil)

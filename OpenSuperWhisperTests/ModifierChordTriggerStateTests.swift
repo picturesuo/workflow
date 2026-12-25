@@ -1,4 +1,5 @@
-import CoreGraphics
+import AppKit
+import KeyboardShortcuts
 import XCTest
 @testable import OpenSuperWhisper
 
@@ -242,6 +243,57 @@ final class RecordingTriggerConfigurationTests: XCTestCase {
         XCTAssertTrue(RecordingTriggerConfiguration.modifierKeys(primary: .fn, secondary: .none).requiresInputMonitoring)
         XCTAssertFalse(RecordingTriggerConfiguration.keyCombination.requiresInputMonitoring)
         XCTAssertFalse(RecordingTriggerConfiguration.mouseButton(.middle).requiresInputMonitoring)
+    }
+
+    /// Esc pressed with the shortcut held cancels, so each row names what the
+    /// hand holds at that moment. F5 can need Fn held.
+    func testEscIsTakenWithTheModifiersEachShortcutHolds() {
+        let optionBacktick = KeyboardShortcuts.Shortcut(.backtick, modifiers: .option)
+        let rows: [(RecordingTriggerConfiguration, KeyboardShortcuts.Shortcut?, [NSEvent.ModifierFlags])] = [
+            (.mouseButton(.middle), optionBacktick, []),
+            (.modifierKeys(primary: .fn, secondary: .none), optionBacktick, [.function]),
+            (.modifierKeys(primary: .leftControl, secondary: .rightOption), optionBacktick, [.control, .option]),
+            (.modifierKeys(primary: .rightCommand, secondary: .leftShift), optionBacktick, [.command, .shift]),
+            (.modifierKeys(primary: .leftShift, secondary: .rightShift), optionBacktick, [.shift]),
+            (.chord(.controlFn), optionBacktick, [[.control, .function]]),
+            (.keyCombination, optionBacktick, [.option, [.option, .function]]),
+            (.keyCombination, .init(.f5), [.function]),
+            (.keyCombination, .init(.escape, modifiers: .control), [[.control, .function]]),
+            (.keyCombination, nil, []),
+        ]
+        for (trigger, combination, held) in rows {
+            XCTAssertEqual(
+                trigger.heldEscapes(of: .escape, keyCombination: combination),
+                held.map { KeyboardShortcuts.Shortcut(.escape, modifiers: $0) },
+                "\(trigger), \(String(describing: combination))")
+        }
+    }
+
+    /// Taking the key combination itself as a cancel key would make one press
+    /// do both, and giving it back would turn dictation off. Every trigger,
+    /// with `, Esc and F5 under every set of modifiers as the key combination.
+    func testNoCancelKeyIsTheShortcutItselfOrTakenTwice() {
+        let modifiers: [NSEvent.ModifierFlags] = (0..<16).map { bits in
+            var set: NSEvent.ModifierFlags = []
+            for (bit, modifier) in [NSEvent.ModifierFlags.control, .option, .shift, .command].enumerated()
+            where bits & (1 << bit) != 0 { set.insert(modifier) }
+            return set
+        }
+        let combinations: [KeyboardShortcuts.Shortcut?] = [nil] + [.backtick, .escape, .f5].flatMap { key in
+            modifiers.map { KeyboardShortcuts.Shortcut(key, modifiers: $0) }
+        }
+        let triggers: [RecordingTriggerConfiguration] = [.keyCombination]
+            + MouseButton.allCases.map { .mouseButton($0) } + ModifierChord.allCases.map { .chord($0) }
+            + ModifierKey.allCases.flatMap { primary in ModifierKey.allCases.map { .modifierKeys(primary: primary, secondary: $0) } }
+        for trigger in triggers {
+            for combination in combinations {
+                let escapes = trigger.heldEscapes(of: .escape, keyCombination: combination)
+                let what = "\(trigger), \(String(describing: combination))"
+                XCTAssertFalse(escapes.contains { $0 == combination }, what)
+                XCTAssertEqual(Set(escapes).count, escapes.count, what)
+                XCTAssertLessThanOrEqual(escapes.count, KeyboardShortcuts.Name.heldEscapes.count, what)
+            }
+        }
     }
 
     func testHintSymbols() {

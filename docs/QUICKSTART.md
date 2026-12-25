@@ -81,7 +81,7 @@ Settings (⌘,) has three panes; ⌘1 to ⌘3 switch between them, and Settings 
 
 While you speak, a small capsule near the top of the screen shows a dot, a thin waveform, and the clock. Drag it anywhere and later dictations appear there too; double-click it and the next dictation appears at the top again. Dragging it doesn't stop the recording or take focus from your app.
 
-With `Fn`, another single modifier or `Control`+`Fn` as the shortcut, pressing another key or clicking in the first second of the press cancels the recording, so shortcuts such as `Control`+`C` still work. After that, clicks and other keys leave the recording running.
+With `Fn`, another single modifier or `Control`+`Fn` as the shortcut, pressing another key or clicking in the first second of the press cancels the recording, so shortcuts such as `Control`+`C` still work. After that, clicks and keys other than Escape leave the recording running.
 
 To color the capsule, open **Settings → Dictation → Recording capsule** and pick a **Color**: one of the Mac's accent colors, **Follow macOS accent**, or **Custom** for any color from the Mac's color picker. **Color the** chooses whether the waveform takes the color or the whole capsule does; the sample beside it shows the result. WorkFlow keeps the color's hue and sets its lightness so the capsule stays readable, which draws a pale pick darker. **Default** keeps the standard capsule, and with Increase Contrast on the capsule always uses it.
 
@@ -103,7 +103,7 @@ Cleanup never answers what you dictate: a question or request comes back rewritt
 
 WorkFlow launches at login and stays available in the menu bar by default. Dictation works entirely locally before any API is configured.
 
-Escape cancels a dictation. Once a recording has run for 10 seconds, the first Escape only asks you to confirm, and a second Escape within 5 seconds cancels; after those 5 seconds the next Escape asks again, even if WorkFlow was briefly too busy to clear the prompt. **Cancel without confirmation** under More options skips the second Escape. Escape doesn't cancel while you hold a shortcut that includes Control, Option, Command or Shift: release it first, then press Escape right away to stop the paste; the text stays in History.
+Escape cancels a dictation. Once a recording has run for 10 seconds, the first Escape only asks you to confirm, and a second Escape within 5 seconds cancels; after those 5 seconds the next Escape asks again, even if WorkFlow was briefly too busy to clear the prompt. **Cancel without confirmation** under More options skips the second Escape. Escape works the same while you hold the shortcut. If the shortcut includes both Option and Command, macOS may take that Escape to force quit an app instead.
 
 If you sometimes press Escape accidentally, enable **Settings → Dictation → More options → Ignore Esc while recording**. Escape will then leave active dictations recording; use the configured recording shortcut to finish normally. Escape while a stopped dictation is still transcribing cancels its paste either way; the text stays in History.
 

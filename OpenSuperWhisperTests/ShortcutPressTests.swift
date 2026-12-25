@@ -10,7 +10,7 @@ import XCTest
 /// the capsule and its panel, the recorder and the transcription service are
 /// the app's own; the microphone and the speech engine are scripted, and
 /// pasting is read at the capsule's delivery call. The panel stays invisible
-/// and Esc is never taken from the person using the Mac.
+/// and Esc is never taken from the person using the Mac: F20 stands in for it.
 @MainActor
 final class ShortcutPressTests: XCTestCase {
     private var app: ShortcutPressFixture!
@@ -161,6 +161,26 @@ final class ShortcutPressTests: XCTestCase {
         XCTAssertTrue(rows.isEmpty)
     }
 
+    /// Ignore Esc while recording holds from the first moment of a press, when
+    /// any other key still makes it a shortcut.
+    func testAnIgnoredKeyAtTheStartOfAHoldKeepsTheDictation() async throws {
+        app.ignoreKeys { true }
+        for (index, trigger) in HeldTrigger.allCases.enumerated() {
+            await app.hold(trigger, at: 100)
+            let capture = try await app.recording(index + 1)
+            capture.feed(seconds: 1)
+            await app.typeKey(at: 100.5)
+            await app.passHoldThreshold()
+            XCTAssertEqual(app.capsule, .recording, "\(trigger)")
+
+            await app.letGo(trigger, at: 103)
+            await app.wait("recognition") { self.app.engine.enteredURLs.count == index + 1 }
+            app.engine.finish(try XCTUnwrap(app.engine.enteredURLs.last), text: "words held with \(trigger)")
+            await app.wait("the paste") { self.app.pasted.last == "words held with \(trigger)" }
+            await app.wait("the capsule to go") { self.app.capsule == nil }
+        }
+    }
+
     func testEscTakesBackANoticeAndCancelsARecording() async throws {
         app.connectMicrophone(false)
         await app.tap()
@@ -175,6 +195,44 @@ final class ShortcutPressTests: XCTestCase {
         app.escape()
         await app.wait("the capture to close") { capture.finishCount == 1 }
         await app.wait("the capsule to go") { self.app.capsule == nil }
+    }
+
+    /// The bug: macOS never handed WorkFlow an Esc pressed with ⌥ held, so a
+    /// dictation held with ⌥` could not be cancelled until it was let go.
+    func testEscIsTakenWithTheHeldCombinationWhileTheCapsuleIsUp() async throws {
+        app.useTrigger(modifierKey: .none)
+        XCTAssertEqual(app.heldEscapes, [])
+        await app.press()
+        try await app.recording(1)
+        XCTAssertEqual(app.heldEscapes, [.init(.f20, modifiers: .option), .init(.f20, modifiers: [.option, .function])])
+
+        app.escape()
+        await app.wait("the capsule to go") { self.app.capsule == nil }
+        XCTAssertEqual(app.heldEscapes, [], "Given back to the app in front")
+    }
+
+    /// In its first second a press may be another shortcut, such as ⌃Esc, which
+    /// belongs to the app in front. After that it is a dictation.
+    func testEscWithAHeldModifierKeyIsTakenOnceThePressIsADictation() async throws {
+        app.useTrigger(modifierKey: .fn, second: .rightOption)
+        let pressed = ContinuousClock.now
+        await app.press()
+        try await app.recording(1)
+        XCTAssertEqual(app.heldEscapes, [])
+
+        await app.wait("Esc to be taken") { !self.app.heldEscapes.isEmpty }
+        XCTAssertGreaterThanOrEqual(pressed.duration(to: .now), .seconds(1))
+        XCTAssertEqual(app.heldEscapes, [.init(.f20, modifiers: .function), .init(.f20, modifiers: .option)])
+    }
+
+    func testAModifierKeyPressThatEndedInItsFirstSecondNeverTakesEsc() async throws {
+        app.useTrigger(modifierKey: .leftControl)
+        await app.press()
+        try await app.recording(1)
+        await app.chord()
+        await app.wait("the capsule to go") { self.app.capsule == nil }
+        try await Task.sleep(for: .seconds(1.1))
+        XCTAssertEqual(app.heldEscapes, [])
     }
 
     /// The cancelled dictation still says it records while its capsule fades out.
@@ -251,10 +309,13 @@ final class ShortcutPressFixture {
     private let savedMicrophone = MicrophoneService.shared.currentMicrophone
     private let savedHold = AppPreferences.shared.holdToRecord
     private let savedDoublePress = AppPreferences.shared.doublePressToTrigger
+    private let savedTrigger = ["mouseButtonHotkey", "modifierChordHotkey", "modifierOnlyHotkey", "secondaryModifierOnlyHotkey"]
+        .map { ($0, UserDefaults.standard.object(forKey: $0)) }
 
     init() throws {
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        KeyboardShortcuts.setShortcut(nil, for: .escape)
+        KeyboardShortcuts.setShortcut(.init(.f20), for: .escape)
+        KeyboardShortcuts.setShortcut(.init(.f19, modifiers: .option), for: .toggleRecord)
         AppPreferences.shared.holdToRecord = true
         AppPreferences.shared.doublePressToTrigger = false
 
@@ -293,9 +354,24 @@ final class ShortcutPressFixture {
         MicrophoneService.shared.currentMicrophone = savedMicrophone
         AppPreferences.shared.holdToRecord = savedHold
         AppPreferences.shared.doublePressToTrigger = savedDoublePress
-        KeyboardShortcuts.reset(.escape)
-        // Resetting also registers Esc as a system-wide hot key.
-        KeyboardShortcuts.disable(.escape)
+        for (key, value) in savedTrigger { UserDefaults.standard.set(value, forKey: key) }
+        KeyboardShortcuts.reset(.escape, .toggleRecord)
+        // Resetting also registers both as system-wide hot keys.
+        KeyboardShortcuts.disable(.escape, .toggleRecord)
+    }
+
+    /// Without a modifier key, the shortcut is the key combination.
+    func useTrigger(modifierKey: ModifierKey, second: ModifierKey = .none) {
+        let preferences = AppPreferences.shared
+        preferences.mouseButtonHotkey = MouseButton.none.rawValue
+        preferences.modifierChordHotkey = ModifierChord.none.rawValue
+        preferences.modifierOnlyHotkey = modifierKey.rawValue
+        preferences.secondaryModifierOnlyHotkey = second.rawValue
+    }
+
+    /// The cancel keys taken from other apps besides `escape` itself.
+    var heldEscapes: [KeyboardShortcuts.Shortcut] {
+        KeyboardShortcuts.Name.heldEscapes.compactMap { KeyboardShortcuts.getShortcut(for: $0) }
     }
 
     /// What the capsule shows, nil once it is gone.
@@ -325,6 +401,8 @@ final class ShortcutPressFixture {
             await send(.flagsChanged, keyCode: key.keyCode, flags: [], at: seconds)
         }
     }
+
+    func ignoreKeys(_ ignores: @escaping () -> Bool) { keys.ignoresKey = ignores }
 
     func click(at seconds: Double) async { await send(.leftMouseDown, at: seconds) }
     func typeKey(at seconds: Double) async { await send(.keyDown, keyCode: 8, at: seconds) }

@@ -21,13 +21,13 @@ struct SpeechSegmenter {
 
     /// A cut never makes a piece shorter than this, so every piece keeps
     /// enough context for the recognizer.
-    let minimumSamples: Int
+    let minimumSamples = 6 * Self.sampleRate
     /// A cut is chosen at or before this point in the piece.
-    let maximumSamples: Int
+    let maximumSamples = 14 * Self.sampleRate
     /// A piece is held until the audio reaches this far past its start: the
     /// last piece of a recording may run this long without a cut, so a
     /// recording up to this long is one piece, a single window as before.
-    let holdSamples: Int
+    let holdSamples = Int(14.9 * Double(Self.sampleRate))
 
     /// Where the current, unfinished piece starts.
     private(set) var pieceStart = 0
@@ -36,14 +36,6 @@ struct SpeechSegmenter {
     /// Mean square loudness of every complete 20 ms frame since the start.
     private var frameEnergy: [Float] = []
     private var partialFrame: [Float] = []
-
-    init(minimumSeconds: Double = 6, maximumSeconds: Double = 14, holdSeconds: Double = 14.9) {
-        minimumSamples = Int(minimumSeconds * Double(Self.sampleRate))
-        maximumSamples = Int(maximumSeconds * Double(Self.sampleRate))
-        holdSamples = Int(holdSeconds * Double(Self.sampleRate))
-        precondition(minimumSamples + Self.quietWindowFrames * Self.frameSamples < maximumSamples)
-        precondition(maximumSamples <= holdSamples)
-    }
 
     /// Adds the next samples and returns every piece that is now final.
     mutating func append<C: Collection>(_ samples: C) -> [Range<Int>] where C.Element == Float {

@@ -343,8 +343,8 @@ private final class SwapGate: @unchecked Sendable {
 /// A History as it stands on disk, for comparing before and after its audio
 /// is compressed: every stored column of every row, read as SQLite holds it
 /// rather than through `Recording`, and what the audio each row plays holds.
-struct HistoryAudit: Codable, Equatable {
-    struct Audio: Codable, Equatable {
+struct HistoryAudit: Equatable {
+    struct Audio: Equatable {
         var fileName: String
         var bytes: Int64
         /// SHA-256 of the file's bytes.
@@ -400,8 +400,7 @@ struct HistoryAudit: Codable, Equatable {
         })
     }
 
-    /// Each row's audio is the file `store` hands the player for it. Files
-    /// are decoded three at a time.
+    /// Each row's audio is the file `store` hands the player for it.
     @MainActor
     static func read(_ database: DatabaseQueue, store: RecordingStore) throws -> HistoryAudit {
         var audit = HistoryAudit()
@@ -417,24 +416,10 @@ struct HistoryAudit: Codable, Equatable {
                 audit.sources[id.uuidString] = columns(row)
             }
         }
-        let files = ids.compactMap { id in store.committedPlayableAudioURL(for: id).map { (id, $0) } }
-        let lock = NSLock()
-        var audio: [String: Audio] = [:]
-        var failure: Error?
-        let workers = 3
-        DispatchQueue.concurrentPerform(iterations: workers) { worker in
-            for index in stride(from: worker, to: files.count, by: workers) {
-                let (id, url) = files[index]
-                do {
-                    let read = try Audio(reading: url)
-                    lock.withLock { audio[id.uuidString] = read }
-                } catch {
-                    lock.withLock { failure = error }
-                }
-            }
+        for id in ids {
+            guard let url = store.committedPlayableAudioURL(for: id) else { continue }
+            audit.audio[id.uuidString] = try Audio(reading: url)
         }
-        if let failure { throw failure }
-        audit.audio = audio
         return audit
     }
 
@@ -519,7 +504,7 @@ struct HistoryAudit: Codable, Equatable {
 /// on two channels, recordings compressed earlier, and the few a pass must
 /// leave alone.
 enum RealShapedHistory {
-    enum Kind: String, Codable {
+    enum Kind {
         /// A finished dictation kept as WAV.
         case dictation
         /// A finished two-channel meeting kept as WAV.

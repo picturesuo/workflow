@@ -93,7 +93,7 @@ actor VocabularyBooster<Models: Sendable> {
         state = .idle
     }
 
-    /// Waits for a load in progress; for tests and the benchmark.
+    /// Waits for a load in progress; for tests.
     func waitForLoad() async {
         await modelLoad?.value
     }
@@ -187,7 +187,7 @@ extension VocabularyBooster where Models == CtcModels {
         VocabularyRescorer.Config(spotterRescueEnabled: false)
     }
 
-    /// The rescorer dictation uses; the benchmark measures this same one.
+    /// The rescorer dictation uses.
     static func dictationSession(
         terms: [VocabularyTerms.Term],
         models: CtcModels,

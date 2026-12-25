@@ -11,7 +11,7 @@ final class SegmentedTranscriber {
     typealias Recognize = (_ samples: [Float], _ startSeconds: Double) async throws -> String
 
     private let recognize: Recognize
-    private var segmenter: SpeechSegmenter
+    private var segmenter = SpeechSegmenter()
     private var texts: [String] = []
     /// Pieces recognized so far, silent ones included.
     private(set) var recognizedPieces = 0
@@ -20,8 +20,7 @@ final class SegmentedTranscriber {
     /// Where `samples` begins in the recording.
     private var samplesStart = 0
 
-    init(segmenter: SpeechSegmenter = SpeechSegmenter(), recognize: @escaping Recognize) {
-        self.segmenter = segmenter
+    init(recognize: @escaping Recognize) {
         self.recognize = recognize
     }
 

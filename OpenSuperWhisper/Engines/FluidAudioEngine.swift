@@ -170,12 +170,6 @@ class FluidAudioEngine: TranscriptionEngine {
 
     /// Recognizes a finished recording piece by piece, several pieces at a
     /// time. The pieces and their texts are those live recognition makes.
-    func transcribeSegmented(
-        _ samples: [Float], settings: Settings, rescorer: (any PieceRescoring)?
-    ) async throws -> String {
-        try await transcribeSegmented(samples, settings: settings, rescorer: rescorer, run: queueRun)
-    }
-
     private func transcribeSegmented(
         _ samples: [Float], settings: Settings, rescorer: (any PieceRescoring)?, run: Run
     ) async throws -> String {

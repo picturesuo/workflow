@@ -15,13 +15,9 @@ import XCTest
 /// `AudioRecorder.startLevelMetering` does: 20 a second from a background
 /// queue, hopping to the main queue.
 final class SyntheticMeterFeed {
-    enum Pattern: String {
-        /// The recorder is not metering: nothing is pushed.
-        case none
+    enum Pattern {
         /// A silent room: every reading is 0.
         case silent
-        /// A constant tone: the smoothed level settles and stops changing.
-        case steady
         /// Speech: the level changes on every reading.
         case speech
     }
@@ -30,11 +26,9 @@ final class SyntheticMeterFeed {
     private var timer: DispatchSourceTimer?
     private var tick = 0
 
-    static func level(_ pattern: Pattern, tick: Int) -> CGFloat? {
+    static func level(_ pattern: Pattern, tick: Int) -> CGFloat {
         switch pattern {
-        case .none: return nil
         case .silent: return 0
-        case .steady: return 0.5
         case .speech:
             // Syllables: a slow swell with a faster ripple, always moving.
             let swell = 0.5 + 0.35 * sin(Double(tick) * 0.37)
@@ -45,13 +39,12 @@ final class SyntheticMeterFeed {
 
     func start(_ pattern: Pattern) {
         stop()
-        guard pattern != .none else { return }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 0.05, repeating: 0.05)
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             self.tick += 1
-            guard let level = Self.level(pattern, tick: self.tick) else { return }
+            let level = Self.level(pattern, tick: self.tick)
             DispatchQueue.main.async {
                 InputLevelMeter.shared.push(level)
             }

@@ -648,16 +648,21 @@ private final class GatedSpeech: TranscriptionEngine {
     }
 }
 
-/// Cleans the first `cleanedParts` parts and refuses the rest.
-private final class StoppingCleanup: TranscriptCleanupProviding {
+/// Cleans the first `cleanedParts` parts to arrive and refuses the rest. The
+/// parts arrive side by side, so the count is guarded by a lock.
+private final class StoppingCleanup: TranscriptCleanupProviding, @unchecked Sendable {
+    private let lock = NSLock()
     let providerID: CleanupProviderID = .bedrock
     var cleanedParts = 0
     var parts = 0
     var isCostStopReached = false
 
     func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
-        parts += 1
-        guard parts <= cleanedParts else { throw BedrockCleanupError.requestFailed(statusCode: 403, message: "synthetic") }
+        let isCleaned = lock.withLock {
+            parts += 1
+            return parts <= cleanedParts
+        }
+        guard isCleaned else { throw BedrockCleanupError.requestFailed(statusCode: 403, message: "synthetic") }
         return CleanupProviderResult(text: transcript, inputTokens: 1, outputTokens: 1, modelID: "scripted")
     }
 }
@@ -1156,9 +1161,8 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertEqual(onItsPage, [row.id])
     }
 
-    private static func longSpeech(sentences: Int) -> String {
-        Array(repeating: "we agreed to ship the new version on friday", count: sentences).joined(separator: " ")
-    }
+    /// Sent in four parts, all at once.
+    private static let longSpeech = Array(repeating: "we agreed to ship the new version on friday", count: 48).joined(separator: " ")
 
     private func queue(_ engine: GatedSpeech, _ provider: StoppingCleanup) -> TranscriptionQueue {
         TranscriptionQueue(
@@ -1203,7 +1207,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     func testNoFailedCleanupReplacesAFinishedRow() async throws {
         let provider = StoppingCleanup()
         let engine = GatedSpeech()
-        engine.words = Self.longSpeech(sentences: 150)
+        engine.words = Self.longSpeech
         XCTAssertGreaterThan(TranscriptChunker.chunks(engine.words).count, 1, "Sent in parts, so one can fail alone")
         let queue = queue(engine, provider)
         func regenerate(
@@ -1256,7 +1260,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     func testAPartlyCleanedRetryIsSavedOnlyWhenASmallerShareOfItFailed() async throws {
         let provider = StoppingCleanup()
         let engine = GatedSpeech()
-        engine.words = Self.longSpeech(sentences: 380)
+        engine.words = Self.longSpeech
         XCTAssertEqual(TranscriptChunker.chunks(engine.words).count, 4)
         let queue = queue(engine, provider)
         for parts in 1...4 {

@@ -133,6 +133,71 @@ final class ShortcutPressTests: XCTestCase {
         try await app.recording(1)
     }
 
+    /// Intent (goal): a dictation started while a password field has focus is
+    /// not recorded, sent, saved or copied, and the capsule says so for 2 seconds.
+    func testAPressInAPasswordFieldRecordsNothingAndSaysSo() async throws {
+        app.passwordFieldHasFocus = true
+        await app.press()
+        let shown = Date()
+        XCTAssertEqual(app.capsule, .passwordField)
+        XCTAssertEqual(IndicatorWindow.message(for: .passwordField)?.text, "Password field, not recorded")
+        await app.passHoldThreshold()
+        await app.release()
+        XCTAssertEqual(app.capsule, .passwordField, "Letting go keeps the notice")
+        await app.wait("the notice to go") { self.app.capsule == nil }
+        // The capsule fades out after its 2 seconds.
+        XCTAssertEqual(Date().timeIntervalSince(shown), 2.3, accuracy: 0.4)
+        XCTAssertTrue(app.hardware.captures.isEmpty)
+        XCTAssertEqual(app.pasted, [])
+        let rows = try await app.history()
+        XCTAssertTrue(rows.isEmpty)
+
+        app.passwordFieldHasFocus = false
+        await app.tap()
+        try await app.recording(1)
+    }
+
+    /// Intent (goal): the check comes before a recording starts, so it never
+    /// keeps a running one from being stopped.
+    func testAPressInAPasswordFieldStillStopsARunningDictation() async throws {
+        await app.tap()
+        let capture = try await app.recording(1)
+        capture.feed(seconds: 1)
+        app.passwordFieldHasFocus = true
+        await app.tap()
+        await app.wait("the capture to close") { capture.finishCount == 1 }
+        XCTAssertEqual(app.capsule, .decoding)
+    }
+
+    /// Intent (goal): in a password field, no order of presses, releases,
+    /// shortcuts and Esc opens the microphone, with one press or two to start.
+    /// Every order of four is tried, which covers the shorter ones too.
+    func testNoOrderOfPressesRecordsInAPasswordField() async {
+        app.passwordFieldHasFocus = true
+        let events: [(String, () async -> Void)] = [
+            ("press", { await self.app.press() }), ("release", { await self.app.release() }),
+            ("shortcut", { await self.app.chord() }), ("Esc", { self.app.escape() }),
+        ]
+        var notices = 0
+        for doublePress in [false, true] {
+            AppPreferences.shared.doublePressToTrigger = doublePress
+            for order in 0..<256 {
+                let chosen = [order / 64, order / 16 % 4, order / 4 % 4, order % 4].map { events[$0] }
+                for event in chosen {
+                    await event.1()
+                    let capsule = app.capsule
+                    if capsule == .passwordField { notices += 1 }
+                    guard app.hardware.captures.isEmpty, capsule == nil || capsule == .passwordField else {
+                        return XCTFail("\(chosen.map(\.0)), double press \(doublePress): \(String(describing: capsule))")
+                    }
+                }
+                // Forgets a first tap, so each order starts from rest.
+                await app.chord()
+            }
+        }
+        XCTAssertGreaterThan(notices, 256, "The presses reached the check")
+    }
+
     /// The trigger key used in another shortcut, such as Fn with an arrow.
     func testAChordTakesBackTheNoticeItsPressShowed() async {
         app.connectMicrophone(false)
@@ -325,6 +390,8 @@ final class ShortcutPressFixture {
     let engine = ControlledTranscriptionEngine { _ in }
     let indicator: IndicatorWindowManager
     private(set) var pasted: [String] = []
+    /// What the press is told about the field it would dictate into.
+    var passwordFieldHasFocus = false
 
     private let shortcut: ShortcutManager
     /// Has no event tap: tests hand it events that are never posted.
@@ -360,7 +427,8 @@ final class ShortcutPressFixture {
             dictation.recorder = recorder
             return dictation
         }
-        shortcut = ShortcutManager(indicator: indicator)
+        var isPasswordField: () -> Bool = { false }
+        shortcut = ShortcutManager(indicator: indicator, passwordFieldHasFocus: { _ in isPasswordField() })
         keys.onKeyDown = { [shortcut] in shortcut.handleKeyDown() }
         keys.onKeyUp = { [shortcut] in shortcut.handleKeyUp() }
         keys.onChord = { [shortcut] in shortcut.handleChord() }
@@ -369,6 +437,7 @@ final class ShortcutPressFixture {
         indicator.window?.ignoresMouseEvents = true
         connectMicrophone(true)
         paste = { [weak self] in self?.pasted.append($0) }
+        isPasswordField = { [weak self] in self?.passwordFieldHasFocus == true }
     }
 
     func tearDown() async throws {

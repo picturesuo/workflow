@@ -10,6 +10,7 @@ enum RecordingState {
     case decoding
     case busy
     case noMicrophone
+    case passwordField
     case recordingFailed
     case recordingCutShort
     case diskFull
@@ -151,6 +152,12 @@ class IndicatorViewModel: ObservableObject {
     
     func showBusyMessage() {
         showAutoDismissingMessage(.busy)
+    }
+
+    /// Says why this press records nothing.
+    func refusePasswordField() {
+        ShortcutManager.endTriggerFlows(outcome: "password_field")
+        showAutoDismissingMessage(.passwordField)
     }
 
     private func showAutoDismissingMessage(_ message: RecordingState) {
@@ -962,6 +969,7 @@ struct IndicatorWindow: View {
         switch state {
         case .busy: ("hourglass", "Processing…")
         case .noMicrophone: ("mic.slash", "No microphone")
+        case .passwordField: ("lock", "Password field, not recorded")
         case .recordingFailed: ("exclamationmark.triangle", "Recording failed")
         case .recordingCutShort: ("exclamationmark.triangle", "Recording cut short")
         case .diskFull: ("internaldrive", "Disk full")

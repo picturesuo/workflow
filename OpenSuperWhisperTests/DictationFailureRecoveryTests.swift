@@ -289,7 +289,7 @@ final class DictationFailureRecoveryTests: XCTestCase {
     func testWhatEscReaches() {
         XCTAssertTrue(ShortcutManager.escapeCancels(activeRecording: true, indicatorState: .recording))
         XCTAssertTrue(ShortcutManager.escapeCancels(activeRecording: false, indicatorState: .decoding))
-        for notice in [RecordingState.busy, .noMicrophone, .recordingFailed, .recordingCutShort, .diskFull] {
+        for notice in [RecordingState.busy, .noMicrophone, .passwordField, .recordingFailed, .recordingCutShort, .diskFull] {
             XCTAssertTrue(ShortcutManager.escapeCancels(activeRecording: false, indicatorState: notice), "\(notice)")
         }
         XCTAssertFalse(ShortcutManager.escapeCancels(activeRecording: false, indicatorState: nil), "No indicator, nothing to cancel")

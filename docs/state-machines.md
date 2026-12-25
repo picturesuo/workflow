@@ -68,6 +68,7 @@ Config: hold-to-record, double-press.
 |---|---|---|
 | keyDown | capturing | stop the dictation |
 | keyDown | not capturing, double-press on, no first tap inside the interval | none; remember the first tap |
+| keyDown | not capturing, a password field has focus | show "Password field, not recorded"; record nothing |
 | keyDown | not capturing | start a dictation; start the hold timer if hold-to-record |
 | hold timer | press still down | hold armed |
 | keyUp | hold armed | stop the dictation, if it is still capturing |
@@ -81,13 +82,14 @@ Esc reaches `handleEscape` through hot keys registered while the capsule is up, 
 
 ## 5 and 6. Dictation session (`DictationSessionCore`, planned)
 
-**Today.** `IndicatorViewModel` holds `state` (11 cases), `isConfirmingCancel`, `isFinalizing`, `recorderSessionID`, `dictationGeneration`, `isDeliveryCancelled`, `isCaptureCutShort`, `liveTranscription`, `hideTimer`, `confirmCancelTimer`. `ContentViewModel` holds a second copy for the in-window record button (`state`, `recorderSessionID`, `recordingStartedAt`, `liveTranscription`) and a second implementation of stop, transcribe, clean up and save. `IndicatorWindowManager.viewModel` and `LatestDictationGate` hold the rest.
+**Today.** `IndicatorViewModel` holds `state` (12 cases), `isConfirmingCancel`, `isFinalizing`, `recorderSessionID`, `dictationGeneration`, `isDeliveryCancelled`, `isCaptureCutShort`, `liveTranscription`, `hideTimer`, `confirmCancelTimer`. `ContentViewModel` holds a second copy for the in-window record button (`state`, `recorderSessionID`, `recordingStartedAt`, `liveTranscription`) and a second implementation of stop, transcribe, clean up and save. `IndicatorWindowManager.viewModel` and `LatestDictationGate` hold the rest.
 
 Explicit model (one session):
 
 | Phase | Event | Next | Effects |
 |---|---|---|---|
 | idle | start, an earlier dictation still being recognized or delivered | notice(busy) | scheduleDismiss |
+| idle | start in a password field | notice(passwordField) | scheduleDismiss |
 | idle | start, no microphone | notice(noMicrophone) | scheduleDismiss |
 | idle | start accepted by recorder | capturing(optimistic) | retire older deliveries |
 | capturing | recorder connecting | capturing(connecting) | |

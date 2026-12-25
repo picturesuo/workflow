@@ -337,7 +337,7 @@ final class RecordControlTests: XCTestCase {
         defer { viewModel.cleanup() }
         viewModel.recordingStartedAt = Date().addingTimeInterval(-3_599)
         let states: [RecordingState] = [
-            .connecting, .recording, .decoding, .busy, .noMicrophone, .recordingFailed, .recordingCutShort,
+            .connecting, .recording, .decoding, .busy, .noMicrophone, .passwordField, .recordingFailed, .recordingCutShort,
             .diskFull, .transcriptionFailed, .pasteFailed, .clipboardFailed,
         ]
         var widths: [RecordingState: CGFloat] = [:]
@@ -356,8 +356,8 @@ final class RecordControlTests: XCTestCase {
         let listening = try XCTUnwrap(widths[.recording])
         XCTAssertLessThanOrEqual(listening, 120, "Listening is a small pill, even with a long clock")
         XCTAssertLessThan(listening, try XCTUnwrap(widths[.clipboardFailed]), "Only states with words grow")
-        let messageWidth = NSHostingView(rootView: Text("Not pasted, in History").font(IndicatorWindow.font).fixedSize()).fittingSize.width
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(widths[.clipboardFailed]), messageWidth + 2 * IndicatorWindow.horizontalPadding,
+        let messageWidth = NSHostingView(rootView: Text("Password field, not recorded").font(IndicatorWindow.font).fixedSize()).fittingSize.width
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(widths[.passwordField]), messageWidth + 2 * IndicatorWindow.horizontalPadding,
                                     "The longest message is drawn whole, never shrunk")
     }
 

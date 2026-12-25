@@ -36,6 +36,7 @@ class ShortcutManager {
     }()
 
     private let indicator: IndicatorWindowManager
+    private let passwordFieldHasFocus: (pid_t?) -> Bool
     private var holdWorkItem: DispatchWorkItem?
     private let holdThreshold: TimeInterval = 0.3
     private var holdMode = false
@@ -48,8 +49,12 @@ class ShortcutManager {
     /// Registers no trigger: tests press through `handleKeyDown` without
     /// taking a shortcut from the person using the Mac.
     @MainActor
-    init(indicator: IndicatorWindowManager) {
+    init(
+        indicator: IndicatorWindowManager,
+        passwordFieldHasFocus: @escaping (pid_t?) -> Bool = { PasswordField.hasFocus(in: $0) }
+    ) {
         self.indicator = indicator
+        self.passwordFieldHasFocus = passwordFieldHasFocus
     }
 
     @MainActor
@@ -107,7 +112,7 @@ class ShortcutManager {
     /// that the recording ended early or that the disk is full.
     static func escapeCancels(activeRecording: Bool, indicatorState: RecordingState?) -> Bool {
         switch indicatorState {
-        case .decoding, .busy, .noMicrophone, .recordingFailed, .recordingCutShort, .diskFull: true
+        case .decoding, .busy, .noMicrophone, .passwordField, .recordingFailed, .recordingCutShort, .diskFull: true
         default: activeRecording
         }
     }
@@ -221,10 +226,17 @@ class ShortcutManager {
         let pasteTarget = isStartingRecording ? PasteTarget.captureFrontmost() : nil
 
         if isStartingRecording {
+            // Asked before anything opens the microphone or warms up the AI
+            // provider's connection.
+            let isPasswordField = passwordFieldHasFocus(pasteTarget?.pid)
             // Recording starts before the capsule is drawn, so the first words
             // are not lost to it.
             let vm = indicator.prepare(pasteTarget: pasteTarget)
-            vm.startRecording()
+            if isPasswordField {
+                vm.refusePasswordField()
+            } else {
+                vm.startRecording()
+            }
             indicator.presentWindow(for: vm)
             takeHeldEscapes(for: vm)
         } else {

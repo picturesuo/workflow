@@ -742,6 +742,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CatalogIndicatorCase("decoding-finalizing", .decoding, finalizing: true, note: "Reached by holding a scripted cleanup provider mid-request"),
             CatalogIndicatorCase("busy", .busy),
             CatalogIndicatorCase("no-microphone", .noMicrophone),
+            CatalogIndicatorCase("password-field", .passwordField),
             CatalogIndicatorCase("recording-failed", .recordingFailed),
             CatalogIndicatorCase("recording-cut-short", .recordingCutShort),
             CatalogIndicatorCase("disk-full", .diskFull),

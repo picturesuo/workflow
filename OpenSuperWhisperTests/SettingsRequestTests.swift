@@ -75,4 +75,38 @@ final class SettingsRequestTests: XCTestCase {
         XCTAssertFalse(next.isPresented)
         XCTAssertFalse(window.isVisible || nextWindow.isVisible)
     }
+
+    /// Two main windows, as after a second tab is opened: Settings shows in
+    /// the window whose sidebar was pressed, whichever opened first.
+    func testTheSidebarOpensSettingsInTheWindowItWasPressedIn() throws {
+        let suite = "SettingsRequestTests-\(UUID().uuidString)"
+        let appStorage = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { appStorage.removePersistentDomain(forName: suite) }
+
+        for pressed in 0..<2 {
+            let windows = try (0..<2).map { _ in
+                try MainWindowHost(recordings: [], size: MainWindowPanes.opening, scheme: .light, appStorage: appStorage)
+            }
+            defer { windows.forEach { $0.close() } }
+            for host in windows {
+                // AppKit attaches a sheet only to a window that is ordered
+                // in, so these are, without anyone seeing them.
+                host.window.alphaValue = 0
+                host.window.ignoresMouseEvents = true
+                host.window.orderBack(nil)
+            }
+
+            let didPress = AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: windows[pressed].host) {
+                    HostedAction.read("accessibilityRole", of: $0) as? String == NSAccessibility.Role.button.rawValue
+                        && HostedAction.spokenText(of: $0) == "Settings"
+                }?.press()
+            }
+            XCTAssertEqual(didPress, true, "The sidebar has a Settings button")
+            windows[pressed].settle { windows.contains { $0.window.attachedSheet != nil } }
+
+            XCTAssertEqual(windows.map { $0.window.attachedSheet != nil }, [pressed == 0, pressed == 1])
+            for host in windows { host.window.attachedSheet.map(host.window.endSheet) }
+        }
+    }
 }

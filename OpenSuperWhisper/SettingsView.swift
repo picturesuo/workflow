@@ -27,8 +27,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     }
 }
 
-/// The one route into Settings: Cmd+, the menu bar, and the sidebar's
-/// Settings and Time saved items all ask for Settings here.
+/// The one route into Settings from outside a main window: Cmd+, asks here.
+/// A window's own Settings buttons present it in that window.
 @MainActor
 enum SettingsRequest {
     struct Request: Equatable {

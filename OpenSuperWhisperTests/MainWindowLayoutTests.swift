@@ -1244,7 +1244,8 @@ final class MainWindowHost: HostedControls {
         let content = ContentView(
             viewModel: model,
             permissionsManager: permissions ?? PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
-            meetingController: meetingController
+            meetingController: meetingController,
+            credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }, chatGPTPlan: ChatGPTPlanStandIn.account(nil))
         )
         .tint(ThemePalette.controlTint)
         .environment(\.colorScheme, scheme)

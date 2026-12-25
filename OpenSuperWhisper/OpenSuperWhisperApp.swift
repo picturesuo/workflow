@@ -234,6 +234,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    /// Brings the main window back when WorkFlow is opened from the Dock,
+    /// Finder or Spotlight. Left to SwiftUI, a second window opens beside the
+    /// closed one, which this delegate keeps alive and which still listens, so
+    /// it would take the Settings and page requests meant for the second.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showMainWindow()
+        return false
+    }
+
     func application(_ sender: NSApplication, openFile filename: String) -> Bool {
         let url = URL(fileURLWithPath: filename)
         guard isAudioFile(url) else {

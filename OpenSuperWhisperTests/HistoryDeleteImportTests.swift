@@ -25,7 +25,7 @@ final class HistoryDeleteImportTests: XCTestCase {
         super.setUp()
         scratch = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-delete-import-\(UUID())")
         try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        suiteName = "HistoryDeleteImportTests-\(UUID())"
+        suiteName = testSuiteName("HistoryDeleteImportTests")
         suite = UserDefaults(suiteName: suiteName)
         savedWords = UserDefaults.standard.data(forKey: VocabularyStore.dataKey)
     }

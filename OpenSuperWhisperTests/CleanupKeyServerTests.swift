@@ -49,6 +49,7 @@ class CleanupKeyServerCase: XCTestCase {
     private static let preferenceKeys = [
         "cleanupProviderID", "bedrockCleanupEnabled", "openAICompatibleBaseURL", "openAICompatibleModelID",
         "openAICompatibleTimeoutSeconds", "azureOpenAIEndpoint", "azureOpenAIDeployment", "azureOpenAITimeoutSeconds",
+        "chatGPTPlanModelID",
     ]
     private var savedPreferences: [String: Any] = [:]
     fileprivate let memory = MemoryKeychain()
@@ -72,9 +73,10 @@ class CleanupKeyServerCase: XCTestCase {
     }
 
     /// One dictation through the production pipeline and factory.
-    fileprivate func dictate(session: URLSession? = nil) async -> TranscriptCleanupOutcome {
+    fileprivate func dictate(session: URLSession? = nil, plan: ChatGPTPlanAccount? = nil) async -> TranscriptCleanupOutcome {
         var environment = CleanupProviderFactory.Environment.saved(in: memory.keychain)
         if let session { environment.session = session }
+        if let plan { environment.chatGPTPlan = plan }
         environment.loadBedrockKey = { nil }
         return await TranscriptCleanupPipeline(
             isEnabled: { true },
@@ -140,31 +142,61 @@ final class CleanupKeyServerTests: CleanupKeyServerCase {
         XCTAssertEqual(sentKeys, [["a.openai.azure.com", "made-up-a"]])
     }
 
-    /// The stand-in carries every header along, as a redirect may, so this
-    /// shows what WorkFlow removes by itself.
+    /// Every chain of up to three redirects over four addresses, for each way
+    /// WorkFlow sends a saved key or sign-in token in a header. The stand-in
+    /// carries every header along, as a redirect may, so this shows what
+    /// WorkFlow removes by itself.
     func testARedirectToAnotherServerDropsTheKey() async {
         let prefs = AppPreferences.shared
         prefs.azureOpenAIEndpoint = "https://a.example"
         prefs.openAICompatibleBaseURL = "https://a.example/v1"
+        prefs.chatGPTPlanModelID = "fixture-model"
         memory[.azureOpenAI] = SavedCleanupKey(value: "made-up-a", server: "https://a.example")
         memory[.openAICompatible] = SavedCleanupKey(value: "made-up-a", server: "https://a.example")
         memory[.anthropic] = SavedCleanupKey(value: "made-up-a")
-        for (provider, host, header, sent) in [(CleanupProviderID.azureOpenAI, "a.example", "api-key", "made-up-a"),
-                                               (.openAICompatible, "a.example", "Authorization", "Bearer made-up-a"),
-                                               (.anthropic, "api.anthropic.com", "x-api-key", "made-up-a")] {
-            prefs.cleanupProviderID = provider.rawValue
-            let reply = provider == .anthropic
-                ? ProviderFixtureReplies.anthropicText("Send the report.") : ProviderFixtureReplies.openAI("Send the report.")
-            for (target, key) in [("https://b.example/chat", nil), ("https://\(host)/moved", sent)] {
+        let plan = ChatGPTPlanStandIn.account(ChatGPTPlanStandIn.session(accessToken: "made-up-a"), session: session)
+        let lookup = AnthropicNameSearch(session: session, timeout: 2)
+        func cleanup(_ provider: CleanupProviderID) -> () async -> Void {
+            { [self] in
+                prefs.cleanupProviderID = provider.rawValue
+                _ = await dictate(session: session, plan: plan)
+            }
+        }
+        let openAI = ProviderFixtureReplies.openAI("Send the report.")
+        let sends: [(name: String, host: String, header: String, key: String, reply: String, send: () async -> Void)] = [
+            ("Azure cleanup", "a.example", "api-key", "made-up-a", openAI, cleanup(.azureOpenAI)),
+            ("OpenAI-compatible cleanup", "a.example", "Authorization", "Bearer made-up-a", openAI, cleanup(.openAICompatible)),
+            ("Anthropic cleanup", "api.anthropic.com", "x-api-key", "made-up-a",
+             ProviderFixtureReplies.anthropicText("Send the report."), cleanup(.anthropic)),
+            ("ChatGPT plan cleanup", "api.openai.com", "Authorization", "Bearer made-up-a",
+             ChatGPTPlanTransportTests.stream("Send the report."), cleanup(.chatGPTPlan)),
+            ("ChatGPT plan model list", "api.openai.com", "Authorization", "Bearer made-up-a", #"{"models":[]}"#,
+             { _ = try? await ChatGPTPlanCleanupService.listModels(account: plan) }),
+            ("Name lookup", "api.anthropic.com", "x-api-key", "made-up-a", ProviderFixtureReplies.anthropicText("<name>NONE</name>"),
+             { _ = try? await lookup.spelling(of: "Versel", in: "Ask Versel.", key: "made-up-a") }),
+        ]
+        for (name, host, header, key, reply, send) in sends {
+            let others = ["https://b.example/chat", "https://\(host).b.example/chat", "https://\(host):8443/chat"]
+            let addresses = ["https://\(host)/moved"] + others
+            let chains = addresses.flatMap { first in
+                [[first]] + addresses.flatMap { second in [[first, second]] + addresses.map { [first, second, $0] } }
+            }
+            for chain in chains {
                 ProviderFixtureProtocol.reset()
-                ProviderFixtureProtocol.handler = { request, _ in
-                    request.url?.absoluteString == target
-                        ? .http(status: 200, body: reply)
-                        : .redirect(to: target)
+                ProviderFixtureProtocol.handler = { _, _ in
+                    let step = ProviderFixtureProtocol.requests.count
+                    return step > chain.count ? .http(status: 200, body: reply) : .redirect(to: chain[step - 1])
                 }
-                _ = await dictate(session: session)
-                let keys = ProviderFixtureProtocol.requests.map { [$0.request.url?.host, $0.request.value(forHTTPHeaderField: header)] }
-                XCTAssertEqual(keys, [[host, sent], [URL(string: target)?.host, key]])
+                await send()
+                let arrived = ProviderFixtureProtocol.requests.map(\.request)
+                let keys = arrived.map { $0.value(forHTTPHeaderField: header) }
+                XCTAssertEqual(arrived.dropFirst().map { $0.url?.absoluteString }, chain, "\(name) follows \(chain)")
+                let stayed = chain.prefix { !others.contains($0) }.count
+                XCTAssertEqual(Array(keys.prefix(stayed + 1)), Array(repeating: key, count: stayed + 1),
+                               "\(name) keeps its key at its own server on \(chain)")
+                for (address, carried) in zip(chain, keys.dropFirst()) where others.contains(address) {
+                    XCTAssertNil(carried, "\(name) carried its key to \(address) on \(chain)")
+                }
             }
         }
     }

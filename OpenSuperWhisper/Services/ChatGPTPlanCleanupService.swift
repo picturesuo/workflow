@@ -144,7 +144,7 @@ final class ChatGPTPlanCleanupService: CleanupRequesting {
     /// `response.completed` finishes it; a stream that ends without one is
     /// incomplete.
     static func stream(_ request: URLRequest, session: URLSession) async throws -> StreamedReply {
-        let (bytes, response) = try await session.bytes(for: request)
+        let (bytes, response) = try await session.bytes(for: request, delegate: KeyStaysWithItsServer.shared)
         guard let http = response as? HTTPURLResponse else { throw OpenAIChatCleanupError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             var data = Data()
@@ -208,7 +208,7 @@ final class ChatGPTPlanCleanupService: CleanupRequesting {
             var request = URLRequest(url: ChatGPTPlan.modelsURL)
             request.timeoutInterval = 15
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: KeyStaysWithItsServer.shared)
             guard let http = response as? HTTPURLResponse else { throw OpenAIChatCleanupError.invalidResponse }
             if http.statusCode == 401, attempt == 0 {
                 token = try await account.refreshAfterRejection(of: token)

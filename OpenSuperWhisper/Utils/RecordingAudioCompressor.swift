@@ -11,7 +11,7 @@ import Foundation
 /// commit 10b9edd.
 enum RecordingAudioCompressor {
     /// Bits a second per channel, by sample rate. These are all the sample
-    /// rates the system encoder has, so an import at another one, such as
+    /// rates macOS's AAC encoder takes, so an import at another one, such as
     /// 96 kHz, stays WAV. At 16 kHz and 32 kbps Parakeet v3 made one more
     /// word error on the held-out corpus than on the original WAVs; 48 kbps
     /// is the most the encoder accepts there. Below 16 kHz it accepts less,
@@ -29,9 +29,10 @@ enum RecordingAudioCompressor {
 
     enum Outcome: Equatable {
         case compressed(bytesBefore: Int64, bytesAfter: Int64)
-        /// The file is already compressed, has more channels than AAC is
-        /// given here or a sample rate AAC does not have, is not audio this
-        /// Mac can read in full, or its AAC copy would not be smaller.
+        /// The file is already compressed, over 4 GB, has more channels than
+        /// AAC is given here or a sample rate macOS's encoder does not take,
+        /// is not audio this Mac can read in full, or its AAC copy would not
+        /// be smaller.
         case skipped
     }
 

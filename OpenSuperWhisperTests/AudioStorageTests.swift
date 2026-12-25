@@ -162,10 +162,9 @@ final class RecordingAudioCompressorTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["take.m4a", "take.wav"])
     }
 
-    /// Every sample rate AAC has, mono and stereo: the copy keeps the rate,
-    /// the channels and every sample frame. Imports at 8, 11.025 and 12 kHz
-    /// were refused for asking a bit rate too high for them.
-    func testSpeechAtEverySampleRateAACHasIsCompressedWithEverySampleFrame() throws {
+    /// Every sample rate macOS's AAC encoder takes, mono and stereo: the copy
+    /// keeps the rate, the channels and every sample frame.
+    func testSpeechAtEveryRateTheEncoderTakesIsCompressedWithEverySampleFrame() throws {
         for rate in [8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000] {
             for channels in [1, 2] {
                 let name = "\(rate)-\(channels)"
@@ -186,9 +185,10 @@ final class RecordingAudioCompressorTests: XCTestCase {
         }
     }
 
-    /// AAC has no such sample rates here, so these are skipped, which a pass
-    /// remembers, rather than fail, which every later pass would try again.
-    func testSpeechAtASampleRateAACDoesNotHaveStaysWAV() throws {
+    /// macOS's AAC encoder refuses these sample rates, so they are skipped,
+    /// which a pass remembers, rather than fail, which every later pass would
+    /// try again.
+    func testSpeechAtARateTheEncoderRefusesStaysWAV() throws {
         for rate in [6_000, 37_800, 64_000, 88_200, 96_000, 192_000] {
             for channels in [1, 2] {
                 let name = "\(rate)-\(channels).wav"
@@ -569,7 +569,7 @@ enum RealShapedHistory {
         case meeting
         /// An imported phone call, at 8 kHz.
         case phoneCall
-        /// An import at 96 kHz, a sample rate AAC does not have.
+        /// An import at 96 kHz, a sample rate macOS's AAC encoder refuses.
         case fieldRecording
         /// A dictation whose transcription failed; its WAV is settled.
         case failed

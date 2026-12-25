@@ -196,8 +196,8 @@ final class AppPreferences {
     @UserDefault(key: "autoDeleteRecordingsAfterDays", defaultValue: 30)
     var autoDeleteRecordingsAfterDays: Int
 
-    /// Rewrites History recordings as AAC once they are transcribed. Those
-    /// with more than two channels, unreadable, or no smaller as AAC stay WAV.
+    /// Rewrites History recordings as AAC once they are transcribed;
+    /// `RecordingAudioCompressor.Outcome.skipped` says which stay WAV.
     /// No control changes it: it is read only because the rewrite cannot be
     /// undone, so a Mac where an earlier version turned it off keeps its WAVs.
     @UserDefault(key: "compressRecordings", defaultValue: true)

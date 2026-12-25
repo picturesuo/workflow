@@ -6,7 +6,8 @@ var still = window.matchMedia('(prefers-reduced-motion: reduce)');
 // back and forth across the colored stage and scrolls away with it. Dragged,
 // it stays wherever it is dropped, over any part of the page, until a
 // double-click sends it back to the stage, as a double-click sends the app's
-// capsule back to the top of the screen. With reduced motion it rests in the stage's
+// capsule back to the top of the screen. On a touch screen letting go sends
+// it back. With reduced motion it rests in the stage's
 // middle and only moves when dragged.
 var PASS_SECONDS = 7;
 var pos = { x: 0, y: 0 };
@@ -15,6 +16,8 @@ var dragging = null;
 var returning = false;
 var phase = 0;
 var visible = !document.hidden;
+var pausedAt = null;
+var touch = window.matchMedia('(hover: none) and (pointer: coarse)');
 
 function bounds() {
   return {
@@ -41,7 +44,7 @@ function tick(now) {
   var dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (visible && mode === 'track') {
-    if (!still.matches) phase += dt * Math.PI / PASS_SECONDS;
+    if (!still.matches && pausedAt === null) phase += dt * Math.PI / PASS_SECONDS;
     var p = trackPoint();
     if (returning) {
       // Glide back from where it was dropped instead of jumping.
@@ -79,7 +82,7 @@ function draw() {
   for (var i = 0; i < bars.length; i++) bars[i].style.height = (2 + 10 * levels[i]).toFixed(1) + 'px';
 }
 function listen() {
-  if (still.matches || !visible) return;
+  if (still.matches || !visible || pausedAt !== null) return;
   if (--syllable <= 0) syllable = 2 + Math.floor(Math.random() * 5);
   var sample = Math.random() < 0.12 ? 0 : syllable > 2 ? 0.45 + Math.random() * 0.55 : 0.1 + Math.random() * 0.25;
   level += (sample - level) * (sample > level ? 0.65 : 0.3);
@@ -90,6 +93,15 @@ function listen() {
 }
 if (still.matches) { levels = [0.2, 0.45, 0.7, 0.5, 0.85, 0.6, 0.35, 0.65, 0.4]; draw(); clock.textContent = '0:04'; }
 setInterval(listen, 50);
+
+// Pause stops the slide, the bars and the clock; Play carries on from there.
+var pause = document.getElementById('pause');
+pause.addEventListener('click', function () {
+  if (pausedAt === null) pausedAt = performance.now();
+  else { startedAt += performance.now() - pausedAt; pausedAt = null; }
+  pause.textContent = pausedAt === null ? 'Pause' : 'Play';
+  pause.setAttribute('aria-label', (pausedAt === null ? 'Pause' : 'Play') + ' the moving capsule');
+});
 
 capsule.addEventListener('pointerdown', function (e) {
   // Without this the browser may start a native drag of the page beneath
@@ -113,13 +125,16 @@ function release() {
   dragging = null;
   capsule.classList.remove('dragging');
   mode = 'placed';
+  // On a phone the capsule would stay over the text, so letting go sends it back.
+  if (touch.matches) sendBack();
 }
-capsule.addEventListener('pointerup', release);
-capsule.addEventListener('pointercancel', release);
-capsule.addEventListener('dblclick', function () {
+function sendBack() {
   mode = 'track';
   returning = true;
-});
+}
+capsule.addEventListener('pointerup', release);
+capsule.addEventListener('pointercancel', function () { release(); sendBack(); });
+capsule.addEventListener('dblclick', sendBack);
 
 // The swatches tint the glass the way the app's Capsule color look does: a
 // 30% wash inside the glass of the picked color's tone at relative luminance

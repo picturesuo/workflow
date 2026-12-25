@@ -5,28 +5,11 @@ import SwiftUI
 import FluidAudio
 
 class SettingsViewModel: ObservableObject {
-    @Published var selectedEngine: String {
-        didSet {
-            AppPreferences.shared.selectedEngine = selectedEngine
-            if selectedEngine == "whisper" {
-                loadAvailableModels()
-            } else {
-                initializeFluidAudioModels()
-            }
-            resetLanguageIfUnsupported()
-            Task { @MainActor in
-                TranscriptionService.shared.reloadEngine()
-            }
-        }
-    }
-    
     @Published var fluidAudioModelVersion: String {
         didSet {
             AppPreferences.shared.fluidAudioModelVersion = fluidAudioModelVersion
-            if selectedEngine == "fluidaudio" {
-                Task { @MainActor in
-                    TranscriptionService.shared.reloadEngine()
-                }
+            Task { @MainActor in
+                TranscriptionService.shared.reloadEngine()
             }
             initializeFluidAudioModels()
             resetLanguageIfUnsupported()
@@ -34,46 +17,23 @@ class SettingsViewModel: ObservableObject {
     }
     
     var supportedLanguages: [String] {
-        LanguageUtil.supportedLanguages(engine: selectedEngine, fluidAudioModelVersion: fluidAudioModelVersion)
+        LanguageUtil.supportedLanguages(fluidAudioModelVersion: fluidAudioModelVersion)
     }
     
     private func resetLanguageIfUnsupported() {
         if !supportedLanguages.contains(selectedLanguage) {
-            selectedLanguage = LanguageUtil.fallbackLanguage(engine: selectedEngine)
+            selectedLanguage = LanguageUtil.fallbackLanguage
         } else {
             NotificationCenter.default.post(name: .appPreferencesLanguageChanged, object: nil)
         }
     }
     
-    @Published var selectedModelURL: URL? {
-        didSet {
-            if let url = selectedModelURL {
-                AppPreferences.shared.selectedWhisperModelPath = url.path
-            }
-        }
-    }
-
-    /// User-initiated model selection. Persists the model and, if the model declares a
-    /// preferred language (e.g. the ivrit.ai Hebrew model), switches the language to it.
-    /// Do not call from init/restore — only in response to an explicit user action.
-    func selectModel(_ url: URL) {
-        selectedModelURL = url
-        if let lang = SettingsDownloadableModels.preferredLanguage(forFilename: url.lastPathComponent),
-           selectedLanguage != lang {
-            selectedLanguage = lang
-        }
-    }
-
-    @Published var availableModels: [URL] = []
     /// Downloaded speech models the selected one does not use; see
     /// `refreshUnusedSpeechModels`.
     @Published private(set) var unusedSpeechModels: [SpeechModelStorage.InstalledModel] = []
-    /// Where unused models are looked for and removed from; tests point it
-    /// at their own folders.
-    /// Where the picker, the download lists and Remove look for models.
+    /// Where the download list, the unused models and Remove look for models.
     let speechModelRoots: SpeechModelStorage.Roots
     
-    @Published var downloadableModels: [SettingsDownloadableModel] = []
     @Published var downloadableFluidAudioModels: [SettingsFluidAudioModel] = []
     @Published var isDownloading: Bool = false
     @Published var downloadProgress: Double = 0.0
@@ -84,48 +44,6 @@ class SettingsViewModel: ObservableObject {
         didSet {
             AppPreferences.shared.whisperLanguage = selectedLanguage
             NotificationCenter.default.post(name: .appPreferencesLanguageChanged, object: nil)
-        }
-    }
-
-    @Published var suppressBlankAudio: Bool {
-        didSet {
-            AppPreferences.shared.suppressBlankAudio = suppressBlankAudio
-        }
-    }
-
-    @Published var showTimestamps: Bool {
-        didSet {
-            AppPreferences.shared.showTimestamps = showTimestamps
-        }
-    }
-    
-    @Published var temperature: Double {
-        didSet {
-            AppPreferences.shared.temperature = temperature
-        }
-    }
-
-    @Published var noSpeechThreshold: Double {
-        didSet {
-            AppPreferences.shared.noSpeechThreshold = noSpeechThreshold
-        }
-    }
-
-    @Published var initialPrompt: String {
-        didSet {
-            AppPreferences.shared.initialPrompt = initialPrompt
-        }
-    }
-
-    @Published var useBeamSearch: Bool {
-        didSet {
-            AppPreferences.shared.useBeamSearch = useBeamSearch
-        }
-    }
-
-    @Published var beamSize: Int {
-        didSet {
-            AppPreferences.shared.beamSize = beamSize
         }
     }
 
@@ -141,12 +59,6 @@ class SettingsViewModel: ObservableObject {
         }
     }
 
-    @Published var useAsianAutocorrect: Bool {
-        didSet {
-            AppPreferences.shared.useAsianAutocorrect = useAsianAutocorrect
-        }
-    }
-    
     @Published var modifierOnlyHotkey: ModifierKey {
         didSet {
             AppPreferences.shared.modifierOnlyHotkey = modifierOnlyHotkey.rawValue
@@ -304,19 +216,10 @@ class SettingsViewModel: ObservableObject {
     init(credentials: StoredCredentialStatus = .keychain, speechModelRoots: SpeechModelStorage.Roots = .standard) {
         self.speechModelRoots = speechModelRoots
         let prefs = AppPreferences.shared
-        self.selectedEngine = prefs.selectedEngine
         self.fluidAudioModelVersion = prefs.fluidAudioModelVersion
         self.selectedLanguage = prefs.whisperLanguage
-        self.suppressBlankAudio = prefs.suppressBlankAudio
-        self.showTimestamps = prefs.showTimestamps
-        self.temperature = prefs.temperature
-        self.noSpeechThreshold = prefs.noSpeechThreshold
-        self.initialPrompt = prefs.initialPrompt
-        self.useBeamSearch = prefs.useBeamSearch
-        self.beamSize = prefs.beamSize
         self.playSoundOnRecordStart = prefs.playSoundOnRecordStart
         self.reduceBackgroundAudio = prefs.reduceBackgroundAudio
-        self.useAsianAutocorrect = prefs.useAsianAutocorrect
         self.modifierOnlyHotkey = ModifierKey(rawValue: prefs.modifierOnlyHotkey) ?? .none
         self.secondaryModifierOnlyHotkey = ModifierKey(rawValue: prefs.secondaryModifierOnlyHotkey) ?? .none
         self.mouseButtonHotkey = MouseButton(rawValue: prefs.mouseButtonHotkey) ?? .none
@@ -352,17 +255,11 @@ class SettingsViewModel: ObservableObject {
             self.bedrockStatus = error.localizedDescription
         }
 
-        if let savedPath = prefs.selectedWhisperModelPath ?? prefs.selectedModelPath {
-            self.selectedModelURL = URL(fileURLWithPath: savedPath)
-        }
-        loadAvailableModels()
-        initializeDownloadableModels()
         initializeFluidAudioModels()
         
         if !supportedLanguages.contains(selectedLanguage) {
-            let fallback = LanguageUtil.fallbackLanguage(engine: selectedEngine)
-            selectedLanguage = fallback
-            AppPreferences.shared.whisperLanguage = fallback
+            selectedLanguage = LanguageUtil.fallbackLanguage
+            AppPreferences.shared.whisperLanguage = selectedLanguage
             NotificationCenter.default.post(name: .appPreferencesLanguageChanged, object: nil)
         }
     }
@@ -470,120 +367,10 @@ class SettingsViewModel: ObservableObject {
         return AsrModels.modelsExist(at: folder, version: asrVersion)
     }
     
-    func initializeDownloadableModels() {
-        let modelManager = WhisperModelManager.shared
-        downloadableModels = SettingsDownloadableModels.availableModels.map { model in
-            var updatedModel = model
-            let filename = model.filename
-            updatedModel.isDownloaded = modelManager.isModelDownloaded(name: filename, in: speechModelRoots.whisperDirectory)
-            return updatedModel
-        }
-    }
-    
-    func loadAvailableModels() {
-        availableModels = WhisperModelManager.shared.getAvailableModels(in: speechModelRoots.whisperDirectory)
-        if selectedModelURL == nil {
-            selectedModelURL = availableModels.first
-        }
-        initializeDownloadableModels()
-    }
-    
-    @MainActor
-    func downloadModel(_ model: SettingsDownloadableModel) async throws {
-        guard !isDownloading else { return }
-        try DiskSpaceUtil.ensureEnoughFreeSpaceForModelDownload()
-        
-        isDownloading = true
-        downloadingModelName = model.name
-        downloadProgress = 0.0
-        
-        let modelInUse = SpeechModelChoice.whisper(filename: model.filename)
-        SpeechModelStorage.beginUse(modelInUse)
-        downloadTask = Task { [self] in
-            // Held until the download itself returns, a cancelled one too.
-            defer { SpeechModelStorage.endUse(modelInUse) }
-            do {
-                let filename = model.filename
-                
-                try await WhisperModelManager.shared.downloadModel(url: model.url, name: filename) { [weak self] progress in
-                    Task { @MainActor [weak self] in
-                        guard let self = self, !Task.isCancelled else { return }
-                        guard let task = self.downloadTask, !task.isCancelled else { return }
-                        
-                        self.downloadProgress = progress
-                        if let index = self.downloadableModels.firstIndex(where: { $0.name == model.name }) {
-                            self.downloadableModels[index].downloadProgress = progress
-                            if progress >= 1.0 {
-                                self.downloadableModels[index].isDownloaded = true
-                            }
-                        }
-                    }
-                }
-                
-                guard !Task.isCancelled else {
-                    await MainActor.run {
-                        self.isDownloading = false
-                        self.downloadingModelName = nil
-                        self.downloadProgress = 0.0
-                        if let index = self.downloadableModels.firstIndex(where: { $0.name == model.name }) {
-                            self.downloadableModels[index].downloadProgress = 0.0
-                        }
-                    }
-                    return
-                }
-                
-                await MainActor.run {
-                    if let index = downloadableModels.firstIndex(where: { $0.name == model.name }) {
-                        downloadableModels[index].isDownloaded = true
-                        downloadableModels[index].downloadProgress = 0.0
-                    }
-                    loadAvailableModels()
-                    let modelPath = WhisperModelManager.shared.modelsDirectory.appendingPathComponent(filename).path
-                    selectModel(URL(fileURLWithPath: modelPath))
-                    isDownloading = false
-                    downloadingModelName = nil
-                    downloadProgress = 0.0
-                    
-                    Task { @MainActor in
-                        TranscriptionService.shared.reloadModel(with: modelPath)
-                    }
-                }
-            } catch is CancellationError {
-                await MainActor.run {
-                    isDownloading = false
-                    downloadingModelName = nil
-                    downloadProgress = 0.0
-                    if let index = downloadableModels.firstIndex(where: { $0.name == model.name }) {
-                        downloadableModels[index].downloadProgress = 0.0
-                    }
-                }
-            } catch {
-                await MainActor.run {
-                    isDownloading = false
-                    downloadingModelName = nil
-                    downloadProgress = 0.0
-                    if let index = downloadableModels.firstIndex(where: { $0.name == model.name }) {
-                        downloadableModels[index].downloadProgress = 0.0
-                    }
-                }
-                throw error
-            }
-        }
-        
-        try await downloadTask?.value
-    }
-    
     func cancelDownload() {
         downloadTask?.cancel()
         if let modelName = downloadingModelName {
-            if selectedEngine == "whisper", let model = downloadableModels.first(where: { $0.name == modelName }) {
-                let filename = model.filename
-                WhisperModelManager.shared.cancelDownload(name: filename)
-            }
             // Reset progress for the downloading model
-            if let index = downloadableModels.firstIndex(where: { $0.name == modelName }) {
-                downloadableModels[index].downloadProgress = 0.0
-            }
             if let index = downloadableFluidAudioModels.firstIndex(where: { $0.name == modelName }) {
                 downloadableFluidAudioModels[index].downloadProgress = 0.0
             }
@@ -730,24 +517,23 @@ class SettingsViewModel: ObservableObject {
     }
 }
 
-/// One speech model the picker can select: a Parakeet version or a Whisper
-/// model file in the models folder.
 enum SpeechModelChoice: Hashable {
+    /// A model the picker can select.
     case parakeet(version: String)
-    case whisper(filename: String)
+    /// A model file left from when WorkFlow had the Whisper engine. It can
+    /// only be removed.
+    case retiredWhisper(filename: String)
 }
 
 struct SpeechModelOption: Identifiable, Hashable {
-    let choice: SpeechModelChoice
+    let version: String
     let name: String
-    var id: SpeechModelChoice { choice }
+    var id: String { version }
 }
 
 extension SettingsViewModel {
     var currentSpeechModel: SpeechModelChoice {
-        selectedEngine == "whisper"
-            ? .whisper(filename: selectedModelURL?.lastPathComponent ?? "")
-            : .parakeet(version: fluidAudioModelVersion)
+        .parakeet(version: fluidAudioModelVersion)
     }
 
     /// Downloaded models, plus the current one even when its files are
@@ -755,39 +541,21 @@ extension SettingsViewModel {
     var speechModelOptions: [SpeechModelOption] {
         var options = downloadableFluidAudioModels
             .filter(\.isDownloaded)
-            .map { SpeechModelOption(choice: .parakeet(version: $0.version), name: $0.name) }
-        options += availableModels.map {
-            SpeechModelOption(choice: .whisper(filename: $0.lastPathComponent), name: speechModelName(.whisper(filename: $0.lastPathComponent)))
-        }
-        let current = currentSpeechModel
-        if !options.contains(where: { $0.choice == current }) {
-            options.insert(SpeechModelOption(choice: current, name: "\(speechModelName(current)) (not downloaded)"), at: 0)
+            .map { SpeechModelOption(version: $0.version, name: $0.name) }
+        let current = fluidAudioModelVersion
+        if !options.contains(where: { $0.version == current }) {
+            options.insert(SpeechModelOption(version: current, name: "\(speechModelName) (not downloaded)"), at: 0)
         }
         return options
     }
 
-    func speechModelName(_ choice: SpeechModelChoice) -> String {
-        switch choice {
-        case .parakeet(let version):
-            return SettingsFluidAudioModels.availableModels.first { $0.version == version }?.name ?? "Parakeet \(version)"
-        case .whisper(let filename):
-            if filename.isEmpty { return "Whisper" }
-            if let known = SettingsDownloadableModels.availableModels.first(where: { $0.filename == filename }) {
-                return "Whisper \(known.name)"
-            }
-            return (filename as NSString).deletingPathExtension
-        }
+    private var speechModelName: String {
+        SettingsFluidAudioModels.availableModels.first { $0.version == fluidAudioModelVersion }?.name ?? "Parakeet \(fluidAudioModelVersion)"
     }
 
-    func speechModelDetail(_ choice: SpeechModelChoice) -> String {
-        switch choice {
-        case .parakeet(let version):
-            let description = SettingsFluidAudioModels.availableModels.first { $0.version == version }?.description
-            return [description, "Runs on this Mac"].compactMap { $0 }.joined(separator: " · ")
-        case .whisper(let filename):
-            let description = SettingsDownloadableModels.availableModels.first { $0.filename == filename }?.description
-            return [description ?? "Whisper model file", "Runs on this Mac"].joined(separator: " · ")
-        }
+    var currentSpeechModelDetail: String {
+        let description = SettingsFluidAudioModels.availableModels.first { $0.version == fluidAudioModelVersion }?.description
+        return [description, "Runs on this Mac"].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// Measures the unused models off the main thread; sizing a Parakeet
@@ -799,14 +567,8 @@ extension SettingsViewModel {
         let current = SpeechModelStorage.engineChoice()
         let folders = speechModelRoots.parakeetFolders
         let whisperDirectory = speechModelRoots.whisperDirectory
-        let names = Dictionary(uniqueKeysWithValues: availableModels.map {
-            ($0.lastPathComponent, speechModelName(.whisper(filename: $0.lastPathComponent)))
-        })
         let measured = await Task.detached(priority: .utility) {
-            SpeechModelStorage.unusedModels(
-                current: current, parakeetFolders: folders, whisperDirectory: whisperDirectory,
-                whisperName: { names[$0] ?? ($0 as NSString).deletingPathExtension }
-            )
+            SpeechModelStorage.unusedModels(current: current, parakeetFolders: folders, whisperDirectory: whisperDirectory)
         }.value
         // The selection or a model's work may have changed while it measured.
         let selected = SpeechModelStorage.engineChoice()
@@ -845,8 +607,7 @@ extension SettingsViewModel {
     /// Removes the models the user confirmed, each only if it is not the
     /// saved current model, not in use by a download, an engine load or a
     /// recognition, and still listed as the same file at the same place,
-    /// then refreshes what the picker and the download list show. The
-    /// remembered Whisper model changes only when its own file was removed.
+    /// then refreshes what the picker and the download list show.
     @MainActor
     func removeUnusedSpeechModels(_ confirmed: [SpeechModelStorage.InstalledModel]) async throws {
         await refreshUnusedSpeechModels()
@@ -877,115 +638,10 @@ extension SettingsViewModel {
                 keep(.failed(error.localizedDescription))
                 continue
             }
-            // The remembered Whisper model is used again when the engine
-            // switches back, so it falls back to the bundled one.
-            if case .whisper = model.choice,
-               let remembered = AppPreferences.shared.selectedWhisperModelPath,
-               SpeechModelStorage.samePlace(URL(fileURLWithPath: remembered), model.location) {
-                selectedModelURL = speechModelRoots.whisperDirectory
-                    .appendingPathComponent(SpeechModelStorage.bundledWhisperFilename)
-            }
         }
-        loadAvailableModels()
         initializeFluidAudioModels()
         await refreshUnusedSpeechModels()
         if !kept.isEmpty { throw ModelsKept(kept: kept) }
-    }
-
-    /// Switches engine and model together, so choosing a model never leaves
-    /// the other engine loaded.
-    func useSpeechModel(_ choice: SpeechModelChoice) {
-        switch choice {
-        case .parakeet(let version):
-            if fluidAudioModelVersion != version { fluidAudioModelVersion = version }
-            if selectedEngine != "fluidaudio" { selectedEngine = "fluidaudio" }
-        case .whisper(let filename):
-            guard !filename.isEmpty else { return }
-            if selectedModelURL?.lastPathComponent != filename {
-                let url = availableModels.first { $0.lastPathComponent == filename }
-                    ?? WhisperModelManager.shared.modelsDirectory.appendingPathComponent(filename)
-                selectModel(url)
-            }
-            if selectedEngine != "whisper" { selectedEngine = "whisper" }
-        }
-    }
-}
-
-struct SettingsDownloadableModel: Identifiable {
-    let id = UUID()
-    let name: String
-    var isDownloaded: Bool
-    let url: URL
-    let size: Int
-    let description: String
-    var downloadProgress: Double = 0.0
-    let filename: String
-    let preferredLanguage: String?
-
-    var sizeString: String {
-        formatModelSize(megabytes: size)
-    }
-
-    var huggingFacePageURL: URL? {
-        makeHuggingFacePageURL(fromDownloadURL: url)
-    }
-
-    init(name: String, isDownloaded: Bool, url: URL, size: Int, description: String,
-         filename: String? = nil, preferredLanguage: String? = nil) {
-        self.name = name
-        self.isDownloaded = isDownloaded
-        self.url = url
-        self.size = size
-        self.description = description
-        self.filename = filename ?? url.lastPathComponent
-        self.preferredLanguage = preferredLanguage
-    }
-}
-
-struct SettingsDownloadableModels {
-    static let availableModels = [
-        SettingsDownloadableModel(
-            name: "Turbo V3 large",
-            isDownloaded: false,
-            url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin?download=true")!,
-            size: 1624,
-            description: "High accuracy, best quality"
-        ),
-        SettingsDownloadableModel(
-            name: "Turbo V3 medium",
-            isDownloaded: false,
-            url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin?download=true")!,
-            size: 874,
-            description: "Balanced speed and accuracy"
-        ),
-        SettingsDownloadableModel(
-            name: "Turbo V3 small",
-            isDownloaded: false,
-            url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin?download=true")!,
-            size: 574,
-            description: "Fastest processing"
-        ),
-        SettingsDownloadableModel(
-            name: "Turbo V3 Hebrew",
-            isDownloaded: false,
-            url: URL(string: "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml/resolve/main/ggml-model.bin?download=true")!,
-            size: 1624,
-            description: "Hebrew fine-tune of Turbo V3 by ivrit.ai. Sets the language to Hebrew.",
-            filename: "ggml-ivrit-large-v3-turbo.bin",
-            preferredLanguage: "he"
-        )
-    ]
-
-    static func preferredLanguage(forFilename filename: String) -> String? {
-        availableModels.first { $0.filename == filename }?.preferredLanguage
-    }
-
-    static func isVisible(_ model: SettingsDownloadableModel,
-                          selectedLanguage: String,
-                          systemLanguage: String) -> Bool {
-        guard let lang = model.preferredLanguage else { return true }
-        if model.isDownloaded { return true }
-        return selectedLanguage == lang || systemLanguage == lang
     }
 }
 
@@ -1002,51 +658,15 @@ func formatModelSize(megabytes: Int) -> String {
     return formatter.string(fromByteCount: Int64(megabytes) * 1000000)
 }
 
-func makeHuggingFacePageURL(fromDownloadURL url: URL) -> URL? {
-    let absoluteString = url.absoluteString
-    guard let range = absoluteString.range(of: "/resolve/") else { return nil }
-    return URL(string: String(absoluteString[..<range.lowerBound]))
-}
-
 /// The Hugging Face owner (user / organization) from a model page URL,
-/// e.g. https://huggingface.co/ivrit-ai/whisper-... -> "ivrit-ai".
+/// e.g. https://huggingface.co/FluidInference/parakeet-... -> "FluidInference".
 func huggingFaceOwner(fromPageURL url: URL) -> String? {
     url.pathComponents.first { $0 != "/" }
 }
 
+/// What one recognition runs with, read when it is asked for.
 struct Settings {
-    static let asianLanguages: Set<String> = ["zh", "ja", "ko"]
-    
-    var selectedLanguage: String
-    var suppressBlankAudio: Bool
-    var showTimestamps: Bool
-    var temperature: Double
-    var noSpeechThreshold: Double
-    var initialPrompt: String
-    var useBeamSearch: Bool
-    var beamSize: Int
-    var useAsianAutocorrect: Bool
-    
-    var isAsianLanguage: Bool {
-        Settings.asianLanguages.contains(selectedLanguage)
-    }
-    
-    var shouldApplyAsianAutocorrect: Bool {
-        isAsianLanguage && useAsianAutocorrect
-    }
-    
-    init() {
-        let prefs = AppPreferences.shared
-        self.selectedLanguage = prefs.whisperLanguage
-        self.suppressBlankAudio = prefs.suppressBlankAudio
-        self.showTimestamps = prefs.showTimestamps
-        self.temperature = prefs.temperature
-        self.noSpeechThreshold = prefs.noSpeechThreshold
-        self.initialPrompt = prefs.initialPrompt
-        self.useBeamSearch = prefs.useBeamSearch
-        self.beamSize = prefs.beamSize
-        self.useAsianAutocorrect = prefs.useAsianAutocorrect
-    }
+    var selectedLanguage = AppPreferences.shared.whisperLanguage
 }
 
 struct SettingsFluidAudioModel: Identifiable {
@@ -1082,87 +702,29 @@ struct SettingsFluidAudioModels {
     ]
 }
 
-enum OnboardingModelType {
-    case whisper(url: URL, size: Int)
-    case parakeet(version: String)
-}
-
 struct OnboardingUnifiedModel: Identifiable {
     let id = UUID()
     let name: String
-    var isDownloaded: Bool
+    var isDownloaded = false
     let description: String
-    let type: OnboardingModelType
+    let version: String
     var downloadProgress: Double = 0.0
 
-    var sizeMegabytes: Int? {
-        switch type {
-        case .whisper(_, let size):
-            return size
-        case .parakeet(let version):
-            return SettingsFluidAudioModels.availableModels
-                .first(where: { $0.version == version })?
-                .size
-        }
-    }
-
     var sizeString: String {
-        guard let sizeMegabytes else { return "Size unknown" }
-        return formatModelSize(megabytes: sizeMegabytes)
+        guard let model = SettingsFluidAudioModels.availableModels.first(where: { $0.version == version }) else { return "Size unknown" }
+        return model.sizeString
     }
 
     var huggingFacePageURL: URL? {
-        switch type {
-        case .whisper(let url, _):
-            return makeHuggingFacePageURL(fromDownloadURL: url)
-        case .parakeet(let version):
-            let repo = version == "v2" ? "parakeet-tdt-0.6b-v2-coreml" : "parakeet-tdt-0.6b-v3-coreml"
-            return URL(string: "https://huggingface.co/FluidInference/\(repo)")
-        }
+        let repo = version == "v2" ? "parakeet-tdt-0.6b-v2-coreml" : "parakeet-tdt-0.6b-v3-coreml"
+        return URL(string: "https://huggingface.co/FluidInference/\(repo)")
     }
 }
 
 struct OnboardingUnifiedModels {
     static let availableModels = [
-        OnboardingUnifiedModel(
-            name: "Whisper V3 Large",
-            isDownloaded: false,
-            description: "High accuracy, best quality",
-            type: .whisper(
-                url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin?download=true")!,
-                size: 1624
-            )
-        ),
-        OnboardingUnifiedModel(
-            name: "Parakeet v3",
-            isDownloaded: false,
-            description: "Fastest processing and accurate",
-            type: .parakeet(version: "v3")
-        ),
-        OnboardingUnifiedModel(
-            name: "Parakeet v2",
-            isDownloaded: false,
-            description: "Fastest processing and English-only, higher recall",
-            type: .parakeet(version: "v2")
-        ),
-        OnboardingUnifiedModel(
-            name: "Whisper Medium",
-            isDownloaded: false,
-            description: "Balanced speed and accuracy",
-            type: .whisper(
-                url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin?download=true")!,
-                size: 874
-            )
-        ),
-        OnboardingUnifiedModel(
-            name: "Whisper Small",
-            isDownloaded: false,
-            description: "Very fast processing",
-            type: .whisper(
-                url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin?download=true")!,
-                size: 574
-            )
-        )
+        OnboardingUnifiedModel(name: "Parakeet v3", description: "Fastest processing and accurate", version: "v3"),
+        OnboardingUnifiedModel(name: "Parakeet v2", description: "Fastest processing and English-only, higher recall", version: "v2")
     ]
 }
 

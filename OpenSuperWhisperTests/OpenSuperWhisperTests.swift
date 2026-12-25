@@ -55,23 +55,7 @@ final class FluidAudioAccuracyTests: XCTestCase {
     }
 }
 
-final class WhisperEngineMultiChannelTests: XCTestCase {
-    func testMakeTargetFormat_withSixChannels_returnsFormat() {
-        let engine = WhisperEngine()
-        let format = engine.makeTargetFormat(channelCount: 6)
-        
-        XCTAssertNotNil(format)
-        XCTAssertEqual(format?.channelCount, 6)
-        XCTAssertEqual(format?.sampleRate, 16000)
-    }
-    
-    func testMakeTargetFormat_withZeroChannels_returnsNil() {
-        let engine = WhisperEngine()
-        XCTAssertNil(engine.makeTargetFormat(channelCount: 0))
-    }
-}
-
-final class WhisperEngineConversionTests: XCTestCase {
+final class SpeechAudioConversionTests: XCTestCase {
 
     private var tempFiles: [URL] = []
 
@@ -126,9 +110,8 @@ final class WhisperEngineConversionTests: XCTestCase {
     // Bug: converter tail is never flushed (.endOfStream), so trailing samples are dropped.
     func testSequentialConversionPreservesFullDuration() async throws {
         let url = try makeSineWAV(duration: 3.0, sampleRate: 44100)
-        let engine = WhisperEngine()
 
-        let samples = try await engine.convertAudioToPCM(fileURL: url)
+        let samples = try await SpeechAudioReader.samples(of: url)
         let result = try XCTUnwrap(samples)
 
         // 3 s * 44100 * (16000/44100) = exactly 48000 output samples.
@@ -150,9 +133,8 @@ final class WhisperEngineConversionTests: XCTestCase {
     func testParallelConversionProducesContinuousAudio() async throws {
         // > 10 seconds triggers the parallel conversion path
         let url = try makeSineWAV(duration: 15.0, sampleRate: 48000)
-        let engine = WhisperEngine()
 
-        let samples = try await engine.convertAudioToPCM(fileURL: url)
+        let samples = try await SpeechAudioReader.samples(of: url)
         let result = try XCTUnwrap(samples)
 
         let expected = Int(15.0 * 16000)
@@ -173,9 +155,8 @@ final class WhisperEngineConversionTests: XCTestCase {
 
     func testParallelConversionMatchesSequentialResult() async throws {
         let url = try makeSineWAV(duration: 15.0, sampleRate: 44100)
-        let engine = WhisperEngine()
 
-        let samples = try await engine.convertAudioToPCM(fileURL: url)
+        let samples = try await SpeechAudioReader.samples(of: url)
         let parallel = try XCTUnwrap(samples)
 
         let expected = Int(15.0 * 16000)
@@ -203,9 +184,8 @@ final class WhisperEngineConversionTests: XCTestCase {
             AVLinearPCMIsFloatKey: false
         ]
         let url = try makeSineWAV(duration: 3.0, sampleRate: 16000, settings: recorderSettings)
-        let engine = WhisperEngine()
 
-        let samples = try await engine.convertAudioToPCM(fileURL: url)
+        let samples = try await SpeechAudioReader.samples(of: url)
         let result = try XCTUnwrap(samples)
 
         let expected = Int(3.0 * 16000)
@@ -216,131 +196,6 @@ final class WhisperEngineConversionTests: XCTestCase {
 
         let rms = sqrt(result.reduce(Float(0)) { $0 + $1 * $1 } / Float(result.count))
         XCTAssertEqual(rms, 0.3535, accuracy: 0.01, "RMS deviates — Int16 recording is not decoded correctly")
-    }
-}
-
-final class WhisperStateIsolationTests: XCTestCase {
-
-    private static let repoRoot = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-
-    // Each transcription runs whisper_full_with_state on a fresh whisper_state,
-    // so noContext = false keeps context between 30s windows of one recording
-    // but a silent/hallucinated recording can never poison the next one.
-    func testFreshStatePerCallKeepsRecordingsIsolated() async throws {
-        let modelURL = Self.repoRoot.appendingPathComponent("ggml-tiny.en.bin")
-        let audioURL = Self.repoRoot.appendingPathComponent("jfk.wav")
-        try XCTSkipUnless(
-            FileManager.default.fileExists(atPath: modelURL.path)
-                && FileManager.default.fileExists(atPath: audioURL.path),
-            "tiny model / jfk sample not present in repo root"
-        )
-
-        let context = try XCTUnwrap(
-            MyWhisperContext.initFromFileNoState(path: modelURL.path, params: WhisperContextParams())
-        )
-        let engine = WhisperEngine()
-        let converted = try await engine.convertAudioToPCM(fileURL: audioURL)
-        let speech = try XCTUnwrap(converted)
-        let silence = [Float](repeating: 0, count: 16000 * 2)
-
-        func transcribe(_ pcm: [Float]) throws -> String {
-            var params = WhisperFullParams()
-            params.noContext = false
-            params.greedyBestOf = 5
-            params.language = "en"
-            var cParams = params.toC()
-
-            XCTAssertTrue(context.initState(), "Fresh whisper_state must be created per call")
-            defer { context.freeState() }
-
-            guard context.full(samples: pcm, params: &cParams) else {
-                XCTFail("whisper_full_with_state failed")
-                return ""
-            }
-
-            var text = ""
-            for i in 0..<context.fullNSegments {
-                text += context.fullGetSegmentText(iSegment: i) ?? ""
-            }
-            return text.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-
-        let first = try transcribe(speech)
-        _ = try transcribe(silence)
-        let second = try transcribe(speech)
-
-        XCTAssertTrue(first.lowercased().contains("your country"), "Unexpected transcription: \(first)")
-        XCTAssertEqual(
-            first, second,
-            "Transcription changed after a silent recording — decoding state leaks between calls"
-        )
-    }
-
-    // The bundled Silero VAD is always on in production: silence must yield no
-    // speech segments (no hallucinations), while trimmed speech still
-    // transcribes correctly.
-    func testBundledVadDropsSilenceAndKeepsSpeech() async throws {
-        let modelURL = Self.repoRoot.appendingPathComponent("ggml-tiny.en.bin")
-        let audioURL = Self.repoRoot.appendingPathComponent("jfk.wav")
-        try XCTSkipUnless(
-            FileManager.default.fileExists(atPath: modelURL.path)
-                && FileManager.default.fileExists(atPath: audioURL.path),
-            "tiny model / jfk sample not present in repo root"
-        )
-
-        let vadModelPath = try XCTUnwrap(
-            WhisperEngine.vadModelPath,
-            "Silero VAD model must be bundled with the app"
-        )
-        let vad = try XCTUnwrap(MyWhisperVadContext(modelPath: vadModelPath))
-
-        // Pure silence: no speech segments at all.
-        let silence = [Float](repeating: 0, count: 16000 * 3)
-        let silenceSegments = try XCTUnwrap(vad.speechSegments(in: silence))
-        XCTAssertTrue(silenceSegments.isEmpty, "VAD must not detect speech in pure silence")
-
-        // Speech padded with 5s of silence on both sides: VAD trims the
-        // padding and the trimmed audio still transcribes correctly.
-        let engine = WhisperEngine()
-        let converted = try await engine.convertAudioToPCM(fileURL: audioURL)
-        let speech = try XCTUnwrap(converted)
-        let padding = [Float](repeating: 0, count: 16000 * 5)
-        let padded = padding + speech + padding
-
-        let segments = try XCTUnwrap(vad.speechSegments(in: padded))
-        XCTAssertFalse(segments.isEmpty, "VAD must detect speech in the padded sample")
-
-        let trimmed = WhisperEngine.speechOnlySamples(from: padded, segments: segments)
-        XCTAssertLessThan(
-            trimmed.count, padded.count - 8 * 16000,
-            "VAD trimming must drop most of the 10s of padded silence"
-        )
-
-        let context = try XCTUnwrap(
-            MyWhisperContext.initFromFileNoState(path: modelURL.path, params: WhisperContextParams())
-        )
-        var params = WhisperFullParams()
-        params.noContext = false
-        params.language = "en"
-        var cParams = params.toC()
-
-        XCTAssertTrue(context.initState())
-        defer { context.freeState() }
-        guard context.full(samples: trimmed, params: &cParams) else {
-            XCTFail("whisper_full_with_state failed on VAD-trimmed audio")
-            return
-        }
-
-        var text = ""
-        for i in 0..<context.fullNSegments {
-            text += context.fullGetSegmentText(iSegment: i) ?? ""
-        }
-        XCTAssertTrue(
-            text.lowercased().contains("your country"),
-            "Speech not recognized after VAD trimming: \(text)"
-        )
     }
 }
 
@@ -1799,181 +1654,6 @@ final class AudioUtilTests: XCTestCase {
             .appendingPathComponent("audio-util-missing-\(UUID().uuidString).wav")
         let duration = await AudioUtil.audioDuration(url: url)
         XCTAssertEqual(duration, 0)
-    }
-}
-
-final class HebrewIvritSupportTests: XCTestCase {
-
-    // MARK: Task 1 — Hebrew language
-    func testHebrewIsAvailableLanguage() {
-        XCTAssertTrue(LanguageUtil.availableLanguages.contains("he"))
-        XCTAssertEqual(LanguageUtil.languageNames["he"], "Hebrew")
-    }
-
-    // MARK: Task 2 — model struct filename/preferredLanguage
-    func testDownloadableModelDefaultsFilenameToURLBasename() {
-        let model = SettingsDownloadableModel(
-            name: "X", isDownloaded: false,
-            url: URL(string: "https://example.com/path/ggml-foo.bin?download=true")!,
-            size: 1, description: "d")
-        XCTAssertEqual(model.filename, "ggml-foo.bin")
-        XCTAssertNil(model.preferredLanguage)
-    }
-
-    func testDownloadableModelHonorsExplicitFilenameAndLanguage() {
-        let model = SettingsDownloadableModel(
-            name: "X", isDownloaded: false,
-            url: URL(string: "https://example.com/ggml-model.bin?download=true")!,
-            size: 1, description: "d",
-            filename: "ggml-custom.bin", preferredLanguage: "he")
-        XCTAssertEqual(model.filename, "ggml-custom.bin")
-        XCTAssertEqual(model.preferredLanguage, "he")
-    }
-
-    func testExistingStandardModelsKeepURLBasenameFilenames() {
-        for m in SettingsDownloadableModels.availableModels where m.preferredLanguage == nil {
-            XCTAssertEqual(m.filename, m.url.lastPathComponent)
-        }
-    }
-
-    // MARK: Task 3 — ivrit.ai model entry
-    func testIvritModelIsAvailableWithCorrectMetadata() {
-        let ivrit = SettingsDownloadableModels.availableModels.first {
-            $0.filename == "ggml-ivrit-large-v3-turbo.bin"
-        }
-        XCTAssertNotNil(ivrit)
-        XCTAssertEqual(ivrit?.preferredLanguage, "he")
-        XCTAssertEqual(ivrit?.url.host, "huggingface.co")
-        XCTAssertTrue(ivrit?.url.absoluteString.contains("ivrit-ai/whisper-large-v3-turbo-ggml") ?? false)
-    }
-
-    // MARK: Task 4 — preferred-language lookup
-    func testPreferredLanguageLookupForIvritModel() {
-        XCTAssertEqual(
-            SettingsDownloadableModels.preferredLanguage(forFilename: "ggml-ivrit-large-v3-turbo.bin"),
-            "he")
-    }
-
-    func testPreferredLanguageLookupForStandardModelIsNil() {
-        XCTAssertNil(SettingsDownloadableModels.preferredLanguage(forFilename: "ggml-large-v3-turbo.bin"))
-    }
-
-    func testPreferredLanguageLookupForUnknownFilenameIsNil() {
-        XCTAssertNil(SettingsDownloadableModels.preferredLanguage(forFilename: "does-not-exist.bin"))
-    }
-
-    // MARK: Task 5 — conditional model visibility
-    private func makeLanguageModel(downloaded: Bool) -> SettingsDownloadableModel {
-        SettingsDownloadableModel(
-            name: "Turbo V3 Hebrew", isDownloaded: downloaded,
-            url: URL(string: "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml/resolve/main/ggml-model.bin?download=true")!,
-            size: 1, description: "d",
-            filename: "ggml-ivrit-large-v3-turbo.bin", preferredLanguage: "he")
-    }
-
-    func testLanguageModelHiddenWhenNotDownloadedAndLanguageNotSelected() {
-        let model = makeLanguageModel(downloaded: false)
-        XCTAssertFalse(SettingsDownloadableModels.isVisible(model, selectedLanguage: "en", systemLanguage: "en"))
-    }
-
-    func testLanguageModelVisibleWhenSelectedLanguageMatches() {
-        let model = makeLanguageModel(downloaded: false)
-        XCTAssertTrue(SettingsDownloadableModels.isVisible(model, selectedLanguage: "he", systemLanguage: "en"))
-    }
-
-    func testLanguageModelVisibleWhenSystemLanguageMatches() {
-        let model = makeLanguageModel(downloaded: false)
-        XCTAssertTrue(SettingsDownloadableModels.isVisible(model, selectedLanguage: "en", systemLanguage: "he"))
-    }
-
-    func testLanguageModelVisibleWhenAlreadyDownloaded() {
-        let model = makeLanguageModel(downloaded: true)
-        XCTAssertTrue(SettingsDownloadableModels.isVisible(model, selectedLanguage: "en", systemLanguage: "en"))
-    }
-
-    func testStandardModelAlwaysVisible() {
-        let model = SettingsDownloadableModel(
-            name: "Turbo V3 large", isDownloaded: false,
-            url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin?download=true")!,
-            size: 1, description: "d")
-        XCTAssertTrue(SettingsDownloadableModels.isVisible(model, selectedLanguage: "en", systemLanguage: "en"))
-    }
-
-    // MARK: Task 6 — Hugging Face page URL
-    func testHuggingFacePageURLForIvritModel() {
-        let ivrit = SettingsDownloadableModels.availableModels.first {
-            $0.filename == "ggml-ivrit-large-v3-turbo.bin"
-        }
-        XCTAssertEqual(
-            ivrit?.huggingFacePageURL?.absoluteString,
-            "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml")
-    }
-
-    func testHuggingFacePageURLForStandardModel() {
-        let standard = SettingsDownloadableModels.availableModels.first {
-            $0.filename == "ggml-large-v3-turbo.bin"
-        }
-        XCTAssertEqual(
-            standard?.huggingFacePageURL?.absoluteString,
-            "https://huggingface.co/ggerganov/whisper.cpp")
-    }
-}
-
-final class WhisperModelDownloadTests: XCTestCase {
-
-    private func httpResponse(statusCode: Int) -> HTTPURLResponse {
-        HTTPURLResponse(
-            url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin")!,
-            statusCode: statusCode,
-            httpVersion: "HTTP/2",
-            headerFields: nil
-        )!
-    }
-
-    func testValidationError_successStatusCodes_returnNil() {
-        XCTAssertNil(WhisperDownloadDelegate.validationError(for: httpResponse(statusCode: 200)))
-        XCTAssertNil(WhisperDownloadDelegate.validationError(for: httpResponse(statusCode: 206)))
-    }
-
-    func testValidationError_nonHTTPResponse_returnsNil() {
-        XCTAssertNil(WhisperDownloadDelegate.validationError(for: nil))
-        let plainResponse = URLResponse(
-            url: URL(string: "https://huggingface.co")!,
-            mimeType: nil, expectedContentLength: 0, textEncodingName: nil
-        )
-        XCTAssertNil(WhisperDownloadDelegate.validationError(for: plainResponse))
-    }
-
-    func testValidationError_errorStatusCodes_returnError() {
-        for statusCode in [403, 404, 429, 500, 503] {
-            let error = WhisperDownloadDelegate.validationError(for: httpResponse(statusCode: statusCode))
-            XCTAssertNotNil(error, "Expected error for HTTP \(statusCode)")
-            XCTAssertEqual((error as NSError?)?.code, statusCode)
-            XCTAssertTrue((error as NSError?)?.localizedDescription.contains("\(statusCode)") ?? false)
-        }
-    }
-
-    func testProgressFraction_knownLength_returnsFraction() {
-        XCTAssertEqual(
-            WhisperDownloadDelegate.progressFraction(totalBytesWritten: 500, expectedContentLength: 1000),
-            0.5
-        )
-        XCTAssertEqual(
-            WhisperDownloadDelegate.progressFraction(totalBytesWritten: 1000, expectedContentLength: 1000),
-            1.0
-        )
-    }
-
-    func testProgressFraction_unknownLength_returnsNil() {
-        XCTAssertNil(WhisperDownloadDelegate.progressFraction(totalBytesWritten: 500, expectedContentLength: NSURLSessionTransferSizeUnknown))
-        XCTAssertNil(WhisperDownloadDelegate.progressFraction(totalBytesWritten: 500, expectedContentLength: 0))
-    }
-
-    func testProgressFraction_overflowPastExpected_clampsToOne() {
-        XCTAssertEqual(
-            WhisperDownloadDelegate.progressFraction(totalBytesWritten: 1500, expectedContentLength: 1000),
-            1.0
-        )
     }
 }
 

@@ -46,12 +46,6 @@ class OnboardingViewModel: ObservableObject {
         }
     }
     
-    @Published var useAsianAutocorrect: Bool {
-        didSet {
-            AppPreferences.shared.useAsianAutocorrect = useAsianAutocorrect
-        }
-    }
-    
     @Published var selectedShortcut: OnboardingShortcutOption {
         didSet {
             let modifierKey = selectedShortcut.modifierKey
@@ -70,14 +64,12 @@ class OnboardingViewModel: ObservableObject {
     @Published var downloadProgress: Double = 0.0
     @Published var downloadingModelName: String?
 
-    private let modelManager = WhisperModelManager.shared
     private var downloadTask: Task<Void, Error>?
 
     init() {
         let systemLanguage = LanguageUtil.getSystemLanguage()
         AppPreferences.shared.whisperLanguage = systemLanguage
         self.selectedLanguage = systemLanguage
-        self.useAsianAutocorrect = AppPreferences.shared.useAsianAutocorrect
         
         let preferences = AppPreferences.shared
         let currentHotkey = ModifierKey(rawValue: preferences.modifierOnlyHotkey) ?? .none
@@ -100,13 +92,7 @@ class OnboardingViewModel: ObservableObject {
     func initializeUnifiedModels() {
         unifiedModels = OnboardingUnifiedModels.availableModels.map { model in
             var updatedModel = model
-            switch model.type {
-            case .whisper(let url, _):
-                let filename = url.lastPathComponent
-                updatedModel.isDownloaded = modelManager.isModelDownloaded(name: filename)
-            case .parakeet(let version):
-                updatedModel.isDownloaded = isFluidAudioModelDownloaded(version: version)
-            }
+            updatedModel.isDownloaded = isFluidAudioModelDownloaded(version: model.version)
             return updatedModel
         }
         
@@ -129,14 +115,9 @@ class OnboardingViewModel: ObservableObject {
     func selectModel(_ model: OnboardingUnifiedModel) {
         selectedModelId = model.id
         
-        switch model.type {
-        case .whisper(let url, _):
-            AppPreferences.shared.selectedEngine = "whisper"
-            let modelPath = modelManager.modelsDirectory.appendingPathComponent(url.lastPathComponent).path
-            AppPreferences.shared.selectedWhisperModelPath = modelPath
-        case .parakeet(let version):
-            AppPreferences.shared.selectedEngine = "fluidaudio"
-            AppPreferences.shared.fluidAudioModelVersion = version
+        AppPreferences.shared.fluidAudioModelVersion = model.version
+        if !LanguageUtil.supportedLanguages(fluidAudioModelVersion: model.version).contains(selectedLanguage) {
+            selectedLanguage = LanguageUtil.fallbackLanguage
         }
     }
 
@@ -153,83 +134,7 @@ class OnboardingViewModel: ObservableObject {
             unifiedModels[index].downloadProgress = 0.0
         }
         
-        switch model.type {
-        case .whisper(let url, _):
-            try await downloadWhisperModel(model: model, url: url)
-        case .parakeet(let version):
-            try await downloadParakeetModel(model: model, version: version)
-        }
-    }
-    
-    @MainActor
-    private func downloadWhisperModel(model: OnboardingUnifiedModel, url: URL) async throws {
-        let modelInUse = SpeechModelChoice.whisper(filename: url.lastPathComponent)
-        SpeechModelStorage.beginUse(modelInUse)
-        downloadTask = Task { [self] in
-            defer { SpeechModelStorage.endUse(modelInUse) }
-            do {
-                let filename = url.lastPathComponent
-                
-                try await modelManager.downloadModel(url: url, name: filename) { [weak self] progress in
-                    Task { @MainActor [weak self] in
-                        guard let self = self, !Task.isCancelled else { return }
-                        guard let task = self.downloadTask, !task.isCancelled else { return }
-                        
-                        self.downloadProgress = progress
-                        if let index = self.unifiedModels.firstIndex(where: { $0.id == model.id }) {
-                            self.unifiedModels[index].downloadProgress = progress
-                            if progress >= 1.0 {
-                                self.unifiedModels[index].isDownloaded = true
-                            }
-                        }
-                    }
-                }
-                
-                guard !Task.isCancelled else {
-                    await MainActor.run {
-                        self.isDownloading = false
-                        self.downloadingModelName = nil
-                        self.downloadProgress = 0.0
-                        if let index = self.unifiedModels.firstIndex(where: { $0.id == model.id }) {
-                            self.unifiedModels[index].downloadProgress = 0.0
-                        }
-                    }
-                    throw CancellationError()
-                }
-                
-                await MainActor.run {
-                    if let index = unifiedModels.firstIndex(where: { $0.id == model.id }) {
-                        unifiedModels[index].isDownloaded = true
-                        unifiedModels[index].downloadProgress = 0.0
-                    }
-                    selectModel(model)
-                    isDownloading = false
-                    downloadingModelName = nil
-                    downloadProgress = 0.0
-                }
-            } catch is CancellationError {
-                await MainActor.run {
-                    isDownloading = false
-                    downloadingModelName = nil
-                    downloadProgress = 0.0
-                    if let index = unifiedModels.firstIndex(where: { $0.id == model.id }) {
-                        unifiedModels[index].downloadProgress = 0.0
-                    }
-                }
-            } catch {
-                await MainActor.run {
-                    isDownloading = false
-                    downloadingModelName = nil
-                    downloadProgress = 0.0
-                    if let index = unifiedModels.firstIndex(where: { $0.id == model.id }) {
-                        unifiedModels[index].downloadProgress = 0.0
-                    }
-                }
-                throw error
-            }
-        }
-        
-        try await downloadTask?.value
+        try await downloadParakeetModel(model: model, version: model.version)
     }
     
     @MainActor
@@ -341,12 +246,6 @@ class OnboardingViewModel: ObservableObject {
     func cancelDownload() {
         downloadTask?.cancel()
         if let modelName = downloadingModelName {
-            if let model = unifiedModels.first(where: { $0.name == modelName }) {
-                if case .whisper(let url, _) = model.type {
-                    let filename = url.lastPathComponent
-                    modelManager.cancelDownload(name: filename)
-                }
-            }
             if let index = unifiedModels.firstIndex(where: { $0.name == modelName }) {
                 unifiedModels[index].downloadProgress = 0.0
             }
@@ -377,7 +276,7 @@ struct OnboardingView: View {
                 HStack(spacing: 8) {
                     
                     Picker("Language", selection: $viewModel.selectedLanguage) {
-                        ForEach(LanguageUtil.availableLanguages, id: \.self) { code in
+                        ForEach(LanguageUtil.parakeetV3Languages, id: \.self) { code in
                             Text(LanguageUtil.languageNames[code] ?? code)
                                 .tag(code)
                         }
@@ -386,13 +285,6 @@ struct OnboardingView: View {
                     .frame(width: 150)
                 }
                 
-                if Settings.asianLanguages.contains(viewModel.selectedLanguage) {
-                    Toggle(isOn: $viewModel.useAsianAutocorrect) {
-                        Text("Use Asian Autocorrect")
-                            .font(.caption)
-                    }
-                    .toggleStyle(SwitchToggleStyle(tint: ThemePalette.controlTint))
-                }
             }
             .padding(.horizontal, WFSpace.xl)
             .padding(.top, 28)

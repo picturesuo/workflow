@@ -21,8 +21,8 @@ final class SingleInstance {
 
     /// Whether this is the WorkFlow that runs. When another one is, returns
     /// false once it has come forward, or after `patience` without an answer:
-    /// one that is quitting does not answer, takes up to 3 seconds to go, and
-    /// then leaves the lock to this one.
+    /// one that is quitting does not answer, and then leaves the lock to this
+    /// one.
     func claim(patience: TimeInterval = 5) -> Bool {
         try? FileManager.default.createDirectory(at: lockFile.deletingLastPathComponent(), withIntermediateDirectories: true)
         // Close-on-exec: a helper process must not keep the lock after WorkFlow quits.

@@ -11,39 +11,6 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 
-# Configure libwhisper
-echo "Configuring libwhisper..."
-cmake -G Xcode -B libwhisper/build -S libwhisper
-if [[ $? -ne 0 ]]; then
-    echo "CMake configuration failed!"
-    exit 1
-fi
-
-echo "Building autocorrect-swift..."
-mkdir -p build
-# The binding resolves its dependencies from AutoCorrect's own lock file, so
-# their versions change only when the asian-autocorrect submodule does.
-cp ./asian-autocorrect/Cargo.lock ./autocorrect-swift/Cargo.lock
-CARGO_PROFILE_RELEASE_LTO=true \
-CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
-CARGO_PROFILE_RELEASE_STRIP=symbols \
-CARGO_PROFILE_RELEASE_PANIC=abort \
-cargo build --release --target aarch64-apple-darwin --manifest-path=autocorrect-swift/Cargo.toml
-rm -f ./build/libautocorrect_swift.dylib
-cp ./autocorrect-swift/target/aarch64-apple-darwin/release/libautocorrect_swift.dylib ./build/libautocorrect_swift.dylib
-install_name_tool -id "@rpath/libautocorrect_swift.dylib" ./build/libautocorrect_swift.dylib
-codesign --force --sign - ./build/libautocorrect_swift.dylib
-if [[ $? -ne 0 ]]; then
-    echo "Cargo build failed!"
-    exit 1
-fi
-
-echo "Copying libomp.dylib..."
-rm -f ./build/libomp.dylib
-cp /opt/homebrew/opt/libomp/lib/libomp.dylib ./build/libomp.dylib
-install_name_tool -id "@rpath/libomp.dylib" ./build/libomp.dylib
-codesign --force --sign - ./build/libomp.dylib
-
 # Build the app
 echo "Building WorkFlow..."
 set +e

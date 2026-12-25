@@ -121,7 +121,7 @@ final class StandardCapture: NSObject, RecordingCapture, AVAudioRecorderDelegate
 
     init(url: URL, channels: Int, onEnded: @escaping () -> Void) throws {
         // 16-bit integer PCM: half the disk/IO of Float32 with no quality loss
-        // for speech recognition (whisper consumes 16 kHz mono anyway).
+        // for speech recognition (recognition consumes 16 kHz mono anyway).
         let settings: [String: Any] = [
             AVFormatIDKey: Int(kAudioFormatLinearPCM),
             AVSampleRateKey: 16000.0,

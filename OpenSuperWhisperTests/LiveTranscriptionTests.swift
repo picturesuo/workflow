@@ -433,9 +433,8 @@ final class LiveTranscriptionTests: XCTestCase {
             try Data(repeating: 7, count: 100_000).write(to: folder.appendingPathComponent("Encoder.mlmodelc/weight.bin"))
         }
         let prefs = AppPreferences.shared
-        let saved = (prefs.selectedEngine, prefs.fluidAudioModelVersion)
-        defer { (prefs.selectedEngine, prefs.fluidAudioModelVersion) = saved }
-        prefs.selectedEngine = "fluidaudio"
+        let saved = prefs.fluidAudioModelVersion
+        defer { prefs.fluidAudioModelVersion = saved }
         prefs.fluidAudioModelVersion = "v2"
         let settings = SettingsViewModel(
             credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),

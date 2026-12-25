@@ -417,7 +417,7 @@ private final class EchoProvider: TranscriptCleanupProviding {
 /// sentences from the Parakeet v3 baseline in
 /// `Scripts/dictation-benchmark/numbers-vs-math/baseline-parakeet-v3.jsonl`.
 /// `recognized-whisper-tiny-en.tsv` came from the same clips through
-/// whisper-cli with the repository's ggml-tiny.en.bin on one thread.
+/// whisper-cli with whisper.cpp's ggml-tiny.en.bin on one thread.
 @MainActor
 final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
     private var directory: URL!

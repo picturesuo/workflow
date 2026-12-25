@@ -20,20 +20,8 @@ if (( macos_major < 14 )); then
     exit 1
 fi
 
-missing_tools=()
-for tool_name in cmake cargo xcodebuild; do
-    if ! command -v "$tool_name" >/dev/null 2>&1; then
-        missing_tools+=("$tool_name")
-    fi
-done
-if (( ${#missing_tools[@]} > 0 )); then
-    echo "Missing build tools: ${missing_tools[*]}" >&2
-    echo "Install Xcode, then run: brew install cmake libomp rust" >&2
-    exit 1
-fi
-
-if [[ ! -f /opt/homebrew/opt/libomp/lib/libomp.dylib ]]; then
-    echo "libomp is missing. Run: brew install libomp" >&2
+if ! command -v xcodebuild >/dev/null 2>&1; then
+    echo "xcodebuild is missing. Install Xcode, then run this again." >&2
     exit 1
 fi
 

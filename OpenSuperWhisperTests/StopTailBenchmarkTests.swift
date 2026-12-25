@@ -43,7 +43,6 @@ final class StopTailBenchmarkTests: XCTestCase {
         let modelDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("FluidAudio/Models/parakeet-tdt-0.6b-v3")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: modelDirectory.path), "Cached Parakeet v3 is required")
-        AppPreferences.shared.selectedEngine = "fluidaudio"
         AppPreferences.shared.fluidAudioModelVersion = "v3"
         AppPreferences.shared.whisperLanguage = "en"
         let engine = FluidAudioEngine()
@@ -73,7 +72,7 @@ final class StopTailBenchmarkTests: XCTestCase {
 
     /// The file as 16 kHz mono samples, decoded as recognition decodes it.
     static func load(_ url: URL) async throws -> [Float] {
-        let samples = try await WhisperEngine().convertAudioToPCM(fileURL: url)
+        let samples = try await SpeechAudioReader.samples(of: url)
         return try XCTUnwrap(samples)
     }
 

@@ -446,7 +446,7 @@ final class SpeechActivityTests: XCTestCase {
 
     func testFailureSilenceAndOutOfRangeAreUnavailableNeverZero() async {
         let url = URL(fileURLWithPath: "/nonexistent/fixture.wav")
-        let failed = await SpeechActivity.measure(url, with: FixedSpeechDetector(error: SpeechDetectionError.detectionFailed))
+        let failed = await SpeechActivity.measure(url, with: FixedSpeechDetector(error: SpeechDetectionError.detectorUnavailable))
         XCTAssertEqual(failed, SpeechActivityMeasurement.unavailable("fixture"))
         let silent = await SpeechActivity.measure(url, with: FixedSpeechDetector(intervals: []))
         XCTAssertEqual(silent, SpeechActivityMeasurement.unavailable("fixture"))
@@ -461,7 +461,7 @@ final class SpeechActivityTests: XCTestCase {
     // MARK: The bundled detector on real and synthetic audio
 
     private func jfkSamples() async throws -> [Float] {
-        let converted = try await WhisperEngine().convertAudioToPCM(fileURL: Self.repoRoot.appendingPathComponent("jfk.wav"))
+        let converted = try await SpeechAudioReader.samples(of: Self.repoRoot.appendingPathComponent("jfk.wav"))
         return try XCTUnwrap(converted)
     }
 
@@ -490,9 +490,9 @@ final class SpeechActivityTests: XCTestCase {
         let url = Self.repoRoot.appendingPathComponent("jfk.wav")
         let measurement = await SpeechActivity.measure(url, with: SileroSpeechDetector())
 
-        XCTAssertEqual(measurement?.status, .measured)
-        XCTAssertEqual(measurement?.detectorID, "silero-v5.1.2/whisper.cpp-default")
-        XCTAssertEqual(try XCTUnwrap(measurement?.activeSeconds), 7.44, accuracy: 0.3)
+        XCTAssertEqual(measurement.status, .measured)
+        XCTAssertEqual(measurement.detectorID, "silero-v5.1.2/whisper.cpp-default")
+        XCTAssertEqual(try XCTUnwrap(measurement.activeSeconds), 7.44, accuracy: 0.3)
     }
 
     // The same speech twice, 2 s or 34 s apart, measures the same active
@@ -504,8 +504,8 @@ final class SpeechActivityTests: XCTestCase {
         let close = await SpeechActivity.measure(try wav(speech + silence(2) + speech, "close"), with: detector)
         let apart = await SpeechActivity.measure(try wav(speech + silence(34) + speech, "apart"), with: detector)
 
-        let closeSeconds = try XCTUnwrap(close?.activeSeconds)
-        let apartSeconds = try XCTUnwrap(apart?.activeSeconds)
+        let closeSeconds = try XCTUnwrap(close.activeSeconds)
+        let apartSeconds = try XCTUnwrap(apart.activeSeconds)
         XCTAssertEqual(closeSeconds, apartSeconds, accuracy: 0.1)
         XCTAssertEqual(closeSeconds, 2 * 7.44, accuracy: 0.6)
     }
@@ -524,27 +524,27 @@ final class SpeechActivityTests: XCTestCase {
         ]
         for (name, samples) in fixtures {
             let measurement = await SpeechActivity.measure(try wav(samples, name), with: detector)
-            XCTAssertEqual(measurement?.status, .unavailable, name)
-            XCTAssertNil(measurement?.activeSeconds, name)
+            XCTAssertEqual(measurement.status, .unavailable, name)
+            XCTAssertNil(measurement.activeSeconds, name)
         }
 
         let speech = try await jfkSamples()
         let noisy = zip(speech, whiteNoise(Double(speech.count) / 16_000, amplitude: 0.03, seed: 4)).map(+)
         let clean = await SpeechActivity.measure(try wav(speech, "clean"), with: detector)
         let withNoise = await SpeechActivity.measure(try wav(noisy, "noisy"), with: detector)
-        XCTAssertEqual(try XCTUnwrap(withNoise?.activeSeconds), try XCTUnwrap(clean?.activeSeconds), accuracy: 0.2)
+        XCTAssertEqual(try XCTUnwrap(withNoise.activeSeconds), try XCTUnwrap(clean.activeSeconds), accuracy: 0.2)
     }
 
     func testMissingModelOrUnreadableAudioIsUnavailable() async throws {
         let jfk = Self.repoRoot.appendingPathComponent("jfk.wav")
         let noModel = await SpeechActivity.measure(jfk, with: SileroSpeechDetector(modelPath: "/nonexistent/silero.bin"))
-        XCTAssertEqual(noModel?.status, .unavailable)
+        XCTAssertEqual(noModel.status, .unavailable)
 
         let garbage = FileManager.default.temporaryDirectory.appendingPathComponent("speech-garbage-\(UUID().uuidString).wav")
         try Data("not audio".utf8).write(to: garbage)
         cleanupURLs.append(garbage)
         let unreadable = await SpeechActivity.measure(garbage, with: SileroSpeechDetector())
-        XCTAssertEqual(unreadable?.status, .unavailable)
+        XCTAssertEqual(unreadable.status, .unavailable)
     }
 
     func testMeasuringReadsTheAudioWithoutChangingIt() async throws {
@@ -735,34 +735,6 @@ final class SpeakingEfficiencyStoreTests: XCTestCase {
         let summary = try await store.speakingSummary(since: .distantPast)
         XCTAssertTrue(summary.counted.isEmpty)
         XCTAssertEqual(summary.exclusions, [.speechNotMeasured: 1, .legacy: 2])
-    }
-
-    // The process starts exiting while a dictation is measured: the refused
-    // detector writes nothing, so the row stays measuring, and the next
-    // launch's pass over interrupted measurements completes it.
-    func testMeasurementRefusedAtExitWritesNothingAndIsRetriedAtTheNextLaunch() async throws {
-        let database = try DatabaseQueue()
-        let exiting = try makeStore(database, detector: FixedSpeechDetector(error: SpeechDetectionError.processExiting))
-        let recording = row()
-        try await exiting.addRecordingSync(recording, source: evidence(for: recording, activity: .measuring))
-        _ = try audioInHistory(for: recording)
-        let before = try await exiting.dictationSource(for: recording.id)
-        XCTAssertEqual(before?.speechActivity, .measuring)
-
-        await exiting.measureSpeechActivity(for: recording.id)
-
-        let after = try await exiting.dictationSource(for: recording.id)
-        XCTAssertEqual(after, before, "Nothing is written when the process is exiting")
-        XCTAssertNil(after?.activeSpeechSeconds)
-        XCTAssertNil(after?.speechDetector)
-
-        let relaunched = try makeStore(database, detector: FixedSpeechDetector(intervals: [SpeechInterval(start: 0, end: 12)]))
-        await relaunched.measureInterruptedSpeechActivity()
-
-        let measured = try await relaunched.dictationSource(for: recording.id)
-        XCTAssertEqual(measured?.speechActivity, .measured)
-        XCTAssertEqual(measured?.activeSpeechSeconds, 12)
-        XCTAssertEqual(measured?.speechDetector, "fixture")
     }
 
     func testInterruptedMeasurementFinishesWithoutTouchingOtherRows() async throws {
@@ -986,12 +958,9 @@ final class SpeakingEfficiencyStoreTests: XCTestCase {
         await viewModel.finishDictation(audioAt: try liveSpeech(), generation: gate.begin(), recordingStartedAt: Date(), stoppedAt: .now)
 
         let row = try await newestRow(store)
-        // The app measures in a low-priority (utility) background task, here
-        // running the unoptimized Debug build of whisper.cpp. It settles in
-        // about 1-3 s on an idle Mac but once passed 60 s while two other
-        // heavy builds shared the CPU, so the wait allows 180 s. A finite
-        // bound, not a speed claim; the assertions below are unchanged.
-        let source = try await settledSource(store, row.id, timeout: 180)
+        // The app measures in a utility task, which waits behind busy work
+        // on a loaded machine.
+        let source = try await settledSource(store, row.id, timeout: 60)
         XCTAssertEqual(source.speechActivity, .measured)
         XCTAssertEqual(try XCTUnwrap(source.activeSpeechSeconds), 7.44, accuracy: 0.3)
         XCTAssertEqual(source.speechDetector, "silero-v5.1.2/whisper.cpp-default")
@@ -1198,7 +1167,7 @@ final class SpeakingEfficiencyStoreTests: XCTestCase {
     // the pause alone would have cost 32 s.
     func testLongIdleBetweenIdenticalSpeechGivesTheSameFiguresEndToEnd() async throws {
         let store = try makeStore(DatabaseQueue(), detector: SileroSpeechDetector())
-        let converted = try await WhisperEngine().convertAudioToPCM(fileURL: Self.repoRoot.appendingPathComponent("jfk.wav"))
+        let converted = try await SpeechAudioReader.samples(of: Self.repoRoot.appendingPathComponent("jfk.wav"))
         let speech = try XCTUnwrap(converted)
         var ids: [UUID] = []
         for gap in [2.0, 34.0] {

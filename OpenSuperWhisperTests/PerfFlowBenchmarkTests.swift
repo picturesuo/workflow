@@ -229,7 +229,6 @@ final class PerfFlowBenchmarkTests: XCTestCase {
         prefs.bedrockCleanupEnabled = false
         prefs.autoPasteTranscription = false
         prefs.autoCopyToClipboard = false
-        prefs.selectedEngine = "fluidaudio"
         prefs.fluidAudioModelVersion = "v3"
         prefs.whisperLanguage = "en"
         precondition(RecordingTriggerConfiguration() == .keyCombination)

@@ -17,7 +17,7 @@ These are drafts for sharing [Dictation on a Mac without a subscription](../../s
 
 | ID | Reason | What it rests on |
 | --- | --- | --- |
-| D | Your audio stays on your Mac | Speech-to-text runs on the Mac with Parakeet or Whisper (README, Privacy) |
+| D | Your audio stays on your Mac | Speech-to-text runs on the Mac with Parakeet (README, Privacy) |
 | E | No subscription | WorkFlow is free; cleanup is optional and can use a ChatGPT or Claude plan you already pay for, Ollama, or pay-per-use Bedrock (README, What it costs) |
 | F | It writes the way each app wants | Custom filters and Auto (README, Features) |
 

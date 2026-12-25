@@ -12,7 +12,7 @@ Order of work: what a user feels comes first (latency they wait through, hangs a
 
 | # | Machine | Finding | Harm | Evidence | Status |
 |---|---|---|---|---|---|
-| 1 | Process exit | Quitting while whisper.cpp runs on a background thread aborts in a static destructor | Crash report on quit; test host aborts after a green run | 8 crash reports on 2026-11-09, one signature | fixed (PR #14) |
+| 1 | Process exit | Quitting while whisper.cpp runs on a background thread aborts in a static destructor | Crash report on quit; test host aborts after a green run | 8 crash reports on 2026-11-09, one signature | gone: WorkFlow no longer contains whisper.cpp |
 | 2 | Recorder | A standard capture that fails on its own deletes the audio, frees the microphone, and tells nobody; the capsule keeps "listening"; a meeting keeps "recording" | Lost dictation or lost meeting with a lying UI | failing tests | fixed: both capture paths keep the audio and tell the owner once, and a meeting saves what it has (see below) |
 | 3 | Recorder | Cancel waits on the recorder queue from the main thread, behind microphone start | Main-thread stall on every cancelled press (Esc, modifier used as a shortcut) | failing test on scripted hardware (`RecorderLifecycleTests.testCancelNeverWaitsForAMicrophoneThatIsStillOpening`: 0.55 s on the main thread behind a 0.6 s microphone start) | fixed: cancel ends ownership at once and closes the capture on the recorder queue. The `cancel_after_start` benchmark on a real microphone is still not measured (see perf/baseline.md) |
 | 4 | Trigger | The shortcut keeps its own copy of "a dictation is active"; while the capsule shows a notice the next press is swallowed | A press that does nothing | failing tests (`ShortcutPressTests`) | fixed: every press asks the capsule's dictation whether it is recording |
@@ -21,32 +21,9 @@ Order of work: what a user feels comes first (latency they wait through, hangs a
 | 7 | Transcription queue, engine reservation | Flags plus database status as state; sentinel strings decide "is this a regeneration" | none observed | none | suspected |
 | 8 | Dictation session | A live dictation gets its first History row only after transcription, cleanup and paste. If the process died before that (quit, crash, force quit), only the temporary audio file existed; launch recovery read rows only, and the launch sweep deleted the file once it was 24 hours old. A meeting that died before it was stopped was lost the same way. | Silently lost dictation or meeting | failing test (`RecordingRecoveryTests.testAnOrphanedRecordingBecomesOneFailedRowWithItsAudioAndDate`) | fixed: launch adopts the orphaned audio, including a capture killed mid-recording, as a failed row with Regenerate (see below) |
 
-## 1. Process exit (`ExitGateCore`)
+## 1. Process exit
 
-`ProcessExitGate` owns "native code is still running" by running `ExitGateCore`. Every whisper.cpp call in `Whis.swift` passes through `gate.run`: once shutdown begins new calls are refused and shutdown waits for the calls in flight, up to a timeout. The crash this fixed was `exit` running C++ static destructors on the main thread while a detached task was inside `whisper_vad_segments_from_samples`; ggml then locked a destroyed mutex and the process aborted (`std::__1::mutex::lock()` <- `ggml_init` <- ... <- `whisper_vad_segments_from_samples`, main thread in `__cxa_finalize_ranges` <- `exit`).
-
-The gate is closed before exit begins, never inside it: the app closes it as the last statement of `applicationWillTerminate`; the hosted test bundle closes it from an `XCTestObservation` (principal class `TestRunExitDrain`) when the bundle finishes. There is deliberately no `atexit` handler, because draining inside `exit` was tried and crashed: `exit` destroys ggml's function-local statics before any handler registered at launch runs. The app waits at most 3 s, then flushes preferences and calls `_exit(0)` so static destructors never run under a live native call; a test host waits at most 120 s and never force-exits.
-
-| Event | Condition | Transition | Effects |
-|---|---|---|---|
-| `enter` | `phase == .open`, `inFlight < Int.max` | `inFlight += 1` | `admit` |
-| `enter` | `phase == .open`, `inFlight == Int.max` | unchanged | `refuse` |
-| `enter` | otherwise | unchanged | `refuse` |
-| `leave` | `inFlight > 0`, `phase == .closing`, `inFlight` becomes 0 | `inFlight -= 1`, `phase = .closed` | `drained` |
-| `leave` | `inFlight > 0`, otherwise | `inFlight -= 1` | none |
-| `leave` | `inFlight == 0` | ignored | none |
-| `shutdown` | `phase == .open`, `inFlight == 0` | `phase = .closed` | `drained` |
-| `shutdown` | `phase == .open`, `inFlight > 0` | `phase = .closing` | `awaitDrain` |
-| `shutdown` | `phase == .closing` | unchanged | `awaitDrain` |
-| `shutdown` | `phase == .closed` | unchanged | none |
-| `timeout` | `phase == .closing` | `phase = .closed` | `abandon` |
-| `timeout` | otherwise | unchanged | none |
-
-Invariants (tested in `ProcessExitGateTests` and `ExitGateCoreTests`): the in-flight count never goes negative; nothing is admitted after shutdown; exactly one of drained or abandon follows a shutdown; drained only at zero in flight; a second shutdown caller waits for the same drain, and on a timeout every waiting caller is released together after the abandon action has run once.
-
-Accepted limits: a host that calls `exit` without either hook is not covered; past the test-host timeout exit proceeds with calls still running; one hosted test bundle is assumed.
-
-The original crash did not reproduce on demand (0 aborts in 45 runs before the change); the opt-in `ExitDuringNativeWorkTests` showed 10 of 10 runs draining before exit with the new design.
+Gone with its cause. whisper.cpp's C++ static destructors ran on the main thread during `exit` while its code still ran on another thread, or while its Metal backend still held a loaded model, and the process aborted. A gate (`ProcessExitGate`, PR #14) made quitting wait for native calls in flight, but not for a loaded model. WorkFlow no longer contains whisper.cpp, so there is no such destructor and no gate: the speech detector runs in Swift and Parakeet in Core ML.
 
 ## 2 and 3. Recorder
 
@@ -210,7 +187,7 @@ A row another process finished meanwhile keeps its audio and transcript: the que
 
 `TranscriptionQueue`: `isProcessing`, `currentRecordingId`, `cancelledRecordingIds`, plus each row's database `status`; "regeneration" is inferred from the transcript not being one of two sentinel strings. `TranscriptionService`: `currentEngine`, `engineLoadTask`, `engineLoadGeneration`, `transcriptionTasks`. Both are covered by focused tests and showed up in no crash, trace or benchmark. Not changed.
 
-The engine is reserved per `TranscriptionLane`. `live` holds speech a person is waiting for (a shortcut dictation, a recording made in the window, voice input to the filter assistant) and `queue` holds saved audio (meetings, imported files, regenerations). Requests in one lane run one at a time; the two lanes run side by side (`transcribeLiveAudio`). Parakeet gives the live lane recognizers of its own on the loaded models. whisper.cpp lets one thread at a time use a context, so with Whisper the recognition that starts while the other lane is recognizing loads the model a second time, and both copies stay in memory until neither lane is recognizing. So the shortcut is refused with "Processing…" only while an earlier dictation is still being recognized or delivered, never because of queue work (`DictationBesideQueueTests`, `DictationBesideMeetingModelTests`). Published progress and the engine's cancel belong to the queue lane.
+The engine is reserved per `TranscriptionLane`. `live` holds speech a person is waiting for (a shortcut dictation, a recording made in the window, voice input to the filter assistant) and `queue` holds saved audio (meetings, imported files, regenerations). Requests in one lane run one at a time; the two lanes run side by side (`transcribeLiveAudio`). Parakeet gives the live lane recognizers of its own on the loaded models. So the shortcut is refused with "Processing…" only while an earlier dictation is still being recognized or delivered, never because of queue work (`DictationBesideQueueTests`, `DictationBesideMeetingModelTests`). Published progress and the engine's cancel belong to the queue lane.
 
 ## History list (`RecordingHistoryModel`)
 

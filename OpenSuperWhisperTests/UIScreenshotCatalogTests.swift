@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import FluidAudio
 import GRDB
 import SwiftUI
 import XCTest
@@ -51,7 +52,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         // Reading AppPreferences first runs its one-time migration, so the
         // clean domain below is what every render reads.
-        _ = AppPreferences.shared.selectedEngine
+        _ = AppPreferences.shared.fluidAudioModelVersion
         if !bundleID.isEmpty { savedDomain = UserDefaults.standard.persistentDomain(forName: bundleID) }
         suiteName = "UIScreenshotCatalog-\(UUID().uuidString)"
         suite = UserDefaults(suiteName: suiteName)
@@ -92,23 +93,17 @@ final class UIScreenshotCatalogTests: XCTestCase {
     }
 
     /// Every ContentView reaches `TranscriptionService.shared` through the file
-    /// drop handler, which loads the selected speech engine. The catalog never
-    /// transcribes with it, so it is created once as Whisper without a model,
-    /// which fails at once instead of loading Parakeet into memory.
+    /// drop handler, which loads Parakeet. The load is finished before the
+    /// first render, so no picture shows it, and on a Mac without the model
+    /// it fails at once instead of downloading.
     private static func quietSharedEngineOnce() {
         guard !quietedSharedEngine else { return }
         quietedSharedEngine = true
-        let standard = UserDefaults.standard
-        let keys = ["selectedEngine", "selectedWhisperModelPath", "selectedModelPath"]
-        let saved = keys.map { standard.object(forKey: $0) }
-        standard.set("whisper", forKey: "selectedEngine")
-        standard.removeObject(forKey: "selectedWhisperModelPath")
-        standard.removeObject(forKey: "selectedModelPath")
+        let registry = ModelRegistry.baseURL
+        ModelRegistry.baseURL = "http://127.0.0.1:9"
+        defer { ModelRegistry.baseURL = registry }
         let service = TranscriptionService.shared
-        spin(timeout: 3) { !service.isLoading }
-        for (key, value) in zip(keys, saved) {
-            if let value { standard.set(value, forKey: key) } else { standard.removeObject(forKey: key) }
-        }
+        spin(timeout: 60) { !service.isLoading }
     }
 
     /// One synthetic set of preferences for every render: nothing the test
@@ -124,7 +119,6 @@ final class UIScreenshotCatalogTests: XCTestCase {
             "secondaryModifierOnlyHotkey": ModifierKey.fn.rawValue,
             "mouseButtonHotkey": MouseButton.none.rawValue,
             "modifierChordHotkey": ModifierChord.none.rawValue,
-            "selectedEngine": "fluidaudio",
             "fluidAudioModelVersion": "v3",
             "whisperLanguage": "en",
             "holdToRecord": true,
@@ -892,8 +886,6 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CatalogSettingsVariant(.dictation, "shortcut-mouse-button", defaults: ["mouseButtonHotkey": MouseButton.middle.rawValue]),
             CatalogSettingsVariant(.dictation, "tap-to-record", defaults: ["holdToRecord": false]),
             CatalogSettingsVariant(.dictation, "copy-only", defaults: ["autoPasteTranscription": false, "autoCopyToClipboard": true]),
-            CatalogSettingsVariant(.dictation, "whisper-engine", defaults: ["selectedEngine": "whisper"],
-                                   note: "Whisper as the engine; its decoding options sit behind More options, which only a click opens"),
             CatalogSettingsVariant(.ai, "last-request-failed", defaults: [
                 "bedrockLastErrorMessage": "The provider did not answer within 3 seconds.",
                 "bedrockLastErrorDate": Date().addingTimeInterval(-7_200),
@@ -3081,7 +3073,7 @@ private struct CatalogNotCapturable {
             why: "Private @State toggled only by SettingsDisclosureRow, a plain SwiftUI button: SwiftUI draws it itself (no NSButton) and exposes no accessibility element offscreen, so only a real click opens it."
         ),
         CatalogNotCapturable(
-            state: "More options expanded (sounds, Escape, startup, meetings, Whisper decoding)", view: "DictationSettingsView",
+            state: "More options expanded (sounds, Escape, startup, meetings)", view: "DictationSettingsView",
             file: "OpenSuperWhisper/DictationSettingsView.swift", needle: "@State private var showsMoreOptions = false",
             why: "Private @State toggled only by a plain SwiftUI button, as above."
         ),
@@ -3126,9 +3118,9 @@ private struct CatalogNotCapturable {
             why: "Reached only by a real download over the network; the onboarding view model is a private @StateObject."
         ),
         CatalogNotCapturable(
-            state: "Onboarding shortcut card chosen by click, Asian autocorrect toggle", view: "OnboardingView",
+            state: "Onboarding shortcut card chosen by click", view: "OnboardingView",
             file: "OpenSuperWhisper/Onboarding/OnboardingView.swift", needle: "@StateObject private var viewModel = OnboardingViewModel()",
-            why: "The view model is a private @StateObject. Each shortcut is seeded through preferences instead; the Asian toggle follows the system language. Onboarding has one screen, so there are no further steps."
+            why: "The view model is a private @StateObject. Each shortcut is seeded through preferences instead. Onboarding has one screen, so there are no further steps."
         ),
         CatalogNotCapturable(
             state: "Background audio reduction notice", view: "BackgroundAudioReductionNotice",

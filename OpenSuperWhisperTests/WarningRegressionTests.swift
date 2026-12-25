@@ -71,7 +71,7 @@ final class CoreAudioDeviceLookupTests: XCTestCase {
 
 /// The bundled 11 s, 16 kHz reference recording takes the parallel
 /// conversion path with no resampling, so its samples are exact.
-final class WhisperConversionFingerprintTests: XCTestCase {
+final class SpeechAudioFingerprintTests: XCTestCase {
     private static let reference = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -79,69 +79,26 @@ final class WhisperConversionFingerprintTests: XCTestCase {
 
     func testRealRecordingConvertsCompletely() async throws {
         try XCTSkipUnless(FileManager.default.fileExists(atPath: Self.reference.path))
-        let converted = try await WhisperEngine().convertAudioToPCM(fileURL: Self.reference)
+        let converted = try await SpeechAudioReader.samples(of: Self.reference)
         let samples = try XCTUnwrap(converted)
         XCTAssertEqual(samples.count, 176_000)
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         for sample in samples {
             hash = (hash ^ UInt64(sample.bitPattern)) &* 0x0000_0100_0000_01b3
         }
-        print("WHISPER_CONVERSION count=\(samples.count) fnv1a=\(String(hash, radix: 16))")
+        print("SPEECH_AUDIO count=\(samples.count) fnv1a=\(String(hash, radix: 16))")
 
         // The parallel path, now awaited instead of blocking, matches one pass exactly.
         let file = try AVAudioFile(forReading: Self.reference)
-        let target = try XCTUnwrap(WhisperEngine().makeTargetFormat(channelCount: file.processingFormat.channelCount))
-        let onePass = try WhisperEngine.convertSegment(
+        let onePass = try SpeechAudioReader.convertSegment(
             fileURL: Self.reference,
             sourceFormat: file.processingFormat,
-            targetFormat: target,
-            ratio: target.sampleRate / file.processingFormat.sampleRate,
+            plan: nil,
+            ratio: 16_000 / file.processingFormat.sampleRate,
             startFrame: 0,
             frameCount: file.length,
             inputChunkSize: 1_048_576
         )
         XCTAssertEqual(samples, onePass)
-    }
-}
-
-/// Whisper's C progress callback still reaches the app on the main queue,
-/// in order, through the Sendable progress context. Uses the repository's
-/// tiny model and reference recording; nothing records.
-final class WhisperProgressCallbackTests: XCTestCase {
-    private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-
-    func testTranscriptionReportsOrderedProgressOnTheMainQueue() async throws {
-        let model = Self.root.appendingPathComponent("ggml-tiny.en.bin")
-        let audio = Self.root.appendingPathComponent("jfk.wav")
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: model.path) && FileManager.default.fileExists(atPath: audio.path))
-        // Four takes of the reference span two 30 s windows, so whisper reports
-        // progress between them.
-        let source = try AVAudioFile(forReading: audio)
-        let take = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: source.processingFormat, frameCapacity: AVAudioFrameCount(source.length)))
-        try source.read(into: take)
-        let long = FileManager.default.temporaryDirectory.appendingPathComponent("WhisperProgress-\(UUID().uuidString).wav")
-        defer { try? FileManager.default.removeItem(at: long) }
-        do {
-            let output = try AVAudioFile(forWriting: long, settings: source.fileFormat.settings)
-            for _ in 0..<4 { try output.write(from: take) }
-        }
-
-        let engine = WhisperEngine()
-        try engine.load(modelPath: model.path)
-        let reports = OSAllocatedUnfairLock(initialState: [(progress: Float, onMain: Bool)]())
-        engine.onProgressUpdate = { progress in
-            reports.withLock { $0.append((progress, Thread.isMainThread)) }
-        }
-
-        let text = try await engine.transcribeAudio(url: long, settings: OpenSuperWhisper.Settings())
-        for _ in 0..<50 { try await Task.sleep(nanoseconds: 10_000_000) }
-
-        XCTAssertTrue(text.lowercased().contains("country"), text)
-        let received = reports.withLock { $0 }
-        let fromWhisper = received.filter { $0.progress > 0.10 && $0.progress <= 0.95 }
-        print("WHISPER_PROGRESS reports=\(received.map { String(format: "%.3f", $0.progress) }) fromCallback=\(fromWhisper.count)")
-        XCTAssertFalse(fromWhisper.isEmpty, "Whisper's own progress reached the app")
-        XCTAssertTrue(fromWhisper.allSatisfy(\.onMain), "Callback reports arrive on the main queue")
-        XCTAssertEqual(fromWhisper.map(\.progress), fromWhisper.map(\.progress).sorted(), "Reports only move forward")
     }
 }

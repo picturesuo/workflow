@@ -30,9 +30,8 @@ Repeat steps 2 to 5 for each new version. Permissions you grant carry over. When
 On an Apple Silicon Mac with macOS 14 or newer:
 
 ```bash
-git clone --recurse-submodules https://github.com/picturesuo/WorkFlow.git
+git clone https://github.com/picturesuo/WorkFlow.git
 cd WorkFlow
-brew install cmake libomp rust
 ./Scripts/install-local.sh
 open /Applications/WorkFlow.app
 ```
@@ -60,7 +59,7 @@ If a prompt is missed, open System Settings → Privacy & Security and enable th
 
 Settings (⌘,) has three panes; ⌘1 to ⌘3 switch between them, and Settings reopens on the pane you last used. Filters, vocabulary, app rules, and learning live in the main window instead.
 
-- **Dictation**: the shortcut (and an optional second key, or **Control + Fn (hold both)**, where Fn or Control alone does nothing), whether you hold or tap to record, the speech model, the language, and whether text is pasted and kept on the clipboard. Sounds, Escape, startup, meeting cleanup, and Whisper decoding wait under **More options**.
+- **Dictation**: the shortcut (and an optional second key, or **Control + Fn (hold both)**, where Fn or Control alone does nothing), whether you hold or tap to record, the speech model, the language, and whether text is pasted and kept on the clipboard. Sounds, Escape, startup, and meeting cleanup wait under **More options**.
 - **AI**: AI cleanup on or off, and where cleanup, Draft on the New filter page, and Learn run. Your ChatGPT plan or Claude plan credits come first, then pay-per-use providers and their keys, the monthly estimated-cost stop, and this month's usage.
 - **Storage**: History storage (disk use, compression, automatic deletion, and the folder) and unused speech models.
 
@@ -213,7 +212,7 @@ WorkFlow records as uncompressed WAV, which live recognition and crash recovery 
 
 Older recordings still kept as WAV, from before compression or from while it was off, are compressed the same way in the background, oldest first and one at a time, starting a few seconds after WorkFlow launches. There is nothing to press, and **Recordings on disk** shrinks as it goes. Each AAC copy is read back in full and must hold as many sample frames as its WAV before the WAV is removed. If WorkFlow quits partway, the next launch removes any half-written copy and carries on with the recordings still kept as WAV. Compressing cannot be undone: AAC is lossy. To keep recordings as WAV, turn **Compress recordings** off; recordings already compressed stay AAC. WorkFlow keeps AAC only while Parakeet v3 makes no more word errors on AAC copies than on the originals, which `Scripts/dictation-benchmark` measures.
 
-**Unused speech models**, under **Settings → Storage**, lists each downloaded model other than the one in use, with its size, and **Remove…** deletes them. The bundled tiny Whisper model is not listed, because WorkFlow restores it at every launch, and a model that is downloading, loading, or recognizing is not listed or removed until it finishes. A model is removed only if it is still unused and still the file that was listed; any model it keeps is named with why, such as being selected since the list was shown. Models from **Download models** can be downloaded there again; the confirmation says when a model, such as a Whisper file you added yourself, cannot be.
+**Unused speech models**, under **Settings → Storage**, lists each downloaded model other than the one in use, with its size, and **Remove…** deletes them. Whisper models downloaded for an earlier version, which had a Whisper engine, are listed too: nothing uses them, and WorkFlow cannot download them again. A model that is downloading, loading, or recognizing is not listed or removed until it finishes. A model is removed only if it is still unused and still the file that was listed; any model it keeps is named with why, such as being selected since the list was shown. Models from **Download models** can be downloaded there again; the confirmation says when a model, such as a Whisper file you added yourself, cannot be.
 
 ## Music while you dictate
 

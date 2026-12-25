@@ -29,10 +29,8 @@ jobs:
       APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
       INPUT_VERSION: ${{ inputs.version }}
     steps:
-      - name: Checkout repository (with submodules)
+      - name: Checkout repository
         uses: actions/checkout@v6
-        with:
-          submodules: recursive
 
       - name: Require release credentials
         run: |
@@ -43,9 +41,6 @@ jobs:
               exit 1
             fi
           done
-
-      - name: Install build dependencies
-        run: brew install cmake libomp rust
 
       - name: Import Developer ID certificate
         run: |
@@ -81,9 +76,7 @@ jobs:
           echo "value=$version" >> "$GITHUB_OUTPUT"
 
       - name: Test
-        run: |
-          ./run.sh build
-          ./Scripts/test.sh
+        run: ./Scripts/test.sh
 
       - name: Build, sign, notarize, and assess
         run: ./Scripts/package-release.sh "${{ steps.version.outputs.value }}"

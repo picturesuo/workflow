@@ -24,23 +24,11 @@ Parakeet Core ML model files are downloaded on demand from FluidInference:
 https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml
 Based on NVIDIA Parakeet TDT and licensed under CC BY 4.0.
 
-Whisper inference, the ggml test model, and the JFK test-audio fixture come
-from whisper.cpp and its model repository:
+The voice-activity-detection model file, the way WorkFlow runs it and the JFK
+test-audio fixture come from whisper.cpp:
 https://github.com/ggml-org/whisper.cpp
-https://huggingface.co/ggerganov/whisper.cpp
+Copyright (c) 2023-2026 The ggml authors
 Licensed under the MIT License.
-
-The optional Asian autocorrect setting uses AutoCorrect, built into the
-bundled autocorrect-swift library:
-https://github.com/huacnlee/autocorrect
-Copyright (c) 2020 Jason Lee
-Licensed under the MIT License.
-
-The autocorrect-swift binding in this repository is the Swift binding that
-Starmel, the OpenSuperWhisper author, proposed for AutoCorrect:
-https://github.com/huacnlee/autocorrect/pull/277
-It is distributed under AutoCorrect's MIT License, included as
-autocorrect-swift/LICENSE.
 
 History storage uses GRDB.swift:
 https://github.com/groue/GRDB.swift

@@ -59,10 +59,47 @@ enum ParakeetFixture {
             "The complete cached Parakeet v3 model is required"
         )
     }
+
+    /// Parakeet v3 from files already on this Mac, read in place.
+    static func engineAlreadyOnThisMac() async throws -> FluidAudioEngine {
+        let directory = directory ?? AsrModels.defaultCacheDirectory(for: .v3)
+        try XCTSkipUnless(
+            AsrModels.modelsExist(at: directory, version: .v3),
+            "Parakeet v3 must already be on this Mac; this test never downloads it"
+        )
+        let engine = FluidAudioEngine(modelVersion: "v3", booster: nil)
+        try await engine.load(try AsrModels.loadLocal(from: directory, version: .v3))
+        return engine
+    }
 }
 
 /// The repository's public 11 s, 16 kHz mono speech sample: 176,000 frames.
 private let jfk = repositoryRoot.appendingPathComponent("jfk.wav")
+
+/// Says what `jfk.wav` says, but only for a file whose decoded audio is that
+/// whole recording, so a queue that reads the wrong or a damaged file fails.
+private final class JFKListener: TranscriptionEngine {
+    private let reference: URL
+    let isModelLoaded = true
+    let engineName = "JFKListener"
+
+    init(reference: URL) { self.reference = reference }
+
+    func initialize() async throws {}
+    func cancelTranscription() {}
+    func getSupportedLanguages() -> [String] { ["en"] }
+
+    func transcribeAudio(url: URL, settings: OpenSuperWhisper.Settings) async throws -> String {
+        guard let expected = try await SpeechAudioReader.samples(of: reference),
+              let heard = try await SpeechAudioReader.samples(of: url) else { return "" }
+        guard abs(heard.count - expected.count) < 160 else { return "\(heard.count) samples, not \(expected.count)" }
+        var dot: Float = 0, a: Float = 0, b: Float = 0
+        for (x, y) in zip(heard, expected) { dot += x * y; a += x * x; b += y * y }
+        // AAC changes the samples slightly; another recording correlates near 0.
+        guard dot > 0.95 * (a * b).squareRoot() else { return "Other audio" }
+        return "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+    }
+}
 
 final class RecordingAudioCompressorTests: XCTestCase {
     /// A 16-bit mono 16 kHz WAV with only the 44-byte canonical header, as
@@ -864,12 +901,12 @@ final class RecordingCompressionStoreTests: XCTestCase {
         XCTAssertEqual(try files(), [aac(recording)])
     }
 
-    // Regenerate and import, through the real queue and the bundled tiny
-    // Whisper model.
+    // Regenerate and import, through the real queue. Which file is read,
+    // and that its audio is whole, is what these check, so the engine
+    // stands in for recognition.
 
     private func makeQueue() throws -> TranscriptionQueue {
-        let engine = WhisperEngine()
-        try engine.load(modelPath: repositoryRoot.appendingPathComponent("ggml-tiny.en.bin").path)
+        let engine = JFKListener(reference: repositoryRoot.appendingPathComponent("jfk.wav"))
         let queue = TranscriptionQueue(
             transcriptionService: TranscriptionService(engine: engine),
             recordingStore: store,
@@ -888,9 +925,7 @@ final class RecordingCompressionStoreTests: XCTestCase {
     }
 
     private func settled(_ id: UUID, queue: TranscriptionQueue) async throws -> Recording {
-        // On a hosted runner the bundled detector in a Debug build made one
-        // recognition of jfk.wav take 110 s; locally it takes a few seconds.
-        let finished = try await eventually(600) { () async throws -> Bool in
+        let finished = try await eventually(60) { () async throws -> Bool in
             guard let row = try await self.store.recording(id) else { return false }
             return !row.isPending && !queue.isProcessing
         }
@@ -1283,8 +1318,8 @@ final class SpeechModelStorageTests: XCTestCase {
         try Data(repeating: 7, count: bytes).write(to: url)
     }
 
-    /// A file that starts like a whisper.cpp model, as the repository's own
-    /// ggml-tiny.en.bin does.
+    /// A file that starts with whisper.cpp's model magic, as the models
+    /// WorkFlow downloaded for its retired Whisper engine do.
     private func writeWhisper(_ bytes: Int, to url: URL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try (Data("lmgg".utf8) + Data(repeating: 7, count: bytes - 4)).write(to: url)
@@ -1297,29 +1332,20 @@ final class SpeechModelStorageTests: XCTestCase {
         try write(1_000_000, to: v2.appendingPathComponent("Decoder.mlmodelc/weights/weight.bin"))
         try write(2_000_000, to: v3.appendingPathComponent("Encoder.mlmodelc/weights/weight.bin"))
         let whisper = folder.appendingPathComponent("whisper")
-        try writeWhisper(500_000, to: whisper.appendingPathComponent(SpeechModelStorage.bundledWhisperFilename))
+        try writeWhisper(500_000, to: whisper.appendingPathComponent("ggml-tiny.en.bin"))
         try writeWhisper(1_500_000, to: whisper.appendingPathComponent("ggml-large-v3-turbo-q5_0.bin"))
 
         let unused = SpeechModelStorage.unusedModels(
             current: .parakeet(version: "v3"),
             parakeetFolders: [("v3", "Parakeet v3", v3), ("v2", "Parakeet v2", v2)],
-            whisperDirectory: whisper,
-            whisperName: { _ in "Whisper Turbo V3 small" }
+            whisperDirectory: whisper
         )
 
-        XCTAssertEqual(unused.map(\.name), ["Parakeet v2", "Whisper Turbo V3 small"])
+        XCTAssertEqual(unused.map(\.name), ["Parakeet v2", "ggml-large-v3-turbo-q5_0.bin", "ggml-tiny.en.bin"])
         // Allocated sizes round up to whole disk blocks.
         XCTAssertGreaterThanOrEqual(unused[0].bytes, 4_000_000)
         XCTAssertLessThan(unused[0].bytes, 4_100_000)
         XCTAssertGreaterThanOrEqual(unused[1].bytes, 1_500_000)
-
-        let inUseWhisper = SpeechModelStorage.unusedModels(
-            current: .whisper(filename: "ggml-large-v3-turbo-q5_0.bin"),
-            parakeetFolders: [("v3", "Parakeet v3", v3), ("v2", "Parakeet v2", v2)],
-            whisperDirectory: whisper,
-            whisperName: { $0 }
-        )
-        XCTAssertEqual(Set(inUseWhisper.map(\.choice)), [.parakeet(version: "v2"), .parakeet(version: "v3")])
     }
 
     func testRemovingDeletesOnlyThatModel() throws {
@@ -1330,8 +1356,7 @@ final class SpeechModelStorageTests: XCTestCase {
         let unused = SpeechModelStorage.unusedModels(
             current: .parakeet(version: "v3"),
             parakeetFolders: [("v3", "Parakeet v3", v3), ("v2", "Parakeet v2", v2)],
-            whisperDirectory: folder.appendingPathComponent("none"),
-            whisperName: { $0 }
+            whisperDirectory: folder.appendingPathComponent("none")
         )
 
         try SpeechModelStorage.remove(try XCTUnwrap(unused.first), in: roots([("v3", "Parakeet v3", v3), ("v2", "Parakeet v2", v2)]))
@@ -1352,12 +1377,12 @@ final class SpeechModelStorageTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: whisper.appendingPathComponent("ggml-small.bin"), withDestinationURL: outside)
 
         let unused = SpeechModelStorage.unusedModels(
-            current: .parakeet(version: "v3"), parakeetFolders: [], whisperDirectory: whisper, whisperName: { $0 }
+            current: .parakeet(version: "v3"), parakeetFolders: [], whisperDirectory: whisper
         )
         XCTAssertEqual(unused.map(\.name), ["ggml-base.en.bin"])
 
         let folderPosingAsModel = SpeechModelStorage.InstalledModel(
-            choice: .whisper(filename: "archive.bin"), name: "archive.bin",
+            choice: .retiredWhisper(filename: "archive.bin"), name: "archive.bin",
             location: whisper.appendingPathComponent("archive.bin"), bytes: 10_000
         )
         XCTAssertThrowsError(try SpeechModelStorage.remove(folderPosingAsModel, in: roots(whisper: whisper)))
@@ -1393,13 +1418,11 @@ final class SpeechModelStorageTests: XCTestCase {
         try writeWhisper(200_000, to: small)
         try writeWhisper(100_000, to: turbo)
         let prefs = AppPreferences.shared
-        let saved = (prefs.selectedEngine, prefs.fluidAudioModelVersion, prefs.selectedWhisperModelPath)
-        defer { (prefs.selectedEngine, prefs.fluidAudioModelVersion, prefs.selectedWhisperModelPath) = saved }
-        prefs.selectedEngine = "fluidaudio"
+        let saved = prefs.fluidAudioModelVersion
+        defer { prefs.fluidAudioModelVersion = saved }
         // Versions of their own: the host app's shared engine may hold the
         // real v3 for the whole run, which rightly hides it from the list.
         prefs.fluidAudioModelVersion = "scratch-v3"
-        prefs.selectedWhisperModelPath = base.path
         let settings = SettingsViewModel(
             credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),
             speechModelRoots: roots([("scratch-v3", "Parakeet v3", v3), ("scratch-v2", "Parakeet v2", v2)], whisper: whisper)
@@ -1408,14 +1431,14 @@ final class SpeechModelStorageTests: XCTestCase {
         await settings.refreshUnusedSpeechModels()
         let confirmed = settings.unusedSpeechModels
         XCTAssertEqual(Set(confirmed.map(\.choice)), [
-            .parakeet(version: "scratch-v2"), .whisper(filename: base.lastPathComponent),
-            .whisper(filename: small.lastPathComponent), .whisper(filename: turbo.lastPathComponent)
+            .parakeet(version: "scratch-v2"), .retiredWhisper(filename: base.lastPathComponent),
+            .retiredWhisper(filename: small.lastPathComponent), .retiredWhisper(filename: turbo.lastPathComponent)
         ], "Everything but the selected Parakeet v3")
 
         // While the confirmation is open: the small model starts a download,
         // the turbo file is replaced by another at the same path, and another
         // window switches Parakeet to v2.
-        let smallInUse = SpeechModelChoice.whisper(filename: small.lastPathComponent)
+        let smallInUse = SpeechModelChoice.retiredWhisper(filename: small.lastPathComponent)
         SpeechModelStorage.beginUse(smallInUse)
         defer { SpeechModelStorage.endUse(smallInUse) }
         try FileManager.default.removeItem(at: turbo)
@@ -1428,7 +1451,7 @@ final class SpeechModelStorageTests: XCTestCase {
         let kept = try XCTUnwrap(thrown as? SettingsViewModel.ModelsKept, "\(String(describing: thrown))").kept
         XCTAssertEqual(Set(kept.map { "\($0.choice) \($0.reason)" }), [
             "\(smallInUse) \(SettingsViewModel.ModelsKept.Reason.inUse)",
-            "\(SpeechModelChoice.whisper(filename: turbo.lastPathComponent)) \(SettingsViewModel.ModelsKept.Reason.changed)",
+            "\(SpeechModelChoice.retiredWhisper(filename: turbo.lastPathComponent)) \(SettingsViewModel.ModelsKept.Reason.changed)",
             "\(SpeechModelChoice.parakeet(version: "scratch-v2")) \(SettingsViewModel.ModelsKept.Reason.selected)"
         ], "Each refused model is reported with why, and only those")
         XCTAssertFalse(FileManager.default.fileExists(atPath: base.path), "Unused and unchanged, so removed")
@@ -1436,13 +1459,9 @@ final class SpeechModelStorageTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: turbo.path), "Not the file that was confirmed")
         XCTAssertTrue(FileManager.default.fileExists(atPath: v2.path), "Selected since the list was shown")
         XCTAssertTrue(FileManager.default.fileExists(atPath: v3.path))
-        XCTAssertEqual(prefs.selectedWhisperModelPath, whisper.appendingPathComponent(SpeechModelStorage.bundledWhisperFilename).path,
-                       "The remembered Whisper model was the removed file, so it falls back to the bundled one")
         XCTAssertEqual(Set(settings.unusedSpeechModels.map(\.choice)), [
-            .parakeet(version: "scratch-v3"), .whisper(filename: turbo.lastPathComponent)
+            .parakeet(version: "scratch-v3"), .retiredWhisper(filename: turbo.lastPathComponent)
         ], "Listed again after removal: v3 is unused now, the busy model is hidden")
-        XCTAssertEqual(settings.availableModels.map(\.lastPathComponent), [small, turbo].map(\.lastPathComponent).sorted(),
-                       "The Whisper picker lists the same folder and no longer offers the removed file")
     }
 
     /// A model the user confirmed and then selected in another window is
@@ -1454,9 +1473,8 @@ final class SpeechModelStorageTests: XCTestCase {
         try write(1_000_000, to: v2.appendingPathComponent("Encoder.mlmodelc/weights/weight.bin"))
         try write(1_000_000, to: v3.appendingPathComponent("Encoder.mlmodelc/weights/weight.bin"))
         let prefs = AppPreferences.shared
-        let saved = (prefs.selectedEngine, prefs.fluidAudioModelVersion)
-        defer { (prefs.selectedEngine, prefs.fluidAudioModelVersion) = saved }
-        prefs.selectedEngine = "fluidaudio"
+        let saved = prefs.fluidAudioModelVersion
+        defer { prefs.fluidAudioModelVersion = saved }
         // Versions of their own: the host app's shared engine may hold the
         // real v3 for the whole run, which rightly hides it from the list.
         prefs.fluidAudioModelVersion = "scratch-v3"
@@ -1482,33 +1500,8 @@ final class SpeechModelStorageTests: XCTestCase {
     }
 
     @MainActor
-    func testRemovingAnotherWhisperModelKeepsTheRememberedOne() async throws {
-        let whisper = folder.appendingPathComponent("whisper")
-        let remembered = whisper.appendingPathComponent("ggml-base.en.bin")
-        let other = whisper.appendingPathComponent("ggml-small.en.bin")
-        try writeWhisper(20_000, to: remembered)
-        try writeWhisper(20_000, to: other)
-        let prefs = AppPreferences.shared
-        let saved = (prefs.selectedEngine, prefs.fluidAudioModelVersion, prefs.selectedWhisperModelPath)
-        defer { (prefs.selectedEngine, prefs.fluidAudioModelVersion, prefs.selectedWhisperModelPath) = saved }
-        prefs.selectedEngine = "fluidaudio"
-        prefs.fluidAudioModelVersion = "v3"
-        prefs.selectedWhisperModelPath = remembered.path
-        let settings = SettingsViewModel(
-            credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),
-            speechModelRoots: roots(whisper: whisper)
-        )
-        await settings.refreshUnusedSpeechModels()
-
-        try await settings.removeUnusedSpeechModels(settings.unusedSpeechModels.filter { $0.choice == .whisper(filename: other.lastPathComponent) })
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: other.path))
-        XCTAssertEqual(prefs.selectedWhisperModelPath, remembered.path)
-    }
-
-    @MainActor
     func testAModelStaysInUseUntilTheLastOverlappingWorkEnds() {
-        let model = SpeechModelChoice.whisper(filename: "ggml-in-use-test.bin")
+        let model = SpeechModelChoice.retiredWhisper(filename: "ggml-in-use-test.bin")
         SpeechModelStorage.beginUse(model)
         SpeechModelStorage.beginUse(model)
         SpeechModelStorage.endUse(model)
@@ -1523,7 +1516,7 @@ final class SpeechModelStorageTests: XCTestCase {
             choice: .parakeet(version: "v2"), name: "Parakeet v2", location: folder, bytes: 443_000_000
         )
         let added = SpeechModelStorage.InstalledModel(
-            choice: .whisper(filename: "ggml-my-own.bin"), name: "My own", location: folder, bytes: 100_000_000
+            choice: .retiredWhisper(filename: "ggml-my-own.bin"), name: "My own", location: folder, bytes: 100_000_000
         )
 
         let message = DictationSettingsView.removalMessage([listed, added])

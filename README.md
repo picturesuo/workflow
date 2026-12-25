@@ -8,7 +8,7 @@
   Hold <kbd>Fn</kbd> or a shortcut, speak, and get text written the way you want.
 </p>
 
-WorkFlow is my personal Mac dictation and meeting-transcription app, built by [Ben Suo (picturesuo)](https://github.com/picturesuo) and published open source (MIT) so you can fork it and adapt it to how you write. There's no WorkFlow subscription. Speech-to-text runs on your Mac with Parakeet or Whisper, so transcription needs no account and has no API fees. Optional AI cleanup rewrites what you said through a ChatGPT or Claude plan you already pay for, or a provider you pay per use.
+WorkFlow is my personal Mac dictation and meeting-transcription app, built by [Ben Suo (picturesuo)](https://github.com/picturesuo) and published open source (MIT) so you can fork it and adapt it to how you write. There's no WorkFlow subscription. Speech-to-text runs on your Mac with Parakeet, so transcription needs no account and has no API fees. Optional AI cleanup rewrites what you said through a ChatGPT or Claude plan you already pay for, or a provider you pay per use.
 
 <p align="center">
   <img src="docs/main-window-listening.png" width="700" alt="WorkFlow's main window while listening: a sidebar with History, Meetings and filters that each have their own icon; History in the middle with a live Listening row above three cleaned-up dictations; an inspector showing the selected dictation's written words with the words cleanup changed marked; and a toolbar with search, the Auto filter chip, a running timer and the record button with a stop square">
@@ -69,25 +69,23 @@ The steps below build `master`. Hand this to a coding agent on your Mac:
 
 ```text
 Install WorkFlow from https://github.com/picturesuo/WorkFlow by following
-docs/AGENT_SETUP.md in that repository. Clone with submodules, install the
-build dependencies, check that the tests pass, then run
-Scripts/install-local.sh and open /Applications/WorkFlow.app. Never ask me for
-an API key: I will type it into WorkFlow's secure settings field myself. Leave
-Apple signing identity, Microphone, Accessibility, and Input Monitoring
-approvals to me.
+docs/AGENT_SETUP.md in that repository. Clone it, check that the tests pass,
+then run Scripts/install-local.sh and open /Applications/WorkFlow.app. Never
+ask me for an API key: I will type it into WorkFlow's secure settings field
+myself. Leave Apple signing identity, Microphone, Accessibility, and Input
+Monitoring approvals to me.
 ```
 
 By hand:
 
 ```bash
-git clone --recurse-submodules https://github.com/picturesuo/WorkFlow.git
+git clone https://github.com/picturesuo/WorkFlow.git
 cd WorkFlow
-brew install cmake libomp rust
 ./Scripts/install-local.sh
 open /Applications/WorkFlow.app
 ```
 
-Requirements: Apple Silicon, macOS 14 or newer, Xcode, Homebrew, Rust, and Git. macOS 26 needs an Apple-issued signing identity so microphone permission works. See the [quickstart](docs/QUICKSTART.md) for permissions and provider setup.
+Requirements: Apple Silicon, macOS 14 or newer, Xcode, and Git. macOS 26 needs an Apple-issued signing identity so microphone permission works. See the [quickstart](docs/QUICKSTART.md) for permissions and provider setup.
 
 ## Uninstall
 
@@ -110,7 +108,6 @@ These stay either way:
 <summary>Headless test command</summary>
 
 ```bash
-./run.sh build
 ./Scripts/test.sh
 ```
 

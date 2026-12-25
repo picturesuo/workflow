@@ -116,7 +116,7 @@ final class DictationBesideQueueTests: XCTestCase {
     }
 }
 
-/// The same ask with the real speech models: the repository's `jfk.wav`,
+/// The same ask with the real speech model: the repository's `jfk.wav`,
 /// repeated, is the meeting in the queue, and one copy is the dictation.
 ///
 /// The queue, the service, the capsule's finish and History are the app's
@@ -147,27 +147,12 @@ final class DictationBesideMeetingModelTests: XCTestCase {
         try? FileManager.default.removeItem(at: scratch)
     }
 
-    /// Whisper on the repository's tiny English model, with a meeting of
-    /// about five and a half minutes. The tiny model repeats itself on a
-    /// looped clip, so the meeting's transcript is compared with the one
-    /// the same model gives that file with nothing beside it.
-    func testWhisperPastesADictationWhileItTranscribesAMeeting() async throws {
-        let engine = WhisperEngine()
-        try engine.load(modelPath: Self.root.appendingPathComponent("ggml-tiny.en.bin").path)
-        let meeting = try meetingAudio(clips: 30)
-        let alone = try await engine.transcribeAudio(url: meeting, settings: Settings())
-        XCTAssertTrue(Self.words(in: alone).hasPrefix(Self.clipWords), String(alone.prefix(200)))
-        XCTAssertGreaterThanOrEqual(Self.countries(in: alone), 30 * Self.countriesPerClip)
-        let beside = try await pastesADictationWhileTheMeetingIsTranscribed(engine: engine, meeting: meeting, log: "whisper")
-        XCTAssertEqual(beside, alone)
-    }
-
     /// Parakeet v3, the default model, with a meeting of about eighteen
     /// minutes, which its piece-by-piece path recognizes. Skipped unless
     /// the model is already on this Mac.
     func testParakeetPastesADictationWhileItTranscribesAMeeting() async throws {
         let transcript = try await pastesADictationWhileTheMeetingIsTranscribed(
-            engine: try await parakeet(), meeting: try meetingAudio(clips: 98), log: "parakeet"
+            engine: try await ParakeetFixture.engineAlreadyOnThisMac(), meeting: try meetingAudio(clips: 98), log: "parakeet"
         )
         XCTAssertEqual(Self.words(in: transcript), Self.clipWords(times: 98))
     }
@@ -178,7 +163,7 @@ final class DictationBesideMeetingModelTests: XCTestCase {
     /// is compared with the one the same model gives that file with
     /// nothing beside it.
     func testParakeetPastesADictationWhileItTranscribesALongMeeting() async throws {
-        let engine = try await parakeet()
+        let engine = try await ParakeetFixture.engineAlreadyOnThisMac()
         let meeting = try meetingAudio(clips: 115)
         let alone = try await engine.transcribeAudio(url: meeting, settings: Settings())
         XCTAssertTrue(Self.words(in: alone).hasPrefix(Self.clipWords), String(alone.prefix(200)))
@@ -187,34 +172,6 @@ final class DictationBesideMeetingModelTests: XCTestCase {
             engine: engine, meeting: meeting, log: "parakeet-long-form"
         )
         XCTAssertEqual(beside, alone)
-    }
-
-    /// Deleting a meeting from History while it is transcribed stops
-    /// whisper through the engine's cancel. The cancel is sent here as the
-    /// dictation the ask wants pasted starts beside the meeting, and it
-    /// stays set until the next queued recognition, so a dictation that
-    /// read it would stop. Cancelling at a chosen point inside the
-    /// dictation's decoding is not shown: the engine reports none.
-    func testWhispersCancelOfTheMeetingDoesNotStopADictationStartingBesideIt() async throws {
-        let engine = WhisperEngine()
-        try engine.load(modelPath: Self.root.appendingPathComponent("ggml-tiny.en.bin").path)
-        let meeting = try meetingAudio(clips: 30)
-        let dictation = Self.root.appendingPathComponent("jfk.wav")
-        let underway = expectation(description: "Whisper is decoding the meeting")
-        underway.assertForOverFulfill = false
-        engine.onProgressUpdate = { progress in if progress > 0.10 { underway.fulfill() } }
-
-        let meetingResult = Task { try await engine.transcribeAudio(url: meeting, settings: Settings()) }
-        await fulfillment(of: [underway], timeout: 120)
-        let dictationResult = Task { try await engine.transcribeLiveAudio(url: dictation, settings: Settings()) }
-        engine.cancelTranscription()
-
-        let words = try await dictationResult.value
-        XCTAssertEqual(Self.words(in: words), Self.clipWords)
-        do {
-            _ = try await meetingResult.value
-            XCTFail("The cancelled meeting still returned a transcript")
-        } catch {}
     }
 
     // MARK: The shared run
@@ -237,7 +194,7 @@ final class DictationBesideMeetingModelTests: XCTestCase {
         let meetingSeconds = await AudioUtil.audioDuration(url: meetingFile)
         note("meeting file: \(String(format: "%.1f", meetingSeconds)) s of audio, the 11 s clip end to end")
         await queue.addFileToQueue(url: meetingFile, title: "Meeting", mode: .meeting)
-        // Past 10% the model itself is decoding the meeting on both engines.
+        // Past 10% the model itself is decoding the meeting.
         await wait("the model to be decoding the meeting", timeout: 180) { service.progress > 0.10 }
         note("meeting is being transcribed, progress \(String(format: "%.2f", service.progress))")
 
@@ -299,20 +256,6 @@ final class DictationBesideMeetingModelTests: XCTestCase {
 
     private static func clipWords(times: Int) -> String {
         Array(repeating: clipWords, count: times).joined(separator: " ")
-    }
-
-    /// Parakeet v3 from its files on this Mac: a private copy named in
-    /// `TEST_RUNNER_WF_PARAKEET_DIR`, else FluidAudio's cache. The files are
-    /// only read, so a failed load changes nothing and fetches nothing.
-    private func parakeet() async throws -> FluidAudioEngine {
-        let directory = ParakeetFixture.directory ?? AsrModels.defaultCacheDirectory(for: .v3)
-        try XCTSkipUnless(
-            AsrModels.modelsExist(at: directory, version: .v3),
-            "Parakeet v3 must already be on this Mac; this test never downloads it"
-        )
-        let engine = FluidAudioEngine(modelVersion: "v3", booster: nil)
-        try await engine.load(try AsrModels.loadLocal(from: directory, version: .v3))
-        return engine
     }
 
     /// `jfk.wav` end to end `clips` times, as one saved meeting.

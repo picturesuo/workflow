@@ -10,7 +10,6 @@ import XCTest
 final class SettingsLayoutTests: XCTestCase {
     /// Non-default values for every preference the panes show.
     private static let seeded: [String: Any] = [
-        "selectedEngine": "fluidaudio",
         "fluidAudioModelVersion": "v3",
         "whisperLanguage": "fr",
         "modifierOnlyHotkey": ModifierKey.rightOption.rawValue,
@@ -52,13 +51,6 @@ final class SettingsLayoutTests: XCTestCase {
         "claudePlanModelID": "claude-haiku-5-5",
         "claudePlanTimeoutSeconds": 10.0,
         "meetingCleanupEnabled": true,
-        "suppressBlankAudio": false,
-        "showTimestamps": true,
-        "temperature": 0.3,
-        "noSpeechThreshold": 0.4,
-        "initialPrompt": "Fixture prompt",
-        "useBeamSearch": true,
-        "beamSize": 3,
         "autoDeleteRecordingsEnabled": false,
         "autoDeleteRecordingsAfterDays": 14,
         "personalVocabularyData": try! JSONEncoder().encode([VocabularyEntry(spoken: "fable orchestrator", replacement: "Fable Orchestrator")]),
@@ -370,23 +362,15 @@ final class SettingsLayoutTests: XCTestCase {
         let model = SettingsViewModel(credentials: stub())
         XCTAssertEqual(model.currentSpeechModel, .parakeet(version: "v3"))
         model.downloadableFluidAudioModels = SettingsFluidAudioModels.availableModels
-        model.availableModels = []
         let missing = model.speechModelOptions
-        XCTAssertEqual(missing.map(\.choice), [.parakeet(version: "v3")])
+        XCTAssertEqual(missing.map(\.version), ["v3"])
         XCTAssertEqual(missing.first?.name, "Parakeet v3 (not downloaded)")
 
         model.downloadableFluidAudioModels = SettingsFluidAudioModels.availableModels.map { var m = $0; m.isDownloaded = true; return m }
-        model.availableModels = [
-            URL(fileURLWithPath: "/tmp/models/ggml-large-v3-turbo.bin"),
-            URL(fileURLWithPath: "/tmp/models/ggml-custom.bin"),
-        ]
         let options = model.speechModelOptions
-        XCTAssertEqual(options.map(\.choice), [
-            .parakeet(version: "v3"), .parakeet(version: "v2"),
-            .whisper(filename: "ggml-large-v3-turbo.bin"), .whisper(filename: "ggml-custom.bin"),
-        ])
-        XCTAssertEqual(options.map(\.name), ["Parakeet v3", "Parakeet v2", "Whisper Turbo V3 large", "ggml-custom"])
-        XCTAssertEqual(model.speechModelDetail(.parakeet(version: "v3")), "Multilingual, 25 languages · Runs on this Mac")
+        XCTAssertEqual(options.map(\.version), ["v3", "v2"])
+        XCTAssertEqual(options.map(\.name), ["Parakeet v3", "Parakeet v2"])
+        XCTAssertEqual(model.currentSpeechModelDetail, "Multilingual, 25 languages · Runs on this Mac")
     }
 
     // MARK: Routing

@@ -12,7 +12,7 @@ Guide link: https://workflow.picturesuo.com/dictation-without-a-subscription.htm
 >
 > If you look at a third-party app instead, check its privacy policy for whether audio is kept, whether it trains on it, and what else gets sent with it. I wrote those checks up here: [guide link]
 >
-> I'm building a Mac dictation app, WorkFlow. Speech-to-text runs on your Mac with Parakeet or Whisper, so the audio never leaves it. Free and open source.
+> I'm building a Mac dictation app, WorkFlow. Speech-to-text runs on your Mac with Parakeet, so the audio never leaves it. Free and open source.
 
 **Ready version, add:**
 

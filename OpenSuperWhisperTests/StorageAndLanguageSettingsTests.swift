@@ -144,6 +144,29 @@ final class AppPreferencesMigrationTests: XCTestCase {
 
         XCTAssertEqual(defaults.string(forKey: "bedrockModelID"), "custom.model-profile")
     }
+
+    /// Intent: dropping the Whisper engine takes its languages with it, so
+    /// someone who used one starts with a language Parakeet speaks.
+    func testALanguageTheChosenParakeetDoesNotSpeakBecomesEnglish() throws {
+        let cases: [(language: String, version: String?, expected: String)] = [
+            ("zh", nil, "en"), ("ja", "v3", "en"), ("ko", "v3", "en"), ("auto", "v3", "en"),
+            ("de", "v3", "de"), ("uk", nil, "uk"), ("de", "v2", "en"),
+        ]
+        for (language, version, expected) in cases {
+            let suiteName = "workflow-preferences-test-\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            defaults.set("whisper", forKey: "selectedEngine")
+            defaults.set("Names: Ada", forKey: "initialPrompt")
+            defaults.set(language, forKey: "whisperLanguage")
+            if let version { defaults.set(version, forKey: "fluidAudioModelVersion") }
+
+            AppPreferences.migrateOldPreferences(in: defaults)
+
+            XCTAssertEqual(defaults.string(forKey: "whisperLanguage"), expected, "\(language) on \(version ?? "the default model")")
+            XCTAssertEqual(defaults.string(forKey: "initialPrompt"), "Names: Ada", "Retired settings are left as they were")
+        }
+    }
 }
 
 final class OnboardingShortcutOptionTests: XCTestCase {
@@ -181,7 +204,7 @@ final class OnboardingShortcutOptionTests: XCTestCase {
         let parakeet = try XCTUnwrap(
             OnboardingUnifiedModels.availableModels.first(where: { $0.name == "Parakeet v3" })
         )
-        XCTAssertEqual(parakeet.sizeMegabytes, 483)
+        XCTAssertTrue(parakeet.sizeString.hasPrefix("483"), parakeet.sizeString)
     }
 }
 
@@ -228,20 +251,13 @@ final class RecordingRetentionTests: XCTestCase {
 
 final class LanguageSupportTests: XCTestCase {
 
-    func testSupportedLanguages_whisper_returnsFullListWithAuto() {
-        let languages = LanguageUtil.supportedLanguages(engine: "whisper", fluidAudioModelVersion: "v3")
-        XCTAssertEqual(languages, LanguageUtil.availableLanguages)
-        XCTAssertTrue(languages.contains("auto"))
-        XCTAssertTrue(languages.contains("zh"))
-    }
-
     func testSupportedLanguages_parakeetV2_isEnglishOnly() {
-        let languages = LanguageUtil.supportedLanguages(engine: "fluidaudio", fluidAudioModelVersion: "v2")
+        let languages = LanguageUtil.supportedLanguages(fluidAudioModelVersion: "v2")
         XCTAssertEqual(languages, ["en"])
     }
 
     func testSupportedLanguages_parakeetV3_excludesUnsupportedLanguages() {
-        let languages = LanguageUtil.supportedLanguages(engine: "fluidaudio", fluidAudioModelVersion: "v3")
+        let languages = LanguageUtil.supportedLanguages(fluidAudioModelVersion: "v3")
 
         for unsupported in ["auto", "zh", "ja", "ko", "ar", "tr", "he", "hi", "id", "ca"] {
             XCTAssertFalse(languages.contains(unsupported), "\(unsupported) must not be offered for Parakeet v3")
@@ -256,11 +272,6 @@ final class LanguageSupportTests: XCTestCase {
         for code in LanguageUtil.parakeetV3Languages {
             XCTAssertNotNil(LanguageUtil.languageNames[code], "Missing display name for \(code)")
         }
-    }
-
-    func testFallbackLanguage() {
-        XCTAssertEqual(LanguageUtil.fallbackLanguage(engine: "fluidaudio"), "en")
-        XCTAssertEqual(LanguageUtil.fallbackLanguage(engine: "whisper"), "auto")
     }
 }
 

@@ -74,16 +74,12 @@ enum SpeechActivity {
 
     /// Measures one recording's active speech. Any failure, or hearing no
     /// speech at all, is unavailable rather than a guessed or zero figure.
-    /// Nil means the process is exiting: there is no result to record, and
-    /// the next launch measures the recording again.
-    static func measure(_ audioURL: URL, with detector: any SpeechDetecting) async -> SpeechActivityMeasurement? {
+    static func measure(_ audioURL: URL, with detector: any SpeechDetecting) async -> SpeechActivityMeasurement {
         do {
             let detection = try await detector.detectSpeech(in: audioURL)
             let active = unionSeconds(detection.intervals, within: detection.analyzedSeconds)
             guard active.isFinite, active > 0 else { return .unavailable(detector.detectorID) }
             return SpeechActivityMeasurement(status: .measured, activeSeconds: active, detectorID: detector.detectorID)
-        } catch SpeechDetectionError.processExiting {
-            return nil
         } catch {
             return .unavailable(detector.detectorID)
         }
@@ -93,35 +89,38 @@ enum SpeechActivity {
 enum SpeechDetectionError: Error {
     case detectorUnavailable
     case unreadableAudio
-    case detectionFailed
-    /// The process is exiting, so whisper.cpp refused the call.
-    case processExiting
 }
 
-/// The Silero voice-activity model bundled with WorkFlow, run on this Mac
-/// through whisper.cpp with the same settings the Whisper engine uses to
-/// skip silence. It classifies speech; it is not a loudness meter.
+/// The Silero voice-activity model bundled with WorkFlow, run on this Mac.
+/// It classifies speech; it is not a loudness meter.
 final class SileroSpeechDetector: SpeechDetecting {
     static let shared = SileroSpeechDetector()
+    static let bundledModelPath = Bundle(for: SileroSpeechDetector.self).path(forResource: "ggml-silero-v5.1.2", ofType: "bin")
 
-    /// Whisper.cpp's default VAD settings: 0.5 speech threshold, 250 ms
-    /// minimum speech, 100 ms minimum silence, 30 ms padding, and gaps
-    /// under 200 ms merged.
+    /// Stored with every measurement. It keeps the name of whisper.cpp, which
+    /// ran the model before, because `SileroNetwork` gives the same answers:
+    /// measurements from before and after compare.
     let detectorID = "silero-v5.1.2/whisper.cpp-default"
 
     private let model: Model
 
-    init(modelPath: String? = WhisperEngine.vadModelPath) {
+    init(modelPath: String? = SileroSpeechDetector.bundledModelPath) {
         model = Model(path: modelPath)
     }
 
     func detectSpeech(in audioURL: URL) async throws -> SpeechDetection {
-        // The same read-only conversion transcription uses: 16 kHz mono.
-        guard let samples = try await WhisperEngine().convertAudioToPCM(fileURL: audioURL),
-              !samples.isEmpty else {
+        guard let samples = try await SpeechAudioReader.samples(of: audioURL) else {
             throw SpeechDetectionError.unreadableAudio
         }
-        return try await model.detect(samples)
+        let sampleRate = SpeechAudioReader.speechFormat.sampleRate
+        // Whole hundredths of a second, as the stored measurements always were.
+        func seconds(_ sample: Int) -> TimeInterval { (Double(sample) / sampleRate * 100).rounded() / 100 }
+        return SpeechDetection(
+            intervals: SileroNetwork.speechRanges(try await model.probabilities(samples)).map {
+                SpeechInterval(start: seconds($0.lowerBound), end: seconds($0.upperBound))
+            },
+            analyzedSeconds: Double(samples.count) / sampleRate
+        )
     }
 
     /// Silero's speech probability for each `windowSamples` window of
@@ -132,57 +131,32 @@ final class SileroSpeechDetector: SpeechDetecting {
     }
 
     /// Samples Silero v5 judges at once at 16 kHz (32 ms).
-    static let windowSamples = 512
+    static let windowSamples = SileroNetwork.windowSamples
 
     /// Loads the model now, so the first detection does not wait for it.
     func prepare() async {
-        try? await model.load()
+        _ = try? await model.load()
     }
 
-    /// The VAD context is not thread-safe, so detections take turns; waiting
-    /// callers suspend instead of blocking a thread.
+    /// Loads the model once, and runs one detection at a time so a long
+    /// recording never takes more than one core.
     private actor Model {
-        private static let sampleRate: Double = 16_000
         private let path: String?
-        private var context: MyWhisperVadContext?
+        private var network: SileroNetwork?
 
         init(path: String?) {
             self.path = path
         }
 
-        func load() throws {
-            let gate = ProcessExitGate.shared
-            if gate.isExiting { throw SpeechDetectionError.processExiting }
-            guard context == nil else { return }
-            guard let path, let loaded = MyWhisperVadContext(modelPath: path) else {
-                throw gate.isExiting ? SpeechDetectionError.processExiting : SpeechDetectionError.detectorUnavailable
-            }
-            context = loaded
-        }
-
-        func detect(_ samples: [Float]) throws -> SpeechDetection {
-            let gate = ProcessExitGate.shared
-            try load()
-            guard let segments = context?.speechSegments(in: samples) else {
-                throw gate.isExiting ? SpeechDetectionError.processExiting : SpeechDetectionError.detectionFailed
-            }
-            return SpeechDetection(
-                intervals: segments.map {
-                    SpeechInterval(start: TimeInterval($0.startCs) / 100, end: TimeInterval($0.endCs) / 100)
-                },
-                analyzedSeconds: Double(samples.count) / Self.sampleRate
-            )
+        func load() throws -> SileroNetwork {
+            if let network { return network }
+            guard let path, let loaded = SileroNetwork(path: path) else { throw SpeechDetectionError.detectorUnavailable }
+            network = loaded
+            return loaded
         }
 
         func probabilities(_ samples: [Float]) throws -> [Float] {
-            let gate = ProcessExitGate.shared
-            try load()
-            guard let probabilities = context?.speechProbabilities(in: samples),
-                  probabilities.count == (samples.count + SileroSpeechDetector.windowSamples - 1) / SileroSpeechDetector.windowSamples
-            else {
-                throw gate.isExiting ? SpeechDetectionError.processExiting : SpeechDetectionError.detectionFailed
-            }
-            return probabilities
+            try load().probabilities(samples)
         }
     }
 }

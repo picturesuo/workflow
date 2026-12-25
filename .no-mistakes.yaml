@@ -9,8 +9,7 @@ pr:
   # pipeline round history, which can carry local run paths.
   appendix: minimal
 commands:
-  # Existing native preparation: submodules, libwhisper, autocorrect, libomp,
-  # and the Debug app build into build/.
-  prepare: "git submodule update --init --recursive && ./run.sh build"
+  # The Debug app build into build/.
+  prepare: "./run.sh build"
   # The pure cores' fast suite, then the README's headless test command.
   test: "swift test --package-path DictationCore && ./Scripts/test.sh"

@@ -10,7 +10,6 @@ import XCTest
 final class BackgroundAudioReductionTests: XCTestCase {
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     private static let reference = root.appendingPathComponent("jfk.wav")
-    private static let tinyModel = root.appendingPathComponent("ggml-tiny.en.bin")
 
     private let queue = DispatchQueue(label: "BackgroundAudioReductionTests")
     private var directory: URL!
@@ -78,11 +77,8 @@ final class BackgroundAudioReductionTests: XCTestCase {
 
     /// Speech arrives the way voice processing hands it over (48 kHz, three
     /// channels) and leaves as the 16 kHz mono 16-bit WAV the recognizers read.
-    func testCapturedSpeechReachesTheRecognizerAsTheSameWords() async throws {
-        let model = try fixture(Self.tinyModel)
-        let speech = try samples(of: try fixture(Self.reference), at: 48_000)
-        let tone = (0..<speech.count).map { 0.5 * Float(sin(2 * Double.pi * 440 * Double($0) / 48_000)) }
-        let url = try record([speech, tone, tone], format: try format(48_000, channels: 3))
+    func testCapturedSpeechIsKeptWithoutTheOtherChannels() throws {
+        let url = try recordedSpeechBesideATone()
 
         let file = try AVAudioFile(forReading: url)
         XCTAssertEqual(file.fileFormat.sampleRate, 16_000)
@@ -98,19 +94,28 @@ final class BackgroundAudioReductionTests: XCTestCase {
         let sine = (0..<16_000).map { 0.25 * Float(sin(2 * Double.pi * 440 * Double($0) / 16_000)) }
         XCTAssertEqual(amplitude(of: 440, in: sine, sampleRate: 16_000), 0.25, accuracy: 0.01, "The measure finds a tone that is there")
         XCTAssertLessThan(amplitude(of: 440, in: captured, sampleRate: 16_000), amplitude(of: 440, in: baseline, sampleRate: 16_000) + 0.005)
+    }
 
-        let whisper = WhisperEngine()
-        try whisper.load(modelPath: model.path)
-        let direct = try await whisper.transcribeAudio(url: Self.reference, settings: OpenSuperWhisper.Settings())
-        let throughCapture = try await whisper.transcribeAudio(url: url, settings: OpenSuperWhisper.Settings())
-        print("VOICE_CAPTURE_TRANSCRIPT direct=\(direct) captured=\(throughCapture)")
+    /// The same capture through Parakeet, on a Mac that already has it.
+    func testCapturedSpeechReachesTheRecognizerAsTheSameWords() async throws {
+        let engine = try await ParakeetFixture.engineAlreadyOnThisMac()
+        let url = try recordedSpeechBesideATone()
+        let direct = try await engine.transcribeAudio(url: Self.reference, settings: OpenSuperWhisper.Settings())
+        let throughCapture = try await engine.transcribeAudio(url: url, settings: OpenSuperWhisper.Settings())
         XCTAssertTrue(words(throughCapture).contains("ask not what your country can do for you"), throughCapture)
         XCTAssertEqual(words(throughCapture), words(direct), "Same words as the reference recording read directly")
     }
 
-    /// Background-only input: the capture adds nothing the recognizer turns into words.
+    private func recordedSpeechBesideATone() throws -> URL {
+        let speech = try samples(of: try fixture(Self.reference), at: 48_000)
+        let tone = (0..<speech.count).map { 0.5 * Float(sin(2 * Double.pi * 440 * Double($0) / 48_000)) }
+        return try record([speech, tone, tone], format: try format(48_000, channels: 3))
+    }
+
+    /// Background-only input: the capture adds nothing the recognizer turns
+    /// into words. Needs Parakeet already on this Mac.
     func testQuietBackgroundAloneProducesNoWords() async throws {
-        let model = try fixture(Self.tinyModel)
+        let engine = try await ParakeetFixture.engineAlreadyOnThisMac()
         var seed: UInt32 = 0x1234_5678
         let noise = (0..<(48_000 * 3)).map { _ -> Float in
             seed = seed &* 1_664_525 &+ 1_013_904_223
@@ -120,9 +125,7 @@ final class BackgroundAudioReductionTests: XCTestCase {
         XCTAssertEqual(Double(try AVAudioFile(forReading: url).length) / 16_000, 3, accuracy: 0.02)
         XCTAssertGreaterThan(rms(try samples(of: url, at: 16_000)), 0.005, "The noise reached the file, so an empty transcript means something")
 
-        let whisper = WhisperEngine()
-        try whisper.load(modelPath: model.path)
-        let text = try await whisper.transcribeAudio(url: url, settings: OpenSuperWhisper.Settings())
+        let text = try await engine.transcribeAudio(url: url, settings: OpenSuperWhisper.Settings())
         XCTAssertEqual(text, "", "Silence-level noise stays empty, so the dictation is discarded")
     }
 

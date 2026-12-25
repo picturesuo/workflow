@@ -91,7 +91,6 @@ final class DictationLatencyBenchmarkTests: XCTestCase {
             .appendingPathComponent("FluidAudio/Models/parakeet-tdt-0.6b-v3")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: modelDirectory.path), "Cached Parakeet v3 is required")
         let prefs = AppPreferences.shared
-        prefs.selectedEngine = "fluidaudio"
         prefs.fluidAudioModelVersion = "v3"
         prefs.whisperLanguage = "en"
         let start = ContinuousClock.now
@@ -375,7 +374,6 @@ final class LiveDictationBenchmarkTests: XCTestCase {
         handle.seekToEndOfFile()
         defer { try? handle.close() }
 
-        AppPreferences.shared.selectedEngine = "fluidaudio"
         AppPreferences.shared.fluidAudioModelVersion = "v3"
         AppPreferences.shared.whisperLanguage = "en"
         let engine = FluidAudioEngine()

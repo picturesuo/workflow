@@ -964,10 +964,7 @@ class RecordingStore: ObservableObject {
         }
         let measurement: SpeechActivityMeasurement
         if let audioURL {
-            // Nil: the process is exiting. Nothing is written, so the row
-            // stays measuring and the next launch measures it again.
-            guard let measured = await SpeechActivity.measure(audioURL, with: speechDetector) else { return }
-            measurement = measured
+            measurement = await SpeechActivity.measure(audioURL, with: speechDetector)
         } else {
             measurement = .unavailable(speechDetector.detectorID)
         }

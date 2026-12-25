@@ -13,7 +13,7 @@ for name in \
   Services/{CorrectionLearning,FilterAssistant,FilterAutoSelector,FilterTraining,FilterUseIn,HesitationFilter,HomeworkNumberFormatter} \
   Services/{LoopbackCallbackListener,MathNotationGuard,OpenAIChatCleanupService,ProviderErrorText,SpokenNumberParser} \
   Services/{SubjectSignals,TranscriptCleanupPipeline,TypedRules} \
-  Utils/{AppIdentity,AppPreferences,BedrockCredentialStore,BrandPalette,CleanupCredentialStore}; do
+  Utils/{AppIdentity,AppPreferences,BedrockCredentialStore,BrandPalette,CleanupCredentialStore,LanguageUtil}; do
   sources+=("$app/$name.swift")
 done
 xcrun swiftc -swift-version 5 "$here/main.swift" "$here/AppStandIns.swift" "${sources[@]}" -o "$1"

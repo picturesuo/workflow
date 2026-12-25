@@ -236,24 +236,12 @@ struct DictationSettingsView: View {
 
     private var speechGroup: some View {
         SettingsGroup(title: "Speech") {
-            SettingsRow(title: "Speech model", detail: viewModel.speechModelDetail(viewModel.currentSpeechModel)) {
+            SettingsRow(title: "Speech model", detail: viewModel.currentSpeechModelDetail) {
                 Picker("Speech model", selection: Binding(
-                    get: { viewModel.currentSpeechModel },
-                    set: { viewModel.useSpeechModel($0) }
+                    get: { viewModel.fluidAudioModelVersion },
+                    set: { viewModel.fluidAudioModelVersion = $0 }
                 )) {
-                    let options = viewModel.speechModelOptions
-                    let parakeet = options.filter { if case .parakeet = $0.choice { return true } else { return false } }
-                    let whisper = options.filter { if case .whisper = $0.choice { return true } else { return false } }
-                    if !parakeet.isEmpty {
-                        Section("Parakeet") {
-                            ForEach(parakeet) { Text($0.name).tag($0.choice) }
-                        }
-                    }
-                    if !whisper.isEmpty {
-                        Section("Whisper") {
-                            ForEach(whisper) { Text($0.name).tag($0.choice) }
-                        }
-                    }
+                    ForEach(viewModel.speechModelOptions) { Text($0.name).tag($0.version) }
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
@@ -271,14 +259,6 @@ struct DictationSettingsView: View {
                 .labelsHidden()
                 .fixedSize()
             }
-            if Settings.asianLanguages.contains(viewModel.selectedLanguage) {
-                SettingsDivider()
-                SettingsToggleRow(
-                    title: "Asian autocorrect",
-                    detail: "Fixes spacing and punctuation for Chinese, Japanese, and Korean.",
-                    isOn: $viewModel.useAsianAutocorrect
-                )
-            }
             SettingsDivider()
             SettingsDisclosureRow(
                 title: "Download models",
@@ -290,41 +270,12 @@ struct DictationSettingsView: View {
             if showsModels {
                 ForEach(viewModel.downloadableFluidAudioModels) { model in
                     SettingsDivider()
-                    modelRow(
-                        name: model.name,
-                        description: model.description,
-                        size: model.sizeString,
-                        choice: .parakeet(version: model.version),
-                        isDownloaded: model.isDownloaded,
-                        progress: model.downloadProgress,
-                        source: nil
-                    ) { download(model) }
-                }
-                ForEach(viewModel.downloadableModels.filter {
-                    SettingsDownloadableModels.isVisible($0,
-                        selectedLanguage: viewModel.selectedLanguage,
-                        systemLanguage: LanguageUtil.getSystemLanguage())
-                }) { model in
-                    SettingsDivider()
-                    modelRow(
-                        name: "Whisper \(model.name)",
-                        description: model.description,
-                        size: model.sizeString,
-                        choice: .whisper(filename: model.filename),
-                        isDownloaded: model.isDownloaded,
-                        progress: model.downloadProgress,
-                        source: model.huggingFacePageURL
-                    ) { download(model) }
+                    modelRow(model)
                 }
                 SettingsDivider()
                 SettingsRow(title: "Model files") {
-                    HStack(spacing: WFSpace.sm) {
-                        Button("Parakeet Folder") {
-                            NSWorkspace.shared.open(AsrModels.defaultCacheDirectory(for: .v3).deletingLastPathComponent())
-                        }
-                        Button("Whisper Folder") {
-                            NSWorkspace.shared.open(WhisperModelManager.shared.modelsDirectory)
-                        }
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.open(AsrModels.defaultCacheDirectory(for: .v3).deletingLastPathComponent())
                     }
                     .controlSize(.small)
                 }
@@ -343,7 +294,7 @@ struct DictationSettingsView: View {
     }
 
     /// Says which removed models WorkFlow can download again and which it
-    /// cannot, such as a Whisper file added by hand.
+    /// cannot: a Whisper file, whose engine it no longer has.
     static func removalMessage(_ models: [SpeechModelStorage.InstalledModel]) -> String {
         let again = models.filter { SpeechModelStorage.canDownloadAgain($0.choice) }
         let lost = models.filter { !SpeechModelStorage.canDownloadAgain($0.choice) }
@@ -359,87 +310,49 @@ struct DictationSettingsView: View {
         return parts.joined(separator: " ")
     }
 
-    private func modelRow(
-        name: String,
-        description: String,
-        size: String,
-        choice: SpeechModelChoice,
-        isDownloaded: Bool,
-        progress: Double,
-        source: URL?,
-        download: @escaping () -> Void
-    ) -> some View {
-        let isDownloadingThis = viewModel.isDownloading && viewModel.downloadingModelName == nameForDownload(choice)
-        return SettingsRow(title: name, detail: description) {
-            if let source, let owner = huggingFaceOwner(fromPageURL: source) {
-                SettingsWebLink(owner, destination: source)
-                    .accessibilityLabel("\(name) on Hugging Face, by \(owner)")
-            }
+    private func modelRow(_ model: SettingsFluidAudioModel) -> some View {
+        let name = model.name
+        let isDownloadingThis = viewModel.isDownloading && viewModel.downloadingModelName == name
+        return SettingsRow(title: name, detail: model.description) {
             if isDownloadingThis {
                 HStack(spacing: WFSpace.sm) {
-                    ProgressView(value: progress)
+                    ProgressView(value: model.downloadProgress)
                         .frame(width: 80)
                         .accessibilityLabel("Downloading \(name)")
-                        .accessibilityValue("\(Int(progress * 100)) percent")
+                        .accessibilityValue("\(Int(model.downloadProgress * 100)) percent")
                     Button("Cancel") { viewModel.cancelDownload() }
                         .controlSize(.small)
                 }
-            } else if isDownloaded {
-                if viewModel.currentSpeechModel == choice {
+            } else if model.isDownloaded {
+                if viewModel.fluidAudioModelVersion == model.version {
                     Label("In use", systemImage: "checkmark.circle.fill")
                         .font(.caption.weight(.medium))
                         .labelStyle(.titleAndIcon)
                         .foregroundStyle(.secondary)
                 } else {
-                    Button("Use") { viewModel.useSpeechModel(choice) }
+                    Button("Use") { viewModel.fluidAudioModelVersion = model.version }
                         .controlSize(.small)
                         .accessibilityLabel("Use \(name)")
                 }
             } else {
                 HStack(spacing: WFSpace.sm) {
-                    Text(size)
+                    Text(model.sizeString)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
-                    Button("Download", action: download)
+                    Button("Download") { download(model) }
                         .controlSize(.small)
                         .disabled(viewModel.isDownloading)
-                        .accessibilityLabel("Download \(name), \(size)")
+                        .accessibilityLabel("Download \(name), \(model.sizeString)")
                 }
             }
         }
     }
 
-    private func nameForDownload(_ choice: SpeechModelChoice) -> String? {
-        switch choice {
-        case .parakeet(let version):
-            viewModel.downloadableFluidAudioModels.first { $0.version == version }?.name
-        case .whisper(let filename):
-            viewModel.downloadableModels.first { $0.filename == filename }?.name
-        }
-    }
-
-    /// A finished download becomes the model in use, as it always has.
+    /// The view model makes a finished download the model in use.
     private func download(_ model: SettingsFluidAudioModel) {
         Task {
             do {
                 try await viewModel.downloadFluidAudioModel(model)
-                if viewModel.downloadableFluidAudioModels.first(where: { $0.version == model.version })?.isDownloaded == true {
-                    viewModel.useSpeechModel(.parakeet(version: model.version))
-                }
-            } catch is CancellationError {
-            } catch {
-                downloadError = error.localizedDescription
-            }
-        }
-    }
-
-    private func download(_ model: SettingsDownloadableModel) {
-        Task {
-            do {
-                try await viewModel.downloadModel(model)
-                if viewModel.downloadableModels.first(where: { $0.filename == model.filename })?.isDownloaded == true {
-                    viewModel.useSpeechModel(.whisper(filename: model.filename))
-                }
             } catch is CancellationError {
             } catch {
                 downloadError = error.localizedDescription
@@ -481,9 +394,7 @@ struct DictationSettingsView: View {
         SettingsGroup {
             SettingsDisclosureRow(
                 title: "More options",
-                detail: viewModel.selectedEngine == "whisper"
-                    ? "Sounds, Escape, startup, meetings, and Whisper decoding."
-                    : "Sounds, Escape, startup, and meetings.",
+                detail: "Sounds, Escape, startup, and meetings.",
                 isExpanded: $showsMoreOptions
             )
         }
@@ -545,67 +456,6 @@ struct DictationSettingsView: View {
                 )
             }
             .onChange(of: meetingCleanupEnabled) { _, value in AppPreferences.shared.meetingCleanupEnabled = value }
-            if viewModel.selectedEngine == "whisper" {
-                whisperOptions
-            }
-        }
-    }
-
-    private var whisperOptions: some View {
-        SettingsGroup(title: "Whisper decoding", footer: "These apply only to Whisper models.") {
-            SettingsToggleRow(title: "Show timestamps", isOn: $viewModel.showTimestamps)
-            SettingsDivider()
-            SettingsToggleRow(title: "Suppress blank audio", isOn: $viewModel.suppressBlankAudio)
-            SettingsDivider()
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Initial prompt")
-                    .font(.system(size: 13))
-                TextEditor(text: $viewModel.initialPrompt)
-                    .font(.callout)
-                    .frame(height: 52)
-                    .scrollContentBackground(.hidden)
-                    .padding(4)
-                    .background(Color(.textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
-                    .accessibilityLabel("Initial prompt")
-                Text("Optional words that guide Whisper, such as names it should expect.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .settingsRowPadding()
-            SettingsDivider()
-            SettingsToggleRow(
-                title: "Beam search",
-                detail: "Can be more accurate, but slower.",
-                isOn: $viewModel.useBeamSearch
-            )
-            if viewModel.useBeamSearch {
-                SettingsDivider()
-                SettingsRow(title: "Beam size") {
-                    Stepper("\(viewModel.beamSize)", value: $viewModel.beamSize, in: 1...10)
-                        .fixedSize()
-                        .accessibilityLabel("Beam size")
-                        .accessibilityValue("\(viewModel.beamSize)")
-                }
-            }
-            SettingsDivider()
-            sliderRow(title: "Temperature", detail: "Higher values vary the wording more.", value: $viewModel.temperature)
-            SettingsDivider()
-            sliderRow(title: "No-speech threshold", detail: "How sure Whisper must be that a pause is silence.", value: $viewModel.noSpeechThreshold)
-        }
-    }
-
-    private func sliderRow(title: String, detail: String, value: Binding<Double>) -> some View {
-        SettingsRow(title: title, detail: detail) {
-            HStack(spacing: WFSpace.sm) {
-                Slider(value: value, in: 0...1, step: 0.1)
-                    .frame(width: 140)
-                    .accessibilityLabel(title)
-                Text(String(format: "%.1f", value.wrappedValue))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24, alignment: .trailing)
-            }
         }
     }
 }

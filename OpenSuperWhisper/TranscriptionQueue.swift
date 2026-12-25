@@ -282,8 +282,9 @@ class TranscriptionQueue: ObservableObject {
         regenerationNotices.append(notice)
     }
 
-    /// Ends a row that could not be transcribed: a regenerated one keeps what
-    /// it had and a notice gives the `reason`; any other says `message`.
+    /// Ends a row that could not be transcribed. One regenerated from a
+    /// finished row keeps what it had, and a notice gives the `reason`. One
+    /// finished elsewhere is left alone. Any other says `message`.
     private func fail(_ recording: Recording, message: String, reason: String) async {
         if let kept = await recordingStore.failRecording(recording.id, message: message) {
             notify(RegenerationNotice(kept, reason: reason))

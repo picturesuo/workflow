@@ -1367,8 +1367,9 @@ class RecordingStore: ObservableObject {
         (try? JSONEncoder().encode(value)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
-    /// Ends a row that could not be transcribed. A regenerated row that was
-    /// finished stays as it was, and is returned; any other row becomes a
+    /// Ends a row that could not be transcribed. A row regenerated from a
+    /// finished one goes back to how it was, and is returned. A row another
+    /// WorkFlow finished meanwhile is left alone. Any other row becomes a
     /// failed one that says `message`.
     func failRecording(_ id: UUID, message: String) async -> Recording? {
         do {

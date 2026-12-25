@@ -337,13 +337,14 @@ final class NameLookupTests: XCTestCase {
         for point in Point.allCases {
             ProviderFixtureProtocol.reset()
             VocabularyStore.save([])
+            _ = try await database.write { try Recording.deleteAll($0) }
             log.deleteNames()
             var deleted: [Recording] = []
-            var atDeletion: (requests: Int, words: [VocabularyEntry])?
+            var requestsAtDeletion: Int?
             // Delete All's two steps without its waits, so that it is done at
             // exactly this point: its rows are gone, then its names.
             func reach(_ reached: Point) {
-                guard reached == point, atDeletion == nil else { return }
+                guard reached == point, requestsAtDeletion == nil else { return }
                 do {
                     deleted = try database.write { db in
                         let rows = try Recording.fetchAll(db)
@@ -352,7 +353,7 @@ final class NameLookupTests: XCTestCase {
                     }
                 } catch { XCTFail("\(error)") }
                 log.deleteNames()
-                atDeletion = (ProviderFixtureProtocol.requests.count, VocabularyStore.load())
+                requestsAtDeletion = ProviderFixtureProtocol.requests.count
             }
             @Sendable func onMain(_ work: @MainActor () -> Void) {
                 DispatchQueue.main.sync { MainActor.assumeIsolated(work) }
@@ -377,8 +378,8 @@ final class NameLookupTests: XCTestCase {
             defer { close() }
 
             try await dictate("Ask about Versel. Tell Antropic that works.")
-            for _ in 0..<1_000 where atDeletion == nil { try await Task.sleep(nanoseconds: 5_000_000) }
-            let expected = try XCTUnwrap(atDeletion, "\(point) was never reached")
+            for _ in 0..<1_000 where requestsAtDeletion == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+            let sent = try XCTUnwrap(requestsAtDeletion, "\(point) was never reached")
 
             // The next dictation's lookup is sent, and only after the deleted
             // one had time to send more.
@@ -388,8 +389,14 @@ final class NameLookupTests: XCTestCase {
             }
             for _ in 0..<1_000 where !wasSent() { try await Task.sleep(nanoseconds: 5_000_000) }
             XCTAssertTrue(wasSent(), "\(point): a dictation after Delete All is looked up")
-            XCTAssertEqual(ProviderFixtureProtocol.requests.count, expected.requests + 1, "\(point): the deleted dictation sends nothing more")
-            XCTAssertEqual(VocabularyStore.load(), expected.words, "\(point): the deleted dictation adds nothing to Words")
+            XCTAssertEqual(ProviderFixtureProtocol.requests.count, sent + 1, "\(point): the deleted dictation sends nothing more")
+            // Delete All does not clear Words, so a name already there stays.
+            let words: [String]
+            switch point {
+            case .saved, .keyRead, .firstAnswer, .firstCorrection: words = []
+            case .secondAnswer, .secondCorrection: words = ["Vercel"]
+            }
+            XCTAssertEqual(VocabularyStore.load().map(\.replacement), words, "\(point): the deleted dictation adds nothing to Words")
             XCTAssertFalse(log.wasChecked("Versel"), "\(point)")
             XCTAssertFalse(log.wasChecked("Antropic"), "\(point)")
 

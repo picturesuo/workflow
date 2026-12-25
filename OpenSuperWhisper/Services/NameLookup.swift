@@ -92,10 +92,10 @@ final class NameLookup {
                 log.setProblem(nil)
                 guard let answer, let spelling = NameFinder.accepted(answer, for: name.name) else { continue }
                 let entry = VocabularyEntry(spoken: name.name, replacement: spelling)
-                guard log.deletions == deletions else { return }
-                // Before the row: Delete All can end while History is written.
-                VocabularyStore.add(entry)
                 await store.correctName(entry, in: recordingID)
+                // Checked after History: Delete All can end during that write.
+                guard log.deletions == deletions else { return }
+                VocabularyStore.add(entry)
             } catch {
                 let failure = error as? NameSearchError
                 log.release(name.name, refund: Self.costNothing(error), now: now())

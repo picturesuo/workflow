@@ -213,8 +213,8 @@ private struct ProgressArc: View {
     @Environment(\.isWindowOnScreen) private var isWindowOnScreen
 
     var body: some View {
-        TimelineView(.animation(paused: !isWindowOnScreen)) { context in
-            let turns = context.date.timeIntervalSinceReferenceDate / WFRecordControl.spinPeriod
+        WFTimeline(.animation(paused: !isWindowOnScreen)) { date in
+            let turns = date.timeIntervalSinceReferenceDate / WFRecordControl.spinPeriod
             Circle()
                 .inset(by: lineWidth / 2 - 0.25)
                 .trim(from: 0, to: 0.26)

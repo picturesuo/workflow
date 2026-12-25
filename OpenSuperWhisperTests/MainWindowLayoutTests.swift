@@ -87,7 +87,7 @@ final class MainWindowLayoutTests: XCTestCase {
         viewModel: ((TranscriptionService, TranscriptionQueue, RecordingStore) -> ContentViewModel)? = nil
     ) throws -> MainWindowHost {
         try MainWindowHost(recordings: recordings, size: size, scheme: scheme, appStorage: appStorage ?? self.appStorage,
-                           pasteboard: pasteboard.name, permissions: permissions, viewModel: viewModel)
+                           pasteboard: pasteboard.name, permissions: permissions, isStill: true, viewModel: viewModel)
     }
 
     // MARK: - Renders
@@ -447,7 +447,7 @@ final class MainWindowLayoutTests: XCTestCase {
         for scheme in [ColorScheme.light, .dark] {
             let window = try MainWindowHost(
                 recordings: history.recordings, sources: history.sources, size: Self.opening, scheme: scheme,
-                appStorage: appStorage, pasteboard: pasteboard.name
+                appStorage: appStorage, pasteboard: pasteboard.name, isStill: true
             ) { ScriptedRecordingViewModel(transcriptionService: $0, transcriptionQueue: $1, recordingStore: $2) }
             let model = try XCTUnwrap(window.viewModel as? ScriptedRecordingViewModel)
             model.scriptedRecording = true
@@ -497,6 +497,8 @@ final class MainWindowLayoutTests: XCTestCase {
         window.viewModel.show(.meetings)
         window.settle { window.viewModel.recordings.count == 1 }
         XCTAssertEqual(window.viewModel.recordings.map(\.fileName), ["fixture-f.wav"])
+        // The name it is filled with holds the time.
+        window.type("Planning sync", into: try XCTUnwrap(window.nameField))
         save(try window.render(), name: "state-meetings-light")
         window.viewModel.show(.all)
         window.settle { window.viewModel.recordings.count == 8 }
@@ -705,7 +707,7 @@ final class MainWindowLayoutTests: XCTestCase {
     func testInspectorShowsWrittenAndHeardWithChanges() throws {
         let history = MainWindowFixtures.readmeHistory()
         let window = try MainWindowHost(recordings: history.recordings, sources: history.sources, size: Self.opening,
-                                        scheme: .light, appStorage: appStorage, pasteboard: pasteboard.name)
+                                        scheme: .light, appStorage: appStorage, pasteboard: pasteboard.name, isStill: true)
         window.settle { window.textField(containing: "The derivative") != nil }
         let tabs = try XCTUnwrap(window.segmentedControls.first, "Written and Heard")
         XCTAssertEqual((0..<tabs.segmentCount).map { tabs.label(forSegment: $0) }, ["Written", "Heard"])
@@ -1015,10 +1017,7 @@ final class MainWindowLayoutTests: XCTestCase {
     }
 
     func testDayGroupingKeepsOrderAndLabelsDays() {
-        // The fixture spans 27 hours before `now`, so it is anchored at midday:
-        // run just after midnight, rows from Date() would fall two days back.
-        let midday = Calendar.current.date(byAdding: .hour, value: 12, to: Calendar.current.startOfDay(for: Date()))!
-        let rows = MainWindowFixtures.history(now: midday)
+        let rows = MainWindowFixtures.history()
         let days = HistoryDay.group(rows)
         XCTAssertEqual(days.map(\.title), ["Today", "Yesterday"])
         XCTAssertEqual(days.flatMap(\.recordings).map(\.id), rows.map(\.id), "Grouping never reorders or drops a row")
@@ -1207,6 +1206,7 @@ final class MainWindowHost: HostedControls {
         meetingController: MeetingSessionController? = nil,
         credentials: StoredCredentialStatus = StoredCredentialStatus(
             bedrock: { false }, cleanup: { _ in false }, chatGPTPlan: ChatGPTPlanStandIn.account()),
+        isStill: Bool = false,
         viewModel makeViewModel: ((TranscriptionService, TranscriptionQueue, RecordingStore) -> ContentViewModel)? = nil
     ) throws {
         store = try RecordingStore(
@@ -1254,6 +1254,7 @@ final class MainWindowHost: HostedControls {
         // nil lets the window answer for itself, which is "not on screen".
         .environment(\.windowOnScreenOverride, windowOnScreen)
         .defaultAppStorage(appStorage)
+        .stillPicture(isStill)
 
         window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
@@ -1458,7 +1459,13 @@ enum MainWindowFixtures {
         }
     }
 
-    static func history(now: Date = Date()) -> [Recording] {
+    /// When the fixture rows below were just dictated. A time of day that is
+    /// always the same, for the pictures; midday, because rows go back 27
+    /// hours and all of them read Today or Yesterday.
+    private static var now: Date { StillPicture.today(at: 12) }
+
+    static func history() -> [Recording] {
+        let now = now
         func ago(_ seconds: TimeInterval) -> Date { now.addingTimeInterval(-seconds) }
         return [
             Recording(id: UUID(), timestamp: ago(40), fileName: "fixture-a.wav",
@@ -1505,7 +1512,8 @@ enum MainWindowFixtures {
         name: "Standup notes", baseMode: .writing, instructions: "Write short standup sentences."
     )
 
-    static func readmeHistory(now: Date = Date()) -> (recordings: [Recording], sources: [DictationSource]) {
+    static func readmeHistory() -> (recordings: [Recording], sources: [DictationSource]) {
+        let now = now
         let rows: [(seconds: TimeInterval, ago: TimeInterval, spoken: String, emitted: String, mode: CleanupMode,
                     filter: CustomCleanupFilter?, reason: FilterChoiceReason?, source: TranscriptCleanupOutcome.Source)] = [
             (6, 60, "the derivative of three x squared is six x and the integral brings it back",
@@ -1543,7 +1551,7 @@ enum MainWindowFixtures {
     }
 
     /// A failed dictation whose audio was kept, so Regenerate is offered.
-    static func failedWithAudio(now: Date = Date()) throws -> Recording {
+    static func failedWithAudio() throws -> Recording {
         let recording = Recording(id: UUID(), timestamp: now.addingTimeInterval(-10), fileName: "fixture-failed-\(UUID().uuidString).wav",
                                   transcription: "Failed to transcribe: The speech model could not process the audio.",
                                   duration: 7, status: .failed, progress: 0)
@@ -1553,7 +1561,7 @@ enum MainWindowFixtures {
     }
 
     /// An imported lecture still in the queue.
-    static func queued(now: Date = Date()) -> Recording {
+    static func queued() -> Recording {
         Recording(id: UUID(), timestamp: now.addingTimeInterval(-5), fileName: "fixture-queued.wav",
                   transcription: "", duration: 1_820, status: .transcribing, progress: 0.42,
                   sourceFileURL: "/fixtures/Biology lecture 12.m4a")

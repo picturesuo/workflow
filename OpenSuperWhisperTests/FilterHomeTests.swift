@@ -720,7 +720,11 @@ final class FilterHomeTests: XCTestCase {
                                              candidateProvider: { [] }, defaults: defaults)
         let page = LearnPage(finishedFolder: folder, training: training, teaches: .custom(target.id), defaults: defaults)
         let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: MainWindowPanes.minimum.width, height: 960))
-        let directory = try scratchFolder()
+        // The page shows this folder's path.
+        let directory = URL(fileURLWithPath: "/tmp/WorkFlow learn page", isDirectory: true)
+        try? FileManager.default.removeItem(at: directory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         let name = "Planning.txt"
         try original.replacingOccurrences(of: "day,", with: "day;").write(to: directory.appendingPathComponent(name), atomically: true, encoding: .utf8)
         folder.choose(directory)

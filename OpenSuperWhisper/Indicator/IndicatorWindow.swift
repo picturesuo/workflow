@@ -756,8 +756,8 @@ struct IndicatorProcessingWave: View {
         if reduceMotion {
             IndicatorWaveform(levels: (0..<bars).map { CGFloat(0.2 + 0.1 * Double($0 % 3)) }, color: color, fade: fade)
         } else {
-            TimelineView(.animation) { context in
-                IndicatorWaveform(levels: Self.levels(bars: bars, at: context.date.timeIntervalSinceReferenceDate), color: color, fade: fade)
+            WFTimeline(.animation) { date in
+                IndicatorWaveform(levels: Self.levels(bars: bars, at: date.timeIntervalSinceReferenceDate), color: color, fade: fade)
             }
         }
     }
@@ -1123,8 +1123,8 @@ struct IndicatorWindow: View {
     @ViewBuilder
     private var elapsed: some View {
         if let startedAt = viewModel.recordingStartedAt {
-            TimelineView(.periodic(from: startedAt, by: 1)) { context in
-                Text(WFTime.clock(context.date.timeIntervalSince(startedAt)))
+            WFTimeline(.periodic(from: startedAt, by: 1)) { date in
+                Text(WFTime.clock(date.timeIntervalSince(startedAt)))
                     .font(Self.clockFont)
                     .foregroundStyle(ink.clock)
                     .fixedSize()

@@ -359,12 +359,12 @@ struct ToolbarRecordControl: View {
     var body: some View {
         let status = status
         if status.isRecording, let startedAt = viewModel.recordingStartedAt {
-            TimelineView(.periodic(from: startedAt, by: 1)) { context in
-                control(.recording(max(0, context.date.timeIntervalSince(startedAt))))
+            WFTimeline(.periodic(from: startedAt, by: 1)) { date in
+                control(.recording(max(0, date.timeIntervalSince(startedAt))))
             }
         } else if case .meeting = status, let startedAt = meetingController.startedAt {
-            TimelineView(.periodic(from: startedAt, by: 1)) { context in
-                control(.meeting(max(0, context.date.timeIntervalSince(startedAt))))
+            WFTimeline(.periodic(from: startedAt, by: 1)) { date in
+                control(.meeting(max(0, date.timeIntervalSince(startedAt))))
             }
         } else {
             control(status)

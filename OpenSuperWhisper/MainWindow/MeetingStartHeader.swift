@@ -59,8 +59,8 @@ struct MeetingStartHeader: View {
                 }
             case .recording(let title, let startedAt):
                 live(title: title) {
-                    TimelineView(.periodic(from: startedAt, by: 1)) { context in
-                        Text("Recording \(WFTime.clock(context.date.timeIntervalSince(startedAt)))")
+                    WFTimeline(.periodic(from: startedAt, by: 1)) { date in
+                        Text("Recording \(WFTime.clock(date.timeIntervalSince(startedAt)))")
                             .font(WFType.status)
                             .monospacedDigit()
                     }

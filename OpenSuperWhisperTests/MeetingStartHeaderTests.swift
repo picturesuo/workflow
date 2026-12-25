@@ -299,7 +299,7 @@ final class RegenerateNoticeTests: XCTestCase {
     }
 }
 
-private extension MainWindowHost {
+extension MainWindowHost {
     var nameField: NSTextField? {
         allViews().compactMap { $0 as? NSTextField }.first { $0.placeholderString == "Meeting name" }
     }

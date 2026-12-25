@@ -149,6 +149,10 @@ final class HistoryDeleteImportTests: XCTestCase {
             XCTAssertNotNil(window.historyScrollView, "History stays, with \(name) missing")
             XCTAssertEqual(element("Enable Microphone", in: window.host) != nil, !microphone, name)
             XCTAssertEqual(element("Enable Accessibility", in: window.host) != nil, !accessibility, name)
+            MainWindowRequest.open(.settings)
+            window.settle { self.element("Shortcut", in: window.host) != nil }
+            save(try window.render(), "settings-without-\(name)")
+            XCTAssertNotNil(element("Shortcut", in: window.host), "Settings opens, with \(name) missing")
             window.close()
         }
     }

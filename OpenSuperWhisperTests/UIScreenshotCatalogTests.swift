@@ -1868,6 +1868,14 @@ final class UIScreenshotCatalogTests: XCTestCase {
             .defaultAppStorage(suite)
     }
 
+    private func open<V: View>(_ root: V, size: CGSize, scheme: ColorScheme, titled: Bool, settle: TimeInterval) -> CatalogHost {
+        StillPicture.open({
+            let host = CatalogHost(root, size: size, scheme: scheme, titled: titled)
+            host.settle(settle)
+            return host
+        }, view: \.hosting, close: { $0.close() })
+    }
+
     /// Renders at a fixed size in points.
     private func shot<V: View>(_ content: V, screen: String, state: String, scheme: ColorScheme, size: CGSize,
                                background: Color?, family: String, view: String, method: String = "initializer",
@@ -1882,9 +1890,8 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 .background(background ?? Color.clear),
             scheme: scheme
         )
-        let host = CatalogHost(root, size: size, scheme: scheme, titled: titled)
+        let host = open(root, size: size, scheme: scheme, titled: titled, settle: settle)
         defer { host.close() }
-        host.settle(settle)
         if let prepare, !prepare(host) {
             return XCTFail("\(screen) \(state) \(scheme): the control that reaches it was not found")
         }
@@ -1898,9 +1905,8 @@ final class UIScreenshotCatalogTests: XCTestCase {
                                note: String = "", settle: TimeInterval = 0.3,
                                prepare: ((CatalogHost) -> Bool)? = nil) throws {
         let root = decorate(content.frame(width: width).background(background), scheme: scheme)
-        let host = CatalogHost(root, size: CGSize(width: width, height: 300), scheme: scheme, titled: false)
+        let host = open(root, size: CGSize(width: width, height: 300), scheme: scheme, titled: false, settle: settle)
         defer { host.close() }
-        host.settle(settle)
         if let prepare, !prepare(host) {
             return XCTFail("\(screen) \(state) \(scheme): the control that reaches it was not found")
         }
@@ -1911,9 +1917,8 @@ final class UIScreenshotCatalogTests: XCTestCase {
     private func withHost<V: View>(_ content: V, width: CGFloat, scheme: ColorScheme, background: Color,
                                    settle: TimeInterval = 0.4, _ body: (CatalogHost) throws -> Void) throws {
         let root = decorate(content.frame(width: width).background(background), scheme: scheme)
-        let host = CatalogHost(root, size: CGSize(width: width, height: 300), scheme: scheme, titled: false)
+        let host = open(root, size: CGSize(width: width, height: 300), scheme: scheme, titled: false, settle: settle)
         defer { host.close() }
-        host.settle(settle)
         try body(host)
     }
 
@@ -2148,6 +2153,7 @@ private final class CatalogHost {
     let window: NSWindow
     let hosting: NSView
     private let titled: Bool
+    private let setSizingOptions: (NSHostingSizingOptions) -> Void
 
     init<V: View>(_ root: V, size: CGSize, scheme: ColorScheme, titled: Bool) {
         let style: NSWindow.StyleMask = titled
@@ -2172,6 +2178,7 @@ private final class CatalogHost {
         self.window = window
         self.hosting = view
         self.titled = titled
+        self.setSizingOptions = { view.sizingOptions = $0 }
         view.layoutSubtreeIfNeeded()
     }
 
@@ -2198,9 +2205,14 @@ private final class CatalogHost {
         hosting.layoutSubtreeIfNeeded()
     }
 
+    /// Makes the window as tall as its content. The view's sizing options
+    /// measure it, and left on they shrink the window later when a label
+    /// that wraps could be cut to one line instead.
     func fitHeight() {
+        setSizingOptions(.standardBounds)
         hosting.layoutSubtreeIfNeeded()
         let height = max(1, ceil(hosting.fittingSize.height))
+        setSizingOptions([])
         if abs(height - hosting.bounds.height) > 0.5 {
             resize(CGSize(width: hosting.bounds.width, height: height))
         }

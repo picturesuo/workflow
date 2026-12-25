@@ -17,10 +17,10 @@ enum StillPicture {
     }
 
     /// The editable fields under `view` that are too short for their text.
-    /// SwiftUI makes a field at 13 points and then sets its font. One run in
-    /// eleven on GitHub kept the first height for eight pictures, 4 points
-    /// short for Add a rule, and nothing since has shown why, so a picture
-    /// checks for it instead of passing as a change to the page.
+    /// SwiftUI sets the height from its own line height for the font, whatever
+    /// the field says it needs: 28 points for Add a rule, 24 in the body font.
+    /// On GitHub that field has come out at 24, in eight pictures of one run
+    /// and one of another. Nothing has shown why.
     @MainActor
     static func shortFields(in view: NSView) -> [String] {
         if let field = view as? NSTextField, field.isEditable {
@@ -29,6 +29,23 @@ enum StillPicture {
             return ["“\(field.placeholderString ?? field.stringValue)” is \(field.frame.height) points tall and its text needs \(needed)"]
         }
         return view.subviews.flatMap { shortFields(in: $0) }
+    }
+
+    /// Opens a screen, and opens it again while it has a short field, for up
+    /// to `seconds`. The eight short ones came one right after another, and
+    /// the next one fit.
+    @MainActor
+    static func open<Screen>(
+        within seconds: TimeInterval = 30, _ open: () -> Screen, view: (Screen) -> NSView, close: (Screen) -> Void
+    ) -> Screen {
+        let deadline = Date().addingTimeInterval(seconds)
+        while true {
+            let screen = open()
+            let short = shortFields(in: view(screen))
+            if short.isEmpty || Date() > deadline { return screen }
+            print("Opened a screen again: \(short.joined(separator: ", "))")
+            close(screen)
+        }
     }
 }
 
@@ -117,5 +134,20 @@ final class StillPictureTests: XCTestCase {
         XCTAssertEqual(StillPicture.shortFields(in: host.host).count, 1, "24 points is a field of 13 point text; this one is 15")
         rule.setFrameSize(CGSize(width: 200, height: 28))
         XCTAssertEqual(StillPicture.shortFields(in: host.host), [])
+    }
+
+    func testAScreenWithAShortFieldIsOpenedAgain() {
+        var opened: [NSTextField] = []
+        var closed: [NSTextField] = []
+        let screen = StillPicture.open({ () -> NSTextField in
+            let field = NSTextField(string: "Never use em dashes")
+            field.setFrameSize(field.fittingSize)
+            if opened.count < 2 { field.frame.size.height -= 4 }
+            opened.append(field)
+            return field
+        }, view: { $0 }, close: { closed.append($0) })
+        XCTAssertEqual(opened.count, 3, "Two short ones, then one that fits")
+        XCTAssertEqual(closed, Array(opened.prefix(2)))
+        XCTAssertEqual(screen, opened.last)
     }
 }

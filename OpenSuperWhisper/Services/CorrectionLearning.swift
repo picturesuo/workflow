@@ -82,45 +82,6 @@ struct CorrectionCandidate: Equatable, Sendable {
         self.provenance = provenance
     }
 
-    /// New dictations use their first emitted text and original input, even if
-    /// History was regenerated since. Rows without evidence are legacy: their
-    /// saved text is the only thing known, and no original words are invented.
-    init?(recording: Recording, source: DictationSource?) {
-        if let source, let emitted = source.emittedText, let recognizer = source.recognizerText {
-            let provenance: CorrectionProvenance = if let id = source.filterID {
-                .filter(id)
-            } else if source.filterName != nil {
-                .unknownFilter
-            } else {
-                .mode(source.selectedMode)
-            }
-            self.init(
-                id: recording.id,
-                timestamp: recording.timestamp,
-                emitted: emitted,
-                cleanupInput: source.cleanupInput,
-                recognizer: recognizer,
-                provenance: provenance
-            )
-        } else {
-            // Legacy rows name a saved filter but never recorded which one.
-            let provenance: CorrectionProvenance = if recording.cleanupFilterName != nil {
-                .unknownFilter
-            } else if let mode = recording.cleanupMode {
-                .mode(mode)
-            } else {
-                .unrecorded
-            }
-            self.init(
-                id: recording.id,
-                timestamp: recording.timestamp,
-                emitted: recording.transcription,
-                provenance: provenance
-            )
-        }
-        guard !emitted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-    }
-
     /// Words in the dictation, which decides whether it can ever match.
     var wordCount: Int { CorrectionText.words(emitted).count }
 }

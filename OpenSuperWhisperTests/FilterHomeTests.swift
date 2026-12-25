@@ -1169,7 +1169,7 @@ final class FilterHomeTests: XCTestCase {
 
     /// Where a control can live after the move.
     private enum Place: String, CaseIterable {
-        case settingsDictation, settingsAI, settingsStorage
+        case settings
         case overview, builtInPage, customPage, autoPage, newFilterPage, editor
         case words, apps, learn
     }
@@ -1201,8 +1201,8 @@ final class FilterHomeTests: XCTestCase {
         let preference = semicolons.instruction
         return [
             // Cleanup pane.
-            Moved(old: "AI cleanup", new: "AI cleanup", place: .settingsAI),
-            Moved(old: "Open AI settings", new: "Cleanup provider", place: .settingsAI),
+            Moved(old: "AI cleanup", new: "AI cleanup", place: .settings),
+            Moved(old: "Open AI settings", new: "Provider", place: .settings),
             Moved(old: "Choose a filter automatically", new: "Choose a filter automatically", place: .autoPage),
             Moved(old: "Filter when Auto is unsure", new: "Filter when Auto is unsure", place: .autoPage),
             Moved(old: "Recognize math and science", new: "Recognize math and science", place: .autoPage),
@@ -1271,10 +1271,8 @@ final class FilterHomeTests: XCTestCase {
             XCTAssertEqual(places, [moved.place],
                            "“\(moved.old)” is now “\(moved.new)” on \(moved.place.rawValue) only; found on \(places.map(\.rawValue))")
         }
-        for place in [Place.settingsDictation, .settingsAI, .settingsStorage] {
-            for gone in ["Learned preferences for", "Running app", "Search custom filters", "Add a vocabulary replacement"] {
-                XCTAssertFalse(labels[place, default: []].contains(gone), "Settings no longer holds “\(gone)”")
-            }
+        for gone in ["Learned preferences for", "Running app", "Search custom filters", "Add a vocabulary replacement"] {
+            XCTAssertFalse(labels[.settings, default: []].contains(gone), "Settings no longer holds “\(gone)”")
         }
     }
 
@@ -1321,7 +1319,7 @@ final class FilterHomeTests: XCTestCase {
 
     private func controlNames(in place: Place, finished: FinishedFolderSession) -> [String] {
         let page = CGSize(width: 780, height: 2_400)
-        let credentials = StoredCredentialStatus(bedrock: { true }, cleanup: { _ in false })
+        let credentials = StoredCredentialStatus(bedrock: { true }, cleanup: { _ in false }, chatGPTPlan: ChatGPTPlanStandIn.account())
         let learning = CorrectionLearningSession(
             mode: .everyday,
             destination: CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true),
@@ -1362,11 +1360,12 @@ final class FilterHomeTests: XCTestCase {
                                     training: trainingSession(chat: Drafter(reply: "")),
                                     onOpen: { _ in }, defaults: defaults))
         }
-        let sheet = CGSize(width: 720, height: 1_600)
         switch place {
-        case .settingsDictation: return names(SettingsView(selection: .constant(.dictation), credentials: credentials, size: sheet), size: sheet)
-        case .settingsAI: return names(SettingsView(selection: .constant(.ai), credentials: credentials, size: sheet), size: sheet)
-        case .settingsStorage: return names(SettingsView(selection: .constant(.storage), credentials: credentials, size: sheet), size: sheet)
+        case .settings:
+            return names(SettingsView(
+                permissionsManager: PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
+                credentials: credentials, unsavedKeys: UnsavedKeys()
+            ))
         case .overview:
             return names(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }))
         case .builtInPage: return filterPage(.builtIn(.technical))

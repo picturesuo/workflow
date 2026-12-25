@@ -459,15 +459,10 @@ final class RecorderLifecycleTests: XCTestCase {
     private var recorder: AudioRecorder!
     private var cancellables = Set<AnyCancellable>()
     private var stoppedCaptures: [UUID] = []
-    private var savedPreferences: [String: Any?] = [:]
     private var volume: ScratchVolume?
 
     override func setUp() async throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-recorder-\(UUID())")
-        for key in ["reduceBackgroundAudio", "playSoundOnRecordStart"] {
-            savedPreferences[key] = UserDefaults.standard.object(forKey: key)
-            UserDefaults.standard.removeObject(forKey: key)
-        }
         hardware = ScriptedRecordingHardware()
         makeRecorder()
     }
@@ -476,9 +471,7 @@ final class RecorderLifecycleTests: XCTestCase {
         cancellables.removeAll()
         recorder = nil
         BackgroundAudioReductionMonitor.shared.status = .notUsed
-        for (key, value) in savedPreferences {
-            if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-        }
+        AppPreferences.shared.fixed = FixedSettings()
         try? FileManager.default.removeItem(at: directory)
         volume?.eject()
         volume = nil
@@ -598,7 +591,7 @@ final class RecorderLifecycleTests: XCTestCase {
     }
 
     func testTheStartSoundPlaysOnlyWhenItIsSwitchedOn() async {
-        UserDefaults.standard.set(true, forKey: "playSoundOnRecordStart")
+        AppPreferences.shared.playSoundOnRecordStart = true
         let (id, _) = await startLive()
         XCTAssertEqual(hardware.events.filter { $0 == "playStartSound" }.count, 1)
         recorder.cancelRecording(sessionID: id)
@@ -974,7 +967,7 @@ final class RecorderLifecycleTests: XCTestCase {
     // MARK: Voice processing through the recorder
 
     func testVoiceProcessingThatCannotRestartEndsTheSessionWithItsAudio() async throws {
-        UserDefaults.standard.set(true, forKey: "reduceBackgroundAudio")
+        AppPreferences.shared.reduceBackgroundAudio = true
         let engine = ScriptedVoiceEngine()
         let replacement = ScriptedVoiceEngine()
         replacement.startError = NSError(domain: "scripted", code: -10876)
@@ -1000,7 +993,7 @@ final class RecorderLifecycleTests: XCTestCase {
     }
 
     func testVoiceProcessingThatCannotStartRecordsTheMicrophoneAsItIs() async throws {
-        UserDefaults.standard.set(true, forKey: "reduceBackgroundAudio")
+        AppPreferences.shared.reduceBackgroundAudio = true
         let engine = ScriptedVoiceEngine()
         engine.enableError = NSError(domain: "scripted", code: -10876)
         hardware.provide(engine)
@@ -1015,7 +1008,7 @@ final class RecorderLifecycleTests: XCTestCase {
     }
 
     func testAMeetingNeverUsesVoiceProcessing() async {
-        UserDefaults.standard.set(true, forKey: "reduceBackgroundAudio")
+        AppPreferences.shared.reduceBackgroundAudio = true
         let (id, _) = await startLive(purpose: .meeting)
         XCTAssertFalse(hardware.events.contains("makeVoiceEngine"))
         recorder.cancelRecording(sessionID: id)
@@ -1178,7 +1171,7 @@ final class RecorderLifecycleTests: XCTestCase {
     /// Voice processing that cannot restart is the dictation's own engine,
     /// not the microphone: the meeting keeps recording.
     func testVoiceProcessingThatStopsBesideAMeetingEndsOnlyTheDictation() async throws {
-        UserDefaults.standard.set(true, forKey: "reduceBackgroundAudio")
+        AppPreferences.shared.reduceBackgroundAudio = true
         let engine = ScriptedVoiceEngine()
         let replacement = ScriptedVoiceEngine()
         replacement.startError = NSError(domain: "scripted", code: -10876)
@@ -1205,7 +1198,7 @@ final class RecorderLifecycleTests: XCTestCase {
     /// Voice processing would take a call out of what the microphone hears,
     /// so a dictation during a meeting records the microphone as is.
     func testADictationDuringAMeetingRecordsTheMicrophoneAsIs() async throws {
-        UserDefaults.standard.set(true, forKey: "reduceBackgroundAudio")
+        AppPreferences.shared.reduceBackgroundAudio = true
         let (meeting, _) = await startLive(purpose: .meeting)
         let (dictation, _) = await startLive()
         XCTAssertFalse(hardware.events.contains("makeVoiceEngine"))

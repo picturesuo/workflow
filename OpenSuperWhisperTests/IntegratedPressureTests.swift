@@ -290,12 +290,8 @@ private final class ScriptedSpeech: TranscriptionEngine {
 @MainActor
 class ProviderPressureCase: XCTestCase {
     static let preferenceKeys = [
-        "cleanupProviderID", "openAIModelID", "openAIReasoningEffort", "openAITimeoutSeconds",
-        "anthropicModelID", "anthropicTimeoutSeconds", "openAICompatibleModelID", "openAICompatibleBaseURL",
-        "openAICompatibleTimeoutSeconds", "bedrockRegion", "bedrockModelID", "bedrockTimeoutSeconds", "targetAppRulesData",
-        "azureOpenAIEndpoint", "azureOpenAIDeployment", "azureOpenAITimeoutSeconds", "azureOpenAIReasoningDeployment",
-        "ollamaBaseURL", "ollamaModelID", "ollamaTimeoutSeconds", "claudePlanModelID", "claudePlanTimeoutSeconds",
-        "chatGPTPlanModelID", "chatGPTPlanReasoningEffort", "chatGPTPlanTimeoutSeconds",
+        "cleanupProviderID", "openAICompatibleModelID", "openAICompatibleBaseURL", "targetAppRulesData",
+        "azureOpenAIEndpoint", "azureOpenAIDeployment", "azureOpenAIReasoningDeployment", "ollamaModelID", "chatGPTPlanModelID",
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey,
         LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey, LearnedPreferenceStore.reviewedKey,
@@ -321,6 +317,7 @@ class ProviderPressureCase: XCTestCase {
         PressureProviderProtocol.reset()
         for url in scratch { try? FileManager.default.removeItem(at: url) }
         scratch = []
+        AppPreferences.shared.fixed = FixedSettings()
         for key in Self.preferenceKeys {
             if let value = savedPreferences[key] {
                 UserDefaults.standard.set(value, forKey: key)

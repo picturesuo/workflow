@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// What the main window's content column shows: a History list, or one of
-/// the writing pages the sidebar lists under Filters and Teach.
+/// What the main window's content column shows: a History list, one of the
+/// writing pages the sidebar lists under Filters and Teach, or Settings.
 enum MainWindowPage: Hashable {
     case history(HistoryScope)
     /// Every filter as a card.
@@ -12,6 +12,7 @@ enum MainWindowPage: Hashable {
     case words
     case apps
     case learn
+    case settings
 
     var title: String {
         switch self {
@@ -23,6 +24,7 @@ enum MainWindowPage: Hashable {
         case .words: "Words"
         case .apps: "Apps"
         case .learn: "Learn"
+        case .settings: "Settings"
         }
     }
 
@@ -33,11 +35,11 @@ enum MainWindowPage: Hashable {
 }
 
 /// Where a sidebar item, the menu bar or a filter menu sends the person: a
-/// page of the main window, or Settings on one of its panes.
+/// page of the main window, or Settings at one of its groups.
 enum MainWindowRoute: Equatable {
     case page(MainWindowPage)
-    /// Nil reopens the pane the person last viewed.
-    case settings(SettingsPane?)
+    /// Nil opens it at the top.
+    case settings(SettingsPageGroup?)
 }
 
 /// The one route into the main window's pages from outside it: the menu

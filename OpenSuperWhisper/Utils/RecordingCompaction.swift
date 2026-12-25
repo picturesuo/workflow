@@ -55,11 +55,6 @@ final class RecordingCompaction {
         schedulePass()
     }
 
-    func setCompressRecordings(_ isOn: Bool) {
-        preferences.compressRecordings = isOn
-        if isOn { schedulePass() }
-    }
-
     func schedulePass() {
         guard !isPassRunning else {
             passRequestedAgain = true
@@ -76,7 +71,7 @@ final class RecordingCompaction {
     }
 
     /// One pass: compresses every settled recording still kept as WAV,
-    /// oldest first, while the setting stays on.
+    /// oldest first.
     func compressRecordings() async {
         guard !isPassRunning else {
             passRequestedAgain = true

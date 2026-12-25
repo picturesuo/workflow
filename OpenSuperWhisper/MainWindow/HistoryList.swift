@@ -319,7 +319,7 @@ struct HistoryRow: View {
     @State private var isExpanded = false
     @State private var limitedHeight: CGFloat = 0
     @State private var fullHeight: CGFloat = 0
-    @AppStorage(SpeakingEfficiency.typingWPMKey) private var typingWPM = SpeakingEfficiency.defaultTypingWPM
+    private let typingWPM = SpeakingEfficiency.defaultTypingWPM
     @Environment(\.colorScheme) private var colorScheme
 
     static let horizontalPadding: CGFloat = 16

@@ -267,6 +267,45 @@ final class CapsuleColorRenderTests: XCTestCase {
         return try brightestBar(bitmap, from: 0)
     }
 
+    /// Intent: the person who approved the Settings page asked that its sample
+    /// be the capsule exactly as it will look, so the two are drawn with the
+    /// same levels and clock and compared pixel by pixel.
+    func testTheSettingsSampleIsTheFloatingCapsule() throws {
+        let viewModel = IndicatorViewModel(
+            latestDictationGate: LatestDictationGate(),
+            transcriptionService: TranscriptionService(engine: ControlledTranscriptionEngine { _ in })
+        )
+        defer { viewModel.cleanup() }
+        InputLevelMeter.shared.show(CapsuleSample.levels)
+        viewModel.state = .recording
+        let picks: [(String, CapsuleColorChoice, CapsuleColorTarget)] = [
+            ("default", .standard, .waveform), ("blue-waveform", .preset(.blue), .waveform), ("blue-capsule", .preset(.blue), .capsule),
+        ]
+        for (name, choice, target) in picks {
+            let real = try render(choice, target, viewModel)
+            let ink = CapsuleInk.resolve(surface: .charcoal, choice: choice, target: target,
+                                         accent: CapsulePreset.blue.source, increaseContrast: false)
+            let sample = try ShareReadyRenders.render(AnyView(
+                CapsuleSample(surface: .charcoal, ink: ink)
+                    .environment(\.reduceMotionOverride, true)
+                    .frame(width: size.width, height: size.height)
+                    .background(Color.white)
+            ), size: size, scheme: .light)
+            ShareReadyRenders.save(real, name: "capsule-real-\(name)", in: self)
+            ShareReadyRenders.save(sample, name: "capsule-sample-\(name)", in: self)
+            XCTAssertEqual(sample.pixelsWide, real.pixelsWide)
+            var different = 0
+            for y in 0..<real.pixelsHigh {
+                for x in 0..<real.pixelsWide {
+                    guard let a = real.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                          let b = sample.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return XCTFail("No pixel at \(x), \(y)") }
+                    if distance(a, b) > 0.02 { different += 1 }
+                }
+            }
+            XCTAssertEqual(different, 0, "\(name): the sample differs from the real capsule in \(different) pixels")
+        }
+    }
+
     func testCharcoalCapsuleDrawsEachColorInBothLooks() throws {
         let viewModel = IndicatorViewModel(
             latestDictationGate: LatestDictationGate(),
@@ -369,4 +408,18 @@ private func contrast(_ a: NSColor, _ b: NSColor) -> CGFloat {
     }
     let (la, lb) = (luminance(a), luminance(b))
     return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+}
+
+extension InputLevelMeter {
+    /// Pushes the readings after which the smoothed history is exactly `levels`.
+    func show(_ levels: [CGFloat], file: StaticString = #filePath, line: UInt = #line) {
+        reset()
+        for wanted in levels {
+            push(level + (wanted - level) / (wanted > level ? 0.65 : 0.3))
+        }
+        XCTAssertEqual(history.count, levels.count, "The capsule draws \(history.count) bars", file: file, line: line)
+        for (shown, wanted) in zip(history, levels) {
+            XCTAssertEqual(shown, wanted, accuracy: 0.0001, "No microphone moves the meter that far at once", file: file, line: line)
+        }
+    }
 }

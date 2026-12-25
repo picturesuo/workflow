@@ -2,7 +2,7 @@ import AVFoundation
 import XCTest
 @testable import OpenSuperWhisper
 
-/// The opt-in Settings switch through to what the recognizer hears. A
+/// From the fixed voice-processing choice to what the recognizer hears. A
 /// scripted engine stands in for AVAudioEngine, so nothing opens the
 /// microphone or plays sound. It proves the configuration, format handling,
 /// and lifecycle, not acoustic suppression: Apple's voice processing only runs
@@ -13,50 +13,25 @@ final class BackgroundAudioReductionTests: XCTestCase {
 
     private let queue = DispatchQueue(label: "BackgroundAudioReductionTests")
     private var directory: URL!
-    private var originalPreference: Any?
 
     override func setUpWithError() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-voice-capture-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        originalPreference = UserDefaults.standard.object(forKey: "reduceBackgroundAudio")
     }
 
     override func tearDown() {
         try? FileManager.default.removeItem(at: directory)
-        if let originalPreference {
-            UserDefaults.standard.set(originalPreference, forKey: "reduceBackgroundAudio")
-        } else {
-            UserDefaults.standard.removeObject(forKey: "reduceBackgroundAudio")
-        }
+        AppPreferences.shared.fixed = FixedSettings()
         super.tearDown()
     }
 
-    // MARK: Switch and configuration
+    // MARK: Configuration
 
-    func testOffByDefaultSoEveryRecordingKeepsTodaysMicrophone() {
-        UserDefaults.standard.removeObject(forKey: "reduceBackgroundAudio")
-        XCTAssertFalse(AppPreferences.shared.reduceBackgroundAudio)
-        XCTAssertEqual(MicrophoneCaptureConfiguration.forNextRecording(.dictation), .standard)
-        XCTAssertEqual(MicrophoneCaptureConfiguration.forNextRecording(.meeting), .standard)
-        XCTAssertNil(UserDefaults.standard.object(forKey: "reduceBackgroundAudio"), "Reading the default stores nothing")
-    }
-
-    @MainActor
-    func testSettingsSwitchIsSavedAndTheNextDictationAsksForVoiceProcessing() {
-        UserDefaults.standard.removeObject(forKey: "reduceBackgroundAudio")
-        let model = SettingsViewModel(credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }))
-        XCTAssertFalse(model.reduceBackgroundAudio)
-
-        model.reduceBackgroundAudio = true
-        XCTAssertEqual(UserDefaults.standard.object(forKey: "reduceBackgroundAudio") as? Bool, true)
+    func testOnlyADictationAsksForVoiceProcessing() {
+        AppPreferences.shared.reduceBackgroundAudio = true
         XCTAssertEqual(MicrophoneCaptureConfiguration.forNextRecording(.dictation), .voiceProcessing)
         XCTAssertEqual(MicrophoneCaptureConfiguration.forNextRecording(.meeting), .standard,
                        "Echo cancellation would remove people on a call who come through the speakers")
-        XCTAssertTrue(SettingsViewModel(credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false })).reduceBackgroundAudio,
-                      "Reopening Settings shows the saved choice")
-
-        model.reduceBackgroundAudio = false
-        XCTAssertEqual(MicrophoneCaptureConfiguration.forNextRecording(.dictation), .standard)
     }
 
     func testVoiceProcessingIsOnBeforeTheTapAndTheEngineStart() throws {

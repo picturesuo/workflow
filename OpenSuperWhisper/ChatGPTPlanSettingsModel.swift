@@ -56,7 +56,7 @@ final class ChatGPTPlanSettingsModel: ObservableObject {
     private static var kept: [ObjectIdentifier: ChatGPTPlanSettingsModel] = [:]
 
     /// The model Settings shows for `account`, the same one on every
-    /// opening: a sign-in outlives the sheet, so a reopened pane still shows
+    /// opening: a sign-in outlives the page, so a reopened page still shows
     /// it waiting, with Cancel, and its welcome once it finishes.
     static func forSettings(
         account: ChatGPTPlanAccount,
@@ -88,7 +88,7 @@ final class ChatGPTPlanSettingsModel: ObservableObject {
 
     /// Opens OpenAI's sign-in in the browser and waits for its reply. Once
     /// the session is stored, the plan becomes the AI in use - saved here,
-    /// so it holds even if the pane that started the sign-in has closed.
+    /// so it holds even if the page that started the sign-in has closed.
     func signIn() {
         guard phase != .signingIn else { return }
         phase = .signingIn
@@ -167,7 +167,7 @@ final class ChatGPTPlanSettingsModel: ObservableObject {
                 ? "Connected · \(tokenCount.formatted(.number)) tokens from your plan for this test."
                 : "Connected through your ChatGPT plan."
         } catch {
-            status = "Connection failed: \(AISettingsView.connectionFailureReason(error))"
+            status = "Connection failed: \(CleanupConnection.failureReason(error))"
         }
         reload()
     }

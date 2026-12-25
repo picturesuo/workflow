@@ -27,7 +27,7 @@ final class MainWindowLayoutTests: XCTestCase {
     nonisolated static let screenshot = opening
 
     private static let savedKeys = [
-        "modifierOnlyHotkey", "secondaryModifierOnlyHotkey", "mouseButtonHotkey",
+        "modifierOnlyHotkey", "secondaryModifierOnlyHotkey",
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
     ]
     private var originals: [String: Any?] = [:]
@@ -46,7 +46,6 @@ final class MainWindowLayoutTests: XCTestCase {
         // The screenshot's shortcut: Control, with Fn as the second key.
         standard.set(ModifierKey.leftControl.rawValue, forKey: "modifierOnlyHotkey")
         standard.set(ModifierKey.fn.rawValue, forKey: "secondaryModifierOnlyHotkey")
-        standard.set(MouseButton.none.rawValue, forKey: "mouseButtonHotkey")
         CustomCleanupFilterStore.select(.builtIn(.homework))
 
         appStorageSuite = testSuiteName("MainWindowLayoutTests")
@@ -1013,8 +1012,6 @@ final class MainWindowLayoutTests: XCTestCase {
         XCTAssertEqual(DictationStatus.ready.detail(shortcut: ContentView.shortcutDescription()), "Press ⌃ / fn to dictate anywhere")
         standard.set(ModifierKey.none.rawValue, forKey: "secondaryModifierOnlyHotkey")
         XCTAssertEqual(ContentView.shortcutDescription(), "⌃")
-        standard.set(MouseButton.middle.rawValue, forKey: "mouseButtonHotkey")
-        XCTAssertEqual(ContentView.shortcutDescription(), MouseButton.middle.shortSymbol)
     }
 
     func testDayGroupingKeepsOrderAndLabelsDays() {
@@ -1208,7 +1205,8 @@ final class MainWindowHost: HostedControls {
         permissions: PermissionsManager? = nil,
         windowOnScreen: Bool? = true,
         meetingController: MeetingSessionController? = nil,
-        credentials: StoredCredentialStatus? = nil,
+        credentials: StoredCredentialStatus = StoredCredentialStatus(
+            bedrock: { false }, cleanup: { _ in false }, chatGPTPlan: ChatGPTPlanStandIn.account()),
         viewModel makeViewModel: ((TranscriptionService, TranscriptionQueue, RecordingStore) -> ContentViewModel)? = nil
     ) throws {
         store = try RecordingStore(
@@ -1246,7 +1244,7 @@ final class MainWindowHost: HostedControls {
             viewModel: model,
             permissionsManager: permissions ?? PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
             meetingController: meetingController,
-            credentials: credentials ?? StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }, chatGPTPlan: ChatGPTPlanStandIn.account(nil))
+            credentials: credentials
         )
         .tint(ThemePalette.controlTint)
         .environment(\.colorScheme, scheme)

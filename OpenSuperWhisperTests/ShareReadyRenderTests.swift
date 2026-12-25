@@ -18,7 +18,7 @@ final class ShareReadyRenderTests: XCTestCase {
     private var fixtureAudio: [URL] = []
     /// The test host's own shortcut keys, pinned to Fn alone so every render
     /// shows the same hint whatever an earlier suite left behind.
-    private static let shortcutKeys = ["modifierOnlyHotkey", "secondaryModifierOnlyHotkey", "mouseButtonHotkey", "modifierChordHotkey"]
+    private static let shortcutKeys = ["modifierOnlyHotkey", "secondaryModifierOnlyHotkey"]
     private var savedShortcut: [String: Any?] = [:]
 
     /// A speaking voice's recent levels, oldest first.
@@ -34,8 +34,6 @@ final class ShareReadyRenderTests: XCTestCase {
         for key in Self.shortcutKeys { savedShortcut[key] = standard.object(forKey: key) }
         standard.set(ModifierKey.fn.rawValue, forKey: "modifierOnlyHotkey")
         standard.set(ModifierKey.none.rawValue, forKey: "secondaryModifierOnlyHotkey")
-        standard.set(MouseButton.none.rawValue, forKey: "mouseButtonHotkey")
-        standard.set(ModifierChord.none.rawValue, forKey: "modifierChordHotkey")
         let microphones = MicrophoneService.shared
         savedMicrophones = microphones.availableMicrophones
         savedCurrentMicrophone = microphones.currentMicrophone

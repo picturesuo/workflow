@@ -400,17 +400,13 @@ final class ShortcutPressFixture {
     private let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-shortcut-press-\(UUID())")
     private let defaultsName = testSuiteName("ShortcutPressTests")
     private let savedMicrophone = MicrophoneService.shared.currentMicrophone
-    private let savedHold = AppPreferences.shared.holdToRecord
-    private let savedDoublePress = AppPreferences.shared.doublePressToTrigger
-    private let savedTrigger = ["mouseButtonHotkey", "modifierChordHotkey", "modifierOnlyHotkey", "secondaryModifierOnlyHotkey"]
+    private let savedTrigger = ["modifierOnlyHotkey", "secondaryModifierOnlyHotkey"]
         .map { ($0, UserDefaults.standard.object(forKey: $0)) }
 
     init(cleanupPipeline: TranscriptCleanupPipeline? = nil) throws {
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         KeyboardShortcuts.setShortcut(.init(.f20), for: .escape)
         KeyboardShortcuts.setShortcut(.init(.f19, modifiers: .option), for: .toggleRecord)
-        AppPreferences.shared.holdToRecord = true
-        AppPreferences.shared.doublePressToTrigger = false
 
         let recorder = AudioRecorder(hardware: hardware, temporaryDirectory: scratch, stopTail: 0.05)
         let service = TranscriptionService(engine: engine)
@@ -448,8 +444,7 @@ final class ShortcutPressFixture {
         try? FileManager.default.removeItem(at: scratch)
         UserDefaults.standard.removePersistentDomain(forName: defaultsName)
         MicrophoneService.shared.currentMicrophone = savedMicrophone
-        AppPreferences.shared.holdToRecord = savedHold
-        AppPreferences.shared.doublePressToTrigger = savedDoublePress
+        AppPreferences.shared.fixed = FixedSettings()
         for (key, value) in savedTrigger { UserDefaults.standard.set(value, forKey: key) }
         KeyboardShortcuts.reset(.escape, .toggleRecord)
         // Resetting also registers both as system-wide hot keys.
@@ -459,8 +454,6 @@ final class ShortcutPressFixture {
     /// Without a modifier key, the shortcut is the key combination.
     func useTrigger(modifierKey: ModifierKey, second: ModifierKey = .none) {
         let preferences = AppPreferences.shared
-        preferences.mouseButtonHotkey = MouseButton.none.rawValue
-        preferences.modifierChordHotkey = ModifierChord.none.rawValue
         preferences.modifierOnlyHotkey = modifierKey.rawValue
         preferences.secondaryModifierOnlyHotkey = second.rawValue
     }

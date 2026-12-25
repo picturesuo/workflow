@@ -36,7 +36,7 @@ cd WorkFlow
 open /Applications/WorkFlow.app
 ```
 
-The first build downloads dependencies and can take several minutes. WorkFlow now uses its own `com.picturesuo.WorkFlow` identity. When upgrading from Chat or GlowScribe, it copies preferences and History/models forward once, without deleting the old data, and moves provider credentials into WorkFlow's Keychain identity. An interrupted copy goes on at the next launch. The old folders stay until you remove them under **Settings → Storage → Earlier versions**. macOS privacy grants cannot be copied, so approve WorkFlow once under Microphone, Accessibility, and, if selected, Input Monitoring. On macOS 26 or newer, the installer can reuse the exact trusted signer from a working installation. Otherwise, if it reports that no Apple-issued signing identity exists:
+The first build downloads dependencies and can take several minutes. WorkFlow now uses its own `com.picturesuo.WorkFlow` identity. When upgrading from Chat or GlowScribe, it copies preferences and History/models forward once, without deleting the old data, and moves provider credentials into WorkFlow's Keychain identity. An interrupted copy goes on at the next launch. The old folders stay until you remove them under **Settings → Storage**. macOS privacy grants cannot be copied, so approve WorkFlow once under Microphone, Accessibility, and, if selected, Input Monitoring. On macOS 26 or newer, the installer can reuse the exact trusted signer from a working installation. Otherwise, if it reports that no Apple-issued signing identity exists:
 
 1. Open Xcode → Settings → Accounts.
 2. Add an Apple Account and select **Manage Certificates**.
@@ -51,17 +51,21 @@ When WorkFlow opens, allow:
 
 1. **Microphone**: records speech locally.
 2. **Accessibility**: pastes into the app that was focused when recording began, and, under Auto with a Use in rule that names title words, reads that app's window title as recording begins. While secure typing is on, as it is in a password field, a dictation's start also reads what kind of field has focus in that app.
-3. **Input Monitoring**: needed only when you choose `Fn`/globe, another single-modifier shortcut, or `Control`+`Fn`.
+3. **Input Monitoring**: needed only when you choose `Fn`/globe or another single-modifier shortcut.
 
 If a prompt is missed, open System Settings → Privacy & Security and enable the missing permission. WorkFlow detects a newly granted Input Monitoring permission and activates the selected shortcut automatically.
 
 ## Settings at a glance
 
-Settings (⌘,) has three panes; ⌘1 to ⌘3 switch between them, and Settings reopens on the pane you last used. Filters, vocabulary, app rules, and learning live in the main window instead.
+Settings is one page of the main window. Open it from the sidebar, with ⌘, or from the menu bar. Filters, vocabulary, app rules, and learning have pages of their own.
 
-- **Dictation**: the shortcut (and an optional second key, or **Control + Fn (hold both)**, where Fn or Control alone does nothing), whether you hold or tap to record, the speech model, the language, and whether text is pasted and kept on the clipboard. Sounds, Escape, startup, and meeting cleanup wait under **More options**.
-- **AI**: AI cleanup on or off, and where cleanup, Draft on the New filter page, and Learn run. Your ChatGPT plan or Claude plan credits come first, then pay-per-use providers and their keys, the monthly estimated-cost stop, and this month's usage.
-- **Storage**: History storage (disk use, compression, automatic deletion, and the folder), unused speech models, and, while they exist, the folders of earlier versions (Chat and GlowScribe).
+- **Shortcut**: the key that starts dictation, and an optional second key. Hold it to talk; a quick tap keeps listening until the next tap. Pick **Key combination** to use one instead.
+- **Dictation**: the language, whether text is pasted where you're typing and kept on the clipboard, and whether Esc is ignored while recording.
+- **Recording capsule**: its color, with a sample.
+- **Startup**: whether WorkFlow launches at login and opens without the main window.
+- **AI**: AI cleanup on or off, the provider that runs cleanup, Draft on the New filter page, and Learn, that provider's own fields, and the monthly estimated-cost stop. A key you typed stays in its field while the window is open, also when you visit another page, and is saved only by **Save & Test**.
+- **Storage**: how much space recordings use and their folder, when old recordings are deleted, speech models no longer in use, and, while they exist, the folders of earlier versions (Chat and GlowScribe).
+- **This month**: the time saved by speaking, and how it's calculated.
 
 ## Main window at a glance
 
@@ -81,21 +85,21 @@ Settings (⌘,) has three panes; ⌘1 to ⌘3 switch between them, and Settings 
 
 While you speak, a small capsule near the top of the screen shows a dot, a thin waveform, and the clock. Drag it anywhere and later dictations appear there too; double-click it and the next dictation appears at the top again. Dragging it doesn't stop the recording or take focus from your app.
 
-With `Fn`, another single modifier or `Control`+`Fn` as the shortcut, pressing another key or clicking in the first second of the press cancels the recording, so shortcuts such as `Control`+`C` still work. After that, clicks and keys other than Escape leave the recording running.
+With `Fn` or another single modifier as the shortcut, pressing another key or clicking in the first second of the press cancels the recording, so shortcuts such as `Control`+`C` still work. After that, clicks and keys other than Escape leave the recording running.
 
-To color the capsule, open **Settings → Dictation → Recording capsule** and pick a **Color**: one of the Mac's accent colors, **Follow macOS accent**, or **Custom** for any color from the Mac's color picker. **Color the** chooses whether the waveform takes the color or the whole capsule does; the sample beside it shows the result. WorkFlow keeps the color's hue and sets its lightness so the capsule stays readable, which draws a pale pick darker. **Default** keeps the standard capsule, and with Increase Contrast on the capsule always uses it.
+To color the capsule, open **Settings → Recording capsule** and pick a **Color**: one of the Mac's accent colors, **Follow macOS accent**, or **Custom** for any color from the Mac's color picker. **Color the** chooses whether the waveform takes the color or the whole capsule does; the sample below shows the result. WorkFlow keeps the color's hue and sets its lightness so the capsule stays readable, which draws a pale pick darker. **Default** keeps the standard capsule, and with Increase Contrast on the capsule always uses it.
 
 With Parakeet, a long dictation is recognized while you speak. WorkFlow cuts it at pauses into pieces of up to about 14 seconds and recognizes each one as soon as it's complete, so when you release the shortcut only the last piece is left, however long you talked. The words are the same as recognizing the whole recording afterward, and if the saved recording is another file, or another length, than the one WorkFlow followed, it recognizes the saved file instead.
 
 Use Homework for developed prose, Technical for compact commands sent to computers or coding agents, and Everyday for natural messages.
 
-The main window shows this month's time saved and how many times faster than typing, for example **≈12 min saved · 3.1× faster**. **Settings → Dictation → Speaking vs typing this month** has the details and the typing speed:
+The main window shows this month's time saved and how many times faster than typing, for example **≈12 min saved · 3.1× faster**. It opens **This month** in Settings, where **How it's calculated** has the details:
 
 - **Active speech** is the time the speech detector on your Mac heard you talking. Pauses, thinking, reading, and waiting for the text aren't counted. It's an estimate: other voices or a steady hum can count as speech, and whispers can be missed.
-- **Time saved** is the estimated time to type the words you said, as the recognizer heard them before cleanup, at an assumed typing speed (40 WPM unless you change it), minus active speech. Cleanup that writes more than you said doesn't raise it. **× faster** is that typing time divided by active speech. Both can show that speaking was slower. Editing afterward isn't measured, and the typing speed is your assumption, not a measurement.
+- **Time saved** is the estimated time to type the words you said, as the recognizer heard them before cleanup, at an assumed typing speed of 40 words a minute, minus active speech. Cleanup that writes more than you said doesn't raise it. **× faster** is that typing time divided by active speech. Both can show that speaking was slower. Editing afterward isn't measured, and the typing speed is an assumption, not a measurement.
 - Totals add words and seconds across dictations before dividing. Dictations from before WorkFlow measured active speech, meetings, imported audio, failures, and items still processing are listed as not counted, and a regenerated dictation keeps its first figures.
 
-History labels each comparable dictation with its own time saved and × faster. Provider billing tokens stay under **Settings → AI**.
+History labels each comparable dictation with its own time saved and × faster. The estimated cost of cleanup this month is under **Settings → AI**, beside **Monthly stop**.
 
 To make a mode more specific, choose **+** beside **Filters** in the sidebar, pick what it builds on, and describe the change in plain language, for example "Use more hyphens." Turn on **Write quantities as digits** if you want numbers as digits. The filter appears next to the built-in modes right away, and the next dictation uses it once you pick it.
 
@@ -105,9 +109,9 @@ WorkFlow launches at login and stays available in the menu bar by default. Dicta
 
 WorkFlow doesn't record in a password field: the capsule says **Password field, not recorded**, and you type the password. With `Option`+backtick nothing is recorded there either, but the press may not reach WorkFlow: then no message shows, and it can type a character into the field. The check works where the app tells macOS that the field holds a password, as Safari and Chrome do; a password prompt inside Terminal doesn't.
 
-Escape cancels a dictation. Once a recording has run for 10 seconds, the first Escape only asks you to confirm, and a second Escape within 5 seconds cancels; after those 5 seconds the next Escape asks again, even if WorkFlow was briefly too busy to clear the prompt. **Cancel without confirmation** under More options skips the second Escape. Escape works the same while you hold the shortcut. If the shortcut includes both Option and Command, macOS may take that Escape to force quit an app instead.
+Escape cancels a dictation. Once a recording has run for 10 seconds, the first Escape only asks you to confirm, and a second Escape within 5 seconds cancels; after those 5 seconds the next Escape asks again, even if WorkFlow was briefly too busy to clear the prompt. Escape works the same while you hold the shortcut. If the shortcut includes both Option and Command, macOS may take that Escape to force quit an app instead.
 
-If you sometimes press Escape accidentally, enable **Settings → Dictation → More options → Ignore Esc while recording**. Escape will then leave active dictations recording; use the configured recording shortcut to finish normally. Escape while a stopped dictation is still transcribing cancels its paste either way: the words stay in History as they were heard, and nothing is sent to your AI provider.
+If you sometimes press Escape accidentally, turn on **Settings → Dictation → Ignore Esc while recording**. Escape will then leave active dictations recording; use the configured recording shortcut to finish normally. Escape while a stopped dictation is still transcribing cancels its paste either way: the words stay in History as they were heard, and nothing is sent to your AI provider.
 
 ### A microphone button in another app
 
@@ -224,26 +228,13 @@ The audio saved in History keeps all of its channels; only what the model hears 
 
 ## Disk space
 
-WorkFlow records as uncompressed WAV, which live recognition and crash recovery read while you speak. Once a recording is transcribed, **Compress recordings** (on by default, under **Settings → Storage → History storage**) rewrites its History audio as AAC, about a fifth of the size, with every channel of a mono or stereo recording. Recordings with more than two channels, over 4 GB, or too short for AAC to be smaller stay WAV. A recording that is playing, being regenerated, or being copied into the queue is left until it finishes. Playback, Regenerate, and Learn work the same, and no transcript is changed or deleted.
+WorkFlow records as uncompressed WAV, which live recognition and crash recovery read while you speak. Once a recording is transcribed, WorkFlow rewrites its History audio as AAC, about a fifth of the size, with every channel of a mono or stereo recording. Recordings with more than two channels, over 4 GB, or too short for AAC to be smaller stay WAV. A recording that is playing, being regenerated, or being copied into the queue is left until it finishes. Playback, Regenerate, and Learn work the same, and no transcript is changed or deleted.
 
 Recording needs 100 MB free. When the disk fills below that, WorkFlow ends the recording, keeps and transcribes what it has, and says the disk is full; a new recording is refused with the same words until there is room.
 
-Older recordings still kept as WAV, from before compression or from while it was off, are compressed the same way in the background, oldest first and one at a time, starting a few seconds after WorkFlow launches. There is nothing to press, and **Recordings on disk** shrinks as it goes. Each AAC copy is read back in full and must hold as many sample frames as its WAV before the WAV is removed. If WorkFlow quits partway, the next launch removes any half-written copy and carries on with the recordings still kept as WAV. Compressing cannot be undone: AAC is lossy. To keep recordings as WAV, turn **Compress recordings** off; recordings already compressed stay AAC. WorkFlow keeps AAC only while Parakeet v3 makes no more word errors on AAC copies than on the originals, which `Scripts/dictation-benchmark` measures.
+Older recordings still kept as WAV, from an earlier version, are compressed the same way in the background, oldest first and one at a time, starting a few seconds after WorkFlow launches. There is nothing to press, and the size beside **Recordings** in **Settings → Storage** shrinks as it goes. Each AAC copy is read back in full and must hold as many sample frames as its WAV before the WAV is removed. If WorkFlow quits partway, the next launch removes any half-written copy and carries on with the recordings still kept as WAV. Compressing cannot be undone: AAC is lossy. WorkFlow keeps AAC only while Parakeet v3 makes no more word errors on AAC copies than on the originals, which `Scripts/dictation-benchmark` measures.
 
-**Unused speech models**, under **Settings → Storage**, lists each downloaded model other than the one in use, with its size, and **Remove…** deletes them. Whisper models downloaded for an earlier version, which had a Whisper engine, are listed too: nothing uses them, and WorkFlow cannot download them again. A model that is downloading, loading, or recognizing is not listed or removed until it finishes. A model is removed only if it is still unused and still the file that was listed; any model it keeps is named with why, such as being selected since the list was shown. Models from **Download models** can be downloaded there again; the confirmation says when a model, such as a Whisper file you added yourself, cannot be.
-
-## Music while you dictate
-
-To keep music or a video playing while you dictate, turn on **Settings → Dictation → Reduce background audio**. Dictation then records through macOS voice processing, the echo cancellation and noise suppression calls use. Apple describes it as taking audio the Mac plays out of what the microphone hears, so it may reduce music from this Mac's speakers and steady noise. Your music keeps playing; macOS may lower it slightly while you dictate. It's off by default, and meetings always record the microphone as is, so people on a call stay in the transcript. A dictation made while a meeting records uses the microphone as is too.
-
-It reduces background audio; it doesn't promise to remove it:
-
-- How much music or ad audio from other apps it removes depends on your Mac, speakers, and apps, and hasn't been measured on real hardware yet.
-- Music, ads, or voices from another device or people in the room aren't echo, so they aren't cancelled. macOS's Voice Isolation mic mode, in Control Center while WorkFlow records, applies too and may help.
-- With headphones the music never reaches the mic, so there's nothing to remove.
-- If voice processing can't start, that dictation records the microphone as is and Settings says so.
-- If voice processing stops mid-dictation, for example when an audio device changes and it can't restart, the dictation ends there, keeps what you said so far, and the indicator shows **Recording cut short**.
-- WorkFlow never deletes words from your transcript to drop lyrics or ads.
+**Unused speech models**, under **Settings → Storage**, lists each downloaded model other than the one in use, with its size, and **Remove…** deletes them. Whisper models downloaded for an earlier version, which had a Whisper engine, are listed too. A model that is downloading, loading, or recognizing is not listed or removed until it finishes. A model is removed only if it is still unused and still the file that was listed; any model it keeps is named with why. WorkFlow uses Parakeet v3 only and can't download the removed ones again.
 
 ## What it costs
 
@@ -278,7 +269,7 @@ Local Ollama cleanup has no per-request fee. OpenAI, Anthropic, Azure OpenAI, an
 
 A plan you already pay for can run cleanup, Draft, Learn, and Teach from file:
 
-- **ChatGPT Go, Plus, Pro, and Business**: choose **Continue with ChatGPT** in **Settings → AI**. Requests count against your plan's allowance for other apps; **Manage usage** in WorkFlow opens [ChatGPT's usage page](https://chatgpt.com/settings/usage). On Business, a workspace admin must allow WorkFlow. OpenAI calls this [using your ChatGPT plan in other apps](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites), and it's a preview that can change.
+- **ChatGPT Go, Plus, Pro, and Business**: in **Settings → AI**, pick **ChatGPT plan** as the **Provider** and choose **Continue with ChatGPT**. Requests count against your plan's allowance for other apps; **Manage usage** in WorkFlow opens [ChatGPT's usage page](https://chatgpt.com/settings/usage). On Business, a workspace admin must allow WorkFlow. OpenAI calls this [using your ChatGPT plan in other apps](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites), and it's a preview that can change.
 - **Claude Max ($100 a month), Ultra ($200), and Team ($20 or $100 per seat, pooled up to $500)** include monthly API credits for one API organization you link to the plan. WorkFlow uses them through a key created in that organization. Free, Pro, and Enterprise aren't eligible, and the credits need at least seven days on the plan. See [Anthropic's terms](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans). Anthropic doesn't let other apps use a Claude.ai sign-in, so a key is the only way in.
 
 ChatGPT Pro and Business also include monthly API credits for a linked API organization ([OpenAI's terms](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)); a key from that organization works with WorkFlow's pay-per-use **OpenAI** provider. Unused API credits expire instead of rolling over. These are Anthropic's and OpenAI's offers and can change, so check the linked pages.
@@ -287,7 +278,7 @@ When a ChatGPT plan's allowance runs out, dictations keep their original transcr
 
 ## Use your ChatGPT plan
 
-1. Open WorkFlow → Settings → **AI** and choose **Continue with ChatGPT**.
+1. Open WorkFlow → Settings → **AI**, pick **ChatGPT plan** as the **Provider**, and choose **Continue with ChatGPT**.
 2. Sign in to ChatGPT in your browser and allow WorkFlow to use your plan. The browser hands the sign-in back to WorkFlow on this Mac; WorkFlow never sees your password and keeps the sign-in in Keychain.
 3. Back in WorkFlow, pick a model from the ones your account may use and select **Test**.
 
@@ -299,9 +290,9 @@ If the plan's allowance runs out, WorkFlow says so in Settings, keeps your origi
 
 1. On claude.ai, open **Settings → Billing** (Team owners: **Organization settings → Billing**). Under **API credits**, choose **Link organization** and pick or create a Claude Console organization. Only one organization can be linked.
 2. In that organization, create a key in the [Claude Console](https://platform.claude.com/settings/keys).
-3. Open WorkFlow → Settings → **AI**, paste the key into the **Claude plan credits** field, and select **Save & Test**. The key is saved to Keychain only after the test succeeds, apart from any pay-per-use Anthropic key.
+3. Open WorkFlow → Settings → **AI**, choose **Claude plan credits** as the **Provider**, paste the key, and select **Save & Test**. The key is saved to Keychain only after the test succeeds, apart from any pay-per-use Anthropic key.
 
-Keep `claude-haiku-5-5`, WorkFlow's recommended cleanup model. Credits pay API prices, so a small model also lasts longest.
+Cleanup runs on `claude-haiku-5-5`, WorkFlow's recommended model. Credits pay API prices, so a small model also lasts longest.
 
 ## Optional Bedrock cleanup
 
@@ -309,9 +300,9 @@ Nova Micro on Bedrock is low-cost and has a monthly stop. WorkFlow recommends Cl
 
 1. Create a scoped key in the [Bedrock API keys console](https://console.aws.amazon.com/bedrock/home#/api-keys).
 2. Open WorkFlow → Settings → **AI**.
-3. Under **Pay per use**, choose **Amazon Bedrock** as the provider and paste the key into the secure field.
+3. Choose **Amazon Bedrock** as the **Provider** and paste the key into the secure field.
 4. Select **Save & Test**. A successful test shows input/output tokens and its estimated cost.
-5. Keep Nova Micro, the three-second timeout, and the default $0.25 monthly stop for the lowest-cost Bedrock setup. The stop is WorkFlow's estimate, not a billing cap; when it is reached, Bedrock requests pause until next month and dictations keep their original transcript.
+5. Cleanup runs on Nova Micro in `us-east-1` and waits up to three seconds. **Monthly stop** starts at $0.25; pick another amount or **Never**. The stop is WorkFlow's estimate, not a billing cap; when it is reached, Bedrock requests pause until next month and dictations keep their original transcript.
 
 Amazon models are available by default in commercial AWS regions when the key has the required Bedrock permissions. If the test reports `AccessDeniedException`, confirm that the key can invoke Nova Micro in `us-east-1`; an organization policy or restricted account may require an administrator to grant model access.
 
@@ -320,18 +311,19 @@ For prices, a nonstop-month estimate, and the monthly stop, see [What it costs](
 ## Optional OpenAI or Anthropic cleanup
 
 1. Create an API key in the [OpenAI dashboard](https://platform.openai.com/api-keys) or the [Claude Console](https://platform.claude.com/settings/keys).
-2. Open WorkFlow → Settings → **AI** and, under **Pay per use**, choose **OpenAI** or **Anthropic**.
+2. Open WorkFlow → Settings → **AI** and choose **OpenAI** or **Anthropic** as the **Provider**.
 3. Paste the key into the secure field and select **Save & Test**. The key is saved to Keychain only after the test succeeds, and each provider keeps its own key.
-4. Keep the recommended model (`gpt-6-luna` for OpenAI, `claude-haiku-5-5` for Anthropic) or enter another model ID. For OpenAI, keep **Reasoning effort** at **None** unless the model needs another value; older models such as GPT-4.1 need **Don't send**. For Anthropic models other than the recommended `claude-haiku-5-5`, WorkFlow leaves extended thinking at the provider's default, which counts toward the reply token limit, so a reply cut short keeps the original transcript.
+
+OpenAI runs on `gpt-6-luna` and Anthropic on `claude-haiku-5-5`, WorkFlow's recommended cleanup models.
 
 A rate limit, server error, dropped connection or unusable reply gets one second try within the timeout. If the key is rejected, the account is out of quota, the second try fails too, or the reply is late or would change your meaning, the dictation keeps its original transcript; in a long dictation sent in parts, only the part that failed keeps it and History marks the dictation Partly cleaned. Usage bills to your OpenAI or Anthropic account; WorkFlow reports tokens but doesn't estimate their prices, and the monthly stop applies only to Amazon Bedrock.
 
 ## Optional Azure OpenAI cleanup
 
 1. Deploy a small chat model in [Microsoft Foundry](https://ai.azure.com) and note its deployment name.
-2. Open WorkFlow → Settings → **AI** and, under **Pay per use**, choose **Azure OpenAI**.
+2. Open WorkFlow → Settings → **AI** and choose **Azure OpenAI** as the **Provider**.
 3. Enter the resource endpoint, for example `https://YOUR-RESOURCE.openai.azure.com`, and the deployment name.
-4. Paste the resource key into the secure field and select **Save & Test**.
+4. Paste the resource key into the secure field and select **Save & Test**. For an o-series or GPT-5 deployment, turn on **Reasoning deployment** first.
 
 The key is kept for that endpoint only. If you change to another one, WorkFlow asks for its key.
 
@@ -340,9 +332,9 @@ Usage bills to your Azure subscription; WorkFlow reports tokens but does not est
 ## If your shortcut does nothing
 
 - Confirm WorkFlow is running in the menu bar.
-- If you selected `Fn`, `Control`+`Fn`, or another modifier, enable WorkFlow under System Settings → Privacy & Security → Input Monitoring.
-- If the emoji picker, an input source switch, or macOS Dictation also opens with `Control`+`Fn`, set System Settings → Keyboard → Press 🌐 key to **Do Nothing**.
-- In WorkFlow → Settings → Dictation, confirm the shortcut and whether it records while you hold it (**Hold**) or between two presses (**Tap**).
+- If you selected `Fn` or another modifier, enable WorkFlow under System Settings → Privacy & Security → Input Monitoring.
+- If the emoji picker, an input source switch, or macOS Dictation also opens with `Fn`, set System Settings → Keyboard → Press 🌐 key to **Do Nothing**.
+- In WorkFlow → Settings → **Shortcut**, confirm the key. Hold it to talk, or tap it to start and tap again to stop.
 - WorkFlow detects a newly granted Input Monitoring permission and activates the shortcut automatically.
 
 If text is copied but not pasted, re-enable Accessibility. The newest transcript remains on the clipboard by default, so Command-V is a safe fallback.

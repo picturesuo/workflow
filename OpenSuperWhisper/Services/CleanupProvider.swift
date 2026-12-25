@@ -15,13 +15,10 @@ enum CleanupProviderID: String, CaseIterable, Codable, Identifiable {
 
     var id: String { rawValue }
 
-    /// Plans the person already pays for, which Settings › AI lists first.
-    static let plans: [CleanupProviderID] = [.chatGPTPlan, .claudePlan]
-
-    /// The order the pay-per-use picker lists the rest in.
-    static let pickerOrder: [CleanupProviderID] = [.bedrock, .openAI, .anthropic, .azureOpenAI, .ollama, .openAICompatible]
-
-    var isPlan: Bool { Self.plans.contains(self) }
+    /// The order Settings lists them in.
+    static let pickerOrder: [CleanupProviderID] = [
+        .bedrock, .chatGPTPlan, .claudePlan, .openAI, .anthropic, .azureOpenAI, .ollama, .openAICompatible,
+    ]
 
     var displayName: String {
         switch self {

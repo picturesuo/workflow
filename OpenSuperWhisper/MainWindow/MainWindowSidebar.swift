@@ -135,8 +135,8 @@ struct HistoryCounts: Equatable {
 
 // MARK: - Sidebar
 
-/// Everything the sidebar can open: History's lists and the writing
-/// pages in the window, the time saved and Settings in the Settings sheet.
+/// Everything the sidebar can open: History's lists, the writing pages,
+/// Settings, and the time saved, which is a group of Settings.
 enum SidebarDestination: Hashable {
     case scope(HistoryScope)
     case filters
@@ -161,7 +161,7 @@ enum SidebarDestination: Hashable {
         case .words: .page(.words)
         case .apps: .page(.apps)
         case .learn: .page(.learn)
-        case .timeSaved: .settings(.dictation)
+        case .timeSaved: .settings(.month)
         case .settings: .settings(nil)
         }
     }
@@ -220,9 +220,9 @@ struct MainWindowSidebar: View {
             }
             .scrollIndicators(.never)
 
-            VStack(alignment: .leading, spacing: WFSpace.sm) {
+            VStack(alignment: .leading, spacing: 1) {
                 SpeakingSummaryStrip(presentation: speaking) { onOpen(.timeSaved) }
-                item(.settings, "Settings", "gearshape")
+                item(.settings, "Settings", "gearshape", isSelected: page == .settings)
             }
             .padding(.horizontal, WFSpace.sm)
             .padding(.bottom, WFSpace.sm)
@@ -256,7 +256,10 @@ struct MainWindowSidebar: View {
         count: Int? = nil, badge: Int = 0, isSelected: Bool = false
     ) -> some View {
         Button { onOpen(destination) } label: {
-            SidebarRowLabel(title: title, symbol: symbol, count: count, badge: badge, isSelected: isSelected)
+            SidebarRowLabel(
+                title: title, symbol: symbol, trailing: count.flatMap { $0 > 0 ? "\($0)" : nil },
+                badge: badge, isSelected: isSelected
+            )
         }
         .buttonStyle(.plain)
         .accessibilityLabel(badge > 0 ? "\(title), \(FinishedFolderCard.waitingDescription(badge))" : title)
@@ -280,11 +283,13 @@ struct MainWindowSidebar: View {
     }
 }
 
-/// One sidebar row: a symbol, a title, and a count or badge.
-private struct SidebarRowLabel: View {
+/// One sidebar row: a symbol, a title, and a count, figure or badge. A row
+/// without a symbol keeps its place, so every title starts at one edge.
+struct SidebarRowLabel: View {
     let title: String
-    let symbol: String
-    var count: Int?
+    var symbol: String?
+    var trailing: String?
+    var wrapsTitle = false
     var badge = 0
     var isSelected = false
     @State private var isHovered = false
@@ -292,26 +297,31 @@ private struct SidebarRowLabel: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: FilterSymbol.weight))
-                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                .frame(width: 18)
+            Group {
+                if let symbol { Image(systemName: symbol) } else { Color.clear }
+            }
+            .font(.system(size: 13, weight: FilterSymbol.weight))
+            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            .frame(width: 18, height: 18)
             Text(title)
                 .font(.callout.weight(isSelected ? .medium : .regular))
                 .foregroundStyle(.primary)
-                .lineLimit(1)
+                .monospacedDigit()
+                .lineLimit(wrapsTitle ? nil : 1)
                 .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             if badge > 0 {
                 CountBadge(count: badge)
-            } else if let count, count > 0 {
-                Text("\(count)")
+            } else if let trailing {
+                Text(trailing)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 28)
+        .padding(.vertical, wrapsTitle ? 5 : 0)
+        .frame(minHeight: 28)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(isSelected

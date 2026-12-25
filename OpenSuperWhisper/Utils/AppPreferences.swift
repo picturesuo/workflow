@@ -21,8 +21,60 @@ struct OptionalUserDefault<T> {
     }
 }
 
+/// Settings the Settings page no longer offers, each at the one value every
+/// Mac now uses. They are never read from saved preferences, so a value saved
+/// by an earlier version stays in the preferences file and changes nothing.
+struct FixedSettings {
+    // Shortcut: hold to talk, while a quick tap keeps listening.
+    var holdToRecord = true
+    var doublePressToTrigger = false
+    var mouseButtonHotkey = MouseButton.none.rawValue
+    var modifierChordHotkey = ModifierChord.none.rawValue
+
+    // Recording and text
+    var fluidAudioModelVersion = "v3"
+    var playSoundOnRecordStart = false
+    /// Apple voice processing for dictation; off records the microphone as is.
+    var reduceBackgroundAudio = false
+    var escCancelWithoutConfirmation = false
+    var addSpaceAfterSentence = true
+    var meetingCleanupEnabled = false
+    /// Rewrites History recordings as AAC once they are transcribed. Those
+    /// with more than two channels, unreadable, or no smaller as AAC stay WAV.
+    var compressRecordings = true
+
+    // AI providers. Timeouts are in seconds.
+    var bedrockRegion = BedrockCleanupConfiguration.defaultRegion
+    var bedrockModelID = BedrockCleanupConfiguration.defaultModelID
+    var bedrockTimeoutSeconds = BedrockCleanupConfiguration.defaultTimeout
+    var ollamaBaseURL = "http://localhost:11434"
+    var ollamaTimeoutSeconds = 15.0
+    var openAICompatibleTimeoutSeconds = 10.0
+    var azureOpenAITimeoutSeconds = 10.0
+    var openAIModelID = OpenAIChatCleanupService.recommendedOpenAIModelID
+    var openAIReasoningEffort = OpenAIReasoningEffort.none.rawValue
+    var openAITimeoutSeconds = 10.0
+    var anthropicModelID = AnthropicCleanupService.recommendedModelID
+    var anthropicTimeoutSeconds = 10.0
+    var chatGPTPlanReasoningEffort = OpenAIReasoningEffort.none.rawValue
+    var chatGPTPlanTimeoutSeconds = 10.0
+    var claudePlanModelID = AnthropicCleanupService.recommendedModelID
+    var claudePlanTimeoutSeconds = 10.0
+}
+
+@dynamicMemberLookup
 final class AppPreferences {
     static let shared = AppPreferences()
+
+    /// Held in memory only. Nothing in the app changes it; a test that needs a
+    /// short timeout or an off switch sets it, then puts back `FixedSettings()`.
+    var fixed = FixedSettings()
+
+    subscript<Value>(dynamicMember setting: WritableKeyPath<FixedSettings, Value>) -> Value {
+        get { fixed[keyPath: setting] }
+        set { fixed[keyPath: setting] = newValue }
+    }
+
     private init() {
         // Tests run under their own bundle and never read the earlier app
         // names' preferences, which belong to the person's real install.
@@ -33,35 +85,15 @@ final class AppPreferences {
     static func migrateOldPreferences(in defaults: UserDefaults = .standard) {
         // A language only Whisper knew, chosen before WorkFlow dropped it.
         if let language = defaults.string(forKey: "whisperLanguage"),
-           !LanguageUtil.supportedLanguages(fluidAudioModelVersion: defaults.string(forKey: "fluidAudioModelVersion") ?? "v3").contains(language) {
+           !LanguageUtil.parakeetV3Languages.contains(language) {
             defaults.set(LanguageUtil.fallbackLanguage, forKey: "whisperLanguage")
         }
-
-        if defaults.string(forKey: "bedrockModelID") == BedrockCleanupConfiguration.legacyOnDemandModelID {
-            defaults.set(BedrockCleanupConfiguration.defaultModelID, forKey: "bedrockModelID")
-        }
     }
-    
-    // Speech model settings
-    @UserDefault(key: "fluidAudioModelVersion", defaultValue: "v3")
-    var fluidAudioModelVersion: String
     
     /// The dictation language, under the key it had when Whisper used it.
     @UserDefault(key: "whisperLanguage", defaultValue: "en")
     var whisperLanguage: String
     
-    @UserDefault(key: "playSoundOnRecordStart", defaultValue: false)
-    var playSoundOnRecordStart: Bool
-    
-    /// Opt-in Apple voice processing for dictation; off records the
-    /// microphone as is.
-    @UserDefault(key: "reduceBackgroundAudio", defaultValue: false)
-    var reduceBackgroundAudio: Bool
-
-    /// The assumed typing speed that speaking-versus-typing estimates use.
-    @UserDefault(key: SpeakingEfficiency.typingWPMKey, defaultValue: SpeakingEfficiency.defaultTypingWPM)
-    var typingBaselineWPM: Double
-
     @UserDefault(key: "hasCompletedOnboarding", defaultValue: false)
     var hasCompletedOnboarding: Bool
     
@@ -77,23 +109,6 @@ final class AppPreferences {
     @UserDefault(key: "secondaryModifierOnlyHotkey", defaultValue: "none")
     var secondaryModifierOnlyHotkey: String
     
-    @UserDefault(key: "mouseButtonHotkey", defaultValue: "none")
-    var mouseButtonHotkey: String
-
-    /// Opt-in two-key chord ("none" or "controlFn"). Choosing it leaves the
-    /// modifier keys above untouched, so switching back restores them.
-    @UserDefault(key: "modifierChordHotkey", defaultValue: "none")
-    var modifierChordHotkey: String
-
-
-    @UserDefault(key: "holdToRecord", defaultValue: true)
-    var holdToRecord: Bool
-
-    @UserDefault(key: "doublePressToTrigger", defaultValue: false)
-    var doublePressToTrigger: Bool
-    
-    @UserDefault(key: "addSpaceAfterSentence", defaultValue: true)
-    var addSpaceAfterSentence: Bool
 
     // Clipboard settings
     @UserDefault(key: "autoCopyToClipboard", defaultValue: true)
@@ -105,15 +120,6 @@ final class AppPreferences {
     // Bedrock cleanup settings. The API key is stored separately in Keychain.
     @UserDefault(key: "bedrockCleanupEnabled", defaultValue: true)
     var bedrockCleanupEnabled: Bool
-
-    @UserDefault(key: "bedrockRegion", defaultValue: BedrockCleanupConfiguration.defaultRegion)
-    var bedrockRegion: String
-
-    @UserDefault(key: "bedrockModelID", defaultValue: BedrockCleanupConfiguration.defaultModelID)
-    var bedrockModelID: String
-
-    @UserDefault(key: "bedrockTimeoutSeconds", defaultValue: BedrockCleanupConfiguration.defaultTimeout)
-    var bedrockTimeoutSeconds: Double
 
     @UserDefault(key: "bedrockMonthlyBudgetEnabled", defaultValue: true)
     var bedrockMonthlyBudgetEnabled: Bool
@@ -127,14 +133,8 @@ final class AppPreferences {
     @UserDefault(key: "cleanupMode", defaultValue: CleanupMode.everyday.rawValue)
     var cleanupMode: String
 
-    @UserDefault(key: "ollamaBaseURL", defaultValue: "http://localhost:11434")
-    var ollamaBaseURL: String
-
     @UserDefault(key: "ollamaModelID", defaultValue: "llama3.2:3b")
     var ollamaModelID: String
-
-    @UserDefault(key: "ollamaTimeoutSeconds", defaultValue: 15.0)
-    var ollamaTimeoutSeconds: Double
 
     @UserDefault(key: "openAICompatibleBaseURL", defaultValue: "https://api.openai.com/v1")
     var openAICompatibleBaseURL: String
@@ -145,9 +145,6 @@ final class AppPreferences {
     @UserDefault(key: "openAICompatibleModelID", defaultValue: "")
     var openAICompatibleModelID: String
 
-    @UserDefault(key: "openAICompatibleTimeoutSeconds", defaultValue: 10.0)
-    var openAICompatibleTimeoutSeconds: Double
-
     // Azure OpenAI v1 settings. The API key is stored separately in Keychain.
     @UserDefault(key: "azureOpenAIEndpoint", defaultValue: "")
     var azureOpenAIEndpoint: String
@@ -155,48 +152,13 @@ final class AppPreferences {
     @UserDefault(key: "azureOpenAIDeployment", defaultValue: "")
     var azureOpenAIDeployment: String
 
-    @UserDefault(key: "azureOpenAITimeoutSeconds", defaultValue: 10.0)
-    var azureOpenAITimeoutSeconds: Double
-
     @UserDefault(key: "azureOpenAIReasoningDeployment", defaultValue: false)
     var azureOpenAIReasoningDeployment: Bool
-
-    // Direct OpenAI and Anthropic settings. Each key is stored separately in
-    // Keychain. Default models were checked against each provider's model
-    // documentation; both stay editable.
-    @UserDefault(key: "openAIModelID", defaultValue: OpenAIChatCleanupService.recommendedOpenAIModelID)
-    var openAIModelID: String
-
-    @UserDefault(key: "openAIReasoningEffort", defaultValue: OpenAIReasoningEffort.none.rawValue)
-    var openAIReasoningEffort: String
-
-    @UserDefault(key: "openAITimeoutSeconds", defaultValue: 10.0)
-    var openAITimeoutSeconds: Double
-
-    @UserDefault(key: "anthropicModelID", defaultValue: AnthropicCleanupService.recommendedModelID)
-    var anthropicModelID: String
-
-    @UserDefault(key: "anthropicTimeoutSeconds", defaultValue: 10.0)
-    var anthropicTimeoutSeconds: Double
 
     // ChatGPT plan settings. The sign-in is kept in Keychain; the model is
     // one the signed-in account lists, chosen after sign-in.
     @UserDefault(key: "chatGPTPlanModelID", defaultValue: "")
     var chatGPTPlanModelID: String
-
-    @UserDefault(key: "chatGPTPlanReasoningEffort", defaultValue: OpenAIReasoningEffort.none.rawValue)
-    var chatGPTPlanReasoningEffort: String
-
-    @UserDefault(key: "chatGPTPlanTimeoutSeconds", defaultValue: 10.0)
-    var chatGPTPlanTimeoutSeconds: Double
-
-    // Claude plan credits: Anthropic's API with a key from the Console
-    // organization linked to the plan, kept in Keychain.
-    @UserDefault(key: "claudePlanModelID", defaultValue: AnthropicCleanupService.recommendedModelID)
-    var claudePlanModelID: String
-
-    @UserDefault(key: "claudePlanTimeoutSeconds", defaultValue: 10.0)
-    var claudePlanTimeoutSeconds: Double
 
     @OptionalUserDefault(key: VocabularyStore.dataKey)
     var personalVocabularyData: Data?
@@ -216,9 +178,6 @@ final class AppPreferences {
     @OptionalUserDefault(key: "targetAppRulesData")
     var targetAppRulesData: Data?
 
-    @UserDefault(key: "meetingCleanupEnabled", defaultValue: false)
-    var meetingCleanupEnabled: Bool
-
     @OptionalUserDefault(key: "bedrockLastErrorMessage")
     var bedrockLastErrorMessage: String?
 
@@ -227,9 +186,6 @@ final class AppPreferences {
 
     @UserDefault(key: "launchAtLogin", defaultValue: true)
     var launchAtLogin: Bool
-
-    @UserDefault(key: "escCancelWithoutConfirmation", defaultValue: false)
-    var escCancelWithoutConfirmation: Bool
 
     @UserDefault(key: "ignoreEscWhileRecording", defaultValue: false)
     var ignoreEscWhileRecording: Bool
@@ -243,9 +199,4 @@ final class AppPreferences {
     @UserDefault(key: "autoDeleteRecordingsAfterDays", defaultValue: 30)
     var autoDeleteRecordingsAfterDays: Int
 
-    /// Rewrites History recordings as AAC once they are transcribed,
-    /// recordings from before the setting was on included. Those with more
-    /// than two channels, unreadable, or no smaller as AAC stay WAV.
-    @UserDefault(key: "compressRecordings", defaultValue: true)
-    var compressRecordings: Bool
 }

@@ -1122,21 +1122,17 @@ final class RecordingCompressionStoreTests: XCTestCase {
 
     /// The launch pass, with nothing pressed, over every kind of row a real
     /// History holds, the oldest 120 days old. The install is one updating
-    /// from the version that compressed only from a saved date: its switch
-    /// was never touched, and the date it saved is an hour old, later than
-    /// every finished recording.
+    /// from the version that compressed only from a saved date, an hour old
+    /// and later than every finished recording.
     func testAHistoryShapedLikeARealOneIsCompressedByItselfAndOnlyItsAudioFilesChange() async throws {
         let preferences = AppPreferences.shared
         let defaults = UserDefaults.standard
-        let savedSwitch = defaults.object(forKey: "compressRecordings")
-        let savedCutoff = defaults.object(forKey: "compressRecordingsSince")
-        defer {
-            defaults.set(savedSwitch, forKey: "compressRecordings")
-            defaults.set(savedCutoff, forKey: "compressRecordingsSince")
-        }
-        defaults.removeObject(forKey: "compressRecordings")
+        let savedKeys = ["compressRecordings", "compressRecordingsSince"]
+        let saved = savedKeys.map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+        // Compression has no switch any more, so one left off changes nothing.
+        defaults.set(false, forKey: "compressRecordings")
         defaults.set(Date().addingTimeInterval(-3_600), forKey: "compressRecordingsSince")
-        XCTAssertTrue(preferences.compressRecordings, "On unless it was turned off")
         let rows = try await RealShapedHistory.build(RealShapedHistory.small, lengths: [1, 2, 4], in: store, directory: directory, scratch: folder)
         _ = try files(of: rows)
         let broken = Set(rows.filter { !$0.value.isPlayable }.keys)
@@ -1160,25 +1156,6 @@ final class RecordingCompressionStoreTests: XCTestCase {
         XCTAssertEqual(after.unplayable(except: broken), [])
         XCTAssertEqual(after.audio.values.filter { $0.formatID == kAudioFormatMPEG4AAC }.count, 9, "The seven and the two compressed earlier")
         XCTAssertEqual(compaction.staysUncompressed, staying, "Read once and remembered, so later passes leave them")
-    }
-
-    func testNothingIsCompressedWhileTheSettingIsOffAndOlderRecordingsAreOnceItIsOn() async throws {
-        let preferences = AppPreferences.shared
-        let saved = preferences.compressRecordings
-        defer { preferences.compressRecordings = saved }
-        preferences.compressRecordings = false
-        let old = try await addRow("from last month", daysAgo: 30)
-        let compaction = RecordingCompaction(store: store, preferences: preferences, settleDelay: .milliseconds(100))
-
-        await compaction.compressRecordings()
-        XCTAssertEqual(try files(), [old.fileName])
-
-        // The Settings switch, as its binding calls it.
-        compaction.setCompressRecordings(true)
-
-        let compressed = try await eventually { try self.files() == [self.aac(old)] }
-        XCTAssertTrue(compressed, "A recording from before the switch was on is compressed too")
-        XCTAssertTrue(preferences.compressRecordings)
     }
 
     /// The quit is stood in for by turning the setting off under a running
@@ -1471,24 +1448,26 @@ final class SpeechModelStorageTests: XCTestCase {
         XCTAssertFalse(SpeechModelStorage.isInUse(model))
     }
 
+    /// Intent: Parakeet v3 is the only model now, so the confirmation must not
+    /// promise a download WorkFlow no longer offers.
     @MainActor
-    func testTheConfirmationSaysWhichModelsCanBeDownloadedAgain() {
-        let listed = SpeechModelStorage.InstalledModel(
+    func testTheConfirmationSaysARemovedModelCannotComeBack() {
+        let one = SpeechModelStorage.InstalledModel(
             choice: .parakeet(version: "v2"), name: "Parakeet v2", location: folder, bytes: 443_000_000
         )
-        let added = SpeechModelStorage.InstalledModel(
+        let another = SpeechModelStorage.InstalledModel(
             choice: .retiredWhisper(filename: "ggml-my-own.bin"), name: "My own", location: folder, bytes: 100_000_000
         )
 
-        let message = DictationSettingsView.removalMessage([listed, added])
-
-        XCTAssertTrue(message.contains("Parakeet v2 can be downloaded again under Dictation, Download models."), message)
-        XCTAssertTrue(message.contains("My own cannot be downloaded again from WorkFlow."), message)
+        XCTAssertTrue(StorageSettingsSection.removalMessage([one]).hasSuffix(
+            "WorkFlow no longer uses this one and cannot download it again."), StorageSettingsSection.removalMessage([one]))
+        XCTAssertTrue(StorageSettingsSection.removalMessage([one, another]).hasSuffix(
+            "WorkFlow no longer uses these and cannot download them again."), StorageSettingsSection.removalMessage([one, another]))
     }
 }
 
-/// Renders History storage offscreen, so the rows Settings shows can be read
-/// back.
+/// Renders the Storage group offscreen, so the rows Settings shows can be
+/// read back.
 @MainActor
 final class StorageSettingsRenderTests: XCTestCase {
     private var folder: URL!
@@ -1501,9 +1480,9 @@ final class StorageSettingsRenderTests: XCTestCase {
         if let folder { try? FileManager.default.removeItem(at: folder) }
     }
 
-    /// Compression needs no button: the Uncompressed recordings row and its
-    /// Convert… button are gone.
-    func testHistoryStorageShowsCompressionAsOneSwitchWithNothingToConvert() async throws {
+    /// Compression is always on and needs no button, so Storage has neither a
+    /// switch for it nor anything to convert.
+    func testStorageShowsRecordingsAndDeletionWithNothingAboutCompression() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowStorageRender-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let store = try RecordingStore(
@@ -1511,11 +1490,13 @@ final class StorageSettingsRenderTests: XCTestCase {
             recordingsDirectory: folder, cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
         )
         self.store = store
-        let view = SettingsGroup(title: "History storage") {
-            RecordingStorageSettingsView(store: store, compaction: RecordingCompaction(store: store, preferences: .shared))
-        }
-        .frame(width: 560)
-        .padding(20)
+        let model = SettingsViewModel(
+            credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }),
+            speechModelRoots: SpeechModelStorage.Roots(parakeetFolders: [], whisperDirectory: folder.appendingPathComponent("whisper"))
+        )
+        let view = StorageSettingsSection(viewModel: model, store: store)
+            .frame(width: 560)
+            .padding(20)
 
         for scheme in [ColorScheme.light, .dark] {
             try render(view, scheme: scheme)
@@ -1546,10 +1527,10 @@ final class StorageSettingsRenderTests: XCTestCase {
             return (host, window, texts)
         }
         defer { window.contentView = nil }
-        for row in ["Recordings on disk", "Compress recordings", "Delete old recordings"] {
+        for row in ["Recordings", "Delete old recordings"] {
             XCTAssertTrue(texts.contains(row), "\(row) in \(texts)")
         }
-        XCTAssertEqual(texts.filter { $0.localizedCaseInsensitiveContains("convert") || $0.localizedCaseInsensitiveContains("uncompressed") }, [])
+        XCTAssertEqual(texts.filter { $0.localizedCaseInsensitiveContains("convert") || $0.localizedCaseInsensitiveContains("compress") }, [])
         XCTAssertFalse(window.isVisible)
         if let directory = ProcessInfo.processInfo.environment["WORKFLOW_RENDER_DIR"] {
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))

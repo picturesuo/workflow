@@ -9,23 +9,6 @@ import XCTest
 /// badges. Attachments are safe to share for visual review.
 @MainActor
 final class SpeakingLayoutTests: XCTestCase {
-    private var originalWPM: Any?
-
-    override func setUp() {
-        super.setUp()
-        originalWPM = UserDefaults.standard.object(forKey: SpeakingEfficiency.typingWPMKey)
-        UserDefaults.standard.removeObject(forKey: SpeakingEfficiency.typingWPMKey)
-    }
-
-    override func tearDown() {
-        if let originalWPM {
-            UserDefaults.standard.set(originalWPM, forKey: SpeakingEfficiency.typingWPMKey)
-        } else {
-            UserDefaults.standard.removeObject(forKey: SpeakingEfficiency.typingWPMKey)
-        }
-        super.tearDown()
-    }
-
     /// Twelve measured dictations and three from before active speech was measured.
     private func fixtureStore() async throws -> RecordingStore {
         let store = try RecordingStore(
@@ -88,8 +71,8 @@ final class SpeakingLayoutTests: XCTestCase {
         for scheme in [ColorScheme.light, .dark] {
             for width in [460.0, 620.0] {
                 try render(
-                    ScrollView { SpeakingSettingsGroup(viewModel: model).padding(20) }
-                        .background(ThemePalette.windowBackground(scheme)),
+                    ScrollView { MonthSettingsSection(viewModel: model).padding(20) }
+                        .background(ThemePalette.contentBackground(scheme)),
                     size: CGSize(width: width, height: 560), scheme: scheme, name: "speaking-settings-\(Int(width))"
                 )
             }
@@ -124,27 +107,24 @@ final class SpeakingLayoutTests: XCTestCase {
         XCTAssertEqual(opened, 1, "The press opens the details")
     }
 
-    func testAssumedTypingSpeedWritesThroughAndIsClamped() {
-        let model = SettingsViewModel(credentials: StoredCredentialStatus(bedrock: { false }, cleanup: { _ in false }))
-        XCTAssertEqual(model.typingBaselineWPM, 40, "The assumption defaults to 40 WPM")
-        model.typingBaselineWPM = 65
-        XCTAssertEqual(AppPreferences.shared.typingBaselineWPM, 65)
-        model.typingBaselineWPM = 2
-        XCTAssertEqual(model.typingBaselineWPM, 10)
-        XCTAssertEqual(AppPreferences.shared.typingBaselineWPM, 10)
-    }
+    /// Intent: the approved plan draws the month as one plain sidebar row, the
+    /// time saved at the left and how many times faster at the right, and
+    /// keeps today's words when nothing can be compared yet.
+    func testTheSidebarRowShowsTheTimeSavedAndTheSpeedApart() throws {
+        // 120 words at 40 words a minute = 180 s of typing; 45 s of speech.
+        let faster = SpeakingPresentation(summary: SpeakingEfficiency.summarize([
+            .eligible(SpeakingSample(recordingSeconds: 60, activeSpeechSeconds: 45, spokenWords: 120, producedWords: 120, processingSeconds: 1)),
+        ]), typingWPM: 40)
+        let row = try XCTUnwrap(faster.sidebarFigures)
+        XCTAssertEqual(row.title, "≈2.3 min saved")
+        XCTAssertEqual(row.trailing, "4.0×")
+        XCTAssertEqual(faster.stripText, "This month: ≈2.3 min saved · 4.0× faster", "VoiceOver hears the month and both figures")
 
-    /// The summary draws its figures stronger than the words before them;
-    /// together they are still the one line VoiceOver reads.
-    func testSummaryFiguresAreSplitFromTheirLeadWithoutChangingTheLine() {
-        let line = "This month: ≈4.7 min saved · 3.6× faster"
-        let parts = SpeakingSummaryStrip.parts(of: line)
-        XCTAssertEqual(parts.lead, "This month: ")
-        XCTAssertEqual(parts.figures, "≈4.7 min saved · 3.6× faster")
-        XCTAssertEqual(parts.lead + parts.figures, line)
-        let plain = SpeakingSummaryStrip.parts(of: "No colon here")
-        XCTAssertEqual(plain.lead, "")
-        XCTAssertEqual(plain.figures, "No colon here")
+        let unmeasured = SpeakingPresentation(summary: SpeakingEfficiency.summarize([.excluded(.speechNotMeasured)]), typingWPM: 40)
+        let words = try XCTUnwrap(unmeasured.sidebarFigures)
+        XCTAssertEqual(words.title, "Time saved counts from your next dictation")
+        XCTAssertNil(words.trailing)
+        XCTAssertNil(SpeakingPresentation(summary: .empty, typingWPM: 40).sidebarFigures)
     }
 
     func testHistoryBadgesReadMinutesAndMultiplierNeverTokens() {

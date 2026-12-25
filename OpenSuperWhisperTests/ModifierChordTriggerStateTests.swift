@@ -303,15 +303,4 @@ final class RecordingTriggerConfigurationTests: XCTestCase {
         XCTAssertNil(RecordingTriggerConfiguration.keyCombination.symbol)
         XCTAssertEqual(DictationStatus.ready.detail(shortcut: "⌃ + fn"), "Press ⌃ + fn to dictate anywhere")
     }
-
-    func testUnsetChordPreferenceKeepsTodaysTrigger() {
-        let defaults = UserDefaults.standard
-        let original = defaults.object(forKey: "modifierChordHotkey")
-        defer { if let original { defaults.set(original, forKey: "modifierChordHotkey") } else { defaults.removeObject(forKey: "modifierChordHotkey") } }
-        defaults.removeObject(forKey: "modifierChordHotkey")
-        XCTAssertEqual(AppPreferences.shared.modifierChordHotkey, ModifierChord.none.rawValue)
-        XCTAssertNil(defaults.object(forKey: "modifierChordHotkey"), "Reading the default stores nothing")
-        defaults.set("unknown", forKey: "modifierChordHotkey")
-        if case .chord = RecordingTriggerConfiguration() { XCTFail("An unknown value never enables the chord") }
-    }
 }

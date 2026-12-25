@@ -274,19 +274,17 @@ final class ChatGPTPlanSignInTests: XCTestCase {
 
         let reopened = ChatGPTPlanSettingsModel.forSettings(account: account)
         XCTAssertEqual(reopened.phase, .signingIn, "The reopened pane shows the sign-in still waiting, with Cancel")
-        let size = CGSize(width: 720, height: 1400)
+        let size = CGSize(width: 720, height: 1800)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         let pane = NSHostingView(rootView: SettingsView(
-            selection: .constant(.ai),
+            permissionsManager: PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
             credentials: StoredCredentialStatus(bedrock: { true }, cleanup: { _ in false }, chatGPTPlan: account),
-            size: size, chatGPTPlan: reopened
+            unsavedKeys: UnsavedKeys(), chatGPTPlan: reopened
         ))
         window.contentView = pane
         pane.frame = NSRect(origin: .zero, size: size)
         pane.layoutSubtreeIfNeeded()
         settle(pane)
-        // While Bedrock is in use, picking another pay-per-use provider
-        // switches to it, so the picker here drives the real pane.
         try pick(.openAI, in: pane)
         XCTAssertEqual(AppPreferences.shared.cleanupProviderID, CleanupProviderID.openAI.rawValue)
 
@@ -307,12 +305,9 @@ final class ChatGPTPlanSignInTests: XCTestCase {
 
         XCTAssertEqual(AppPreferences.shared.cleanupProviderID, CleanupProviderID.chatGPTPlan.rawValue)
         XCTAssertTrue(reopened.showsWelcome, "The reopened pane shows the one-time welcome")
-        // With the plan in use, picking a pay-per-use provider in the pane
-        // only shows its fields; a pane still holding Bedrock as in use
-        // would switch cleanup to it, away from the plan just signed in.
-        try pick(.anthropic, in: pane)
-        XCTAssertEqual(AppPreferences.shared.cleanupProviderID, CleanupProviderID.chatGPTPlan.rawValue,
-                       "The reopened pane treats the plan as in use")
+        settle(pane)
+        XCTAssertEqual(try providerPicker(in: pane).titleOfSelectedItem, CleanupProviderID.chatGPTPlan.displayName,
+                       "The reopened pane shows the plan as the provider in use")
         XCTAssertEqual(store.stored?.accessToken, "fixture-access-1")
     }
 
@@ -324,10 +319,14 @@ final class ChatGPTPlanSignInTests: XCTestCase {
         view.layoutSubtreeIfNeeded()
     }
 
-    /// Chooses `provider` in the AI pane's pay-per-use picker, as a click would.
+    private func providerPicker(in pane: NSView) throws -> NSPopUpButton {
+        try XCTUnwrap(popUpButtons(in: pane).first { $0.itemTitles.contains(CleanupProviderID.openAI.displayName) })
+    }
+
+    /// Chooses `provider` in the Provider picker, as a click would.
     @MainActor
     private func pick(_ provider: CleanupProviderID, in pane: NSView) throws {
-        let picker = try XCTUnwrap(popUpButtons(in: pane).first { $0.itemTitles.contains(provider.displayName) })
+        let picker = try providerPicker(in: pane)
         let index = picker.indexOfItem(withTitle: provider.displayName)
         // SwiftUI's picker listens to its menu items, not the button's action.
         picker.menu?.performActionForItem(at: index)
@@ -688,8 +687,7 @@ final class ChatGPTPlanTransportTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suite: String!
     private var saved: [String: Any?] = [:]
-    private let preferenceKeys = ["cleanupProviderID", "chatGPTPlanModelID", "chatGPTPlanReasoningEffort", "chatGPTPlanTimeoutSeconds",
-                                  "claudePlanModelID", "claudePlanTimeoutSeconds"]
+    private let preferenceKeys = ["cleanupProviderID", "chatGPTPlanModelID"]
 
     override func setUp() {
         ProviderFixtureProtocol.reset()
@@ -704,6 +702,7 @@ final class ChatGPTPlanTransportTests: XCTestCase {
     }
 
     override func tearDown() {
+        AppPreferences.shared.fixed = FixedSettings()
         for key in preferenceKeys {
             if let value = saved[key] ?? nil { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
         }

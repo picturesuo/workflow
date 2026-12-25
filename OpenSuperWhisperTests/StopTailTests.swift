@@ -50,8 +50,6 @@ final class StopTailRecorderTests: XCTestCase {
     override func setUp() async throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-stoptail-\(UUID())")
         hardware = ScriptedRecordingHardware()
-        UserDefaults.standard.removeObject(forKey: "reduceBackgroundAudio")
-        UserDefaults.standard.removeObject(forKey: "playSoundOnRecordStart")
     }
 
     override func tearDown() async throws {

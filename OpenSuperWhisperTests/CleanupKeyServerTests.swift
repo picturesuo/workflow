@@ -48,8 +48,7 @@ private final class MemoryKeychain {
 class CleanupKeyServerCase: XCTestCase {
     private static let preferenceKeys = [
         "cleanupProviderID", "bedrockCleanupEnabled", "openAICompatibleBaseURL", "openAICompatibleModelID",
-        "openAICompatibleTimeoutSeconds", "azureOpenAIEndpoint", "azureOpenAIDeployment", "azureOpenAITimeoutSeconds",
-        "chatGPTPlanModelID",
+        "azureOpenAIEndpoint", "azureOpenAIDeployment", "chatGPTPlanModelID",
     ]
     private var savedPreferences: [String: Any] = [:]
     fileprivate let memory = MemoryKeychain()
@@ -66,6 +65,7 @@ class CleanupKeyServerCase: XCTestCase {
     }
 
     override func tearDown() async throws {
+        AppPreferences.shared.fixed = FixedSettings()
         for key in Self.preferenceKeys {
             if let value = savedPreferences[key] { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
         }
@@ -372,7 +372,10 @@ final class CleanupKeyServerJourneyTests: CleanupKeyServerCase {
 
     private func openSettings() throws {
         let size = CGSize(width: 720, height: 2000)
-        let view = NSHostingView(rootView: SettingsView(selection: .constant(.ai), credentials: memory.credentials(), size: size)
+        let view = NSHostingView(rootView: SettingsView(
+            permissionsManager: PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
+            credentials: memory.credentials(), unsavedKeys: UnsavedKeys()
+        )
             .environment(\.colorScheme, .light)
             .defaultAppStorage(try XCTUnwrap(UserDefaults(suiteName: suite))))
         window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)

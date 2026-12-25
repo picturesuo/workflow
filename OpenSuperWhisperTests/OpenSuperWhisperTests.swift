@@ -729,17 +729,8 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
 
 @MainActor
 final class AddSpaceAfterSentenceTests: XCTestCase {
-    private var savedPreference: Any?
-    
-    override func setUp() {
-        super.setUp()
-        savedPreference = UserDefaults.standard.object(forKey: "addSpaceAfterSentence")
-        AppPreferences.shared.addSpaceAfterSentence = true
-    }
-    
     override func tearDown() {
-        // Restore whatever the host had, including no value at all.
-        UserDefaults.standard.set(savedPreference, forKey: "addSpaceAfterSentence")
+        AppPreferences.shared.fixed = FixedSettings()
         super.tearDown()
     }
     
@@ -807,12 +798,6 @@ final class AddSpaceAfterSentenceTests: XCTestCase {
     func testApplyPostProcessing_endsWithLetterNoSpace() {
         let result = IndicatorViewModel.applyPostProcessing("No punctuation here")
         XCTAssertEqual(result, "No punctuation here")
-    }
-    
-    func testApplyPostProcessing_defaultPreferenceIsEnabled() {
-        UserDefaults.standard.removeObject(forKey: "addSpaceAfterSentence")
-        let result = IndicatorViewModel.applyPostProcessing("Test.")
-        XCTAssertEqual(result, "Test. ")
     }
 }
 
@@ -935,25 +920,17 @@ final class NoMicrophoneGuardTests: XCTestCase {
 @MainActor
 final class EscapeCancelConfirmationTests: XCTestCase {
 
-    private let confirmationPrefKey = "escCancelWithoutConfirmation"
     private let protectionPrefKey = "ignoreEscWhileRecording"
-    private var savedConfirmationPrefValue: Any?
     private var savedProtectionPrefValue: Any?
 
     override func setUp() {
         super.setUp()
-        savedConfirmationPrefValue = UserDefaults.standard.object(forKey: confirmationPrefKey)
         savedProtectionPrefValue = UserDefaults.standard.object(forKey: protectionPrefKey)
-        UserDefaults.standard.removeObject(forKey: confirmationPrefKey)
         UserDefaults.standard.removeObject(forKey: protectionPrefKey)
     }
 
     override func tearDown() {
-        if let savedConfirmationPrefValue {
-            UserDefaults.standard.set(savedConfirmationPrefValue, forKey: confirmationPrefKey)
-        } else {
-            UserDefaults.standard.removeObject(forKey: confirmationPrefKey)
-        }
+        AppPreferences.shared.fixed = FixedSettings()
         if let savedProtectionPrefValue {
             UserDefaults.standard.set(savedProtectionPrefValue, forKey: protectionPrefKey)
         } else {
@@ -993,7 +970,7 @@ final class EscapeCancelConfirmationTests: XCTestCase {
     }
 
     func testLongRecording_withToggleEnabled_cancelsImmediately() {
-        UserDefaults.standard.set(true, forKey: confirmationPrefKey)
+        AppPreferences.shared.escCancelWithoutConfirmation = true
         let viewModel = makeRecordingViewModel(elapsed: 15)
 
         XCTAssertTrue(viewModel.handleCancelRequest(),
@@ -1015,7 +992,7 @@ final class EscapeCancelConfirmationTests: XCTestCase {
 
     func testProtectionOn_longRecording_ignoresRepeatedEscEvenWithConfirmationBypass() {
         UserDefaults.standard.set(true, forKey: protectionPrefKey)
-        UserDefaults.standard.set(true, forKey: confirmationPrefKey)
+        AppPreferences.shared.escCancelWithoutConfirmation = true
         let viewModel = makeRecordingViewModel(elapsed: 15)
 
         XCTAssertFalse(viewModel.handleCancelRequest())

@@ -141,16 +141,16 @@ final class OldAppFoldersTests: XCTestCase {
         // the journal holds them as they were.
         let writing = root.appendingPathComponent("writing.sqlite")
         try FileManager.default.copyItem(at: folder.appendingPathComponent("recordings.sqlite"), to: writing)
-        let queue = try DatabaseQueue(path: writing.path)
-        try await queue.writeWithoutTransaction { db in
+        try await DatabaseQueue(path: writing.path).writeWithoutTransaction { db in
             try db.execute(sql: "PRAGMA cache_size = 1; BEGIN IMMEDIATE; UPDATE recordings SET transcription = 'half saved'")
             try db.execute(sql: "INSERT INTO recordings (id, timestamp, fileName, transcription, duration) VALUES ('x', 0, 'x', ?, 1)",
                            arguments: [String(repeating: "half saved ", count: 5_000)])
-        }
-        for suffix in ["", "-journal"] {
-            let file = folder.path + "/recordings.sqlite" + suffix
-            try? FileManager.default.removeItem(atPath: file)
-            try FileManager.default.copyItem(atPath: writing.path + suffix, toPath: file)
+            for suffix in ["", "-journal"] {
+                let file = folder.path + "/recordings.sqlite" + suffix
+                try? FileManager.default.removeItem(atPath: file)
+                try FileManager.default.copyItem(atPath: writing.path + suffix, toPath: file)
+            }
+            try db.execute(sql: "ROLLBACK")
         }
         let before = try Data(contentsOf: folder.appendingPathComponent("recordings.sqlite"))
         XCTAssertNotNil(before.range(of: Data("half saved".utf8)), "The fixture is caught in the middle of a write")

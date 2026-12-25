@@ -279,21 +279,21 @@ private final class ScriptedChatProvider: CleanupChatCompleting, TranscriptClean
     }
 }
 
-/// Holds each request until the test answers it.
+/// Holds each request until the test answers it, cancelled or not, as a
+/// provider whose reply was already on its way when Stop was pressed.
 private final class HeldChatProvider: CleanupChatCompleting {
     let providerID = CleanupProviderID.ollama
     private let lock = NSLock()
-    private var waiting: CheckedContinuation<String, Error>?
+    private var held: [CheckedContinuation<String, Error>] = []
 
-    var isWaiting: Bool { lock.withLock { waiting != nil } }
+    var waiting: Int { lock.withLock { held.count } }
 
-    func release(_ reply: Result<String, Error>) {
-        let held = lock.withLock { defer { waiting = nil }; return waiting }
-        held?.resume(with: reply)
+    func answer(_ index: Int, _ reply: Result<String, Error>) {
+        lock.withLock { held.remove(at: index) }.resume(with: reply)
     }
 
     func complete(_ request: ProviderChatRequest) async throws -> CleanupProviderResult {
-        let text = try await withCheckedThrowingContinuation { held in lock.withLock { waiting = held } }
+        let text = try await withCheckedThrowingContinuation { reply in lock.withLock { held.append(reply) } }
         return CleanupProviderResult(text: text, inputTokens: 1, outputTokens: 1, modelID: "local")
     }
 }
@@ -421,21 +421,30 @@ final class FilterAssistantSessionTests: XCTestCase {
     }
 
     /// Every order of up to five of these: the person types, presses Draft or
-    /// Revise, presses Stop, and the provider answers or fails. The words
-    /// leave the box only when a draft made from exactly them arrives.
+    /// Revise, presses Stop, the provider answers or fails, and a good answer
+    /// to a stopped press arrives late. The words leave the box, and the draft
+    /// changes, only when a draft made from exactly those words arrives.
     func testTheBoxLosesItsWordsOnlyToADraftMadeFromThem() async {
-        enum Step: CaseIterable { case type, press, stop, answer, fail }
+        enum Step: CaseIterable { case type, press, stop, answer, fail, lateAnswer }
         var orders: [[Step]] = [[]]
-        for _ in 1...5 { orders += orders.filter { $0.count == orders.last!.count }.flatMap { order in Step.allCases.map { order + [$0] } } }
-        XCTAssertEqual(orders.count, 3_906)
+        var longest = orders
+        for _ in 1...5 {
+            longest = longest.flatMap { order in Step.allCases.map { order + [$0] } }
+            orders += longest
+        }
+        XCTAssertEqual(orders.count, 9_331)
 
+        func answered() -> Int { FilterAssistantUsageStore.usage(since: .distantPast, in: defaults).requests }
         for order in orders {
             let provider = HeldChatProvider()
             let page = WatchedAssistantSession(request: "words 0")
             let session = FilterAssistantSession(chatResolver: { provider }, budgetProvider: { nil }, defaults: defaults)
-            // What the box should hold, worked out from the rule alone.
+            // What the page should show, worked out from the rule alone.
             var words = "words 0"
+            var draft: String?
             var asked: String?
+            // Stopped requests the provider still holds, older than any live one.
+            var stopped = 0
             for (index, step) in order.enumerated() {
                 switch step {
                 case .type:
@@ -445,24 +454,39 @@ final class FilterAssistantSessionTests: XCTestCase {
                     page.draft(with: session, example: "")
                     if asked == nil, !words.isEmpty {
                         asked = words
-                        await settle { provider.isWaiting }
+                        await settle { provider.waiting == stopped + 1 }
                     }
                 case .stop:
                     session.cancelGeneration()
+                    if asked != nil { stopped += 1 }
                     asked = nil
-                    provider.release(.failure(CancellationError()))
-                case .answer, .fail:
+                case .answer:
                     guard let sent = asked else { continue }
-                    provider.release(step == .answer ? .success(replyJSON()) : .failure(URLError(.notConnectedToInternet)))
+                    provider.answer(stopped, .success(replyJSON(name: "Draft \(index)")))
                     await settle { !session.isGenerating }
-                    if step == .answer, words == sent { words = "" }
+                    if words == sent { words = "" }
+                    draft = "Draft \(index)"
                     asked = nil
+                case .fail:
+                    guard asked != nil else { continue }
+                    provider.answer(stopped, .failure(URLError(.notConnectedToInternet)))
+                    await settle { !session.isGenerating }
+                    asked = nil
+                case .lateAnswer:
+                    guard stopped > 0 else { continue }
+                    let before = answered()
+                    provider.answer(0, .success(replyJSON(name: "Late")))
+                    stopped -= 1
+                    // Its tokens are counted, then the session decides on it.
+                    await settle { answered() == before + 1 }
+                    for _ in 0..<5 { await Task.yield() }
                 }
-                guard page.request == words else {
-                    return XCTFail("After \(order.prefix(index + 1)) the box holds “\(page.request)”, not “\(words)”")
+                guard page.request == words, session.proposal?.name == draft, session.isGenerating == (asked != nil) else {
+                    return XCTFail("After \(order.prefix(index + 1)) the box holds “\(page.request)”, not “\(words)”, "
+                        + "and the draft is \(session.proposal?.name ?? "none"), not \(draft ?? "none")")
                 }
             }
-            provider.release(.failure(CancellationError()))
+            while provider.waiting > 0 { provider.answer(0, .failure(CancellationError())) }
         }
     }
 
@@ -713,8 +737,8 @@ final class FilterAssistantMathCleanupTests: XCTestCase {
         assistant.request = "Digits, √ for square root, and x with spaces for times."
         assistant.send()
         for _ in 0..<200 where assistant.isGenerating { try await Task.sleep(nanoseconds: 5_000_000) }
-        XCTAssertNotNil(assistant.save())
-        let filter = CustomCleanupFilterStore.currentSnapshot(in: defaults)
+        let saved = try XCTUnwrap(assistant.save())
+        let filter = try XCTUnwrap(CustomCleanupFilterStore.snapshot(for: .custom(saved.id), in: defaults))
         XCTAssertEqual(filter.customName, "Math 21a notation")
         XCTAssertTrue(filter.writesDigits, "The assistant's digits choice is saved with the filter")
 

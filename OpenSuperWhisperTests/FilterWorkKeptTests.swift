@@ -75,7 +75,7 @@ final class FilterWorkKeptTests: XCTestCase {
             }, { self.field("Lab report 2") != nil }),
             ("a typed rule", {
                 self.press("Lab report")
-                try self.type("Never use em dashes", over: "")
+                try self.type("Never use em dashes", over: "Add a rule")
             }, { self.field("Never use em dashes") != nil }),
         ]
         let ways: [(name: String, leave: () throws -> Void, arrived: () -> Bool)] = [
@@ -126,7 +126,7 @@ final class FilterWorkKeptTests: XCTestCase {
         press("New filter")
         XCTAssertNil(host.window.attachedSheet, "An editor nobody typed in")
         press("Start a blank filter")
-        try type("Lab notes", over: "")
+        try type("Lab notes", over: "Filter name, e.g. Everyday with digits")
         try type("Past tense.", inBoxNamed: "What this filter should change")
         press("Save")
         XCTAssertNil(host.window.attachedSheet, "Saved work")
@@ -142,17 +142,21 @@ final class FilterWorkKeptTests: XCTestCase {
         let original = requestInstructions(Self.lab.id)
         try open()
         press("Lab report")
+        // No Return: the page saves a typed font only as it closes.
+        try type("Georgia", over: "App’s choice")
         choose("Make a New Filter from It")
         try capture("copy")
         press("Save filter")
 
         let saved = CustomCleanupFilterStore.load()
         XCTAssertEqual(saved.map(\.name), ["Lab report", "Lab report copy"])
-        XCTAssertEqual(saved.first, Self.lab, "The original is unchanged")
+        var lab = Self.lab
+        lab.pasteStyle?.fontFamily = "Georgia"
+        XCTAssertEqual(saved.first, lab, "The original only gains the font typed on its page")
         let copy = try XCTUnwrap(saved.last)
         XCTAssertEqual(requestInstructions(copy.id), original, "Cleanup is asked for the same writing")
         XCTAssertEqual(copy.symbol, Self.lab.symbol)
-        XCTAssertEqual(copy.pasteStyle, Self.lab.pasteStyle)
+        XCTAssertEqual(copy.pasteStyle, lab.pasteStyle)
     }
 
     // MARK: Driving the window
@@ -214,14 +218,14 @@ final class FilterWorkKeptTests: XCTestCase {
         host.settle()
     }
 
+    /// The page's first field that shows `text`, typed or as its placeholder.
     private func field(_ text: String) -> NSTextField? {
         host.allViews().compactMap { $0 as? NSTextField }
-            .first { $0.isEditable && !($0 is NSSearchField) && $0.stringValue == text }
+            .first { $0.isEditable && ($0.stringValue.isEmpty ? $0.placeholderString : $0.stringValue) == text }
     }
 
-    /// Types into the page's first field that holds `current`.
     private func type(_ text: String, over current: String) throws {
-        let field = try XCTUnwrap(field(current), "A field holding “\(current)”")
+        let field = try XCTUnwrap(field(current), "A field showing “\(current)”")
         field.stringValue = text
         field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
         host.settle()

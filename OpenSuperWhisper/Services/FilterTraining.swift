@@ -297,7 +297,7 @@ enum FilterTrainingStore {
     /// The `LearningTarget.storageKey` a dictation's filter trains under.
     static func storageKey(for filter: CleanupFilterSnapshot) -> String? {
         if filter.isCustom {
-            return filter.customID.map { LearningTarget(mode: filter.mode, filterID: $0, filterName: nil, filterWritesDigits: false).storageKey }
+            return filter.customID.map(LearningTarget.storageKey(filter:))
         }
         return LearningTarget.mode(filter.mode).storageKey
     }

@@ -214,7 +214,11 @@ final class FilterAssistantSession: ObservableObject {
             writesDigits: proposal.writesDigits,
             triggers: proposal.triggers,
             symbol: symbol,
-            pasteStyle: source?.pasteStyle
+            // As it is now: the original's page saves a typed font or size
+            // only once it closes, after this copy opened.
+            pasteStyle: source.flatMap { source in
+                CustomCleanupFilterStore.load(from: defaults).first { $0.id == source.id }?.pasteStyle
+            }
         )
         do {
             try CustomCleanupFilterStore.upsert(filter, in: defaults)

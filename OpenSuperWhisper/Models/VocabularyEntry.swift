@@ -8,19 +8,18 @@ struct VocabularyEntry: Identifiable, Codable, Equatable {
 }
 
 enum VocabularyStore {
+    static let dataKey = "personalVocabularyData"
     static let maximumEntries = 500
 
     static func load() -> [VocabularyEntry] {
-        guard let data = AppPreferences.shared.personalVocabularyData,
-              let values = try? JSONDecoder().decode([VocabularyEntry].self, from: data) else {
-            return []
-        }
-        return Array(values.prefix(maximumEntries))
+        let saved = SavedList.read(ReadableEntries<VocabularyEntry>.self, from: AppPreferences.shared.personalVocabularyData)
+        return Array((saved.list?.values ?? []).prefix(maximumEntries))
     }
 
     static func save(_ entries: [VocabularyEntry]) {
-        AppPreferences.shared.personalVocabularyData = try? JSONEncoder().encode(
-            Array(entries.prefix(maximumEntries))
+        SavedList.save(
+            Array(entries.prefix(maximumEntries)), over: ReadableEntries<VocabularyEntry>.self, current: load(),
+            forKey: dataKey, in: .standard
         )
     }
 

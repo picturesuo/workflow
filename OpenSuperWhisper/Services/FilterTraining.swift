@@ -264,13 +264,13 @@ enum FilterTrainingStore {
     static let maximumProposalsPerFile = 8
 
     static func load(from defaults: UserDefaults = .standard) -> [TrainedFile] {
-        guard let data = defaults.data(forKey: dataKey), !data.isEmpty,
-              let values = try? JSONDecoder().decode([TrainedFile].self, from: data) else { return [] }
-        return sanitized(values)
+        sanitized(SavedList.read(ReadableEntries<TrainedFile>.self, from: defaults.data(forKey: dataKey)).list?.values ?? [])
     }
 
     static func save(_ files: [TrainedFile], to defaults: UserDefaults = .standard) {
-        defaults.set(try? JSONEncoder().encode(sanitized(files)), forKey: dataKey)
+        SavedList.save(
+            sanitized(files), over: ReadableEntries<TrainedFile>.self, current: load(from: defaults), forKey: dataKey, in: defaults
+        )
     }
 
     /// A target's files, oldest first.

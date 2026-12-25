@@ -198,7 +198,7 @@ final class AppPreferences {
     @UserDefault(key: "claudePlanTimeoutSeconds", defaultValue: 10.0)
     var claudePlanTimeoutSeconds: Double
 
-    @OptionalUserDefault(key: "personalVocabularyData")
+    @OptionalUserDefault(key: VocabularyStore.dataKey)
     var personalVocabularyData: Data?
 
     /// Whether Parakeet also uses the vocabulary while it recognizes. Off by

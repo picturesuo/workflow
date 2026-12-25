@@ -50,7 +50,7 @@ extension CustomCleanupFilter {
         useIn = FilterUseIn.sanitized(try container.decodeIfPresent([FilterUseRule].self, forKey: .useIn) ?? [])
         // Filters saved before paste styles existed, or with an unreadable
         // one, paste plain text.
-        pasteStyle = (try? container.decodeIfPresent(PasteStyle.self, forKey: .pasteStyle))?.validated
+        pasteStyle = decoder.readable { try container.decodeIfPresent(PasteStyle.self, forKey: .pasteStyle) }??.validated
     }
 }
 
@@ -296,16 +296,14 @@ enum CustomCleanupFilterStore {
     }
 
     static func filters(from data: Data?) -> [CustomCleanupFilter] {
-        guard let data, !data.isEmpty,
-              let filters = try? JSONDecoder().decode([CustomCleanupFilter].self, from: data) else {
-            return []
-        }
-        return sanitized(filters)
+        sanitized(SavedList.read(ReadableEntries<CustomCleanupFilter>.self, from: data).list?.values ?? [])
     }
 
     static func save(_ filters: [CustomCleanupFilter], to defaults: UserDefaults = .standard) {
         let values = sanitized(filters)
-        defaults.set(try? JSONEncoder().encode(values), forKey: dataKey)
+        guard SavedList.save(
+            values, over: ReadableEntries<CustomCleanupFilter>.self, current: load(from: defaults), forKey: dataKey, in: defaults
+        ) else { return }
         // A deleted or renamed selection must never leave a dangling ID, and a
         // selected filter's base mode is mirrored for readers of the base mode.
         let selectedID = defaults.string(forKey: selectedIDKey) ?? ""

@@ -10,21 +10,18 @@ enum TypedRuleStore {
     static let maximumRuleLength = 200
 
     static func load(from defaults: UserDefaults = .standard) -> [String: [String]] {
-        guard let data = defaults.data(forKey: dataKey), !data.isEmpty,
-              let values = try? JSONDecoder().decode([String: [String]].self, from: data) else { return [:] }
-        return values.compactMapValues { rules in
-            let kept = sanitized(rules)
+        let saved = SavedList.read([String: ReadableEntries<String>].self, from: defaults.data(forKey: dataKey))
+        return (saved.list ?? [:]).compactMapValues { rules in
+            let kept = sanitized(rules.values)
             return kept.isEmpty ? nil : kept
         }
     }
 
     private static func save(_ values: [String: [String]], to defaults: UserDefaults) {
-        let kept = values.filter { !$0.value.isEmpty }
-        if kept.isEmpty {
-            defaults.removeObject(forKey: dataKey)
-        } else {
-            defaults.set(try? JSONEncoder().encode(kept), forKey: dataKey)
-        }
+        SavedList.save(
+            values.filter { !$0.value.isEmpty }, over: [String: ReadableEntries<String>].self, current: load(from: defaults),
+            forKey: dataKey, in: defaults
+        )
     }
 
     static func rules(forKey key: String, in defaults: UserDefaults = .standard) -> [String] {

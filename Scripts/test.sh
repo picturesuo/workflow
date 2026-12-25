@@ -3,7 +3,7 @@
 # pull request and every push to master. To run only some, name each Class or
 # Class/testCase, such as ./Scripts/test.sh AutoTrialTests RecordControlTests.
 # --left-out runs only the ones named below: Build Check does, on a Mac nobody
-# is using.
+# is using, where it first lets WF_TEST_HOST paste into other apps.
 set -euo pipefail
 
 cd "${0:A:h:h}"
@@ -15,7 +15,7 @@ fi
 # These take over the Mac they run on, so each runs only when named exactly as
 # here or with --left-out.
 left_out=(
-    # Opens TextEdit and types into it.
+    # Opens TextEdit and pastes into it. Runs only in Build Check.
     ClipboardUtilPasteIntegrationTests
     # Switch the keyboard layout.
     ClipboardUtilKeyboardLayoutTests
@@ -28,6 +28,8 @@ left_out=(
 
 if [[ "$*" == --left-out ]]; then
     set -- $left_out
+    # Passes GitHub's own mark on to the tests: only there may they paste.
+    export TEST_RUNNER_GITHUB_ACTIONS="${GITHUB_ACTIONS:-}"
 fi
 
 selection=(-only-testing:OpenSuperWhisperTests)
@@ -37,7 +39,8 @@ fi
 selection+=(-skip-testing:OpenSuperWhisperTests/${^${left_out:|argv}})
 
 # The test host runs under an identifier of its own for each run, so it never
-# reads or changes WorkFlow's preferences or a concurrent run's.
+# reads or changes WorkFlow's preferences or a concurrent run's. WF_TEST_HOST
+# sets that identifier ahead of the run.
 xcodebuild test \
     -scheme OpenSuperWhisper \
     -derivedDataPath build \
@@ -46,5 +49,5 @@ xcodebuild test \
     -skipMacroValidation \
     -clonedSourcePackagesDirPath SourcePackages \
     CODE_SIGNING_ALLOWED=NO \
-    PRODUCT_BUNDLE_IDENTIFIER="com.picturesuo.WorkFlow.fmtest.run$$" \
+    PRODUCT_BUNDLE_IDENTIFIER="${WF_TEST_HOST:-com.picturesuo.WorkFlow.fmtest.run$$}" \
     "${selection[@]}"

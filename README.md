@@ -112,7 +112,7 @@ These stay either way:
 
 The **Build Check** workflow runs this command on GitHub for every pull request and every push to `master`. That run is the full test before shipping, so you don't need to repeat it on your Mac. To run only some tests, name their classes: `./Scripts/test.sh AutoTrialTests`.
 
-The script leaves out five suites and cases that open TextEdit, switch the keyboard layout, show the capsule, or overwrite the clipboard; it names each one. Build Check runs them too, with `--left-out`, but every paste test and most layout tests skip themselves there: run those by hand, by name. Each run gets its own bundle identifier, so the tests never touch WorkFlow's preferences or another run's. Releases follow [docs/RELEASING.md](docs/RELEASING.md).
+The script leaves out five suites and cases that open TextEdit, switch the keyboard layout, show the capsule, or overwrite the clipboard; it names each one. Build Check runs them too, with `--left-out`, after letting the test app paste on GitHub's own Mac. The paste tests run only there, and fail if macOS does not let them paste. Each run gets its own bundle identifier, so the tests never touch WorkFlow's preferences or another run's. Releases follow [docs/RELEASING.md](docs/RELEASING.md).
 
 A build whose identifier isn't `AppIdentity.bundleIdentifier` never asks macOS for Accessibility or Input Monitoring by itself, so test copies add nothing to Privacy & Security. To allow one, press **Grant** in the app; if you add it there with **+** instead, reopen it. A fork with its own identifier should set it in both `AppIdentity.bundleIdentifier` and the target's `PRODUCT_BUNDLE_IDENTIFIER`.
 

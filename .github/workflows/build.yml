@@ -37,8 +37,18 @@ jobs:
           # only here: on a Mac in use they would replace a person's saved key.
           TEST_RUNNER_GITHUB_ACTIONS: "true"
         run: ./Scripts/test.sh
+      # The paste tests press Command-V in TextEdit, which macOS allows only an
+      # app under Accessibility. This Mac is deleted after the run and has
+      # System Integrity Protection off, so the row can be written here; never
+      # do this on a Mac somebody uses.
       - name: Run the app tests that take over the Mac
-        run: ./Scripts/test.sh --left-out
+        env:
+          WF_TEST_HOST: com.picturesuo.WorkFlow.fmtest.paste
+        run: |
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
+            "INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version)
+             VALUES ('kTCCServiceAccessibility', '$WF_TEST_HOST', 0, 2, 4, 1);"
+          ./Scripts/test.sh --left-out
 
   # Started by hand only: it builds Release a second time. It runs the
   # self-signed release route end to end with a certificate made for this run,

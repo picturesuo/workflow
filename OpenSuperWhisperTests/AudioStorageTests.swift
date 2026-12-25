@@ -1550,7 +1550,8 @@ final class StorageSettingsRenderTests: XCTestCase {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
                 host.layoutSubtreeIfNeeded()
                 texts = MainWindowPolishTests.spokenText(in: host)
-                if texts.contains("Delete old recordings") { break }
+                // The folder's size is read after the group first appears.
+                if texts.contains("Delete old recordings"), texts.contains(where: { $0.hasSuffix(" on this Mac") }) { break }
             }
             return (host, window, texts)
         }

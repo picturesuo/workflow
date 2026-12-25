@@ -596,6 +596,48 @@ final class RewriteOnlyGuardTests: XCTestCase {
         rejects("Here's the lease, and I signed it.", source: "I signed the lease")
     }
 
+    /// Intent: a filter that writes digits keeps "Here are 15 reasons" for
+    /// "here are fifteen reasons", however either of them writes the number.
+    func testAnOpeningNumberInDigitsIsKept() {
+        for (spoken, rewrite) in [
+            ("um, so here's a hundred dollars for lunch", "Here's $100 for lunch."),
+            ("here's twenty percent of the budget", "Here's 20% of the budget."),
+            ("here is five thirty on the clock", "Here is 5:30 on the clock."),
+            ("here are two to three options", "Here are 2-3 options."),
+            ("here are three two step equations", "Here are 3 two-step equations."),
+            ("here is negative five on the number line", "Here is -5 on the number line."),
+            ("here is minus a hundred degrees outside", "Here is -100 degrees outside."),
+            ("here is five five five one two three four for the office", "Here is 555-1234 for the office."),
+            ("here is four seven two one for the door", "Here is 47 21 for the door."),
+            ("here are 15 reasons to go", "Here are fifteen reasons to go."),
+            ("here's like twenty bucks", "Here's $20."),
+        ] {
+            accepts(rewrite, source: spoken, modes: [.homework, .writing])
+        }
+    }
+
+    /// Intent: that holds for every number, and an assistant's own "Here are 3
+    /// key points" is refused when the speaker went on with another number.
+    /// Foundation spells the numbers, not the parser under test.
+    func testEveryOpeningNumberIsKeptAndAnotherIsRefused() {
+        let speller = NumberFormatter()
+        speller.locale = Locale(identifier: "en_US")
+        speller.numberStyle = .spellOut
+        func keeps(_ reply: String, _ spoken: String) -> Bool {
+            (try? CleanupGuard.postprocess(reply, source: spoken, mode: .homework, allowsNumberFormatting: true)) == reply
+        }
+        for number in 0...300 {
+            let word = speller.string(from: number as NSNumber)!, other = (number + 1) % 20, otherWord = speller.string(from: other as NSNumber)!
+            for opening in ["here's", "here is", "here are"] {
+                XCTAssertTrue(keeps("Here are \(number) reasons to go.", "\(opening) \(word) reasons to go"), "\(opening) \(word)")
+            }
+            XCTAssertFalse(
+                keeps("Here are \(other) key points: \(number) reasons to go and \(other) to stay.",
+                      "here are \(word) reasons to go and \(otherWord) to stay"), word
+            )
+        }
+    }
+
     private static let signup = (
         spoken: "Okay so I looked at the signup page again and, um, I think the button is too far down. I don't want the picture gone, I just want it smaller.",
         rewrite: "Okay, so I looked at the signup page again and think the button is too far down. I don't want the picture gone, I just want it smaller."

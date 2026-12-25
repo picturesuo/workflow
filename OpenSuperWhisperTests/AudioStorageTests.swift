@@ -959,7 +959,7 @@ final class RecordingCompressionStoreTests: XCTestCase {
         let stored = try await store.recording(original.id)?.fileName
         XCTAssertEqual(stored, original.fileName)
         importGate.open()
-        await importing.value
+        _ = await importing.value
         let outcome = await store.compressAudio(of: original)
 
         guard case .compressed = outcome else { return XCTFail("\(String(describing: outcome))") }

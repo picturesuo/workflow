@@ -37,6 +37,8 @@ jobs:
           # only here: on a Mac in use they would replace a person's saved key.
           TEST_RUNNER_GITHUB_ACTIONS: "true"
         run: ./Scripts/test.sh
+      - name: Run the app tests that take over the Mac
+        run: ./Scripts/test.sh --left-out
 
   # Started by hand only: it builds Release a second time. It runs the
   # self-signed release route end to end with a certificate made for this run,

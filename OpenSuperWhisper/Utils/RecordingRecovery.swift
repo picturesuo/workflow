@@ -4,10 +4,11 @@ import DictationCore
 import Foundation
 
 /// Runs `RecordingRecoveryCore` at launch: recordings a WorkFlow left in the
-/// temporary folder when it quit, crashed or was force-quit before they
+/// recorder's folder when it quit, crashed or was force-quit before they
 /// reached History become failed History rows that keep their audio and
-/// offer Regenerate. Nothing is transcribed, pasted or copied here, and no
-/// file is ever deleted here: what is not adopted stays for the 24-hour sweep.
+/// offer Regenerate. Nothing is transcribed, pasted or copied here. The
+/// 24-hour sweep runs after this pass and only when it ran, and leaves every
+/// recording the pass chose and could not save.
 ///
 /// Only recordings written after the first launch that ran this pass are
 /// adopted. Builds before it left a deleted queued row's audio in the folder,
@@ -24,29 +25,73 @@ enum RecordingRecovery {
     /// Why a recovered row has no transcript. Its description is the row's
     /// History text, shown the way every failed row's message is.
     struct ClosedBeforeTranscription: LocalizedError {
+        /// The file holds more audio than its header can declare, so the
+        /// row's audio stops at the 4 GB mark.
+        var endIsMissing = false
+
         var errorDescription: String? {
-            "Recovered recording - \(AppIdentity.productName) closed before this was transcribed. Select Regenerate to transcribe it."
+            "Recovered recording - \(AppIdentity.productName) closed before this was transcribed. "
+                + (endIsMissing ? "It was too long to read in full, so its end is missing. " : "")
+                + "Select Regenerate to transcribe it."
         }
     }
 
-    /// The launch pass over the app's own folder and History. It runs before
-    /// the temporary-file sweep, which would delete what this adopts.
-    static func adoptOrphansAtLaunch() async {
-        // Without the launch time, a file this process is recording cannot
-        // be told from one an earlier process left.
-        guard let launchedAt = PerfSignpost.processStartDate() else { return }
-        let adopted = await adoptOrphans(
-            in: AudioRecorder.temporaryRecordingsDirectory,
-            launchedAt: launchedAt,
+    /// What one pass did with the recordings it chose.
+    struct Outcome: Equatable {
+        /// History rows added.
+        var adopted = 0
+        /// The recordings the pass chose and could not save, by standardized
+        /// path: a header that could not be finished, or a row History refused.
+        var unsaved: Set<String> = []
+    }
+
+    /// The launch pass over the app's own folders and History.
+    static func recoverThenSweepAtLaunch() async {
+        await recoverThenSweep(
+            in: [AudioRecorder.temporaryRecordingsDirectory, AudioRecorder.earlierRecordingsDirectory],
+            launchedAt: PerfSignpost.processStartDate(),
             defaults: .standard,
             store: .shared,
             cleanupPipeline: .shared,
             anotherWorkFlowIsRunning: isAnotherWorkFlowRunning,
-            keepAudio: AudioRecorder.shared.keepTemporaryRecording
+            keepAudio: AudioRecorder.shared.keepTemporaryRecording,
+            sweep: AudioRecorder.shared.sweepTemporaryRecordings(keeping:)
         )
-        if adopted > 0 {
-            print("Recovered \(adopted) recording(s) into History.")
+    }
+
+    /// Recovery, then `sweep`, which deletes the stale temporary recordings
+    /// except the paths it is handed: the ones History still uses (queued, or
+    /// kept after a failed move) and the ones recovery chose and could not
+    /// save. A launch whose recovery could not run sweeps nothing, because
+    /// nothing then says a stale file is not a lost recording.
+    static func recoverThenSweep(
+        in directories: [URL],
+        launchedAt: Date?,
+        defaults: UserDefaults,
+        store: RecordingStore,
+        cleanupPipeline: TranscriptCleanupPipeline,
+        anotherWorkFlowIsRunning: () -> Bool,
+        keepAudio: (URL, URL) -> URL?,
+        sweep: (Set<String>) -> Void
+    ) async {
+        // Without the launch time, a file this process is recording cannot
+        // be told from one an earlier process left.
+        guard let launchedAt,
+              let outcome = await adoptOrphans(
+                  in: directories,
+                  launchedAt: launchedAt,
+                  defaults: defaults,
+                  store: store,
+                  cleanupPipeline: cleanupPipeline,
+                  anotherWorkFlowIsRunning: anotherWorkFlowIsRunning,
+                  keepAudio: keepAudio
+              ),
+              let referenced = try? await store.referencedAudioPaths()
+        else { return }
+        if outcome.adopted > 0 {
+            print("Recovered \(outcome.adopted) recording(s) into History.")
         }
+        sweep(referenced.union(outcome.unsaved))
     }
 
     /// The preference holding the launch date of the first launch that ran
@@ -61,28 +106,29 @@ enum RecordingRecovery {
         return launchedAt
     }
 
-    /// Adopts the orphaned recordings in `directory` and returns how many
-    /// History rows were added. `keepAudio` moves a recording into History
-    /// and returns where it is left, as for any failed dictation.
+    /// Adopts the orphaned recordings in `directories` into History; nil when
+    /// the pass could not run. `keepAudio` moves a recording into History and
+    /// returns where it is left, as for any failed dictation.
     @discardableResult
     static func adoptOrphans(
-        in directory: URL,
+        in directories: [URL],
         launchedAt: Date,
         defaults: UserDefaults,
         store: RecordingStore,
         cleanupPipeline: TranscriptCleanupPipeline,
         anotherWorkFlowIsRunning: () -> Bool,
         keepAudio: (URL, URL) -> URL?
-    ) async -> Int {
+    ) async -> Outcome? {
         let recoveryActiveSince = activeSince(launchedAt: launchedAt, in: defaults)
-        // Every WorkFlow build shares the folder, so a file with no row here
-        // may be one the other process is still recording or transcribing.
-        guard !anotherWorkFlowIsRunning() else { return 0 }
+        // A file with no row here may be one another WorkFlow is still
+        // recording or transcribing: one with this build's identifier shares
+        // the recorder's own folder, and older builds the temporary one.
+        guard !anotherWorkFlowIsRunning() else { return nil }
         // If History cannot say what it references, nothing is adopted.
-        guard let referenced = try? await store.referencedAudioPaths() else { return 0 }
+        guard let referenced = try? await store.referencedAudioPaths() else { return nil }
         let minimumDuration = AudioRecorder.minimumRecordingDuration
         let scanned = await Task.detached(priority: .utility) {
-            scan(directory, referenced: referenced, minimumDuration: minimumDuration)
+            directories.flatMap { scan($0, referenced: referenced, minimumDuration: minimumDuration) }
         }.value
         let orphans = RecordingRecoveryCore.filesToAdopt(
             scanned.map(\.candidate),
@@ -90,44 +136,48 @@ enum RecordingRecovery {
             launchedAt: launchedAt,
             minimumDuration: minimumDuration
         )
-        guard !orphans.isEmpty else { return 0 }
-        let repairs = Dictionary(
-            scanned.compactMap { file in file.repair.map { (file.candidate.url, $0) } },
-            uniquingKeysWith: { first, _ in first }
-        )
+        var outcome = Outcome()
+        guard !orphans.isEmpty else { return outcome }
+        let files = Dictionary(scanned.map { ($0.candidate.url, $0) }, uniquingKeysWith: { first, _ in first })
 
         // Regenerate uses the filter selected now, as for a queued recording:
         // the one selected when it was recorded is not known.
         let plan = cleanupPipeline.selectedPlan()
         let cleanupRequested = cleanupPipeline.cleanupRequested(targetBundleID: nil)
-        var adopted = 0
         for orphan in orphans {
             guard let modified = orphan.modified, let duration = orphan.duration else { continue }
-            if let layout = repairs[orphan.url] {
+            let file = files[orphan.url]
+            var saved = true
+            if let repair = file?.repair {
                 // Only a file the core adopts is ever written to. A row whose
                 // audio the engine cannot read would offer a Regenerate that fails.
                 let url = orphan.url
-                let repaired = await Task.detached(priority: .utility) {
-                    repairHeader(of: url, layout, modified: modified)
+                saved = await Task.detached(priority: .utility) {
+                    repairHeader(of: url, repair, modified: modified)
                 }.value
-                guard repaired else { continue }
             }
-            let saved = await store.addFailedDictation(
-                audioAt: orphan.url,
-                error: ClosedBeforeTranscription(),
-                duration: duration,
-                timestamp: modified,
-                selectedFilter: plan.provisionalFilter,
-                autoConfig: plan.autoConfig,
-                cleanupRequested: cleanupRequested,
-                targetBundleID: nil,
-                recordingStartedAt: nil,
-                keepAudioIfUnsaved: true,
-                keepAudio: keepAudio
-            )
-            if saved { adopted += 1 }
+            if saved {
+                saved = await store.addFailedDictation(
+                    audioAt: orphan.url,
+                    error: ClosedBeforeTranscription(endIsMissing: file?.holdsMoreThanAHeaderDeclares ?? false),
+                    duration: duration,
+                    timestamp: modified,
+                    selectedFilter: plan.provisionalFilter,
+                    autoConfig: plan.autoConfig,
+                    cleanupRequested: cleanupRequested,
+                    targetBundleID: nil,
+                    recordingStartedAt: nil,
+                    keepAudioIfUnsaved: true,
+                    keepAudio: keepAudio
+                )
+            }
+            if saved {
+                outcome.adopted += 1
+            } else {
+                outcome.unsaved.insert(orphan.url.standardizedFileURL.path)
+            }
         }
-        return adopted
+        return outcome
     }
 
     /// One file in the folder: what the core decides on, and the header
@@ -135,6 +185,9 @@ enum RecordingRecovery {
     struct ScannedFile: Sendable {
         let candidate: RecordingRecoveryCore.Candidate
         let repair: WAVLayoutCore.Layout?
+        /// The file is over 4 GB. The recorder writes its samples last, so
+        /// some of them lie past what any header can declare.
+        let holdsMoreThanAHeaderDeclares: Bool
     }
 
     /// Reads the folder: every regular file with its date, its audio length,
@@ -145,7 +198,7 @@ enum RecordingRecovery {
     /// if its samples are on disk behind unfinished sizes, the audio found
     /// there is its length and the layout is the repair it needs.
     nonisolated static func scan(_ directory: URL, referenced: Set<String>, minimumDuration: TimeInterval) -> [ScannedFile] {
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey]
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey, .fileSizeKey]
         guard let files = try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: Array(keys)
@@ -165,7 +218,8 @@ enum RecordingRecovery {
                     duration: duration,
                     isReferenced: referenced.contains(file.standardizedFileURL.path)
                 ),
-                repair: repair
+                repair: repair,
+                holdsMoreThanAHeaderDeclares: (values.fileSize ?? 0) > Int(UInt32.max)
             )
         }
     }
@@ -256,9 +310,9 @@ enum RecordingRecovery {
         }
     }
 
-    /// Whether a running application is another WorkFlow that shares the
-    /// temporary recordings folder: any process but this one whose bundle
-    /// identifier is this build's, WorkFlow's, or an earlier identity's.
+    /// Whether a running application is another WorkFlow, which may be
+    /// recording into a folder this pass reads: any process but this one whose
+    /// bundle identifier is this build's, WorkFlow's, or an earlier identity's.
     nonisolated static func isAnotherWorkFlow(
         bundleIdentifier: String?,
         processIdentifier: pid_t,

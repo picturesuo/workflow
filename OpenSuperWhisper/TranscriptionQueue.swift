@@ -322,7 +322,7 @@ class TranscriptionQueue: ObservableObject {
     ) -> Bool {
         mode == .dictation
             && text.isEmpty
-            && sourceURL.path.hasPrefix(AudioRecorder.temporaryRecordingsDirectory.path)
+            && AudioRecorder.isTemporaryRecording(sourceURL)
     }
 
     private func processQueue() async {
@@ -445,7 +445,7 @@ class TranscriptionQueue: ObservableObject {
                         }
                         // Our own temp recordings are moved (no disk duplication);
                         // user-provided files must stay in place, so they are copied.
-                        if sourceURL.path.hasPrefix(AudioRecorder.temporaryRecordingsDirectory.path) {
+                        if AudioRecorder.isTemporaryRecording(sourceURL) {
                             try FileManager.default.moveItem(at: sourceURL, to: finalURL)
                         } else {
                             try FileManager.default.copyItem(at: sourceURL, to: finalURL)
@@ -562,9 +562,9 @@ class TranscriptionQueue: ObservableObject {
                 _ = await discardCancelledOutput(recording)
             } catch {
                 if await discardCancelledOutput(recording) { return }
-                // Our own recordings leave the temporary folder, which is swept
+                // Our own recordings leave the recorder's folder, which is swept
                 // after a day, so Regenerate can still find them later.
-                if sourceURL.path.hasPrefix(AudioRecorder.temporaryRecordingsDirectory.path),
+                if AudioRecorder.isTemporaryRecording(sourceURL),
                    let kept = AudioRecorder.shared.keepTemporaryRecording(sourceURL, at: recording.url),
                    kept != sourceURL {
                     try? await recordingStore.updateSourceFileURL(recording.id, sourceURL: kept.path)

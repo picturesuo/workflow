@@ -218,10 +218,60 @@ final class WAVLayoutCoreTests: XCTestCase {
         }
     }
 
-    func testMoreAudioThanAHeaderCanDeclareIsRejected() {
+    // MARK: - Files with more audio than a header can declare
+
+    /// Intent: a recording over 4 GB is recovered, not refused. The sizes are
+    /// the ones CoreAudio read back whole from made-up 4.6 GB files with the
+    /// recorder's own header, where the samples start at byte 4,096: 1, 2 and
+    /// 16 channels gave 4,294,963,198, 4,294,963,196 and 4,294,963,168 bytes.
+    func testAKilledRecordingOverFourGigabytesKeepsTheFramesAHeaderCanDeclare() throws {
+        let table: [(channels: UInt16, payload: Int, seconds: TimeInterval)] = [
+            (1, 4_294_963_198, 134_217.599_937_5),
+            (2, 4_294_963_196, 67_108.799_937_5),
+            (16, 4_294_963_168, 8_388.599_937_5),
+        ]
+        for row in table {
+            let chunks = chunk("JUNK", [UInt8](repeating: 0, count: 28)) + format(channels: row.channels)
+                + chunk("FLLR", [UInt8](repeating: 0, count: 4_008))
+            // The recorder's header as a kill leaves it: no size filled in.
+            let header = file(before: chunks, payload: 0, declaredData: 0, declaredRIFF: 4_088)
+            let found = try WAVLayoutCore.layout(header: header, fileSize: 4_600_004_096).get()
+            let message = "\(row.channels) channel(s)"
+            XCTAssertEqual(found.dataOffset, 4_096, message)
+            XCTAssertEqual(found.payloadByteCount, row.payload, message)
+            XCTAssertEqual(found.duration, row.seconds, accuracy: 1e-6, message)
+            XCTAssertTrue(found.needsRepair, message)
+            XCTAssertEqual(found.repairedDataSize, UInt32(row.payload), message)
+            XCTAssertEqual(found.repairedRIFFSize, UInt32(4_096 + row.payload - 8), message)
+        }
+    }
+
+    /// The other files once refused as too large: a usable `data` size under
+    /// a RIFF size that must be rebuilt past what a header can declare.
+    func testAFileOverFourGigabytesWhoseRIFFSizeMustBeRebuiltKeepsTheFramesAHeaderCanDeclare() throws {
+        let header = Array(file(payload: 0, declaredData: 32_000, declaredRIFF: 0).prefix(44))
+        let found = try WAVLayoutCore.layout(header: header, fileSize: 4_600_004_096).get()
+        XCTAssertEqual(found.payloadByteCount, 4_294_967_250)
+        XCTAssertTrue(found.needsRepair)
+        XCTAssertEqual(found.repairedDataSize, 4_294_967_250)
+        XCTAssertEqual(found.repairedRIFFSize, 4_294_967_286)
+    }
+
+    func testARepairedRecordingOverFourGigabytesNeedsNoSecondRepair() throws {
+        var header = Array(file(payload: 0, declaredData: 0).prefix(44))
+        let found = try WAVLayoutCore.layout(header: header, fileSize: 4_600_004_096).get()
+        header.replaceSubrange(4..<8, with: le32(found.repairedRIFFSize))
+        header.replaceSubrange(found.dataSizeFieldOffset..<found.dataOffset, with: le32(found.repairedDataSize))
+        let repaired = try WAVLayoutCore.layout(header: header, fileSize: 4_600_004_096).get()
+        XCTAssertFalse(repaired.needsRepair)
+        XCTAssertEqual(repaired.payloadByteCount, found.payloadByteCount)
+    }
+
+    func testTheLargestFileAHeaderSpansKeepsEveryFrame() throws {
         let header = Array(file(payload: 0, declaredData: 0).prefix(44))
-        XCTAssertEqual(WAVLayoutCore.layout(header: header, fileSize: 44 + 0x1_0000_0000), .failure(.tooLarge))
-        XCTAssertNoThrow(try WAVLayoutCore.layout(header: header, fileSize: 44 + 0xFFFF_0000).get())
+        let found = try WAVLayoutCore.layout(header: header, fileSize: 44 + 0xFFFF_0000).get()
+        XCTAssertEqual(found.payloadByteCount, 0xFFFF_0000)
+        XCTAssertEqual(found.repairedDataSize, 0xFFFF_0000)
     }
 
     // MARK: - Property

@@ -24,6 +24,11 @@ import Foundation
 /// half by the kill is not counted. Only integer PCM is accepted (format tag
 /// 1, or `WAVE_FORMAT_EXTENSIBLE` naming it); every other file is rejected
 /// and must not be touched.
+///
+/// A header declares at most 4 GB. In a file that holds more, the payload is
+/// the whole frames that end by byte 0xFFFFFFFF, whatever its sizes declare:
+/// CoreAudio reads such a file exactly that far, and only when both sizes
+/// end there. The audio after it stays on disk, where no header reaches it.
 public enum WAVLayoutCore {
     /// How much of a file's start `layout` needs at most.
     public static let maximumHeaderBytes = 65_536
@@ -64,8 +69,6 @@ public enum WAVLayoutCore {
         case invalidFormat
         /// No `data` chunk within the bytes given.
         case noDataChunk
-        /// More audio than a WAV header can declare.
-        case tooLarge
     }
 
     /// `header` is the file's first bytes, at most `maximumHeaderBytes` of
@@ -121,14 +124,15 @@ public enum WAVLayoutCore {
                 let riffSpansData = declaredRIFFSize >= body + dataSize - 8 && declaredRIFFSize <= fileSize - 8
                 let needsRepair = !declaredIsUsable || !riffSpansData
                 let riffSize = !needsRepair ? declaredRIFFSize : declaredIsUsable ? fileSize - 8 : body + payload - 8
-                guard dataSize <= 0xFFFF_FFFE, riffSize <= 0xFFFF_FFFE else { return .failure(.tooLarge) }
+                let fitsAHeader = dataSize <= 0xFFFF_FFFE && riffSize <= 0xFFFF_FFFE
+                let declarable = (0xFFFF_FFFF - body) / format.blockAlign * format.blockAlign
                 return .success(Layout(
                     dataOffset: body,
-                    payloadByteCount: payload,
-                    duration: Double(payload) / Double(format.byteRate),
-                    needsRepair: needsRepair,
-                    repairedRIFFSize: UInt32(riffSize),
-                    repairedDataSize: UInt32(dataSize),
+                    payloadByteCount: fitsAHeader ? payload : declarable,
+                    duration: Double(fitsAHeader ? payload : declarable) / Double(format.byteRate),
+                    needsRepair: needsRepair || !fitsAHeader,
+                    repairedRIFFSize: UInt32(fitsAHeader ? riffSize : body + declarable - 8),
+                    repairedDataSize: UInt32(fitsAHeader ? dataSize : declarable),
                     sampleRate: format.sampleRate,
                     channels: format.channels,
                     bitsPerSample: format.bitsPerSample,

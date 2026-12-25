@@ -26,6 +26,18 @@ protocol RecordingHardware: AnyObject {
     /// Starts playing a saved recording. `onFinished` is called on the main
     /// thread when it has played to its end.
     func startPlayback(of url: URL, onFinished: @escaping () -> Void) throws -> RecordingPlayback
+    /// Whether the volume holding `folder` has `bytes` free. A volume that
+    /// cannot be read counts as having room, so a doubt never refuses a
+    /// recording.
+    func hasFreeDiskSpace(_ bytes: Int64, at folder: URL) -> Bool
+}
+
+extension RecordingHardware {
+    /// The folder's real volume, which scripted hardware reads too unless a
+    /// test scripts the answer.
+    func hasFreeDiskSpace(_ bytes: Int64, at folder: URL) -> Bool {
+        LiveRecordingHardware.volumeHasFreeSpace(bytes, at: folder)
+    }
 }
 
 /// A saved recording that is playing.
@@ -108,6 +120,23 @@ final class LiveRecordingHardware: RecordingHardware {
 
     func startPlayback(of url: URL, onFinished: @escaping () -> Void) throws -> RecordingPlayback {
         try LivePlayback(url: url, onFinished: onFinished)
+    }
+
+    /// Reads what is free right now, which costs one system call and is
+    /// asked once a second while recording. Only when that is short does it
+    /// ask what macOS could clear for the user's own data, a slower reading:
+    /// on a startup volume that was 163 GB more than what was free, and on
+    /// a volume with nothing to clear it reads 0. A URL remembers that
+    /// reading when it is taken off the main thread, so it is asked of a URL
+    /// made for it: the recorder's own would repeat its first answer until
+    /// WorkFlow quits.
+    static func volumeHasFreeSpace(_ bytes: Int64, at folder: URL) -> Bool {
+        guard let free = (try? FileManager.default.attributesOfFileSystem(forPath: folder.path))?[.systemFreeSize] as? NSNumber
+        else { return true }
+        if free.int64Value >= bytes { return true }
+        let clearable = try? URL(fileURLWithPath: folder.path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage
+        return (clearable ?? 0) >= bytes
     }
 }
 

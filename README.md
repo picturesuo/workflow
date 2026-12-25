@@ -99,7 +99,6 @@ These stay either way:
 
 - **API keys and the ChatGPT sign-in**, in Keychain. Before uninstalling, use **Remove Key…** and **Disconnect…** in Settings > AI; afterward, search Keychain Access for `com.picturesuo` and delete what it finds.
 - **Parakeet speech models**, in `~/Library/Application Support/FluidAudio`. Other apps may use this folder; delete it if none do.
-- **Audio from a recording that was cut off**, if any, in `$TMPDIR/temp_recordings`.
 - **Any WorkFlow rows in System Settings**, under Privacy & Security and Login Items.
 
 ## Development

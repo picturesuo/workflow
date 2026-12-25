@@ -1517,12 +1517,7 @@ class RecordingStore: ObservableObject {
     /// rows whose deletion actually committed, never a stale read snapshot.
     private nonisolated func deleteRecordingsFromDB(olderThan cutoff: Date?) async throws -> [Recording] {
         try await dbQueue.write { db in
-            var request = Recording.all()
-            if let cutoff {
-                request = request
-                    .filter(Recording.Columns.timestamp < cutoff)
-                    .filter(!Self.pendingStatuses.contains(Recording.Columns.status))
-            }
+            let request = cutoff.map(Self.outdated(before:)) ?? Recording.all()
             let deleted = try request.fetchAll(db)
             _ = try request.deleteAll(db)
             return deleted
@@ -1545,15 +1540,16 @@ class RecordingStore: ObservableObject {
         let historyAudio = (deleted.map { recordingsDirectory.appendingPathComponent($0.fileName) }
             + counterparts.filter { !stillUsed.contains($0.lastPathComponent) })
             .map(\.standardizedFileURL).filter { $0.path.hasPrefix(directoryPath + "/") }
-        // Audio still in the temporary folder (a queued row's, or audio kept
+        // Audio still in a recorder's folder (a queued row's, or audio kept
         // there after a failed move) goes with its row. Left behind, the next
         // launch would recover a recording the user deleted. A source
         // anywhere else is the user's own file and is never touched.
-        let temporaryPath = temporaryRecordingsDirectory.path
+        let temporaryPaths = [temporaryRecordingsDirectory, AudioRecorder.earlierRecordingsDirectory.standardizedFileURL]
+            .map { $0.path + "/" }
         let temporaryAudio = deleted.compactMap { recording -> URL? in
             guard let source = recording.sourceFileURL, !source.isEmpty else { return nil }
             return URL(fileURLWithPath: source).standardizedFileURL
-        }.filter { $0.path.hasPrefix(temporaryPath + "/") }
+        }.filter { url in temporaryPaths.contains { url.path.hasPrefix($0) } }
         let urls = historyAudio + temporaryAudio
         stopPlayback(urls)
         let deletedIDs = Set(deleted.map(\.id))
@@ -1584,12 +1580,29 @@ class RecordingStore: ObservableObject {
         RecordingStatus.transcribing.rawValue
     ]
 
-    nonisolated func recordingsOlderThan(days: Int) async throws -> (count: Int, oldestDate: Date?) {
-        guard let cutoff = Self.retentionCutoffDate(daysToKeep: days) else { return (0, nil) }
+    /// The recordings automatic delete takes at `cutoff`: dated before it and
+    /// not waiting to be transcribed. A recording recovered at launch is
+    /// dated when it was recorded, which can be before the cutoff on the day
+    /// it first shows; it stays until it has been in History that long too.
+    private nonisolated static func outdated(before cutoff: Date) -> QueryInterfaceRequest<Recording> {
+        Recording
+            .filter(Recording.Columns.timestamp < cutoff)
+            .filter(!pendingStatuses.contains(Recording.Columns.status))
+            .filter(sql: """
+                NOT EXISTS (
+                    SELECT 1 FROM \(DictationSource.databaseTableName) AS source
+                    WHERE source.recordingID = \(Recording.databaseTableName).id AND source.capturedAt >= ?
+                )
+                """, arguments: [cutoff])
+    }
+
+    /// Throws while History is out, since the rows it would delete once it
+    /// opens again are only in its own file.
+    nonisolated func recordingsOlderThan(days: Int, now: Date = Date()) async throws -> (count: Int, oldestDate: Date?) {
+        guard dbQueue.problem == nil else { throw CocoaError(.fileReadUnknown) }
+        guard let cutoff = Self.retentionCutoffDate(daysToKeep: days, now: now) else { return (0, nil) }
         return try await dbQueue.read { db in
-            let request = Recording
-                .filter(Recording.Columns.timestamp < cutoff)
-                .filter(!Self.pendingStatuses.contains(Recording.Columns.status))
+            let request = Self.outdated(before: cutoff)
             let count = try request.fetchCount(db)
             let oldest = try request
                 .order(Recording.Columns.timestamp.asc)
@@ -1599,8 +1612,8 @@ class RecordingStore: ObservableObject {
         }
     }
 
-    func deleteRecordings(olderThanDays days: Int) async throws {
-        guard let cutoff = Self.retentionCutoffDate(daysToKeep: days) else { return }
+    func deleteRecordings(olderThanDays days: Int, now: Date = Date()) async throws {
+        guard let cutoff = Self.retentionCutoffDate(daysToKeep: days, now: now) else { return }
         let deleted = try await deleteRecordingsFromDB(olderThan: cutoff)
         await finishDeleting(deleted)
     }

@@ -754,7 +754,7 @@ final class FilterAssistantVoiceInputTests: XCTestCase {
 
     /// The composer can go away in the same turn Stop was pressed. The
     /// recorder must still be stopped and its audio removed: left recording,
-    /// the file would stay in the temporary folder and launch recovery would
+    /// the file would stay in the recorder's folder and launch recovery would
     /// bring back a spoken request that was never meant for History.
     func testReleasingTheComposerRightAfterStopStillStopsTheRecorderAndRemovesTheAudio() async throws {
         var voice: FilterAssistantVoiceInput? = makeVoice(
@@ -826,6 +826,51 @@ final class FilterAssistantVoiceInputTests: XCTestCase {
         captureStopped.send(try XCTUnwrap(started.first))
         for _ in 0..<20 { try? await Task.sleep(nanoseconds: 5_000_000) }
         XCTAssertEqual(stopped, started, "A late signal stops nothing")
+    }
+
+    /// The ask: a disk that fills stops the recording, keeps what was
+    /// recorded and says so. The assistant keeps the words in the request;
+    /// one cut off before any word, or whose file cannot be read back,
+    /// blames the disk, not its length.
+    func testASpokenRequestOnADiskThatFillsKeepsItsWordsAndSaysWhyItEnded() async throws {
+        let hardware = ScriptedRecordingHardware()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-assistant-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let voice = FilterAssistantVoiceInput(dependencies: .recording(
+            on: AudioRecorder(hardware: hardware, temporaryDirectory: folder, stopTail: 0.05),
+            transcribing: TranscriptionService(engine: StubTranscriptionEngine(text: "Use digits."))
+        ))
+        var transcripts: [String] = []
+        voice.onTranscript = { transcripts.append($0) }
+
+        let cases: [(seconds: Double, isReadable: Bool, words: [String])] = [
+            (1.5, true, ["Use digits."]), (0, true, []), (1.5, false, []),
+        ]
+        for (seconds, isReadable, words) in cases {
+            let name = "\(seconds) s, \(isReadable ? "readable" : "header unfinished")"
+            hardware.setFreeDiskSpace(nil)
+            transcripts = []
+            let opened = hardware.captures.count
+            voice.start()
+            for _ in 0..<1_000 where hardware.captures.count == opened { try? await Task.sleep(nanoseconds: 5_000_000) }
+            let capture = try XCTUnwrap(hardware.captures.last)
+            capture.feed(seconds: seconds)
+            hardware.setFreeDiskSpace(0)
+            if !isReadable { try capture.dieWithAnUnfinishedHeader() }
+            for _ in 0..<1_000 where voice.state != .idle { try? await Task.sleep(nanoseconds: 5_000_000) }
+
+            XCTAssertEqual(voice.state, .idle, "\(name): the disk ends it")
+            XCTAssertEqual(transcripts, words, name)
+            XCTAssertEqual(voice.errorMessage, "This Mac’s disk is full. Free up some space, then record again.", name)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: capture.url.path), "\(name): never kept for History")
+        }
+
+        let opened = hardware.captures.count
+        voice.start()
+        XCTAssertNil(voice.errorMessage)
+        for _ in 0..<1_000 where voice.state != .idle { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(voice.errorMessage, "This Mac’s disk is full. Free up some space, then record again.", "The next request is refused")
+        XCTAssertEqual(hardware.captures.count, opened, "The microphone does not open again")
     }
 
     @MainActor

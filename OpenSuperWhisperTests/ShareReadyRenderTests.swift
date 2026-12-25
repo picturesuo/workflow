@@ -338,7 +338,7 @@ final class RecordControlTests: XCTestCase {
         viewModel.recordingStartedAt = Date().addingTimeInterval(-3_599)
         let states: [RecordingState] = [
             .connecting, .recording, .decoding, .busy, .noMicrophone, .recordingFailed, .recordingCutShort,
-            .transcriptionFailed, .pasteFailed, .clipboardFailed,
+            .diskFull, .transcriptionFailed, .pasteFailed, .clipboardFailed,
         ]
         var widths: [RecordingState: CGFloat] = [:]
         for state in states {
@@ -349,7 +349,8 @@ final class RecordControlTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
             XCTAssertGreaterThan(measured, 0, "\(state) reports its width")
-            XCTAssertLessThanOrEqual(measured, IndicatorWindow.cardSize.width, "\(state) fits the capsule")
+            // Words too long for the capsule are cut off at exactly this width.
+            XCTAssertLessThan(measured, IndicatorWindow.cardSize.width, "\(state) fits the capsule")
             widths[state] = measured
         }
         let listening = try XCTUnwrap(widths[.recording])

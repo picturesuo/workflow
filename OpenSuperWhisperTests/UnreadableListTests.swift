@@ -171,6 +171,39 @@ final class UnreadableListTests: XCTestCase {
         XCTAssertNil(copies(CustomCleanupFilterStore.dataKey))
     }
 
+    /// The ask: a copy can be saved to a file and deleted. The file holds the
+    /// entry that could not be read and text that is no list at all.
+    func testTheCopiesAreSavedWholeAndOnlyTheOnesShownAreDeleted() throws {
+        let key = CustomCleanupFilterStore.dataKey
+        XCTAssertNil(SetAsideCopies(of: [key], in: defaults), "Nothing is shown while there is no copy")
+        defaults.set(try json([Self.lab, Self.email]) { $0[1]["baseMode"] = "podcast" }, forKey: key)
+        try CustomCleanupFilterStore.upsert(Self.notes, in: defaults)
+        defaults.set(Self.cutOff, forKey: key)
+        try CustomCleanupFilterStore.upsert(Self.notes, in: defaults)
+        defaults.set("Lab report", forKey: key)
+        try CustomCleanupFilterStore.upsert(Self.notes, in: defaults)
+
+        let shown = try XCTUnwrap(SetAsideCopies(of: [LearnedPreferenceStore.dataKey, key], in: defaults))
+        let file = try XCTUnwrap(JSONSerialization.jsonObject(with: shown.file()) as? [String: [Any]])
+        XCTAssertEqual(Array(file.keys), [key])
+        let copies = try XCTUnwrap(file[key])
+        XCTAssertEqual(copies.count, 3)
+        let filters = try XCTUnwrap(copies[0] as? [[String: Any]])
+        XCTAssertEqual(filters.map { $0["name"] as? String }, ["Lab report", "Email"])
+        XCTAssertEqual(filters[1]["baseMode"] as? String, "podcast")
+        XCTAssertEqual(copies[1] as? String, String(decoding: Self.cutOff, as: UTF8.self))
+        XCTAssertEqual(copies[2] as? String, "Lab report")
+
+        // Set aside while the person was reading the question.
+        defaults.set(Self.cutOff, forKey: key)
+        try CustomCleanupFilterStore.upsert(Self.lab, in: defaults)
+        shown.delete()
+        XCTAssertEqual(self.copies(key), [Self.cutOff])
+        SetAsideCopies(of: [key], in: defaults)?.delete()
+        XCTAssertNil(SetAsideCopies(of: [key], in: defaults))
+        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [Self.lab], "The list itself stays")
+    }
+
     // MARK: Fixtures
 
     private static let lab = CustomCleanupFilter(

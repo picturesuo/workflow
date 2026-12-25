@@ -58,11 +58,8 @@ struct OpenSuperWhisperApp: App {
     init() {
         guard !Self.isRunningTests else { return }
         if !SingleInstance.shared.claim() { exit(0) }
-        do {
-            try RenamedAppMigration.migrateApplicationSupport()
-        } catch {
-            print("Unable to migrate application data to \(AppIdentity.productName).")
-        }
+        // Copies what the old app folders hold before anything reads History.
+        _ = RecordingStore.shared
         _ = ShortcutManager.shared
         _ = MicrophoneRequests.shared
         _ = MicrophoneService.shared
@@ -229,9 +226,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
 
         OpenSuperWhisperApp.startTranscriptionQueue()
-        Task { @MainActor in
-            await RecordingRecovery.recoverThenSweepAtLaunch()
-        }
         observeMicrophoneChanges()
         observeMeetingChanges()
         
@@ -263,23 +257,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func startRecordingRetentionSchedule() {
-        cleanupOutdatedRecordings()
-        
-        // Scheduled on the main run loop, so it fires on the main actor.
-        let timer = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.cleanupOutdatedRecordings() }
+        Task { @MainActor in await RecordingRecovery.recoverThenSweep() }
+
+        let timer = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { _ in
+            Task { @MainActor in await RecordingRecovery.recoverThenSweep() }
         }
         timer.tolerance = 60 * 60
         recordingRetentionTimer = timer
-    }
-
-    private func cleanupOutdatedRecordings() {
-        let prefs = AppPreferences.shared
-        guard prefs.autoDeleteRecordingsEnabled else { return }
-        let days = prefs.autoDeleteRecordingsAfterDays
-        Task { @MainActor in
-            try? await RecordingStore.shared.deleteRecordings(olderThanDays: days)
-        }
     }
 
     /// Brings the main window back when WorkFlow is opened from the Dock,

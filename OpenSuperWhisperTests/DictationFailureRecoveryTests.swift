@@ -283,6 +283,52 @@ final class DictationFailureRecoveryTests: XCTestCase {
         XCTAssertEqual(fixture.finish.count, 1)
     }
 
+    // The ask: Esc after a stop, before cleanup starts, sends nothing to the
+    // AI provider, and the words heard on this Mac are still saved, with
+    // Words applied. The row keeps its filter and says cleanup did not run,
+    // so Regenerate can still clean it up. Esc once the provider has the
+    // words only stops the paste, as before.
+    func testEscBeforeCleanupSendsNothingToTheProvider() async throws {
+        enum Esc { case transcribing, cleaning, never }
+        for esc in [Esc.transcribing, .cleaning, .never] {
+            let audio = try makeAudio()
+            let entered = expectation(description: "Transcription started")
+            let engine = ControlledTranscriptionEngine { _ in entered.fulfill() }
+            let provider = SentTranscripts()
+            let filter = CleanupFilterSnapshot(mode: .writing, customName: "Work mail", customInstructions: "Sign with my name.")
+            let pipeline = makeLocalPipeline(
+                provider: provider, vocabulary: [VocabularyEntry(spoken: "versel", replacement: "Vercel")], filter: filter
+            )
+            let fixture = try Fixture(engine: engine, pipeline: pipeline)
+            fixture.viewModel.state = .decoding
+            let generation = fixture.gate.begin()
+            let finishing = Task {
+                await fixture.viewModel.finishDictation(audioAt: audio, generation: generation, recordingStartedAt: nil)
+            }
+            await fulfillment(of: [entered], timeout: 2)
+            if esc == .transcribing { fixture.viewModel.cancelRecording() }
+            if esc == .cleaning { provider.whileAnswering = { fixture.viewModel.cancelRecording() } }
+            engine.finish(audio, text: "Send the draft to versel")
+            await finishing.value
+
+            XCTAssertEqual(provider.sent.count, esc == .transcribing ? 0 : 1, "\(esc)")
+            XCTAssertEqual(fixture.delivery.texts, esc == .never ? ["Send the draft to Vercel"] : [], "\(esc)")
+            let rows = try await fixture.rows(count: 1)
+            defer { rows.forEach { try? FileManager.default.removeItem(at: $0.url) } }
+            XCTAssertEqual(rows.map(\.transcription), ["Send the draft to Vercel"])
+            let row = try XCTUnwrap(rows.first)
+            XCTAssertEqual(row.status, .completed)
+            XCTAssertEqual(row.cleanupMode, .writing)
+            XCTAssertEqual(row.cleanupFilterName, "Work mail")
+            XCTAssertEqual(row.cleanupFilterInstructions, "Sign with my name.")
+            XCTAssertTrue(TranscriptionQueue.regenerateUsesCleanup(row, pipeline: pipeline))
+            if esc == .transcribing {
+                XCTAssertEqual(DictationFacts(recording: row).cleanupBadgeLabel, "Not cleaned up")
+            }
+            fixture.viewModel.cleanup()
+        }
+    }
+
     /// Esc cancels a dictation, or takes back a notice that no words were
     /// recorded, that the recording ended early or that the disk is full. It
     /// does nothing to the message of a dictation already delivered.
@@ -320,9 +366,8 @@ private final class Fixture {
     let finish: FinishSpy
     let viewModel: IndicatorViewModel
 
-    init(engine: any TranscriptionEngine) throws {
+    init(engine: any TranscriptionEngine, pipeline: TranscriptCleanupPipeline = makeLocalPipeline()) throws {
         let store = try makeIsolatedStore()
-        let pipeline = makeLocalPipeline()
         let gate = LatestDictationGate()
         let delivery = DeliverySpy()
         let finish = FinishSpy()
@@ -363,15 +408,33 @@ private func makeIsolatedStore() throws -> RecordingStore {
     )
 }
 
-/// Cleanup off, so text stays local and no provider can be reached.
-private func makeLocalPipeline() -> TranscriptCleanupPipeline {
+/// Records what cleanup would have sent, and sends nothing.
+private final class SentTranscripts: TranscriptCleanupProviding {
+    let providerID: CleanupProviderID = .bedrock
+    var sent: [String] = []
+    var whileAnswering: @MainActor () -> Void = {}
+
+    func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
+        sent.append(transcript)
+        await whileAnswering()
+        return CleanupProviderResult(text: transcript, inputTokens: 1, outputTokens: 1, modelID: "fixture")
+    }
+}
+
+/// Cleanup off unless given a stand-in, so no provider can be reached.
+private func makeLocalPipeline(
+    provider: SentTranscripts? = nil, vocabulary: [VocabularyEntry] = [], filter: CleanupFilterSnapshot = .builtIn(.everyday)
+) -> TranscriptCleanupPipeline {
     TranscriptCleanupPipeline(
-        isEnabled: { false },
-        providerResolver: { throw CleanupProviderError.missingCredential("none") },
-        vocabularyProvider: { [] },
+        isEnabled: { provider != nil },
+        providerResolver: {
+            guard let provider else { throw CleanupProviderError.missingCredential("none") }
+            return provider
+        },
+        vocabularyProvider: { vocabulary },
         appRuleProvider: { _ in nil },
         bedrockBudgetProvider: { nil },
-        filterProvider: { .builtIn(.everyday) },
+        filterProvider: { filter },
         failureRecorder: { _ in }
     )
 }

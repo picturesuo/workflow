@@ -305,7 +305,7 @@ class RecordingStore: ObservableObject {
         // shared store get a private in-memory database, never the user's History.
         self.init(
             history: OpenSuperWhisperApp.isRunningTests
-                ? try! HistoryDatabase(HistoryDatabase.inMemory()) : HistoryDatabase(folder: appDirectory),
+                ? try! HistoryDatabase(HistoryDatabase.inMemory()) : Self.openHistory(in: appDirectory),
             recordingsDirectory: Recording.recordingsDirectory,
             cancelQueuedRecording: { TranscriptionQueue.shared.cancelRecording($0) },
             stopPlayback: { urls in
@@ -319,6 +319,13 @@ class RecordingStore: ObservableObject {
                 AudioRecorder.shared.currentlyPlayingURL?.standardizedFileURL == url.standardizedFileURL
             }
         )
+    }
+
+    /// Only WorkFlow itself takes over the old folders: a build under another
+    /// identifier would copy them again, beside a record of its own.
+    private static func openHistory(in folder: URL) -> HistoryDatabase {
+        Bundle.main.bundleIdentifier == AppIdentity.bundleIdentifier
+            ? OldAppFolders.standard.openHistory() : HistoryDatabase(folder: folder)
     }
 
     convenience init(
@@ -1460,8 +1467,10 @@ class RecordingStore: ObservableObject {
         }
     }
 
-    func deleteAllRecordingsSync() async throws {
+    /// Deletes every recording and the names looked up from them.
+    func deleteAllRecordingsSync(lookups: NameLookupLog = NameLookupLog()) async throws {
         let deleted = try await deleteRecordingsFromDB(olderThan: nil)
+        lookups.deleteNames()
         await finishDeleting(deleted)
         await deleteOtherHistories()
     }

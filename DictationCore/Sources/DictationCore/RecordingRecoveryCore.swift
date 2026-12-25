@@ -1,12 +1,13 @@
 import Foundation
 
-/// Decides which temporary recordings a launch adopts into History.
+/// Decides which temporary recordings are adopted into History.
 ///
 /// A dictation reaches History only after transcription, cleanup and paste,
 /// so a process that dies before then leaves only its temporary audio file.
-/// At launch every file in the recorder's folders is offered here,
-/// and the ones returned become failed History rows the user can regenerate.
-/// Everything else is left exactly where it is for the 24-hour sweep.
+/// At launch, and daily while the app stays open, every file in the
+/// recorder's folders is offered here, and the ones returned become failed
+/// History rows the user can regenerate. Everything else is left exactly
+/// where it is for the 24-hour sweep.
 ///
 /// Decision table. A file is adopted only when every row says so:
 ///

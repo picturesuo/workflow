@@ -56,59 +56,47 @@ final class RenamedAppMigrationTests: XCTestCase {
         XCTAssertTrue(target.bool(forKey: RenamedAppMigration.didMigrateFromChatKey))
     }
 
+    private func openHistory(in root: URL) throws -> [String] {
+        let suiteName = "workflow-migration-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        var folders = OldAppFolders(applicationSupport: root, defaults: defaults)
+        folders.isRunning = { _ in false }
+        return try folders.openHistory().read { try String.fetchAll($0, sql: "SELECT transcription FROM recordings") }
+    }
+
     func testApplicationSupportMigrationCopiesMissingDataWithoutDeletingLegacyData() throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
             .appendingPathComponent("workflow-migration-test-\(UUID().uuidString)")
-        let legacyDirectory = root.appendingPathComponent("com.picturesuo.Chat")
         let currentDirectory = root.appendingPathComponent(AppIdentity.bundleIdentifier)
         defer { try? fileManager.removeItem(at: root) }
-
-        try fileManager.createDirectory(at: legacyDirectory, withIntermediateDirectories: true)
-        try Data("legacy recordings".utf8).write(
-            to: legacyDirectory.appendingPathComponent("recordings.sqlite")
+        let legacyDirectory = try OldAppFixture.make(
+            "com.picturesuo.Chat", in: root, texts: ["book the dentist"], others: ["notes.txt": "legacy notes"]
         )
+        try fileManager.createDirectory(at: currentDirectory, withIntermediateDirectories: true)
+        let currentNotes = currentDirectory.appendingPathComponent("notes.txt")
+        try Data("workflow notes".utf8).write(to: currentNotes)
 
-        try RenamedAppMigration.migrateApplicationSupport(
-            fileManager: fileManager,
-            applicationSupportDirectory: root
-        )
+        XCTAssertEqual(try openHistory(in: root), ["book the dentist"])
 
-        let migratedURL = currentDirectory.appendingPathComponent("recordings.sqlite")
-        XCTAssertEqual(try Data(contentsOf: migratedURL), Data("legacy recordings".utf8))
-        XCTAssertTrue(fileManager.fileExists(atPath: legacyDirectory.path))
-
-        try Data("workflow recordings".utf8).write(to: migratedURL)
-        try RenamedAppMigration.migrateApplicationSupport(
-            fileManager: fileManager,
-            applicationSupportDirectory: root
-        )
-        XCTAssertEqual(try Data(contentsOf: migratedURL), Data("workflow recordings".utf8))
+        XCTAssertEqual(try Data(contentsOf: currentNotes), Data("workflow notes".utf8))
+        XCTAssertTrue(fileManager.fileExists(atPath: legacyDirectory.appendingPathComponent("recordings.sqlite").path))
     }
 
     func testApplicationSupportMigrationMergesLegacyChainWithoutOverwriting() throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
             .appendingPathComponent("workflow-chain-test-\(UUID().uuidString)")
-        let chatDirectory = root.appendingPathComponent("com.picturesuo.Chat")
         let glowDirectory = root.appendingPathComponent("com.picturesuo.GlowScribe")
         let currentDirectory = root.appendingPathComponent(AppIdentity.bundleIdentifier)
         defer { try? fileManager.removeItem(at: root) }
-
-        try fileManager.createDirectory(at: chatDirectory, withIntermediateDirectories: true)
+        let chatDirectory = try OldAppFixture.make("com.picturesuo.Chat", in: root, texts: ["book the dentist"])
         try fileManager.createDirectory(at: glowDirectory, withIntermediateDirectories: true)
-        try Data("chat".utf8).write(to: chatDirectory.appendingPathComponent("recordings.sqlite"))
         try Data("glow".utf8).write(to: glowDirectory.appendingPathComponent("model.bin"))
 
-        try RenamedAppMigration.migrateApplicationSupport(
-            fileManager: fileManager,
-            applicationSupportDirectory: root
-        )
+        XCTAssertEqual(try openHistory(in: root), ["book the dentist"])
 
-        XCTAssertEqual(
-            try Data(contentsOf: currentDirectory.appendingPathComponent("recordings.sqlite")),
-            Data("chat".utf8)
-        )
         XCTAssertEqual(
             try Data(contentsOf: currentDirectory.appendingPathComponent("model.bin")),
             Data("glow".utf8)
@@ -382,6 +370,45 @@ final class ClipboardRestoreTests: XCTestCase {
 
         XCTAssertEqual(posts, 2)
         XCTAssertEqual(pasteboard.string(forType: .string), "user's own clipboard")
+    }
+
+    // The setting's words, "Keep it on the clipboard" off: the dictation is
+    // not left there, also when nothing was there before it.
+    func testAnEmptyClipboardIsEmptyAgainAfterPastes() {
+        pasteboard.clearContents()
+        var posts = 0
+
+        XCTAssertTrue(insert("first dictation", posts: &posts))
+        XCTAssertTrue(insert("second dictation", posts: &posts))
+        XCTAssertEqual(pasteboard.string(forType: .string), "second dictation")
+        waitForRestore()
+
+        XCTAssertEqual(posts, 2)
+        XCTAssertEqual(pasteboard.types, [])
+    }
+
+    /// A clipboard that holds something unreadable is not an empty one: it
+    /// cannot be put back, and the dictation is not wiped in its place.
+    func testTheDictationStaysWhereTheClipboardCouldNotBeRead() {
+        pasteboard.declareTypes([.string], owner: nil)
+        XCTAssertNil(pasteboard.data(forType: .string), "Something is announced there and nothing can be read")
+        var posts = 0
+
+        XCTAssertTrue(insert("first dictation", posts: &posts))
+        waitForRestore()
+
+        XCTAssertEqual(pasteboard.string(forType: .string), "first dictation")
+    }
+
+    func testWhatIsCopiedAfterAPasteOverAnEmptyClipboardStays() {
+        pasteboard.clearContents()
+        var posts = 0
+
+        XCTAssertTrue(insert("first dictation", posts: &posts))
+        _ = setString("copied by user during the delay")
+        waitForRestore()
+
+        XCTAssertEqual(pasteboard.string(forType: .string), "copied by user during the delay")
     }
 
     func testBackToBackPastesKeepWhatTheUserCopiedAfterThem() {

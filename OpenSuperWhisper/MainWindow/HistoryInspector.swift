@@ -257,7 +257,7 @@ struct HistoryInspector: View {
     static func learned(for recording: Recording, source: DictationSource?) -> [String]? {
         if let learned = recording.cleanupLearned { return learned }
         guard let source else { return nil }
-        // Cleanup was off: the row and its evidence name a filter that wrote nothing.
+        // Cleanup wrote nothing, though the row and its evidence may name a filter.
         guard recording.cleanupSource != .disabled, let mode = recording.cleanupMode else { return [] }
         guard source.selectedMode == mode, source.filterName == recording.cleanupFilterName else { return nil }
         return source.learnedPreferences.filter(\.isEnabled).map(\.instruction)

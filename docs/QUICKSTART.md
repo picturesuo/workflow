@@ -36,7 +36,7 @@ cd WorkFlow
 open /Applications/WorkFlow.app
 ```
 
-The first build downloads dependencies and can take several minutes. WorkFlow now uses its own `com.picturesuo.WorkFlow` identity. When upgrading from Chat or GlowScribe, it copies preferences and History/models forward without deleting the old data and moves provider credentials into WorkFlow's Keychain identity. macOS privacy grants cannot be copied, so approve WorkFlow once under Microphone, Accessibility, and, if selected, Input Monitoring. On macOS 26 or newer, the installer can reuse the exact trusted signer from a working installation. Otherwise, if it reports that no Apple-issued signing identity exists:
+The first build downloads dependencies and can take several minutes. WorkFlow now uses its own `com.picturesuo.WorkFlow` identity. When upgrading from Chat or GlowScribe, it copies preferences and History/models forward once, without deleting the old data, and moves provider credentials into WorkFlow's Keychain identity. An interrupted copy goes on at the next launch. The old folders stay until you remove them under **Settings → Storage → Earlier versions**. macOS privacy grants cannot be copied, so approve WorkFlow once under Microphone, Accessibility, and, if selected, Input Monitoring. On macOS 26 or newer, the installer can reuse the exact trusted signer from a working installation. Otherwise, if it reports that no Apple-issued signing identity exists:
 
 1. Open Xcode → Settings → Accounts.
 2. Add an Apple Account and select **Manage Certificates**.
@@ -61,7 +61,7 @@ Settings (⌘,) has three panes; ⌘1 to ⌘3 switch between them, and Settings 
 
 - **Dictation**: the shortcut (and an optional second key, or **Control + Fn (hold both)**, where Fn or Control alone does nothing), whether you hold or tap to record, the speech model, the language, and whether text is pasted and kept on the clipboard. Sounds, Escape, startup, and meeting cleanup wait under **More options**.
 - **AI**: AI cleanup on or off, and where cleanup, Draft on the New filter page, and Learn run. Your ChatGPT plan or Claude plan credits come first, then pay-per-use providers and their keys, the monthly estimated-cost stop, and this month's usage.
-- **Storage**: History storage (disk use, compression, automatic deletion, and the folder) and unused speech models.
+- **Storage**: History storage (disk use, compression, automatic deletion, and the folder), unused speech models, and, while they exist, the folders of earlier versions (Chat and GlowScribe).
 
 ## Main window at a glance
 
@@ -107,7 +107,7 @@ WorkFlow doesn't record in a password field: the capsule says **Password field, 
 
 Escape cancels a dictation. Once a recording has run for 10 seconds, the first Escape only asks you to confirm, and a second Escape within 5 seconds cancels; after those 5 seconds the next Escape asks again, even if WorkFlow was briefly too busy to clear the prompt. **Cancel without confirmation** under More options skips the second Escape. Escape works the same while you hold the shortcut. If the shortcut includes both Option and Command, macOS may take that Escape to force quit an app instead.
 
-If you sometimes press Escape accidentally, enable **Settings → Dictation → More options → Ignore Esc while recording**. Escape will then leave active dictations recording; use the configured recording shortcut to finish normally. Escape while a stopped dictation is still transcribing cancels its paste either way; the text stays in History.
+If you sometimes press Escape accidentally, enable **Settings → Dictation → More options → Ignore Esc while recording**. Escape will then leave active dictations recording; use the configured recording shortcut to finish normally. Escape while a stopped dictation is still transcribing cancels its paste either way: the words stay in History as they were heard, and nothing is sent to your AI provider.
 
 ### A microphone button in another app
 
@@ -188,7 +188,9 @@ When you restart by saying the same words again, as in "I can't, I can't make it
 
 Add a name to **Words** in the sidebar and WorkFlow writes it your way: **Heard as** is what it wrote by mistake, **Write as** is the right spelling.
 
-Turn on **Look up new names** there and WorkFlow finds spellings by itself. After a dictation is pasted, each capitalized word that is in neither the dictionary nor Words is sent to Claude with its sentence, never the rest of the dictation, for one web search. When Claude is sure, the spelling is written into that dictation in History and added to Words, so the next dictation has it right. Text already pasted does not change. If a spelling is wrong, fix or delete it in Words; WorkFlow does not look that name up again.
+If this version cannot read an entry of Words, your filters or their rules, such as one a newer WorkFlow saved, it keeps the others and sets a copy of the whole list aside before the next change. The list's page says so for as long as the copy exists: **Save…** writes it to a file, **Delete…** removes it.
+
+Turn on **Look up new names** there and WorkFlow finds spellings by itself. After a dictation is pasted, each capitalized word that is in neither the dictionary nor Words is sent to Claude with its sentence, never the rest of the dictation, for one web search. When Claude is sure, the spelling is written into that dictation in History and added to Words, so the next dictation has it right. Text already pasted does not change. If a spelling is wrong, fix or delete it in Words; WorkFlow does not look that name up again, unless you choose **Delete All Recordings…**, which also clears its list of names already looked up.
 
 It is off by default. It uses a Claude key saved in **Settings → AI**, under **Claude plan credits** or **Anthropic**, even when another provider does your cleanup. Each name costs about $0.01 and is looked up once, at most 100 names a month, about $1.20. It works in English, and never for an app whose cleanup is off.
 

@@ -573,10 +573,9 @@ final class RecordingRecoveryTests: XCTestCase {
         let orphan = try makeRecording(seconds: 1)
         let before = try Snapshot(of: orphan)
 
-        let skipped = await adopt(into: store, anotherWorkFlowIsRunning: true)
+        await recoverThenSweep(store, launchedAt: launchedAt, anotherIsOpen: { true })
         let later = await adopt(into: store, launchedAt: launchedAt.addingTimeInterval(3_600))
 
-        XCTAssertEqual(skipped, 0)
         XCTAssertEqual(later, 0, "It predates the first launch of a build that recovers")
         XCTAssertEqual(defaults.object(forKey: RecordingRecovery.activeSinceKey) as? Date, launchedAt)
         XCTAssertEqual(try Snapshot(of: orphan), before)
@@ -601,6 +600,84 @@ final class RecordingRecoveryTests: XCTestCase {
             XCTAssertEqual(try Snapshot(of: orphan), before)
             try FileManager.default.removeItem(at: orphan)
         }
+    }
+
+    // MARK: - The daily pass
+
+    /// The ask: leftover temporary audio is cleared daily too, but never a
+    /// file with no History row until recovery has run on it. Every case of
+    /// when a file was last written, whether a row uses it, whether another
+    /// WorkFlow is open and whether History can answer.
+    func testTheDailyPassDeletesOnlyWhatRecoveryHasJudged() async throws {
+        let day: TimeInterval = 86_400
+        // WorkFlow has been open for three days.
+        let opened = Date().addingTimeInterval(-3 * day)
+        let recoverySince = opened.addingTimeInterval(-10 * day)
+        enum Fate { case kept, deleted, inHistory }
+        // Last written, by which its fate is decided when nothing else holds it.
+        let files: [(name: String, written: Date, fate: Fate)] = [
+            ("left before recovery existed", recoverySince.addingTimeInterval(-day), .deleted),
+            ("lost by an earlier WorkFlow", opened.addingTimeInterval(-2 * day), .inHistory),
+            ("lost just before this one opened", opened.addingTimeInterval(-60), .inHistory),
+            ("written by this one two days ago", opened.addingTimeInterval(day), .kept),
+            ("written by this one just now", Date(), .kept),
+        ]
+        for file in files {
+            for (hasRow, anotherIsOpen, historyAnswers) in [
+                (false, false, true), (false, false, false), (false, true, true), (false, true, false),
+                (true, false, true), (true, false, false), (true, true, true), (true, true, false),
+            ] {
+                let name = "\(file.name), row \(hasRow), another open \(anotherIsOpen), History answers \(historyAnswers)"
+                defaults.set(recoverySince, forKey: RecordingRecovery.activeSinceKey)
+                let database = try DatabaseQueue()
+                let store = try makeStore(database)
+                let audio = try makeRecording(seconds: 1, modified: file.written)
+                if hasRow {
+                    try await store.addRecordingSync(Recording(
+                        id: UUID(), timestamp: file.written, fileName: AudioRecorder.recordingFileName(), transcription: "", duration: 1,
+                        status: .pending, progress: 0, sourceFileURL: audio.path
+                    ))
+                }
+                if !historyAnswers { try await database.write { try $0.execute(sql: "ALTER TABLE recordings RENAME TO unreadable") } }
+
+                await recoverThenSweep(store, launchedAt: opened, anotherIsOpen: { anotherIsOpen })
+
+                let fate = hasRow || anotherIsOpen || !historyAnswers ? .kept : file.fate
+                XCTAssertEqual(FileManager.default.fileExists(atPath: audio.path), fate == .kept, name)
+                if historyAnswers {
+                    let rows = try await rows(in: store)
+                    XCTAssertEqual(rows.count, hasRow || fate == .inHistory ? 1 : 0, name)
+                    if fate == .inHistory { XCTAssertNotNil(rows.first?.playableAudioURL, name) }
+                }
+                try? FileManager.default.removeItem(at: audio)
+            }
+        }
+    }
+
+    /// A deleted recording never comes back: the automatic delete removes a
+    /// row before its audio, so recovery waits until both are gone.
+    func testTheDailyPassFinishesTheAutomaticDeleteBeforeItRecovers() async throws {
+        let day: TimeInterval = 86_400
+        let opened = Date().addingTimeInterval(-3 * day)
+        let store = try makeStore()
+        // Failed ten days ago, and its audio could not be moved into History.
+        let audio = try makeRecording(seconds: 1, modified: opened.addingTimeInterval(-7 * day))
+        try await store.addRecordingSync(Recording(
+            id: UUID(), timestamp: opened.addingTimeInterval(-7 * day), fileName: AudioRecorder.recordingFileName(),
+            transcription: "", duration: 1, status: .failed, progress: 0, sourceFileURL: audio.path
+        ))
+
+        var lookedAfterDelete: Bool?
+        var isDeleted = false
+        await recoverThenSweep(store, launchedAt: opened, anotherIsOpen: { lookedAfterDelete = isDeleted; return false }, deleteExpired: {
+            try? await store.deleteRecordings(olderThanDays: 7)
+            isDeleted = true
+        })
+
+        XCTAssertEqual(lookedAfterDelete, true)
+        let rows = try await rows(in: store)
+        XCTAssertEqual(rows.count, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audio.path))
     }
 
     // MARK: - Another WorkFlow
@@ -653,24 +730,31 @@ final class RecordingRecoveryTests: XCTestCase {
         )?.adopted ?? 0
     }
 
-    /// The launch as the app runs it: recovery, then the cleanup of the
-    /// recorder's own folder.
+    /// The pass as the app runs it at launch.
     private func launch(
         into store: RecordingStore,
         in directories: [URL]? = nil,
         launchTimeIsKnown: Bool = true,
         anotherWorkFlowIsRunning: Bool = false
     ) async {
+        await recoverThenSweep(
+            store, in: directories, launchedAt: launchTimeIsKnown ? launchedAt : nil, anotherIsOpen: { anotherWorkFlowIsRunning }
+        )
+    }
+
+    /// The whole pass, with the real sweep of the recorder's own folder.
+    private func recoverThenSweep(
+        _ store: RecordingStore, in directories: [URL]? = nil, launchedAt: Date?, anotherIsOpen: () -> Bool = { false },
+        deleteExpired: () async -> Void = {}
+    ) async {
         await RecordingRecovery.recoverThenSweep(
-            in: directories ?? [directory],
-            launchedAt: launchTimeIsKnown ? launchedAt : nil,
-            defaults: defaults,
-            store: store,
-            cleanupPipeline: makeLocalPipeline(),
-            anotherWorkFlowIsRunning: { anotherWorkFlowIsRunning },
-            keepAudio: AudioRecorder.shared.keepTemporaryRecording,
-            sweep: { [directory] in
-                AudioRecorder.sweepTemporaryRecordings(in: directory!, olderThan: AudioRecorder.temporaryFileMaxAge, keeping: $0)
+            in: directories ?? [directory], launchedAt: launchedAt, defaults: defaults, store: store, cleanupPipeline: makeLocalPipeline(),
+            anotherWorkFlowIsRunning: anotherIsOpen, keepAudio: AudioRecorder.shared.keepTemporaryRecording,
+            deleteExpired: deleteExpired,
+            sweep: {
+                AudioRecorder.sweepTemporaryRecordings(
+                    in: self.directory, olderThan: AudioRecorder.temporaryFileMaxAge, launchedAt: launchedAt ?? .distantPast, keeping: $0
+                )
             }
         )
     }

@@ -1098,7 +1098,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertEqual(row.cleanupSource, .disabled)
         XCTAssertEqual(
             DictationFacts(recording: row).cleanupBadgeHelp,
-            "AI cleanup was off when this was regenerated, so this is the recognized text with your vocabulary applied. Regenerate cleans it up again while AI cleanup is on.",
+            "AI cleanup didn’t run, so this is the recognized text with your vocabulary applied. Regenerate cleans it up while AI cleanup is on.",
             "The text was sent when it was first cleaned up, so nothing says it never left this Mac"
         )
 

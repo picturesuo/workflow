@@ -71,11 +71,14 @@ final class NameLookup {
             in: cleanup.text, heard: cleanup.cleanupInput ?? cleanup.text, vocabulary: VocabularyStore.load(), isDictionaryWord: isDictionaryWord
         ).filter { !log.wasChecked($0.name) }
         guard !names.isEmpty else { return }
+        let deletions = log.deletions
         // Keychain can wait on macOS, so it is never read on the main thread.
         let loadKey = loadKey
         guard let key = await Task.detached(operation: { loadKey() }).value else { return }
 
         for name in names {
+            // Delete All came first: no name of this dictation is kept.
+            guard log.deletions == deletions else { return }
             // Claimed before sending, so a second dictation that ends
             // meanwhile neither pays for the same name nor passes the limit.
             guard log.claim(name.name, limit: Self.monthlyLimit, now: now()) else { continue }
@@ -85,6 +88,7 @@ final class NameLookup {
                 guard let answer, let spelling = NameFinder.accepted(answer, for: name.name) else { continue }
                 let entry = VocabularyEntry(spoken: name.name, replacement: spelling)
                 await saved.value
+                guard log.deletions == deletions else { return }
                 await store.correctName(entry, in: recordingID)
                 VocabularyStore.add(entry)
             } catch {
@@ -105,6 +109,8 @@ struct NameLookupLog {
         var count = 0
         var checked: [String] = []
         var problem: String?
+        /// Optional, so a log saved before it existed still opens.
+        var deletions: Int?
     }
 
     static let maximumNames = 1_000
@@ -147,6 +153,18 @@ struct NameLookupLog {
         update { state in
             state.checked.removeAll { $0 == name.lowercased() }
             if refund, state.month == Self.month(now) { state.count = max(0, state.count - 1) }
+        }
+    }
+
+    /// How many times the names were deleted.
+    var deletions: Int { state.deletions ?? 0 }
+
+    /// Deletes every name asked about. The month's count stays, because the
+    /// lookups were paid for.
+    func deleteNames() {
+        update { state in
+            state.checked = []
+            state.deletions = (state.deletions ?? 0) + 1
         }
     }
 

@@ -30,7 +30,7 @@ enum SavedList {
         if let saved = defaults.object(forKey: key),
            !((saved as? Data).map { read(type, from: $0).isWhole } ?? false) {
             if list.isEmpty, current().isEmpty { return false }
-            let copiesKey = key + ".unreadableCopies"
+            let copiesKey = SetAsideCopies.key(of: key)
             defaults.set((defaults.array(forKey: copiesKey) ?? []) + [saved], forKey: copiesKey)
         }
         defaults.set(data, forKey: key)
@@ -71,4 +71,49 @@ extension Decoder {
 private final class ReadingLosses: @unchecked Sendable {
     static let key = CodingUserInfoKey(rawValue: "readingLosses")!
     var found = false
+}
+
+/// The copies `SavedList.save` set aside of some lists, as they were when
+/// read. They hold every entry of the list, so also the ones the person
+/// deletes from it later.
+struct SetAsideCopies {
+    private let defaults: UserDefaults
+    private let copies: [String: [Any]]
+
+    /// Nil while there is none.
+    init?(of listKeys: [String], in defaults: UserDefaults) {
+        self.defaults = defaults
+        copies = listKeys.reduce(into: [:]) { found, key in
+            found[key] = defaults.array(forKey: Self.key(of: key))
+        }.filter { !$0.value.isEmpty }
+        if copies.isEmpty { return nil }
+    }
+
+    static func key(of listKey: String) -> String { listKey + ".unreadableCopies" }
+
+    /// The copies as one JSON file, under each list's name in preferences.
+    func file() throws -> Data {
+        try JSONSerialization.data(
+            withJSONObject: copies.mapValues { $0.map(Self.json) },
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        )
+    }
+
+    private static func json(_ copy: Any) -> Any {
+        guard let data = copy as? Data else {
+            return JSONSerialization.isValidJSONObject([copy]) ? copy : String(describing: copy)
+        }
+        // A copy that is not JSON is kept as its text, or else its bytes.
+        return (try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed))
+            ?? String(data: data, encoding: .utf8) ?? data.base64EncodedString()
+    }
+
+    /// Deletes these copies, and not one set aside since they were read.
+    func delete() {
+        for (listKey, shown) in copies {
+            let key = Self.key(of: listKey)
+            let later = Array((defaults.array(forKey: key) ?? []).dropFirst(shown.count))
+            if later.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(later, forKey: key) }
+        }
+    }
 }

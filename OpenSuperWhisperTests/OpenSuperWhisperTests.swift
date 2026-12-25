@@ -226,6 +226,56 @@ final class AudioRecorderTempCleanupTests: XCTestCase {
 
 // MARK: - Keyboard Layout Tests
 
+/// GitHub gives each run a Mac of its own and deletes it afterwards. Only
+/// there may a test paste into another app or switch a layout on.
+private let isGitHubMac = ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+
+extension ClipboardUtil {
+    static func getCurrentInputSourceID() -> String? {
+        TISCopyCurrentKeyboardInputSource().map { string(kTISPropertyInputSourceID, of: $0.takeRetainedValue()) }
+    }
+
+    /// The keyboard layouts that are switched on.
+    static func getAvailableInputSources() -> [String] {
+        inputSources(kTISPropertyInputSourceType, kTISTypeKeyboardLayout as String, installed: false)
+            .map { string(kTISPropertyInputSourceID, of: $0) }
+    }
+
+    /// Takes a whole identifier, or the last part of a macOS layout's. A layout
+    /// that is not switched on skips the test. GitHub's Mac starts with only
+    /// the US layout on, so there this switches the layout on first, and one
+    /// that will not switch fails the test.
+    static func switchToInputSource(withID name: String) throws {
+        let id = name.contains(".") ? name : "com.apple.keylayout.\(name)"
+        if let source = inputSources(kTISPropertyInputSourceID, id, installed: isGitHubMac).first {
+            if isGitHubMac {
+                // An input method's mode stays unlisted until its method is on too.
+                let method = inputSources(kTISPropertyInputSourceID, string(kTISPropertyBundleID, of: source), installed: true)
+                for each in method + [source] { TISEnableInputSource(each) }
+            }
+            TISSelectInputSource(source)
+            // Other apps hear of the new layout from macOS a moment later, and
+            // nothing says when.
+            usleep(200_000)
+        }
+        guard getCurrentInputSourceID() == id else {
+            if isGitHubMac { throw LayoutDidNotSwitch(id: id) }
+            throw XCTSkip("\(id) is not switched on on this Mac")
+        }
+    }
+
+    private struct LayoutDidNotSwitch: Error { let id: String }
+
+    private static func inputSources(_ property: CFString, _ value: String, installed: Bool) -> [TISInputSource] {
+        TISCreateInputSourceList([property: value] as CFDictionary, installed)?.takeRetainedValue() as? [TISInputSource] ?? []
+    }
+
+    private static func string(_ property: CFString, of source: TISInputSource) -> String {
+        guard let value = TISGetInputSourceProperty(source, property) else { return "" }
+        return Unmanaged<CFString>.fromOpaque(value).takeUnretainedValue() as String
+    }
+}
+
 final class ClipboardUtilKeyboardLayoutTests: XCTestCase {
     
     private var originalInputSourceID: String?
@@ -236,27 +286,12 @@ final class ClipboardUtilKeyboardLayoutTests: XCTestCase {
     
     override func tearDownWithError() throws {
         if let originalID = originalInputSourceID {
-            _ = ClipboardUtil.switchToInputSource(withID: originalID)
+            try ClipboardUtil.switchToInputSource(withID: originalID)
         }
-    }
-    
-    func testGetAvailableInputSources() throws {
-        let sources = ClipboardUtil.getAvailableInputSources()
-        XCTAssertFalse(sources.isEmpty, "Should have at least one input source")
-        print("Available input sources: \(sources)")
-    }
-    
-    func testGetCurrentInputSourceID() throws {
-        let currentID = ClipboardUtil.getCurrentInputSourceID()
-        XCTAssertNotNil(currentID, "Should be able to get current input source ID")
-        print("Current input source: \(currentID ?? "nil")")
     }
     
     func testFindKeycodeForV_USLayout() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "US")
-        if !switched {
-            throw XCTSkip("US layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "US")
         
         let keycode = ClipboardUtil.findKeycodeForCharacter("v")
         XCTAssertNotNil(keycode, "Should find keycode for 'v' in US layout")
@@ -264,80 +299,53 @@ final class ClipboardUtilKeyboardLayoutTests: XCTestCase {
     }
     
     func testFindKeycodeForV_DvorakQwertyLayout() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "DVORAK-QWERTYCMD")
-        if !switched {
-            throw XCTSkip("Dvorak-QWERTY layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "DVORAK-QWERTYCMD")
         
         let keycode = ClipboardUtil.findKeycodeForCharacter("v")
-        XCTAssertNotNil(keycode, "Should find keycode for 'v' in Dvorak-QWERTY layout")
-        print("Dvorak-QWERTY keycode for 'v': \(keycode ?? 0)")
+        XCTAssertEqual(keycode, 47, "Keycode for 'v' in Dvorak-QWERTY")
     }
     
     func testFindKeycodeForV_DvorakLeftHand() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Dvorak-Left")
-        if !switched {
-            throw XCTSkip("Dvorak Left-Handed layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "Dvorak-Left")
         
         let keycode = ClipboardUtil.findKeycodeForCharacter("v")
-        XCTAssertNotNil(keycode, "Should find keycode for 'v' in Dvorak Left-Handed layout")
-        print("Dvorak Left-Handed keycode for 'v': \(keycode ?? 0)")
+        XCTAssertEqual(keycode, 9, "Keycode for 'v' in Dvorak Left-Handed")
     }
     
     func testFindKeycodeForV_DvorakRightHand() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Dvorak-Right")
-        if !switched {
-            throw XCTSkip("Dvorak Right-Handed layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "Dvorak-Right")
         
         let keycode = ClipboardUtil.findKeycodeForCharacter("v")
-        XCTAssertNotNil(keycode, "Should find keycode for 'v' in Dvorak Right-Handed layout")
-        print("Dvorak Right-Handed keycode for 'v': \(keycode ?? 0)")
+        XCTAssertEqual(keycode, 43, "Keycode for 'v' in Dvorak Right-Handed")
     }
     
     func testFindKeycodeForV_RussianLayout() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Russian")
-        if !switched {
-            throw XCTSkip("Russian layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "Russian")
         
         let keycode = ClipboardUtil.findKeycodeForCharacter("v")
         XCTAssertNil(keycode, "Should NOT find keycode for 'v' in Russian layout (no Latin 'v')")
     }
     
     func testIsQwertyCommandLayout_USLayout() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "US")
-        if !switched {
-            throw XCTSkip("US layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "US")
         
         XCTAssertTrue(ClipboardUtil.isQwertyCommandLayout(), "US layout should be detected as QWERTY command layout")
     }
     
     func testIsQwertyCommandLayout_DvorakQwerty() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "DVORAK-QWERTYCMD")
-        if !switched {
-            throw XCTSkip("Dvorak-QWERTY layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "DVORAK-QWERTYCMD")
         
         XCTAssertTrue(ClipboardUtil.isQwertyCommandLayout(), "Dvorak-QWERTY should be detected as QWERTY command layout")
     }
     
     func testIsQwertyCommandLayout_DvorakLeftHand() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Dvorak-Left")
-        if !switched {
-            throw XCTSkip("Dvorak Left-Handed layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "Dvorak-Left")
         
         XCTAssertFalse(ClipboardUtil.isQwertyCommandLayout(), "Dvorak Left-Handed should NOT be detected as QWERTY command layout")
     }
     
     func testIsQwertyCommandLayout_DvorakRightHand() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Dvorak-Right")
-        if !switched {
-            throw XCTSkip("Dvorak Right-Handed layout not available")
-        }
+        try ClipboardUtil.switchToInputSource(withID: "Dvorak-Right")
         
         XCTAssertFalse(ClipboardUtil.isQwertyCommandLayout(), "Dvorak Right-Handed should NOT be detected as QWERTY command layout")
     }
@@ -466,224 +474,44 @@ final class MicrophoneServiceRequiresConnectionTests: XCTestCase {
 
 // MARK: - Paste Integration Tests
 
+/// Intent: a dictation lands in the app being written in, whichever keyboard
+/// layout is on. WorkFlow presses Command and the key that is V on that
+/// layout, so each test pastes into a real TextEdit and reads its page back.
 final class ClipboardUtilPasteIntegrationTests: XCTestCase {
-    
-    private static var sharedTextEditProcess: NSRunningApplication?
-    private static var sharedAppElement: AXUIElement?
-    private static var originalInputSourceID: String?
-    private static var testCounter = 0
-    
-    private func log(_ message: String) {
-        let logMessage = "[TEST \(Date())] \(message)\n"
-        print(logMessage)
-        let logFile = "/tmp/paste_test_log.txt"
-        if let data = logMessage.data(using: .utf8) {
-            if FileManager.default.fileExists(atPath: logFile) {
-                if let handle = FileHandle(forWritingAtPath: logFile) {
-                    handle.seekToEndOfFile()
-                    handle.write(data)
-                    handle.closeFile()
-                }
-            } else {
-                FileManager.default.createFile(atPath: logFile, contents: data)
+
+    private static var textEdit: NSRunningApplication?
+
+    override func setUpWithError() throws {
+        try XCTSkipUnless(isGitHubMac, "Runs only in Build Check: it opens TextEdit and pastes into it")
+        continueAfterFailure = false
+        XCTAssertTrue(PrivacyAccess.hasAccessibility(),
+                      "macOS does not let this test app paste: Build Check has to allow \(Bundle.main.bundleIdentifier ?? "it") under Accessibility first")
+        guard Self.textEdit == nil else { return }
+        // Opened on a file, TextEdit shows that page alone, without its Open window.
+        let page = FileManager.default.temporaryDirectory.appendingPathComponent("paste-test.txt")
+        try Data().write(to: page)
+        let app = try XCTUnwrap(NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit"))
+        let opened = expectation(description: "TextEdit opens")
+        var refusal: Error?
+        NSWorkspace.shared.open([page], withApplicationAt: app, configuration: .init()) { running, error in
+            DispatchQueue.main.async {
+                Self.textEdit = running
+                refusal = error
+                opened.fulfill()
             }
         }
+        wait(for: [opened], timeout: 60)
+        XCTAssertNil(refusal)
     }
-    
-    override class func setUp() {
-        super.setUp()
-        guard PrivacyAccess.hasAccessibility() else { return }
-        print("[TEST] ========== CLASS SETUP ==========")
-        originalInputSourceID = ClipboardUtil.getCurrentInputSourceID()
-        print("[TEST] Original layout: \(originalInputSourceID ?? "nil")")
-        
-        _ = ClipboardUtil.switchToInputSource(withID: "US")
-        print("[TEST] Switched to US layout for setup")
-        
-        terminateTextEditIfRunning()
-        testCounter = 0
-    }
-    
+
     override class func tearDown() {
-        guard PrivacyAccess.hasAccessibility() else {
-            super.tearDown()
-            return
+        if let textEdit {
+            textEdit.forceTerminate()
+            try? ClipboardUtil.switchToInputSource(withID: "US")
         }
-        print("[TEST] ========== CLASS TEARDOWN ==========")
-        if let originalID = originalInputSourceID {
-            _ = ClipboardUtil.switchToInputSource(withID: originalID)
-        }
-        terminateTextEditIfRunning()
-        sharedTextEditProcess = nil
-        sharedAppElement = nil
         super.tearDown()
     }
-    
-    override func setUpWithError() throws {
-        try XCTSkipUnless(
-            PrivacyAccess.hasAccessibility(),
-            "Paste integration requires Accessibility permission for the XCTest host"
-        )
-        Self.testCounter += 1
-        log("--- Test #\(Self.testCounter) SETUP ---")
-        try super.setUpWithError()
-    }
-    
-    override func tearDownWithError() throws {
-        log("--- Test #\(Self.testCounter) TEARDOWN ---")
-        try super.tearDownWithError()
-    }
-    
-    private static func terminateTextEditIfRunning() {
-        let runningApps = NSWorkspace.shared.runningApplications
-        var terminated = false
-        for app in runningApps where app.bundleIdentifier == "com.apple.TextEdit" {
-            print("[TEST] Force terminating TextEdit (pid: \(app.processIdentifier))")
-            app.forceTerminate()
-            terminated = true
-        }
-        if terminated {
-            Thread.sleep(forTimeInterval: 0.5)
-        }
-        sharedTextEditProcess = nil
-        sharedAppElement = nil
-    }
-    
-    private func terminateTextEditIfRunning() {
-        Self.terminateTextEditIfRunning()
-    }
-    
-    private func launchTextEditIfNeeded() throws -> AXUIElement {
-        if let appElement = Self.sharedAppElement,
-           let process = Self.sharedTextEditProcess,
-           !process.isTerminated {
-            log("TextEdit already running (pid: \(process.processIdentifier))")
-            return appElement
-        }
-        
-        log("Launching TextEdit...")
-        let workspace = NSWorkspace.shared
-        
-        guard let textEditURL = workspace.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") else {
-            throw XCTSkip("TextEdit not found")
-        }
-        
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        
-        let semaphore = DispatchSemaphore(value: 0)
-        var launchedApp: NSRunningApplication?
-        
-        workspace.openApplication(at: textEditURL, configuration: configuration) { app, error in
-            launchedApp = app
-            semaphore.signal()
-        }
-        
-        _ = semaphore.wait(timeout: .now() + 5.0)
-        
-        guard let app = launchedApp else {
-            throw XCTSkip("Failed to launch TextEdit")
-        }
-        
-        log("TextEdit launched (pid: \(app.processIdentifier))")
-        Self.sharedTextEditProcess = app
-        Thread.sleep(forTimeInterval: 1.0)
-        Self.sharedAppElement = AXUIElementCreateApplication(app.processIdentifier)
-        
-        dismissOpenDialogIfPresent()
-        createNewDocumentIfNeeded()
-        
-        return Self.sharedAppElement!
-    }
-    
-    private func activateTextEdit() {
-        Self.sharedTextEditProcess?.activate()
-        Thread.sleep(forTimeInterval: 0.3)
-    }
-    
-    private func sendKeyStroke(keyCode: CGKeyCode, flags: CGEventFlags = []) {
-        let source = CGEventSource(stateID: .combinedSessionState)
-        
-        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
-        else { return }
-        
-        keyDown.flags = flags
-        keyUp.flags = flags
-        
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
-    }
-    
-    private func dismissOpenDialogIfPresent() {
-        log("Dismissing open dialog if present...")
-        activateTextEdit()
-        sendKeyStroke(keyCode: 53)
-        Thread.sleep(forTimeInterval: 0.5)
-        sendKeyStroke(keyCode: 53)
-        Thread.sleep(forTimeInterval: 0.3)
-    }
-    
-    private func createNewDocumentIfNeeded() {
-        log("Creating new document...")
-        activateTextEdit()
-        sendKeyStroke(keyCode: 45, flags: .maskCommand)
-        Thread.sleep(forTimeInterval: 1.0)
-        
-        clickInTextArea()
-    }
-    
-    private func clickInTextArea() {
-        log("Clicking in text area...")
-        guard let process = Self.sharedTextEditProcess else { return }
-        
-        let appElement = AXUIElementCreateApplication(process.processIdentifier)
-        var windowValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowValue) == .success,
-              let windows = windowValue as? [AXUIElement],
-              let mainWindow = windows.first else {
-            log("No windows found")
-            return
-        }
-        
-        var scrollAreaValue: CFTypeRef?
-        if AXUIElementCopyAttributeValue(mainWindow, kAXChildrenAttribute as CFString, &scrollAreaValue) == .success,
-           let children = scrollAreaValue as? [AXUIElement] {
-            for child in children {
-                var roleValue: CFTypeRef?
-                if AXUIElementCopyAttributeValue(child, kAXRoleAttribute as CFString, &roleValue) == .success,
-                   let role = roleValue as? String,
-                   role == "AXScrollArea" {
-                    var textAreaValue: CFTypeRef?
-                    if AXUIElementCopyAttributeValue(child, kAXChildrenAttribute as CFString, &textAreaValue) == .success,
-                       let textAreaChildren = textAreaValue as? [AXUIElement] {
-                        for textChild in textAreaChildren {
-                            var textRoleValue: CFTypeRef?
-                            if AXUIElementCopyAttributeValue(textChild, kAXRoleAttribute as CFString, &textRoleValue) == .success,
-                               let textRole = textRoleValue as? String,
-                               textRole == "AXTextArea" {
-                                log("Found text area, setting focus...")
-                                AXUIElementSetAttributeValue(textChild, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-                                Thread.sleep(forTimeInterval: 0.3)
-                                return
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        log("Text area not found, clicking in center of window...")
-    }
-    
-    private func selectAllAndDelete() {
-        log("Selecting all and deleting...")
-        activateTextEdit()
-        sendKeyStroke(keyCode: 0, flags: .maskCommand)
-        Thread.sleep(forTimeInterval: 0.1)
-        sendKeyStroke(keyCode: 51)
-        Thread.sleep(forTimeInterval: 0.2)
-    }
-    
+
     // MARK: - Basic Layouts
     
     func testPasteWithUSLayout() throws {
@@ -695,7 +523,7 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
     }
     
     func testPasteWithUSInternationalLayout() throws {
-        try testPasteWithLayout(layoutID: "USInternational", testText: "Hello from US International layout test")
+        try testPasteWithLayout(layoutID: "USInternational-PC", testText: "Hello from US International layout test")
     }
     
     func testPasteWithBritishLayout() throws {
@@ -765,7 +593,7 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
     }
     
     func testPasteWithSwissGermanLayout() throws {
-        try testPasteWithLayout(layoutID: "Swiss German", testText: "Grüezi vom Schweizer Layout-Test")
+        try testPasteWithLayout(layoutID: "SwissGerman", testText: "Grüezi vom Schweizer Layout-Test")
     }
     
     func testPasteWithDutchLayout() throws {
@@ -803,23 +631,23 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
     // MARK: - Asian Layouts
     
     func testPasteWithChinesePinyinLayout() throws {
-        try testPasteWithLayout(layoutID: "Pinyin", testText: "你好从中文拼音布局测试")
+        try testPasteWithLayout(layoutID: "com.apple.inputmethod.SCIM.ITABC", testText: "你好从中文拼音布局测试")
     }
     
     func testPasteWithChineseTraditionalLayout() throws {
-        try testPasteWithLayout(layoutID: "Traditional", testText: "你好從繁體中文佈局測試")
+        try testPasteWithLayout(layoutID: "com.apple.inputmethod.TCIM.Zhuyin", testText: "你好從繁體中文佈局測試")
     }
     
     func testPasteWithJapaneseLayout() throws {
-        try testPasteWithLayout(layoutID: "Japanese", testText: "こんにちは日本語レイアウトテストから")
+        try testPasteWithLayout(layoutID: "com.apple.inputmethod.Kotoeri.KanaTyping.Japanese", testText: "こんにちは日本語レイアウトテストから")
     }
     
     func testPasteWithJapaneseRomajiLayout() throws {
-        try testPasteWithLayout(layoutID: "Romaji", testText: "Hello from Japanese Romaji layout test")
+        try testPasteWithLayout(layoutID: "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese", testText: "Hello from Japanese Romaji layout test")
     }
     
     func testPasteWithKoreanLayout() throws {
-        try testPasteWithLayout(layoutID: "Korean", testText: "안녕하세요 한국어 레이아웃 테스트에서")
+        try testPasteWithLayout(layoutID: "com.apple.inputmethod.Korean.2SetKorean", testText: "안녕하세요 한국어 레이아웃 테스트에서")
     }
     
     func testPasteWithVietnameseLayout() throws {
@@ -844,134 +672,58 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
         try testPasteWithLayout(layoutID: "Persian", testText: "سلام از آزمایش چیدمان فارسی")
     }
     
-    // MARK: - Helper Method
-    
-    private func testPasteWithLayout(layoutID: String, testText: String) throws {
-        log("Testing layout: \(layoutID)")
-        
-        _ = ClipboardUtil.switchToInputSource(withID: "US")
-        log("Switched to US for TextEdit operations")
-        
-        _ = try launchTextEditIfNeeded()
-        selectAllAndDelete()
-        activateTextEdit()
-        
-        let switched = ClipboardUtil.switchToInputSource(withID: layoutID)
-        if !switched {
-            log("Layout \(layoutID) not available, skipping")
-            throw XCTSkip("\(layoutID) layout not available")
-        }
-        log("Switched to layout: \(layoutID)")
-        
-        Thread.sleep(forTimeInterval: 0.2)
-        
-        activateTextEdit()
-        clickInTextArea()
-        
-        log("Inserting text: \(testText)")
-        ClipboardUtil.insertText(testText)
-        
-        Thread.sleep(forTimeInterval: 0.5)
-        
-        activateTextEdit()
-        Thread.sleep(forTimeInterval: 0.2)
-        
-        let resultText = getTextFromTextEdit()
-        log("Result text: \(resultText ?? "nil")")
-        XCTAssertEqual(resultText, testText, "Text should be pasted correctly with \(layoutID) layout")
-    }
-    
-    private func getTextFromTextEdit() -> String? {
-        guard let process = Self.sharedTextEditProcess else { return nil }
-        
-        let appElement = AXUIElementCreateApplication(process.processIdentifier)
-        var windowValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowValue) == .success,
-              let windows = windowValue as? [AXUIElement],
-              let mainWindow = windows.first else {
-            return nil
-        }
-        
-        var scrollAreaValue: CFTypeRef?
-        if AXUIElementCopyAttributeValue(mainWindow, kAXChildrenAttribute as CFString, &scrollAreaValue) == .success,
-           let children = scrollAreaValue as? [AXUIElement] {
-            for child in children {
-                var roleValue: CFTypeRef?
-                if AXUIElementCopyAttributeValue(child, kAXRoleAttribute as CFString, &roleValue) == .success,
-                   let role = roleValue as? String,
-                   role == "AXScrollArea" {
-                    var textAreaValue: CFTypeRef?
-                    if AXUIElementCopyAttributeValue(child, kAXChildrenAttribute as CFString, &textAreaValue) == .success,
-                       let textAreaChildren = textAreaValue as? [AXUIElement] {
-                        for textChild in textAreaChildren {
-                            var textRoleValue: CFTypeRef?
-                            if AXUIElementCopyAttributeValue(textChild, kAXRoleAttribute as CFString, &textRoleValue) == .success,
-                               let textRole = textRoleValue as? String,
-                               textRole == "AXTextArea" {
-                                var valueRef: CFTypeRef?
-                                if AXUIElementCopyAttributeValue(textChild, kAXValueAttribute as CFString, &valueRef) == .success,
-                                   let text = valueRef as? String {
-                                    return text
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return nil
-    }
-    
+    // MARK: - Every Layout Switched On
+
+    /// Names no app, as a dictation that saw none in front does: the key goes
+    /// to whichever app is in front.
     func testPasteAllAvailableLayouts() throws {
-        log("Testing all available layouts")
-        let layouts = ClipboardUtil.getAvailableInputSources()
-        log("Available layouts: \(layouts)")
-        var results: [(layout: String, success: Bool, error: String?)] = []
-        
-        for layout in layouts {
-            log("Testing layout: \(layout)")
-            
-            _ = ClipboardUtil.switchToInputSource(withID: "US")
-            
-            _ = try launchTextEditIfNeeded()
-            selectAllAndDelete()
-            activateTextEdit()
-            
-            let switched = ClipboardUtil.switchToInputSource(withID: layout)
-            if !switched {
-                log("Failed to switch to \(layout)")
-                results.append((layout, false, "Failed to switch"))
-                continue
-            }
-            
-            Thread.sleep(forTimeInterval: 0.2)
-            
-            activateTextEdit()
-            clickInTextArea()
-            
-            let testText = "Test for \(layout)"
-            ClipboardUtil.insertText(testText)
-            
-            Thread.sleep(forTimeInterval: 0.5)
-            
-            activateTextEdit()
-            Thread.sleep(forTimeInterval: 0.2)
-            
-            let resultText = getTextFromTextEdit() ?? ""
-            let success = resultText == testText
-            log("Layout \(layout): expected '\(testText)', got '\(resultText)' - \(success ? "OK" : "FAIL")")
-            results.append((layout, success, success ? nil : "Expected '\(testText)', got '\(resultText)'"))
+        for layout in ClipboardUtil.getAvailableInputSources() {
+            try testPasteWithLayout(layoutID: layout, testText: "Test for \(layout)", namesTheApp: false)
         }
-        
-        print("\n=== Paste Test Results ===")
-        for result in results {
-            let status = result.success ? "✅" : "❌"
-            print("\(status) \(result.layout): \(result.error ?? "OK")")
+    }
+
+    // MARK: - Helpers
+
+    private func testPasteWithLayout(layoutID: String, testText: String, namesTheApp: Bool = true) throws {
+        let pid = try XCTUnwrap(Self.textEdit).processIdentifier
+        var focused: AXUIElement?
+        waitUntil {
+            focused = focusedPage(of: pid)
+            return focused != nil
         }
-        print("===========================\n")
-        
-        let failedLayouts = results.filter { !$0.success }
-        XCTAssertTrue(failedLayouts.isEmpty, "Failed layouts: \(failedLayouts.map { $0.layout })")
+        let page = try XCTUnwrap(focused, "TextEdit has no page to paste into")
+        XCTAssertEqual(AXUIElementSetAttributeValue(page, kAXValueAttribute as CFString, "" as CFString), .success)
+        waitUntil { text(on: page) == "" }
+        try ClipboardUtil.switchToInputSource(withID: layoutID)
+
+        XCTAssertTrue(ClipboardUtil.insertText(testText, targetPID: namesTheApp ? pid : nil))
+
+        waitUntil { text(on: page) == testText }
+        XCTAssertEqual(text(on: page), testText, "Pasted with the layout \(layoutID)")
+    }
+
+    private func focusedPage(of pid: pid_t) -> AXUIElement? {
+        guard let focused = value(kAXFocusedUIElementAttribute, of: AXUIElementCreateApplication(pid)) else { return nil }
+        let element = focused as! AXUIElement
+        return value(kAXRoleAttribute, of: element) as? String == kAXTextAreaRole ? element : nil
+    }
+
+    private func text(on page: AXUIElement) -> String? {
+        value(kAXValueAttribute, of: page) as? String
+    }
+
+    private func value(_ attribute: String, of element: AXUIElement) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
+    }
+
+    /// Returns once the condition holds, or after ten seconds. Keeps the main
+    /// queue running, where WorkFlow puts the old clipboard back.
+    private func waitUntil(_ condition: () -> Bool) {
+        let deadline = Date(timeIntervalSinceNow: 10)
+        while !condition(), Date() < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
     }
 }
 
@@ -988,7 +740,7 @@ final class KeyboardLayoutProviderTests: XCTestCase {
     
     override func tearDownWithError() throws {
         if let originalID = originalInputSourceID {
-            _ = ClipboardUtil.switchToInputSource(withID: originalID)
+            try ClipboardUtil.switchToInputSource(withID: originalID)
         }
     }
     
@@ -1012,8 +764,7 @@ final class KeyboardLayoutProviderTests: XCTestCase {
     }
     
     func testResolveLabels_USLayout_hasExpectedKeys() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "US")
-        if !switched { throw XCTSkip("US layout not available") }
+        try ClipboardUtil.switchToInputSource(withID: "US")
         
         let labels = provider.resolveLabels()
         XCTAssertNotNil(labels)
@@ -1026,8 +777,7 @@ final class KeyboardLayoutProviderTests: XCTestCase {
     }
     
     func testResolveLabels_RussianLayout_hasCyrillicKeys() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Russian")
-        if !switched { throw XCTSkip("Russian layout not available") }
+        try ClipboardUtil.switchToInputSource(withID: "Russian")
         
         let labels = provider.resolveLabels()
         XCTAssertNotNil(labels)
@@ -1040,8 +790,7 @@ final class KeyboardLayoutProviderTests: XCTestCase {
     // MARK: - resolveInfo (full validation)
     
     func testResolveInfo_USLayout_returnsInfo() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "US")
-        if !switched { throw XCTSkip("US layout not available") }
+        try ClipboardUtil.switchToInputSource(withID: "US")
         
         let info = provider.resolveInfo()
         if provider.detectPhysicalType() == .ansi {
@@ -1050,8 +799,7 @@ final class KeyboardLayoutProviderTests: XCTestCase {
     }
     
     func testResolveInfo_RussianLayout_returnsInfo() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "Russian")
-        if !switched { throw XCTSkip("Russian layout not available") }
+        try ClipboardUtil.switchToInputSource(withID: "Russian")
         
         let info = provider.resolveInfo()
         if provider.detectPhysicalType() == .ansi {
@@ -1060,8 +808,7 @@ final class KeyboardLayoutProviderTests: XCTestCase {
     }
     
     func testResolveInfo_GermanLayout_returnsInfo() throws {
-        let switched = ClipboardUtil.switchToInputSource(withID: "German")
-        if !switched { throw XCTSkip("German layout not available") }
+        try ClipboardUtil.switchToInputSource(withID: "German")
         
         let info = provider.resolveInfo()
         if provider.detectPhysicalType() == .ansi {

@@ -3012,7 +3012,7 @@ private enum Catalog {
             : CleanupProviderDestination(providerID: .ollama, model: "llama3.2:3b", isOnThisMac: true)
         return FilterTrainingSession(
             destinationProvider: { destination }, chatResolver: { chat }, budgetProvider: { nil },
-            candidateProvider: { [] }, defaults: defaults
+            candidateProvider: { [] }, now: { Date(timeIntervalSince1970: 1_797_000_000) }, defaults: defaults
         )
     }
 

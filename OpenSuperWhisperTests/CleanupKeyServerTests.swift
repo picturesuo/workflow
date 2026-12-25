@@ -450,6 +450,7 @@ private final class LoopbackServer: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "cleanup-key-server")
     private let lock = NSLock()
+    private let stopped = DispatchSemaphore(value: 0)
     private var heads: [[String: String]] = []
     var status = 200
     /// The cleaned text; cleanup refuses one that does not fit what was sent.
@@ -462,10 +463,17 @@ private final class LoopbackServer: @unchecked Sendable {
     init(picturePort: NWEndpoint.Port) throws {
         let savesPictures = ProcessInfo.processInfo.environment["WORKFLOW_RENDER_DIR"] != nil
         let parameters = NWParameters.tcp
+        parameters.allowLocalEndpointReuse = true
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: savesPictures ? picturePort : .any)
         listener = try NWListener(using: parameters)
         let ready = DispatchSemaphore(value: 0)
-        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+        listener.stateUpdateHandler = { [stopped] state in
+            switch state {
+            case .ready: ready.signal()
+            case .cancelled: stopped.signal()
+            default: break
+            }
+        }
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else { return connection.cancel() }
             connection.start(queue: queue)
@@ -480,7 +488,11 @@ private final class LoopbackServer: @unchecked Sendable {
     var address: String { "\(server)/v1" }
     var authorizations: [String?] { lock.withLock { heads.map { $0["authorization"] } } }
 
-    func stop() { listener.cancel() }
+    /// Returns once the port is free for the next test's server.
+    func stop() {
+        listener.cancel()
+        XCTAssertEqual(stopped.wait(timeout: .now() + 5), .success)
+    }
 
     private func receive(on connection: NWConnection, _ received: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in

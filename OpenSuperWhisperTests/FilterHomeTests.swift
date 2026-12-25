@@ -789,6 +789,7 @@ final class FilterHomeTests: XCTestCase {
         ]
         for page in pages {
             let line = "Some \(page.entries) could not be read. A copy of the list was set aside."
+            let picture = "copy-" + page.entries.replacingOccurrences(of: " ", with: "-")
             func shown(_ host: OffscreenHost<AnyView>) -> (line: Bool, buttons: [String]) {
                 settle(host)
                 return AccessibilityTree.withSwiftUITree {
@@ -800,25 +801,18 @@ final class FilterHomeTests: XCTestCase {
             let host = page.host()
             XCTAssertFalse(shown(host).line)
             XCTAssertEqual(shown(host).buttons, [])
-            try capture(host, "copy-\(page.entries)-none")
+            try capture(host, "\(picture)-none")
 
             // While the page is open, as a change to the list sets it aside.
             page.defaults.set([Data("[{]".utf8)], forKey: page.key + ".unreadableCopies")
             XCTAssertTrue(shown(host).line, page.entries)
             XCTAssertEqual(shown(host).buttons, ["Save the copy of your \(page.entries)", "Delete the copy of your \(page.entries)"])
-            try capture(host, "copy-\(page.entries)-shown")
+            try capture(host, "\(picture)-shown")
 
             SetAsideCopies(of: [page.key], in: page.defaults)?.delete()
             XCTAssertFalse(shown(host).line, page.entries)
             withExtendedLifetime(host) {}
         }
-    }
-
-    private func capture(_ host: OffscreenHost<AnyView>, _ name: String) throws {
-        guard ProcessInfo.processInfo.environment["WF_RENDER_DIR"] != nil else { return }
-        let bitmap = try XCTUnwrap(host.host.bitmapImageRepForCachingDisplay(in: host.host.bounds))
-        host.host.cacheDisplay(in: host.host.bounds, to: bitmap)
-        ShareReadyRenders.save(bitmap, name: name.replacingOccurrences(of: " ", with: "-"), in: self)
     }
 
     /// Words has one add row: a heard-as and write-as phrase typed there

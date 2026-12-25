@@ -42,7 +42,11 @@ import ctypes
 import json
 import math
 import re
+import signal
 import sys
+
+# Without this, Ctrl-C prints a traceback.
+signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 
 class Timebase(ctypes.Structure):
@@ -110,15 +114,7 @@ for label in sorted(rows):
 
 # zsh has a `log` builtin, so call the system tool by path.
 if [[ -n $watch ]]; then
-    capture=$(mktemp "${TMPDIR:-/tmp}/workflow-field-report.XXXXXX")
-    # The log tool ends first: while it starts, it would make a deleted file again.
-    trap 'pkill -P $$ || true; rm -f -- "$capture"' EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
-    # In the background: zsh runs these traps at once during `wait`, but only after a foreground command ends.
-    /usr/bin/log stream --timeout "$watch" --signpost --style ndjson --predicate "$predicate" > "$capture" &
-    wait $!
-    report < "$capture"
+    /usr/bin/log stream --timeout "$watch" --signpost --style ndjson --predicate "$predicate" | report
 else
     /usr/bin/log show --last "$duration" --signpost --style ndjson --predicate "$predicate" | report
 fi

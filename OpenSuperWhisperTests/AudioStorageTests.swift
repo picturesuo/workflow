@@ -1506,8 +1506,9 @@ final class StorageSettingsRenderTests: XCTestCase {
     }
 
     /// Compression needs no button, so Storage has neither a switch for it nor
-    /// anything to convert.
-    func testStorageShowsRecordingsAndDeletionWithNothingAboutCompression() async throws {
+    /// anything to convert. Not async: the page reads the folder's size on the
+    /// main actor, which an async test holds until its first await.
+    func testStorageShowsRecordingsAndDeletionWithNothingAboutCompression() throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowStorageRender-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let store = try RecordingStore(
@@ -1535,6 +1536,7 @@ final class StorageSettingsRenderTests: XCTestCase {
     /// on the hosted runner no element answered as static text with a label.
     private func render<V: View>(_ view: V, scheme: ColorScheme) throws {
         let size = CGSize(width: 600, height: 330)
+        func isFolderSize(_ text: String) -> Bool { text.hasSuffix(" on this Mac") }
         let (host, window, texts) = AccessibilityTree.withSwiftUITree { () -> (NSView, NSWindow, [String]) in
             let host = NSHostingView(rootView: view
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1550,8 +1552,7 @@ final class StorageSettingsRenderTests: XCTestCase {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
                 host.layoutSubtreeIfNeeded()
                 texts = MainWindowPolishTests.spokenText(in: host)
-                // The folder's size is read after the group first appears.
-                if texts.contains("Delete old recordings"), texts.contains(where: { $0.hasSuffix(" on this Mac") }) { break }
+                if texts.contains("Delete old recordings"), texts.contains(where: isFolderSize) { break }
             }
             return (host, window, texts)
         }
@@ -1559,6 +1560,7 @@ final class StorageSettingsRenderTests: XCTestCase {
         for row in ["Recordings", "Delete old recordings"] {
             XCTAssertTrue(texts.contains(row), "\(row) in \(texts)")
         }
+        XCTAssertTrue(texts.contains(where: isFolderSize), "The recordings folder's size in \(texts)")
         XCTAssertEqual(texts.filter { $0.localizedCaseInsensitiveContains("convert") || $0.localizedCaseInsensitiveContains("compress") }, [])
         XCTAssertFalse(window.isVisible)
         if let directory = ProcessInfo.processInfo.environment["WORKFLOW_RENDER_DIR"] {

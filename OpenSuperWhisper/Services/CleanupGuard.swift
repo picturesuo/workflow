@@ -552,6 +552,93 @@ enum CleanupGuard {
         return pattern.firstMatch(in: following, range: NSRange(following.startIndex..., in: following)) != nil
     }
 
+    /// What follows a number whose amount was taken back: its unit, a
+    /// correction and the amount said instead. "No" and "wait" correct an
+    /// amount only before a pause: "ten days, no two days were alike" and "ten
+    /// minutes, wait five minutes, then flip it" take nothing back. Words behind
+    /// the first unit come again behind the second, or nothing does: "ten people
+    /// said yes, sorry, twelve people said no" are two amounts.
+    private static let replacedAmountPattern: NSRegularExpression = {
+        let numberWord = #"(?:\d+(?:[.,:/-]\d+)*|(?:\#(SpokenNumberParser.cardinalWords))\b)"#
+        func more(_ joiners: String) -> String {
+            #"(?:(?:[\s-]+|\s+(?:\#(joiners))\s+)\#(numberWord))*(?:\s+and\s+a\s+(?:half|quarter))?[\s-]*"#
+        }
+        let word = #"(?!\#(numberWord))\p{L}[\p{L}'’]*"#
+        let unit = #"%|\p{L}\.\p{L}|\#(word)"#
+        let correction = #"(?:\#(correctionWords))\b(?:(?:\#(pause)|\s+)(?:\#(correctionWords))\b)*(?:\#(pause)|(?<!\bno|\bwait)\s+)"#
+        let fillers = fillerWords.joined(separator: "|")
+        let between = #"(?<between>(?:[.\s,]+(?!(?:and|but|then)\b)\#(word)(?!\s+(?:\#(correctionWords))\b)){0,6}?)(?:[\s,]+(?:\#(fillers))\b){0,3}"#
+        // A mark inside "thirty-five", "2,500", "twenty-foot" or "thirty, forty" ends no amount.
+        let end = #"\s*(?:$|[,;:.!?…—–-]++(?!\w|\s*\#(numberWord)))"#
+        let lead = [fillers, "about", "around", "maybe", "it['’]s", "it is", "it was", "that['’]s", "the", "a", "an", "negative", "minus"].joined(separator: "|")
+        return try! NSRegularExpression(
+            pattern: #"^\#(more("or|to"))(?<unit>\#(unit))?\#(between)(?:\#(pause)|\s+)\#(correction)"#
+                + #"(?:(?:\#(lead))[\s,]+){0,3}(?<again>(?:\#(word)\s+){0,4}?)[-−]?(?<sign>[$€£])?(?<number>\#(numberWord)\#(more("and|or|to")))(?<instead>\#(unit))?(?=\k<between>|\#(end))"#,
+            options: [.caseInsensitive]
+        )
+    }()
+
+    /// "Copy" and "copies", "box" and "boxes" in one form.
+    private static func unitStem(_ unit: String) -> String {
+        unit.replacingOccurrences(of: "s*(?:i?e|y)?s?$", with: "", options: .regularExpression)
+    }
+
+    /// Units that measure the same.
+    private static let measures: [Set<String>] = [
+        ["$", "€", "£", "dollar", "buck", "cent", "euro", "pound"],
+        ["second", "minute", "hour", "day", "week", "month", "year"],
+        ["inch", "foot", "feet", "yard", "mile", "meter", "kilometer"],
+        ["ounce", "pound", "gram", "kilo", "kilogram"],
+        ["kilobyte", "megabyte", "gigabyte", "terabyte"],
+        ["%", "percent"], ["am", "a.m", "pm", "p.m"]
+    ].map { Set($0.map(unitStem)) }
+
+    /// Whether the speaker took a number back: right behind it, or behind its
+    /// unit, as in "twenty dollars, no, thirty dollars". The amount said instead
+    /// is then in the same unit, in none ("no, thirty") or in one that measures
+    /// the same ("two hours, no, ninety minutes"), so "twenty chairs. Actually
+    /// thirty people are coming" still says both numbers. Words before the second
+    /// amount are the ones said before the first: "it costs twenty dollars, no,
+    /// it costs thirty dollars".
+    private static func isNumberCorrected(_ range: Range<String.Index>, in source: String, cleaned: String) -> Bool {
+        if isCorrected(range, in: source) { return true }
+        let said = source[range].lowercased()
+        // "Thirty second" is read as 32nd too: its unit then stands inside the number.
+        let end = said.hasSuffix("second") ? source.index(range.upperBound, offsetBy: -6) : range.upperBound
+        let following = String(source[end...].prefix(200))
+        guard let match = replacedAmountPattern.firstMatch(in: following, range: NSRange(following.startIndex..., in: following)),
+              let matched = Range(match.range, in: following) else { return false }
+        func part(_ name: String) -> String? {
+            Range(match.range(withName: name), in: following).map { following[$0].lowercased() }
+        }
+        var before = " " + source[..<range.lowerBound].suffix(80).lowercased()
+        let sign = before.last.flatMap { "$€£".contains($0) ? String(before.removeLast()) : nil }
+        let percent = ["%", "％", "cent"].contains(where: said.hasSuffix) ? "percent" : nil
+        // "From two to three dollars, no, four" takes back only the three.
+        guard let unit = sign ?? percent ?? part("unit"), !joiningWords.contains(unit), !determiners.contains(unit), let again = part("again"), let number = part("number")?.trimmingCharacters(in: .whitespaces),
+              again.isEmpty ? !before.hasSuffix(" from ") : before.hasSuffix(" " + again) else { return false }
+        let instead = part("sign") ?? part("instead").flatMap { $0 == "of" || !joiningWords.contains($0) ? $0 : nil }
+        // No other check requires a lone "one": the reply must say it, unless it was taken back too.
+        if let start = Range(match.range(withName: "number"), in: following)?.lowerBound,
+           let one = SpokenNumberParser.occurrences(in: following).first(where: { $0.range.lowerBound == start }), one.words == ["one"],
+           !saysOne(one, of: instead ?? unit, in: cleaned), !isNumberCorrected(one.range, in: following, cleaned: cleaned) { return false }
+        guard let instead else { return true }
+        let isSame = unitStem(unit) == unitStem(instead)
+        // "Wait, one second" and "one day it snowed" name no amount.
+        if ["one", "1"].contains(number), ["second", "minute", "day"].contains(instead) { return isSame && following[matched.upperBound...].first != " " }
+        return isSame || measures.contains { $0.isSuperset(of: [unitStem(unit), unitStem(instead)]) }
+    }
+
+    /// Whether the reply says "one hour" as "one", "1:00" or "an hour", which
+    /// "hours" and "half an hour" do not.
+    private static func saysOne(_ one: SpokenNumberOccurrence, of unit: String, in cleaned: String) -> Bool {
+        if one.isWritten(in: numericTokens(in: cleaned).union(SpokenNumberParser.parse(cleaned).values)) { return true }
+        let said = words(in: cleaned).map(\.text)
+        return said.indices.dropFirst().contains {
+            ["a", "an"].contains(said[$0 - 1]) && unitStem(said[$0]) == unitStem(unit) && ($0 < 2 || !["half", "of"].contains(said[$0 - 2]))
+        }
+    }
+
     /// Every number the speaker said, as digits or words, must still be in
     /// the rewrite in some form that writes it.
     private static func keepsEverySourceNumber(_ cleaned: String, source: String) -> Bool {
@@ -580,15 +667,13 @@ enum CleanupGuard {
                 }
             }
         }
-        for match in numericMatches(in: source) where !isCorrected(match.range, in: source) {
+        for match in numericMatches(in: source) {
             let parts = match.token.split(separator: "-").map(String.init)
-            guard written.contains(match.token) || (parts.count > 1 && parts.allSatisfy(written.contains)) else {
-                return false
-            }
+            guard written.contains(match.token) || (parts.count > 1 && parts.allSatisfy(written.contains))
+                    || isNumberCorrected(match.range, in: source, cleaned: cleaned) else { return false }
         }
-        for occurrence in SpokenNumberParser.occurrences(in: source)
-        where isQuantity(occurrence) && !isCorrected(occurrence.range, in: source) {
-            guard occurrence.isWritten(in: written) else { return false }
+        for occurrence in SpokenNumberParser.occurrences(in: source) where isQuantity(occurrence) {
+            guard occurrence.isWritten(in: written) || isNumberCorrected(occurrence.range, in: source, cleaned: cleaned) else { return false }
         }
         return true
     }
@@ -663,7 +748,7 @@ enum CleanupGuard {
     /// twice, which the words alone cannot tell from a restart.
     private static func keepsEveryValueSymbol(_ cleaned: String, source: String) -> Bool {
         var written = valueSymbols(in: cleaned)
-        for said in valueSymbols(in: source) where !isCorrected(said.range, in: source) {
+        for said in valueSymbols(in: source) where !isNumberCorrected(said.range, in: source, cleaned: cleaned) {
             guard let index = written.firstIndex(where: {
                 $0.symbol == said.symbol && !$0.values.isDisjoint(with: said.values)
             }) else { return false }
@@ -1070,7 +1155,10 @@ enum CleanupGuard {
         func isNumber(_ word: Substring) -> Bool {
             !word.isEmpty && (word.allSatisfy(\.isNumber) || SpokenNumberParser.isCardinalWord(String(word)))
         }
-        let nextWord = after.drop(while: \.isWhitespace).prefix { $0.isLetter || $0.isNumber }
+        var following = after.drop(while: \.isWhitespace)
+        // "ten no a hundred"
+        if following.hasPrefix("a ") { following = following.dropFirst(2) }
+        let nextWord = following.prefix { $0.isLetter || $0.isNumber }
         let previousWord = Substring(text[..<range.lowerBound].reversed()
             .drop(while: \.isWhitespace).prefix { $0.isLetter || $0.isNumber }.reversed())
         // "yeah no, that's fine" and "oh no" answer rather than negate.

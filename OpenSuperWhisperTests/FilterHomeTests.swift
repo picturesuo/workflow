@@ -969,8 +969,7 @@ final class FilterHomeTests: XCTestCase {
         ), size: CGSize(width: 780, height: 460))
         settle(host)
         XCTAssertTrue(press("Draft", in: host))
-        for _ in 0..<300 where drafter.requests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
-        settle(host)
+        await waitForControl("Start over", in: host)
         try capture(host, "new-filter-question-reply")
 
         let shown = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }

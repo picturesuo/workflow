@@ -1282,7 +1282,10 @@ struct SaveFailureNotice: View {
 
     var body: some View {
         if let failure = store.saveFailure {
-            NoticeBanner(message: failure.description, button: "Dismiss", buttonLabel: "Dismiss") {
+            NoticeBanner(
+                message: failure.description, button: "Dismiss", buttonLabel: "Dismiss",
+                showInFinder: failure.audio.isEmpty ? nil : { NSWorkspace.shared.activateFileViewerSelecting(failure.audio) }
+            ) {
                 store.saveFailure = nil
             }
         }
@@ -1294,6 +1297,7 @@ private struct NoticeBanner: View {
     let message: String
     let button: String
     let buttonLabel: String
+    var showInFinder: (() -> Void)?
     let action: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
@@ -1306,6 +1310,10 @@ private struct NoticeBanner: View {
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: WFSpace.sm)
+            if let showInFinder {
+                Button("Show in Finder", action: showInFinder)
+                    .controlSize(.small)
+            }
             Button(button, action: action)
                 .controlSize(.small)
                 .accessibilityLabel(buttonLabel)

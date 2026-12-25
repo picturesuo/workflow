@@ -50,8 +50,9 @@ enum RecordingAudioCompressor {
         _ source: URL, to destination: URL,
         encode: (AVAudioFile, URL) throws -> Void = RecordingAudioCompressor.encode
     ) throws -> Outcome {
-        // A WAV reads no further than 4 GB, so a copy of a longer one would
-        // match what was read and still lose its end with the original.
+        // A WAV cut off while recording reads no further than 4 GB, so a copy
+        // of a longer one would match what was read and still lose its end
+        // with the original.
         guard fileSize(source) <= UInt32.max, let input = try? AVAudioFile(forReading: source), isCompressible(input)
         else { return .skipped }
         let partial = destination.deletingLastPathComponent()

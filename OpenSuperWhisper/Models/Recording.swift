@@ -286,6 +286,8 @@ struct SaveFailure {
     /// Whether any of them had finished text.
     let hasText: Bool
     let earlier: Int
+    /// The recordings no History row holds, where Finder can show them.
+    let audio: [URL]
 
     var description: String {
         guard earlier > 0 else { return message }
@@ -305,10 +307,10 @@ class RecordingStore: ObservableObject {
     @Published var historyProblem: HistoryProblem?
     /// What became of the recordings History could not save, until dismissed.
     @Published var saveFailure: SaveFailure?
-    /// Recordings History refused since WorkFlow opened, by standardized path.
-    /// `saveFailure` says they join History the next time it opens, so the
-    /// daily recovery leaves them out: it would add them early, or count the
-    /// same recording again.
+    /// Recordings that could not get a row since WorkFlow opened, by
+    /// standardized path. `saveFailure` leaves them to the next launch, so the
+    /// daily recovery skips them: it would add them early, or count the same
+    /// recording again.
     private(set) var refusedRecordings: Set<String> = []
     private let dbQueue: HistoryDatabase
     private let recordingsDirectory: URL
@@ -993,8 +995,7 @@ class RecordingStore: ObservableObject {
             return true
         } catch {
             print("Failed to save the failed dictation to History.")
-            putBack(audioURL, at: tempURL)
-            reportUnsaved("A recording wasn’t transcribed, and History couldn’t save it. Its audio is kept, and \(AppIdentity.productName) adds it to History the next time it opens.")
+            leaveOutOfHistory(audioURL, recordedAt: tempURL)
             return false
         }
     }
@@ -1017,13 +1018,21 @@ class RecordingStore: ObservableObject {
         } catch {
             print("Failed to save a dictation to History.")
             putBack(audioURL, at: tempURL)
-            reportUnsaved("History couldn’t save a dictation. Its text is on the clipboard. Its audio is kept, and \(AppIdentity.productName) adds it to History the next time it opens.", text: clipboard())
+            reportUnsaved("History couldn’t save a dictation. Its text is on the clipboard. Its audio is kept, and \(AppIdentity.productName) adds it to History the next time it opens.", text: clipboard(), audio: tempURL)
             return false
         }
         if source.speechActivity == .measuring {
             measureSpeechActivityInBackground(for: recording.id)
         }
         return true
+    }
+
+    /// Leaves a recording that has no transcript and no row to the next
+    /// launch, and says so. The words promise only another try, because
+    /// launch recovery says them again each time it fails.
+    func leaveOutOfHistory(_ audioURL: URL?, recordedAt tempURL: URL) {
+        putBack(audioURL, at: tempURL)
+        reportUnsaved("A recording wasn’t transcribed, and \(AppIdentity.productName) couldn’t add it to History. Its audio is kept, and \(AppIdentity.productName) tries again the next time it opens.", audio: tempURL)
     }
 
     /// Returns audio no row owns to where it was recorded, the only place
@@ -1036,13 +1045,14 @@ class RecordingStore: ObservableObject {
     }
 
     /// Says History could not save something, and puts its finished text, if
-    /// it has any, on the clipboard.
-    func reportUnsaved(_ message: String, text: ClipboardPayload? = nil) {
+    /// it has any, on the clipboard. `audio` is a recording left without a row.
+    func reportUnsaved(_ message: String, text: ClipboardPayload? = nil, audio: URL? = nil) {
         if let text { ClipboardUtil.keepOnClipboard(text, pasteboard: pasteboard) }
         saveFailure = SaveFailure(
             message: message,
             hasText: text != nil || saveFailure?.hasText == true,
-            earlier: saveFailure.map { $0.earlier + 1 } ?? 0
+            earlier: saveFailure.map { $0.earlier + 1 } ?? 0,
+            audio: (saveFailure?.audio ?? []) + [audio].compactMap { $0 }
         )
     }
 

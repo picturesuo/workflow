@@ -88,8 +88,9 @@ final class UnsavedHistoryTests: XCTestCase {
                 )
                 XCTAssertEqual(store.saveFailure?.description, recognized
                     ? "History couldn’t save a dictation. Its text is on the clipboard. Its audio is kept, and WorkFlow adds it to History the next time it opens."
-                    : "A recording wasn’t transcribed, and History couldn’t save it. Its audio is kept, and WorkFlow adds it to History the next time it opens.",
+                    : "A recording wasn’t transcribed, and WorkFlow couldn’t add it to History. Its audio is kept, and WorkFlow tries again the next time it opens.",
                     name)
+                XCTAssertEqual(store.saveFailure?.audio, [audio], "\(name): Show in Finder has the recording")
                 try await assertTheNextLaunchAddsIt(audio, in: database, name)
             }
         }

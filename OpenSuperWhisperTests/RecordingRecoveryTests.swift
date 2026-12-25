@@ -378,7 +378,8 @@ final class RecordingRecoveryTests: XCTestCase {
     }
 
     func testTheLaunchCleanupKeepsARecordingWhoseHeaderCouldNotBeFinished() async throws {
-        let store = try makeStore()
+        let database = try DatabaseQueue()
+        let store = try makeStore(database)
         let orphan = try makeUnfinishedRecording(.killed, seconds: 1, modified: launchedAt.addingTimeInterval(-3 * 86_400))
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: orphan.path)
         let audio = try Data(contentsOf: orphan)
@@ -388,9 +389,64 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertEqual(try? Data(contentsOf: orphan), audio, "Every sample is still on disk behind the unfinished header")
 
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: orphan.path)
-        await launch(into: store)
+        await launch(into: try makeStore(database))
         let saved = try await onlyRow(in: store)
         XCTAssertEqual(saved.duration, 1, accuracy: 0.001, "The next launch that can finish the header saves it")
+    }
+
+    /// The ask: "WorkFlow tells the person when a recording it keeps on disk
+    /// can never be saved into History, with a way to find it".
+    ///
+    /// The rule: a launch names exactly the recordings it kept and could not
+    /// add to History, and the daily pass names none of them again. Checked
+    /// for every mix of the three outcomes among three recordings.
+    func testALaunchNamesExactlyTheRecordingsItCouldNotAdd() async throws {
+        enum Fate: CaseIterable { case saved, headerCannotBeFinished, refusedByHistory }
+        for first in Fate.allCases {
+            for second in Fate.allCases {
+                for third in Fate.allCases {
+                    let fates = [first, second, third]
+                    let database = try DatabaseQueue()
+                    let store = try makeStore(database)
+                    var recordings: [URL] = []
+                    for (index, fate) in fates.enumerated() {
+                        // A refusal goes by the row's length, the one thing
+                        // the fixture decides that History sees.
+                        let seconds = fate == .refusedByHistory ? 2.0 : 1.0
+                        let modified = launchedAt.addingTimeInterval(TimeInterval(index - 10) * 60)
+                        let url = fate == .headerCannotBeFinished
+                            ? try makeUnfinishedRecording(.killed, seconds: seconds, modified: modified)
+                            : try makeRecording(seconds: seconds, modified: modified)
+                        if fate == .headerCannotBeFinished {
+                            try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: url.path)
+                        }
+                        recordings.append(url)
+                    }
+                    try await database.write { db in
+                        try db.execute(sql: """
+                            CREATE TRIGGER refuse_long BEFORE INSERT ON \(Recording.databaseTableName) WHEN NEW.duration > 1.5
+                            BEGIN SELECT RAISE(ABORT, 'History refuses this row in this test'); END
+                            """)
+                    }
+                    let before = try recordings.map { try Data(contentsOf: $0) }
+                    let kept = recordings.indices.filter { fates[$0] != .saved }
+
+                    await launch(into: store)
+                    await recoverThenSweep(store, launchedAt: launchedAt)
+
+                    XCTAssertEqual(
+                        (store.saveFailure?.audio ?? []).map(\.lastPathComponent), kept.map { recordings[$0].lastPathComponent }, "\(fates)"
+                    )
+                    XCTAssertEqual(store.saveFailure.map { $0.earlier + 1 } ?? 0, kept.count, "\(fates)")
+                    for index in kept {
+                        XCTAssertEqual(try? Data(contentsOf: recordings[index]), before[index], "\(fates)")
+                        try? FileManager.default.removeItem(at: recordings[index])
+                    }
+                    let saved = try await rows(in: store)
+                    XCTAssertEqual(saved.count, 3 - kept.count, "\(fates)")
+                }
+            }
+        }
     }
 
     func testARecordingOverFourGigabytesIsRecoveredWithTheAudioAHeaderCanDeclare() async throws {
@@ -415,6 +471,26 @@ final class RecordingRecoveryTests: XCTestCase {
         XCTAssertEqual(
             HistoryRow.failureDetail(saved.transcription),
             "Recovered recording - it was not in History when WorkFlow closed. It was too long to read in full, so its end is missing. Select Regenerate to transcribe it."
+        )
+    }
+
+    /// The ask: "a recording that passes 4 GB and ends normally is proven to
+    /// keep all its audio".
+    func testACompleteRecordingOverFourGigabytesIsRecoveredInFull() async throws {
+        let store = try makeStore()
+        let recording = try makeRecordingOverFourGigabytes(modified: launchedAt.addingTimeInterval(-3 * 86_400))
+        try finishHeaderPastFourGigabytes(of: recording)
+
+        await launch(into: store)
+
+        let saved = try await onlyRow(in: store)
+        // One channel of 16-bit samples from byte 4,096 to the end.
+        let frames: Int64 = (4_600_004_096 - 4_096) / 2
+        XCTAssertEqual(try AVAudioFile(forReading: try XCTUnwrap(saved.playableAudioURL)).length, frames)
+        XCTAssertEqual(saved.duration, Double(frames) / 16_000, accuracy: 0.001)
+        XCTAssertEqual(
+            HistoryRow.failureDetail(saved.transcription),
+            "Recovered recording - it was not in History when WorkFlow closed. Select Regenerate to transcribe it."
         )
     }
 
@@ -667,7 +743,7 @@ final class RecordingRecoveryTests: XCTestCase {
 
         await launch(into: store)
         let notice = try XCTUnwrap(store.saveFailure?.description)
-        XCTAssertTrue(notice.hasSuffix("WorkFlow adds it to History the next time it opens."), notice)
+        XCTAssertTrue(notice.hasSuffix("WorkFlow tries again the next time it opens."), notice)
 
         await recoverThenSweep(store, launchedAt: launchedAt)
         XCTAssertEqual(store.saveFailure?.description, notice, "The same recording is not counted twice")
@@ -802,6 +878,30 @@ final class RecordingRecoveryTests: XCTestCase {
         try handle.close()
         try setModificationDate(modified, of: url)
         return url
+    }
+
+    /// Turns the header into the one `AVAudioFile` writes when it closes a
+    /// recording past 4 GB: `BW64`, 32-bit sizes of all ones, and the real
+    /// sizes in the `ds64` chunk, for which it reserved a `JUNK` chunk.
+    private func finishHeaderPastFourGigabytes(of url: URL) throws {
+        let modified = try modificationDate(of: url)
+        let handle = try FileHandle(forUpdating: url)
+        let start = [UInt8](try XCTUnwrap(try handle.read(upToCount: 4_096)))
+        XCTAssertEqual(Array(start[12..<16]), Array("JUNK".utf8))
+        let dataOffset = try dataOffset(in: start)
+        let audio = UInt64(Self.overFourGigabytes - dataOffset)
+        func write(_ bytes: Data, at offset: Int) throws {
+            try handle.seek(toOffset: UInt64(offset))
+            try handle.write(contentsOf: bytes)
+        }
+        func bytes(_ value: UInt64) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        let allOnes = Data(repeating: 0xFF, count: 4)
+        try write(Data("BW64".utf8) + allOnes, at: 0)
+        try write(Data("ds64".utf8), at: 12)
+        try write(bytes(UInt64(Self.overFourGigabytes - 8)) + bytes(audio) + bytes(audio / 2), at: 20)
+        try write(allOnes, at: dataOffset - 4)
+        try handle.close()
+        try setModificationDate(modified, of: url)
     }
 
     /// A private in-memory History whose speech measurement is scripted.

@@ -320,12 +320,15 @@ final class ScratchVolume {
     let root: URL
     private let folder: URL
 
-    init(megabytes: Int = 24) throws {
+    /// `beforeMounting` is handed `root` while it is still an empty folder on
+    /// the startup disk.
+    init(megabytes: Int = 24, beforeMounting: (URL) throws -> Void = { _ in }) throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-volume-\(UUID().uuidString)")
         root = folder.appendingPathComponent("volume")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let image = folder.appendingPathComponent("volume.dmg")
         try Self.hdiutil(["create", "-quiet", "-size", "\(megabytes)m", "-fs", "APFS", "-volname", "WorkFlowTest", image.path])
+        try beforeMounting(root)
         try Self.hdiutil(["attach", "-quiet", "-nobrowse", "-mountpoint", root.path, image.path])
     }
 
@@ -877,6 +880,24 @@ final class RecorderLifecycleTests: XCTestCase {
         XCTAssertEqual(completions, ["This Mac’s disk is full. Free up some space, then record again."])
         XCTAssertEqual(hardware.captures.count, 1, "The microphone does not open again")
         XCTAssertEqual(recordingFiles(), [])
+    }
+
+    // Found in review: the recorder keeps its folder's URL, and a URL asked
+    // off the main thread, as the recorder asks it, remembers its first
+    // answer about the disk.
+    func testTheRoomOnTheDiskIsReadAgainEachTime() async throws {
+        let gigabyte: Int64 = 1 << 30
+        let hasRoom = try await Task.detached {
+            var before: Int64?
+            let volume = try ScratchVolume { folder in
+                before = try folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+                    .volumeAvailableCapacityForImportantUsage
+            }
+            defer { volume.eject() }
+            try XCTSkipIf((before ?? 0) < gigabyte, "This Mac's startup disk does not say it has a gigabyte: \(String(describing: before))")
+            return LiveRecordingHardware.volumeHasFreeSpace(gigabyte, at: volume.root)
+        }.value
+        XCTAssertFalse(hasRoom, "The folder's volume now holds 24 MB, whatever its URL read on the startup disk")
     }
 
     // The ask: WorkFlow records into its own folder instead of macOS's

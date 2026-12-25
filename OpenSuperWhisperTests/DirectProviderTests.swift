@@ -58,8 +58,9 @@ final class ProviderFixtureProtocol: URLProtocol {
                                            headerFields: ["Location": location])!
             var next = request
             next.url = URL(string: location)
+            // Nothing after this: a finish that arrives once the redirect is
+            // accepted ends the request with no response, and Foundation traps.
             client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
-            client?.urlProtocolDidFinishLoading(self)
         case .http(let status, let text, let headers):
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

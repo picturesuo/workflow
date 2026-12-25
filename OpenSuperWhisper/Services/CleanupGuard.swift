@@ -568,23 +568,30 @@ enum CleanupGuard {
         let correction = #"(?:\#(correctionWords))\b(?:(?:\#(pause)|\s+)(?:\#(correctionWords))\b)*(?:\#(pause)|(?<!\bno|\bwait)\s+)"#
         let fillers = fillerWords.joined(separator: "|")
         let between = #"(?<between>(?:[.\s,]+(?!(?:and|but|then)\b)\#(word)(?!\s+(?:\#(correctionWords))\b)){0,6}?)(?:[\s,]+(?:\#(fillers))\b){0,3}"#
+        // A mark inside "thirty-five", "2,500", "twenty-foot" or "thirty, forty" ends no amount.
+        let end = #"\s*(?:$|[,;:.!?…—–-]++(?!\w|\s*\#(numberWord)))"#
         let lead = [fillers, "about", "around", "maybe", "it['’]s", "it is", "it was", "that['’]s", "the", "a", "an", "negative", "minus"].joined(separator: "|")
         return try! NSRegularExpression(
             pattern: #"^\#(more("or|to"))(?<unit>\#(unit))?\#(between)(?:\#(pause)|\s+)\#(correction)"#
-                + #"(?:(?:\#(lead))[\s,]+){0,3}(?<again>(?:\#(word)\s+){0,4}?)[-−]?(?<sign>[$€£])?\#(numberWord)\#(more("and|or|to"))(?<instead>\#(unit))?(?=\k<between>|\#(pause)|\s*$)"#,
+                + #"(?:(?:\#(lead))[\s,]+){0,3}(?<again>(?:\#(word)\s+){0,4}?)[-−]?(?<sign>[$€£])?(?<number>\#(numberWord)\#(more("and|or|to")))(?<instead>\#(unit))?(?=\k<between>|\#(end))"#,
             options: [.caseInsensitive]
         )
     }()
 
-    /// Units that measure the same, in the plural: "wait, one second" is no amount.
+    /// "Copy" and "copies", "box" and "boxes" in one form.
+    private static func unitStem(_ unit: String) -> String {
+        unit.replacingOccurrences(of: "s*(?:i?e|y)?s?$", with: "", options: .regularExpression)
+    }
+
+    /// Units that measure the same.
     private static let measures: [Set<String>] = [
-        ["$", "€", "£", "dollars", "bucks", "cents", "euros", "pounds"],
-        ["seconds", "minutes", "hours", "days", "weeks", "months", "years"],
-        ["inches", "foot", "feet", "yards", "miles", "meters", "kilometers"],
-        ["ounces", "pounds", "grams", "kilos", "kilograms"],
-        ["kilobytes", "megabytes", "gigabytes", "terabytes"],
+        ["$", "€", "£", "dollar", "buck", "cent", "euro", "pound"],
+        ["second", "minute", "hour", "day", "week", "month", "year"],
+        ["inch", "foot", "feet", "yard", "mile", "meter", "kilometer"],
+        ["ounce", "pound", "gram", "kilo", "kilogram"],
+        ["kilobyte", "megabyte", "gigabyte", "terabyte"],
         ["%", "percent"], ["am", "a.m", "pm", "p.m"]
-    ]
+    ].map { Set($0.map(unitStem)) }
 
     /// Whether the speaker took a number back: right behind it, or behind its
     /// unit, as in "twenty dollars, no, thirty dollars". The amount said instead
@@ -593,22 +600,29 @@ enum CleanupGuard {
     /// thirty people are coming" still says both numbers. Words before the second
     /// amount are the ones said before the first: "it costs twenty dollars, no,
     /// it costs thirty dollars".
-    private static func isNumberCorrected(_ range: Range<String.Index>, in source: String) -> Bool {
+    private static func isNumberCorrected(_ range: Range<String.Index>, in source: String, cleaned: String) -> Bool {
         if isCorrected(range, in: source) { return true }
         let following = String(source[range.upperBound...].prefix(200))
-        guard let match = replacedAmountPattern.firstMatch(in: following, range: NSRange(following.startIndex..., in: following)) else { return false }
+        guard let match = replacedAmountPattern.firstMatch(in: following, range: NSRange(following.startIndex..., in: following)),
+              let matched = Range(match.range, in: following) else { return false }
         func part(_ name: String) -> String? {
             Range(match.range(withName: name), in: following).map { following[$0].lowercased() }
         }
-        func isPlural(_ many: String, of one: String) -> Bool { many == one + "s" || many == one + "es" }
         var before = " " + source[..<range.lowerBound].suffix(80).lowercased()
         let sign = before.last.flatMap { "$€£".contains($0) ? String(before.removeLast()) : nil }
+        let percent = ["%", "％", "cent"].contains(where: source[range].lowercased().hasSuffix) ? "percent" : nil
         // "From two to three dollars, no, four" takes back only the three.
-        guard let unit = sign ?? part("unit"), !joiningWords.contains(unit), !determiners.contains(unit), let again = part("again"),
+        guard let unit = sign ?? percent ?? part("unit"), !joiningWords.contains(unit), !determiners.contains(unit), let again = part("again"),
               again.isEmpty ? !before.hasSuffix(" from ") : before.hasSuffix(" " + again) else { return false }
-        guard let instead = part("sign") ?? part("instead"), instead == "of" || !joiningWords.contains(instead) else { return true }
-        return unit == instead || isPlural(unit, of: instead) || isPlural(instead, of: unit)
-            || measures.contains { $0.isSuperset(of: [unit, instead]) }
+        let instead = part("sign") ?? part("instead").flatMap { $0 == "of" || !joiningWords.contains($0) ? $0 : nil }
+        // No other check requires a lone "one": "one hour" may become "an hour", not "ages".
+        if part("number")?.trimmingCharacters(in: .whitespaces) == "one",
+           cleaned.range(of: #"\b(?:one|1|\#(instead ?? "one"))\b"#, options: [.regularExpression, .caseInsensitive]) == nil { return false }
+        guard let instead else { return true }
+        let isSame = unitStem(unit) == unitStem(instead)
+        // "Wait, one second" and "one day it snowed" name no amount.
+        if ["second", "minute", "day"].contains(instead) { return isSame && following[matched.upperBound...].first != " " }
+        return isSame || measures.contains { $0.isSuperset(of: [unitStem(unit), unitStem(instead)]) }
     }
 
     /// Every number the speaker said, as digits or words, must still be in
@@ -642,10 +656,10 @@ enum CleanupGuard {
         for match in numericMatches(in: source) {
             let parts = match.token.split(separator: "-").map(String.init)
             guard written.contains(match.token) || (parts.count > 1 && parts.allSatisfy(written.contains))
-                    || isNumberCorrected(match.range, in: source) else { return false }
+                    || isNumberCorrected(match.range, in: source, cleaned: cleaned) else { return false }
         }
         for occurrence in SpokenNumberParser.occurrences(in: source) where isQuantity(occurrence) {
-            guard occurrence.isWritten(in: written) || isNumberCorrected(occurrence.range, in: source) else { return false }
+            guard occurrence.isWritten(in: written) || isNumberCorrected(occurrence.range, in: source, cleaned: cleaned) else { return false }
         }
         return true
     }
@@ -699,8 +713,10 @@ enum CleanupGuard {
         }
         for number in numbers {
             let after = String(text[number.range.upperBound...].prefix(12))
-            if percentAfterPattern.firstMatch(in: after, range: NSRange(after.startIndex..., in: after)) != nil {
-                add(.percent, number.values.union(number.ends.suffix(1)), number.range)
+            if let match = percentAfterPattern.firstMatch(in: after, range: NSRange(after.startIndex..., in: after)),
+               let matched = Range(match.range, in: after) {
+                let end = text.index(number.range.upperBound, offsetBy: after.distance(from: after.startIndex, to: matched.upperBound))
+                add(.percent, number.values.union(number.ends.suffix(1)), number.range.lowerBound..<end)
             }
             let before = String(text[..<number.range.lowerBound].suffix(12))
             if signBeforePattern.firstMatch(in: before, range: NSRange(before.startIndex..., in: before)) != nil {
@@ -718,7 +734,7 @@ enum CleanupGuard {
     /// twice, which the words alone cannot tell from a restart.
     private static func keepsEveryValueSymbol(_ cleaned: String, source: String) -> Bool {
         var written = valueSymbols(in: cleaned)
-        for said in valueSymbols(in: source) where !isNumberCorrected(said.range, in: source) {
+        for said in valueSymbols(in: source) where !isNumberCorrected(said.range, in: source, cleaned: cleaned) {
             guard let index = written.firstIndex(where: {
                 $0.symbol == said.symbol && !$0.values.isDisjoint(with: said.values)
             }) else { return false }

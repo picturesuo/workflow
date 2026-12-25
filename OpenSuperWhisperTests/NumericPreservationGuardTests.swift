@@ -62,11 +62,15 @@ final class NumericPreservationGuardTests: XCTestCase {
             ("we need two and a half hours, no, about three", "We need about three hours."),
             ("it takes five to ten minutes, no, ten to fifteen minutes", "It takes ten to fifteen minutes."),
             ("it takes two hours, sorry, ninety minutes", "It takes 90 minutes."),
+            ("it takes forty-five minutes, no, one hour", "It takes one hour."),
+            ("it takes two days, no, one day", "It takes a day."),
+            ("I need three copies, no, one copy", "I need one copy."),
+            ("it rose five percent, I mean five percentage points", "It rose five percentage points."),
             ("take twenty percent of the total, no, thirty percent of the total", "Take 30% of the total."),
             ("we leave at seven p.m., sorry, eight p.m.", "We leave at 8 p.m."),
             ("it was four degrees, no, negative five degrees", "It was -5 degrees."),
             ("tickets are ten dollars a head, no, wait, twelve dollars a head", "Tickets are twelve dollars a head."),
-            ("we need twenty chairs in the big room, no, thirty", "We need thirty chairs in the big room."),
+            ("we need twenty chairs in the big room, no, thirty-five", "We need thirty-five chairs in the big room."),
             ("I paid twenty dollars, um, no, thirty dollars for lunch", "I paid thirty dollars for lunch."),
         ] {
             accepts(rewrite, source: spoken)
@@ -84,7 +88,13 @@ final class NumericPreservationGuardTests: XCTestCase {
             ("I was ten minutes late, sorry, two hours of traffic", "Two hours of traffic."),
             ("bring ten and twenty dollar bills, no, fifty dollar bills", "Bring fifty dollar bills."),
             ("it went from two to three dollars, no, four dollars", "It went to four dollars."),
+            ("ten people said yes, sorry, thirty-five people said no", "Thirty-five people said no."),
+            ("we need ten chairs in the big room. Actually, 3.5 hours is too long", "3.5 hours is too long."),
+            ("we need ten chairs in the big room, actually, twenty-foot ladders are out", "Twenty-foot ladders are out."),
+            ("we need ten chairs in the big room. Actually, thirty, forty people are coming", "Thirty, forty people are coming."),
             ("give me ten minutes, wait, one second", "Give me one second."),
+            ("it rained for ten days, actually, one day it snowed", "One day it snowed."),
+            ("it takes two days, no, one day", "It takes ages."),
             ("wait ten minutes, wait five minutes, then flip it", "Wait five minutes, then flip it."),
             ("it rained for ten days, no two days were alike", "No two days were alike."),
         ] {
@@ -101,17 +111,19 @@ final class NumericPreservationGuardTests: XCTestCase {
         for correction in ["no", "wait", "no, wait", "sorry", "actually", "I mean", "rather", "or rather", "scratch that", "correction", "make that", "make it"] {
             let needsPause = ["no", "wait", "no, wait"].contains(correction)
             for (before, after) in [(", ", ", "), (". ", ", "), (" - ", " ")] where after != " " || !needsPause {
-                for (first, second, digits) in [("twenty", "thirty", "30"), ("one hundred and five", "two thousand", "2,000"), ("20", "35", "35")] {
+                for (first, second, digits) in [("twenty", "thirty-five", "35"), ("one hundred and five", "two thousand", "2,000"), ("20", "2,500", "2,500")] {
                     for unit in ["dollars", "percent", "copies"] {
-                        let opening = "we need \(first) \(unit)\(before)\(correction)\(after)"
+                        let correcting = "\(before)\(correction)\(after)"
                         for again in ["\(second) \(unit)", second, "we need \(second) \(unit)"] {
-                            let spoken = "\(opening)\(again) for seven of them"
+                            let spoken = "we need \(first) \(unit)\(correcting)\(again) for seven of them"
                             XCTAssertTrue(keeps("We need \(digits) \(unit) for seven of them.", spoken), spoken)
                             XCTAssertFalse(keeps("We need 41 \(unit) for seven of them.", spoken), "wrong amount: \(spoken)")
                             XCTAssertFalse(keeps("We need \(digits) \(unit) for them.", spoken), "lost seven: \(spoken)")
                         }
-                        let other = "\(opening)\(second) people came"
-                        XCTAssertFalse(keeps("We need \(digits) people.", other), other)
+                        for behind in ["", " in the big room"] {
+                            let other = "we need \(first) \(unit)\(behind)\(correcting)\(second) people came"
+                            XCTAssertFalse(keeps("We need \(digits) people.", other), other)
+                        }
                     }
                 }
             }

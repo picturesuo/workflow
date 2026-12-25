@@ -315,14 +315,19 @@ final class ShortcutPressTests: XCTestCase {
 }
 
 /// Stands in for macOS's record of when it last saw each kind of event.
+/// As from macOS, a time comes back as a range that moves from call to call,
+/// and may lie a little after the event's own stamp.
 final class EventClock {
     private var last: [CGEventType: CGEventTimestamp] = [:]
+    private var calls = 0
 
     func saw(_ type: CGEventType, at time: CGEventTimestamp) { last[type] = time }
 
     func lastEvent(_ types: [CGEventType]) -> ClosedRange<CGEventTimestamp> {
-        let time = types.compactMap { last[$0] }.max() ?? 0
-        return time...time
+        guard let time = types.compactMap({ last[$0] }).max(), time > 0 else { return 0...0 }
+        calls += 1
+        let noted = time + 20_000
+        return (noted - [30_000, 5_000, 15_000][calls % 3])...(noted + 5_000)
     }
 }
 

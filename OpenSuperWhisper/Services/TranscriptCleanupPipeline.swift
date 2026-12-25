@@ -315,30 +315,12 @@ final class TranscriptCleanupPipeline {
                 trained: trainedRulesProvider(filter),
                 typed: typedRulesProvider(filter)
             )
-            let chunks = TranscriptChunker.chunks(localTranscript)
-            let retryLog = CleanupRetry.Log()
+            let chunks = TranscriptChunker.chunks(localTranscript, characterLimit: provider.partCharacterLimit)
+            let parts = await Self.clean(chunks, with: provider, systemPrompt: systemPrompt, filter: filter)
             var cleanedTranscript = ""
-            var failedChunks = 0
-            var firstFailure: CleanupFailureReason?
-            for chunk in chunks {
-                // After a failure that would fail every part, and after a
-                // cancel, the rest keep the words as spoken.
-                if firstFailure.map({ !$0.triesNextChunk }) == true || Task.isCancelled {
-                    cleanedTranscript += chunk.text + chunk.separatorAfter
-                    failedChunks += 1
-                    continue
-                }
-                do {
-                    let result = try await CleanupRetry.$log.withValue(retryLog) {
-                        try await CleanupRetry.clean(
-                            chunk.text,
-                            with: provider,
-                            systemPrompt: systemPrompt,
-                            correctedPrompt: CleanupPromptBuilder.correctedPrompt(systemPrompt),
-                            filter: filter
-                        )
-                    }
-                    cleanedTranscript += Self.digits(result.text, source: chunk.text, filter: filter) + chunk.separatorAfter
+            for (chunk, part) in zip(chunks, parts) {
+                if let result = part.result {
+                    cleanedTranscript += Self.digits(result.text, source: chunk.text, filter: filter)
                     if let value = result.inputTokens {
                         inputTokens += value
                         hasInputTokens = true
@@ -348,18 +330,16 @@ final class TranscriptCleanupPipeline {
                         hasOutputTokens = true
                     }
                     modelID = result.modelID
-                } catch {
-                    cleanedTranscript += chunk.text + chunk.separatorAfter
-                    failedChunks += 1
-                    let reason = Task.isCancelled ? CleanupFailureReason.other : CleanupFailureReason(error)
-                    firstFailure = firstFailure ?? reason
+                } else {
+                    cleanedTranscript += chunk.text
                 }
+                cleanedTranscript += chunk.separatorAfter
             }
             let disposition = CleanupDisposition(
                 chunks: chunks.count,
-                failedChunks: failedChunks,
-                retries: retryLog.retries,
-                reason: firstFailure
+                failedChunks: parts.filter { $0.result == nil }.count,
+                retries: parts.map(\.retries).reduce(0, +),
+                reason: parts.lazy.compactMap(\.failure).first
             )
             let finalText = disposition.result == .rawFallback
                 ? fallbackText
@@ -413,6 +393,65 @@ final class TranscriptCleanupPipeline {
                 )
             )
         }
+    }
+
+    /// The most parts on their way at once. In parts of 600 they hold at most
+    /// 4,800 characters, so a provider that takes one request at a time, such
+    /// as Ollama, still has one timeout for no more text than that.
+    private static let partsAtOnce = 8
+
+    /// How one part ended. All nil for a part that was never sent.
+    private struct Part: Sendable {
+        var result: CleanupProviderResult?
+        var failure: CleanupFailureReason?
+        var retries = 0
+    }
+
+    /// Cleans the parts side by side, so a long dictation waits for its
+    /// slowest part and not for all of them in turn. After a failure that
+    /// would fail every part, and after a cancel, no other part is sent.
+    private static func clean(
+        _ chunks: [TranscriptChunk],
+        with provider: any TranscriptCleanupProviding,
+        systemPrompt: String,
+        filter: CleanupFilterSnapshot
+    ) async -> [Part] {
+        let correctedPrompt = CleanupPromptBuilder.correctedPrompt(systemPrompt)
+        var parts = [Part](repeating: Part(), count: chunks.count)
+        await withTaskGroup(of: (Int, Part).self) { group in
+            var unsent = chunks.indices
+            func sendNext() {
+                guard !Task.isCancelled, let index = unsent.popFirst() else { return }
+                group.addTask {
+                    // One log for each part: a part whose request was already
+                    // retried gets no other try, whatever the others spent.
+                    let log = CleanupRetry.Log()
+                    var part = Part()
+                    do {
+                        part.result = try await CleanupRetry.$log.withValue(log) {
+                            try await CleanupRetry.clean(
+                                chunks[index].text,
+                                with: provider,
+                                systemPrompt: systemPrompt,
+                                correctedPrompt: correctedPrompt,
+                                filter: filter
+                            )
+                        }
+                    } catch {
+                        part.failure = Task.isCancelled ? .other : CleanupFailureReason(error)
+                    }
+                    part.retries = log.retries
+                    return (index, part)
+                }
+            }
+            for _ in 0..<partsAtOnce { sendNext() }
+            for await (index, part) in group {
+                parts[index] = part
+                if part.failure?.triesNextChunk == false { unsent = 0..<0 }
+                sendNext()
+            }
+        }
+        return parts
     }
 
     /// Homework, and a saved filter that asks for it, writes quantities as

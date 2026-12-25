@@ -100,6 +100,8 @@ protocol TranscriptCleanupProviding {
     var providerID: CleanupProviderID { get }
     /// The longest one part may take, in seconds, second try included.
     var timeout: TimeInterval { get }
+    /// The most characters of a dictation to send in one request.
+    var partCharacterLimit: Int { get }
     func clean(
         transcript: String,
         systemPrompt: String,
@@ -110,6 +112,7 @@ protocol TranscriptCleanupProviding {
 extension TranscriptCleanupProviding {
     /// For a provider without a timeout setting of its own.
     var timeout: TimeInterval { BedrockCleanupConfiguration.defaultTimeout }
+    var partCharacterLimit: Int { TranscriptChunker.defaultCharacterLimit }
 }
 
 enum CleanupProviderError: LocalizedError, Equatable {

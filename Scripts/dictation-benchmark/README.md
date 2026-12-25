@@ -54,8 +54,8 @@ Normalization before scoring, applied to the reference and the recognized text a
 `cleanup-models/` compares Amazon Nova Micro and Claude Haiku 5.5 on the same dictations, through WorkFlow's own pipeline, prompt and guard. Unlike the suites above, `run` sends the words to both providers and is billed, so use only dictations whose owner agreed to that.
 
 1. `bash cleanup-models/build.sh <program>` compiles the runner with the app's cleanup sources.
-2. `<program> prepare <recordings.sqlite> <cases.json> [count]` opens History read-only and picks the newest cleaned-up dictations that hold um or uh, or a sentence that reads as if a pause split it. It skips any longer than 4,000 characters. It saves them with the Words list and filter rules each one uses. It prints counts, never words. To test other lines, write the same JSON by hand; a case needs only `id`, `text`, `mode`, `writesDigits`, `learned`, `trained` and `typed`.
-3. `<program> run <cases.json> <results.jsonl>` reads `AWS_BEARER_TOKEN_BEDROCK` and `ANTHROPIC_API_KEY`. Let a secrets manager set both for this one process; never type a key into a shell. Each model goes first on half the cases, over a connection that is already open, as in a real dictation. The run stops before a call that could take its cost past $0.01.
+2. `<program> prepare <recordings.sqlite> <cases.json> [count]` opens History read-only and picks the newest cleaned-up dictations that hold um or uh, or a sentence that reads as if a pause split it. It skips any longer than 4,000 characters. It saves them with the Words list and filter rules each one uses. It prints counts, never words. With `failed` after the count it picks the newest dictations that kept their words as spoken because no reply could be used, whatever their length, and their rows then hold counts and no words. To test other lines, write the same JSON by hand; a case needs only `id`, `text`, `mode`, `writesDigits`, `learned`, `trained` and `typed`.
+3. `<program> run <cases.json> <results.jsonl> [part size ...]` reads `AWS_BEARER_TOKEN_BEDROCK` and `ANTHROPIC_API_KEY`. Let a secrets manager set both for this one process; never type a key into a shell. Name part sizes in characters, such as `4800 600`, to compare them in one run; `own`, or no size, is the one the app uses for that model. The order of models and sizes reverses on every other case. Each dictation goes over a connection that is already open, as in the app. The run stops before a call that could take its cost past $0.10, counting every refused reply at its highest possible price.
 
 Both JSON files hold private words. Keep them out of the repository.
 
@@ -64,6 +64,7 @@ Read the results by hand without seeing which model wrote which text, and count:
 - **Filler left:** hesitation sounds in `reply`, the model's own words, and in `text`, after WorkFlow's own removal of um and uh.
 - **Pause splits left:** sentences in `text` still broken in two where the speaker only paused.
 - **Guard rejections:** rows where `guardRejected` is true or `result` is `original_kept`.
+- **Words cleaned:** `cleanedWords` of `words`, the spoken words in parts that came back. `parts`, `keptParts` and `retries` are what History saves.
 - **Seconds:** `seconds` runs from the recognized words to the final text. Recognition before it is the same for both models, so the paired difference is what a person would notice.
 
 ## Numbers-versus-math baseline

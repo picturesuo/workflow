@@ -773,6 +773,62 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
         }
     }
 
+    /// The replies to a long dictation's parts arrive last part first, and
+    /// the reply to one part loses a "don't" on both tries. Only that part
+    /// keeps the words as spoken, and History says so.
+    func testOneBadReplyCostsALongDictationOnlyItsOwnPart() async throws {
+        let subjects = ["design", "sales", "support", "finance", "hiring", "travel", "music", "garden", "kitchen", "library", "robot", "theater"]
+        let spoken = (subjects + ["window"] + subjects.reversed()).map { subject in
+            subject == "window"
+                ? "We don't ship the window frames before the supplier answers our letter from last week."
+                : "The \(subject) group is gonna read the plan for the \(subject) room and write back with their questions."
+        }.joined(separator: " ")
+        for (provider, partSize) in [(CleanupProviderID.bedrock, 600), (.anthropic, 900)] {
+            PressureProviderProtocol.reset()
+            failures = []
+            select(provider)
+            PressureProviderProtocol.handler = { sent in
+                guard let part = sent.transcript else { return .http(status: 400, body: "{}") }
+                let reply = part
+                    .replacingOccurrences(of: "is gonna", with: "will")
+                    .replacingOccurrences(of: "We don't ship", with: "We ship")
+                return .held(key: part, status: 200, body: PressureReplies.body(provider, reply))
+            }
+            let store = try makeStore()
+            let engine = ScriptedSpeech()
+            let queue = TranscriptionQueue(transcriptionService: TranscriptionService(engine: engine), recordingStore: store, cleanupPipeline: makePipeline())
+            let url = try audio()
+            engine.say(spoken, in: url)
+            async let queued: Void = queue.addFileToQueue(url: url, cleanupRequested: true, captureOrigin: .live)
+
+            let count = TranscriptChunker.chunks(spoken, characterLimit: partSize).count
+            XCTAssertGreaterThan(count, 2)
+            try await waitUntil({ PressureProviderProtocol.sent.count == count }, "\(provider): every part is sent before any reply")
+            func place(_ part: String) -> String.Index { spoken.range(of: part)?.lowerBound ?? spoken.endIndex }
+            let parts = PressureProviderProtocol.sent.compactMap(\.transcript).sorted { place($0) < place($1) }
+            XCTAssertEqual(parts.joined(separator: " "), spoken, "\(provider): every word is sent once")
+            for part in parts.reversed() {
+                PressureProviderProtocol.release(part)
+                try await Task.sleep(nanoseconds: 30_000_000)
+            }
+            await queued
+
+            let row = try await onlyRow(queue, store)
+            let expected = parts.map { $0.contains("don't") ? $0 : $0.replacingOccurrences(of: "is gonna", with: "will") }
+            XCTAssertEqual(row.transcription, expected.joined(separator: " "), "\(provider)")
+            XCTAssertEqual(row.transcription.components(separatedBy: "gonna").count, parts.first { $0.contains("don't") }?.components(separatedBy: "gonna").count)
+            XCTAssertEqual(row.cleanupSource, source(provider))
+            XCTAssertEqual(row.cleanupDisposition, CleanupDisposition(chunks: count, failedChunks: 1, retries: 1, reason: .unusableReply), "\(provider)")
+            XCTAssertEqual(row.cleanupDisposition?.result, .partlyCleaned)
+            XCTAssertEqual(DictationFacts(recording: row).warningChip, "Partly cleaned")
+            XCTAssertEqual(PressureProviderProtocol.sent.count, count + 1, "\(provider): only the refused part is asked for again")
+            for sent in PressureProviderProtocol.sent { assertSafeTransport(sent, provider) }
+            XCTAssertEqual(failures, [TranscriptCleanupPipeline.partialFailureMessage])
+            let evidence = try await store.dictationSource(for: row.id)
+            XCTAssertEqual(evidence?.recognizerText, spoken)
+        }
+    }
+
     /// Every failure a provider can return during a regeneration keeps the
     /// spoken words in History and the original evidence, and records only
     /// the fixed safe message.

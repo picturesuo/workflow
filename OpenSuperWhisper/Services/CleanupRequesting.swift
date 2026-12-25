@@ -92,7 +92,7 @@ extension CleanupJSONRequesting {
         let request = try request(for: chat)
         CleanupConnectionWarmer.cancelWarmUp(before: request.url)
         let answer = try await CleanupRetry.data(
-            for: request, session: session, seconds: seconds(for: chat), delegate: KeyStaysWithItsServer.shared
+            for: request, session: session, seconds: seconds(for: chat), delegate: RequestStaysWithItsServer.shared
         )
         guard let http = answer.response as? HTTPURLResponse else { throw error(for: .invalidResponse) }
         guard (200..<300).contains(http.statusCode) else {

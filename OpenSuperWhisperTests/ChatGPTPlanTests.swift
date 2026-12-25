@@ -575,45 +575,29 @@ final class ChatGPTPlanTokenTests: XCTestCase {
     }
 
     /// A redirect to another server never carries the refresh token, sign-in
-    /// code or code verifier there: every chain of up to three redirects over
-    /// four addresses, for each request that holds one of them.
+    /// code or code verifier there, for each request that holds one of them.
     @MainActor
     func testARedirectToAnotherServerIsNeverSentASignInSecret() async {
         let signingIn = account(InMemoryChatGPTPlanSessionStore())
         let attempt = signingIn.makeAuthorization(port: 1455)
-        let sends: [(name: String, first: URL, secrets: [String: String], send: () async -> Void)] = [
-            ("Sign-in", ChatGPTPlan.tokenURL, ["code": "fixture-code", "code_verifier": attempt.verifier], {
+        let sends: [(name: String, secrets: [String: String], send: () async -> Void)] = [
+            ("Sign-in", ["code": "fixture-code", "code_verifier": attempt.verifier], {
                 _ = try? await signingIn.finishSignIn(attempt: attempt, callback: [
                     "code": "fixture-code", "state": attempt.state, "client_id": ChatGPTPlanStandIn.clientID,
                 ])
             }),
-            ("Refresh", ChatGPTPlan.tokenURL, ["refresh_token": "fixture-refresh-1"], { [self] in
+            ("Refresh", ["refresh_token": "fixture-refresh-1"], { [self] in
                 let expired = ChatGPTPlanStandIn.session(expiresAt: .distantPast)
                 _ = try? await account(InMemoryChatGPTPlanSessionStore(expired)).validAccessToken()
             }),
-            ("Disconnect", ChatGPTPlan.revokeURL, ["token": "fixture-refresh-1"], { [self] in
+            ("Disconnect", ["token": "fixture-refresh-1"], { [self] in
                 _ = try? await account(InMemoryChatGPTPlanSessionStore(ChatGPTPlanStandIn.session())).disconnect()
             }),
         ]
-        let own = "https://auth.openai.com/moved"
-        let addresses = [own, "https://b.example/moved", "https://auth.openai.com.b.example/moved", "https://auth.openai.com:8443/moved"]
-        let chains = addresses.flatMap { first in
-            [[first]] + addresses.flatMap { second in [[first, second]] + addresses.map { [first, second, $0] } }
-        }
-        for (name, first, secrets, send) in sends {
-            for chain in chains {
-                ProviderFixtureProtocol.reset()
-                ProviderFixtureProtocol.handler = { _, _ in
-                    let step = ProviderFixtureProtocol.requests.count
-                    return step > chain.count ? .http(status: 200, body: Self.rotated) : .redirect(to: chain[step - 1])
-                }
-                await send()
-                let arrived = ProviderFixtureProtocol.requests
-                XCTAssertEqual(arrived.map { $0.request.url?.absoluteString }, [first.absoluteString] + chain.prefix { $0 == own },
-                               "\(name) stops before another server on \(chain)")
-                XCTAssertEqual(arrived.map { form($0.body).filter { secrets.keys.contains($0.key) } },
-                               Array(repeating: secrets, count: arrived.count), "\(name) holds its secret on \(chain)")
-            }
+        for (name, secrets, send) in sends {
+            await assertRedirectsStay(on: "https://auth.openai.com", name, reply: Self.rotated, isWhole: { _, body in
+                form(body).filter { secrets.keys.contains($0.key) } == secrets
+            }) { _ in await send() }
         }
     }
 

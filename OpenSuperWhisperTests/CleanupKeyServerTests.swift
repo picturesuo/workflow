@@ -5,8 +5,9 @@ import XCTest
 @testable import OpenSuperWhisper
 
 // The goal for every test here: WorkFlow sends a saved AI key only to the
-// server it was saved for, also after a failed test, and a person whose
-// address never changed keeps working without typing the key again.
+// server it was saved for, also after a failed test, and what was dictated
+// only to the server cleanup is set to. A person whose address never changed
+// keeps working without typing the key again.
 
 /// Keychain items kept in memory, with made-up keys.
 private final class MemoryKeychain {
@@ -77,7 +78,7 @@ class CleanupKeyServerCase: XCTestCase {
         var environment = CleanupProviderFactory.Environment.saved(in: memory.keychain)
         if let session { environment.session = session }
         if let plan { environment.chatGPTPlan = plan }
-        environment.loadBedrockKey = { nil }
+        environment.loadBedrockKey = { "made-up-a" }
         return await TranscriptCleanupPipeline(
             isEnabled: { true },
             providerResolver: { [environment] in try CleanupProviderFactory.makeSelected(environment: environment) },
@@ -142,62 +143,59 @@ final class CleanupKeyServerTests: CleanupKeyServerCase {
         XCTAssertEqual(sentKeys, [["a.openai.azure.com", "made-up-a"]])
     }
 
-    /// Every chain of up to three redirects over four addresses, for each way
-    /// WorkFlow sends a saved key or sign-in token in a header. The stand-in
-    /// carries every header along, as a redirect may, so this shows what
-    /// WorkFlow removes by itself.
-    func testARedirectToAnotherServerDropsTheKey() async {
+    /// A redirect to another server never carries dictated words, a saved key
+    /// or a sign-in token there, for each request that holds one of them, and
+    /// a redirect within the provider's own server still gets its answer.
+    func testARedirectToAnotherServerIsNeverSentTheWordsOrTheKey() async {
         let prefs = AppPreferences.shared
         prefs.azureOpenAIEndpoint = "https://a.example"
         prefs.openAICompatibleBaseURL = "https://a.example/v1"
+        prefs.ollamaBaseURL = "http://localhost:11434"
         prefs.chatGPTPlanModelID = "fixture-model"
-        memory[.azureOpenAI] = SavedCleanupKey(value: "made-up-a", server: "https://a.example")
-        memory[.openAICompatible] = SavedCleanupKey(value: "made-up-a", server: "https://a.example")
-        memory[.anthropic] = SavedCleanupKey(value: "made-up-a")
+        for account in [CleanupCredentialAccount.azureOpenAI, .openAICompatible] {
+            memory[account] = SavedCleanupKey(value: "made-up-a", server: "https://a.example")
+        }
+        for account in [CleanupCredentialAccount.openAI, .anthropic, .claudePlan] { memory[account] = SavedCleanupKey(value: "made-up-a") }
         let plan = ChatGPTPlanStandIn.account(ChatGPTPlanStandIn.session(accessToken: "made-up-a"), session: session)
-        let lookup = AnthropicNameSearch(session: session, timeout: 2)
-        func cleanup(_ provider: CleanupProviderID) -> () async -> Void {
-            { [self] in
-                prefs.cleanupProviderID = provider.rawValue
-                _ = await dictate(session: session, plan: plan)
+        func holds(_ words: String?, _ keyHeader: String?) -> (URLRequest, Data) -> Bool {
+            { request, body in
+                if let words, !String(decoding: body, as: UTF8.self).contains(words) { return false }
+                guard let keyHeader else { return true }
+                return request.value(forHTTPHeaderField: keyHeader)?.hasSuffix("made-up-a") == true
             }
         }
-        let openAI = ProviderFixtureReplies.openAI("Send the report.")
-        let sends: [(name: String, host: String, header: String, key: String, reply: String, send: () async -> Void)] = [
-            ("Azure cleanup", "a.example", "api-key", "made-up-a", openAI, cleanup(.azureOpenAI)),
-            ("OpenAI-compatible cleanup", "a.example", "Authorization", "Bearer made-up-a", openAI, cleanup(.openAICompatible)),
-            ("Anthropic cleanup", "api.anthropic.com", "x-api-key", "made-up-a",
-             ProviderFixtureReplies.anthropicText("Send the report."), cleanup(.anthropic)),
-            ("ChatGPT plan cleanup", "api.openai.com", "Authorization", "Bearer made-up-a",
-             ChatGPTPlanTransportTests.stream("Send the report."), cleanup(.chatGPTPlan)),
-            ("ChatGPT plan model list", "api.openai.com", "Authorization", "Bearer made-up-a", #"{"models":[]}"#,
-             { _ = try? await ChatGPTPlanCleanupService.listModels(account: plan) }),
-            ("Name lookup", "api.anthropic.com", "x-api-key", "made-up-a", ProviderFixtureReplies.anthropicText("<name>NONE</name>"),
-             { _ = try? await lookup.spelling(of: "Versel", in: "Ask Versel.", key: "made-up-a") }),
+
+        let openAI = ProviderFixtureReplies.openAI("Send the report."), anthropic = ProviderFixtureReplies.anthropicText("Send the report.")
+        let cleanups: [(provider: CleanupProviderID, server: String, keyHeader: String?, reply: String)] = [
+            (.bedrock, "https://bedrock-runtime.us-east-1.amazonaws.com", "Authorization",
+             #"{"output":{"message":{"content":[{"text":"Send the report."}]}},"stopReason":"end_turn"}"#),
+            (.ollama, "http://localhost:11434", nil, #"{"message":{"content":"Send the report."},"done_reason":"stop"}"#),
+            (.openAICompatible, "https://a.example", "Authorization", openAI),
+            (.azureOpenAI, "https://a.example", "api-key", openAI),
+            (.openAI, "https://api.openai.com", "Authorization", openAI),
+            (.anthropic, "https://api.anthropic.com", "x-api-key", anthropic),
+            (.claudePlan, "https://api.anthropic.com", "x-api-key", anthropic),
+            (.chatGPTPlan, "https://api.openai.com", "Authorization", ChatGPTPlanTransportTests.stream("Send the report.")),
         ]
-        for (name, host, header, key, reply, send) in sends {
-            let others = ["https://b.example/chat", "https://\(host).b.example/chat", "https://\(host):8443/chat"]
-            let addresses = ["https://\(host)/moved"] + others
-            let chains = addresses.flatMap { first in
-                [[first]] + addresses.flatMap { second in [[first, second]] + addresses.map { [first, second, $0] } }
+        XCTAssertEqual(Set(cleanups.map(\.provider)), Set(CleanupProviderID.allCases))
+        for (provider, server, keyHeader, reply) in cleanups {
+            prefs.cleanupProviderID = provider.rawValue
+            await assertRedirectsStay(on: server, "\(provider) cleanup", reply: reply, isWhole: holds("send the report", keyHeader)) { isAnswered in
+                let text = await dictate(session: session, plan: plan).text
+                XCTAssertEqual(text, isAnswered ? "Send the report." : "send the report", "\(provider) cleanup")
             }
-            for chain in chains {
-                ProviderFixtureProtocol.reset()
-                ProviderFixtureProtocol.handler = { _, _ in
-                    let step = ProviderFixtureProtocol.requests.count
-                    return step > chain.count ? .http(status: 200, body: reply) : .redirect(to: chain[step - 1])
-                }
-                await send()
-                let arrived = ProviderFixtureProtocol.requests.map(\.request)
-                let keys = arrived.map { $0.value(forHTTPHeaderField: header) }
-                XCTAssertEqual(arrived.dropFirst().map { $0.url?.absoluteString }, chain, "\(name) follows \(chain)")
-                let stayed = chain.prefix { !others.contains($0) }.count
-                XCTAssertEqual(Array(keys.prefix(stayed + 1)), Array(repeating: key, count: stayed + 1),
-                               "\(name) keeps its key at its own server on \(chain)")
-                for (address, carried) in zip(chain, keys.dropFirst()) where others.contains(address) {
-                    XCTAssertNil(carried, "\(name) carried its key to \(address) on \(chain)")
-                }
-            }
+        }
+        await assertRedirectsStay(on: "https://api.openai.com", "ChatGPT plan model list", reply: #"{"models":[]}"#,
+                                  isWhole: holds(nil, "Authorization")) { isAnswered in
+            let models = try? await ChatGPTPlanCleanupService.listModels(account: plan)
+            XCTAssertEqual(models, isAnswered ? [] : nil)
+        }
+        let found = ProviderFixtureReplies.anthropic([
+            ["type": "web_search_tool_result", "content": []], ["type": "text", "text": "<name>Vercel</name>"],
+        ])
+        await assertRedirectsStay(on: "https://api.anthropic.com", "Name lookup", reply: found, isWhole: holds("Ask Versel.", "x-api-key")) { isAnswered in
+            let name = try? await AnthropicNameSearch(session: session, timeout: 2).spelling(of: "Versel", in: "Ask Versel.", key: "made-up-a")
+            XCTAssertEqual(name, isAnswered ? "Vercel" : nil)
         }
     }
 
@@ -359,13 +357,19 @@ final class CleanupKeyServerJourneyTests: CleanupKeyServerCase {
         XCTAssertEqual(b.authorizations, [nil], "The old key is not claimed by the new address")
     }
 
-    func testARedirectBetweenTwoServersCarriesNoKey() async throws {
+    func testARedirectToAnotherServerKeepsTheWordsAndSaysWhy() async throws {
         memory[.openAICompatible] = SavedCleanupKey(value: "made-up-a", server: a.server)
         a.redirect = "\(b.address)/chat/completions"
         let outcome = await dictate()
-        XCTAssertEqual(outcome.source, .openAICompatible, "B answered")
+        XCTAssertEqual(outcome.text, "send the report")
         XCTAssertEqual(a.authorizations, ["Bearer made-up-a"])
-        XCTAssertEqual(b.authorizations, [nil])
+
+        try openSettings()
+        try type("made-up-a", into: "OpenAI-compatible API key")
+        try press("Save API key and test the OpenAI-compatible connection")
+        try await waitFor("The server redirected to another one, which WorkFlow doesn’t follow.")
+        picture("4-after-a-redirect")
+        XCTAssertEqual(b.authorizations, [], "B is not reached")
     }
 
     // MARK: The pane

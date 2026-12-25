@@ -196,6 +196,20 @@ final class NameLookupTests: XCTestCase {
         XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1, "The same dictation is looked up once nothing stops it")
     }
 
+    /// The bug: History said "No transcript or audio left this Mac" for every
+    /// dictation Ollama cleaned, even one whose sentence a lookup had sent.
+    func testHistoryDoesNotSayTheTranscriptStayedAfterALookupSentItsSentence() async throws {
+        ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: webSearchReply("<name>Vercel</name>")) }
+        try await check("Ask about Versel.", with: lookup(), source: .ollama)
+        XCTAssertEqual(try sentMessage(), "Heard name: Versel\nSentence: Ask about Versel.")
+
+        let row = Recording(
+            id: UUID(), timestamp: Date(), fileName: "fixture.wav", transcription: "Ask about Vercel.", duration: 2,
+            status: .completed, progress: 1, cleanupSource: .ollama
+        )
+        XCTAssertEqual(DictationFacts(recording: row).cleanupBadgeHelp, "Transcript cleaned by Ollama. Audio stayed on this Mac.")
+    }
+
     func testANameIsPaidForOnceEvenWhenNothingIsFound() async throws {
         ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: webSearchReply("Unclear. <name>NONE</name>")) }
         let history = try await check("Ask about Versel.", with: lookup())

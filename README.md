@@ -49,7 +49,7 @@ Bug reports and focused bug fixes are welcome; see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## Privacy
 
-Audio never leaves your Mac. With cleanup on, only transcript text, the filter's rules, and your 50 newest vocabulary spellings, with their Heard as words, go to the one provider you pick. Once a cleanup has reached that provider, each later dictation that will be cleaned up opens the connection to it when you press the shortcut: an empty `HEAD` request to the provider's address, with no key, cookie or text, so the cleanup at the end of the dictation does not wait to connect. It is not sent for an app whose cleanup is off, for a provider on your Mac, or after a monthly Bedrock limit is reached. **Look up new names**, off until you turn it on, sends a name WorkFlow doesn't know and the one sentence it was said in, up to 300 characters, to Anthropic with your Claude key for a web search, whichever provider does your cleanup; never for an app whose cleanup is off. **Draft** on the New filter page shares your request and the first 4,000 characters of any sample file. Learning from a watched folder shares only the short matched edits with a few words around each, and checking the folder shares nothing; documents are read on your Mac and not stored. **Learn** and **Teach from file** send the same matched edits and, once you say yes for that provider (and for Ollama or an OpenAI-compatible server, that address), the first 20,000 characters of each file or pasted text in parts to propose rules; they keep each file's name and approved rules, never its text. New dictations keep their original transcript on your Mac until you delete them. Keys live in macOS Keychain, and credentials and transcripts are never logged.
+Audio never leaves your Mac. With cleanup on, only transcript text, the filter's and app's rules, and your 50 newest vocabulary spellings, with their Heard as words, go to the one provider you pick. Once a cleanup has reached that provider, each later dictation that will be cleaned up opens the connection to it when you press the shortcut: an empty `HEAD` request to the provider's address, with no key, cookie or text, so the cleanup at the end of the dictation does not wait to connect. It is not sent for an app whose cleanup is off, for a provider on your Mac, or after a monthly Bedrock limit is reached. **Look up new names**, off until you turn it on, sends a name WorkFlow doesn't know and the one sentence it was said in, up to 300 characters, to Anthropic with your Claude key for a web search, whichever provider does your cleanup; never for an app whose cleanup is off. **Draft** on the New filter page shares your request and the first 4,000 characters of any sample file. Learning from a watched folder shares only the short matched edits with a few words around each, and checking the folder shares nothing; documents are read on your Mac and not stored. **Learn** and **Teach from file** send the same matched edits and, once you say yes for that provider (and for Ollama or an OpenAI-compatible server, that address), the first 20,000 characters of each file or pasted text in parts to propose rules; they keep each file's name and approved rules, never its text. New dictations keep their original transcript on your Mac until you delete them. Keys live in macOS Keychain, and credentials and transcripts are never logged.
 
 ## Install
 
@@ -88,6 +88,21 @@ open /Applications/WorkFlow.app
 ```
 
 Requirements: Apple Silicon, macOS 14 or newer, Xcode, Homebrew, Rust, and Git. macOS 26 needs an Apple-issued signing identity so microphone permission works. See the [quickstart](docs/QUICKSTART.md) for permissions and provider setup.
+
+## Uninstall
+
+```bash
+brew uninstall --zap --cask workflow
+```
+
+This removes WorkFlow and moves its History, recordings, settings and caches to the Trash, with those from its old names, Chat and GlowScribe. Without `--zap`, only the app goes. Without Homebrew, move WorkFlow to the Trash, then everything named `com.picturesuo.WorkFlow`, `com.picturesuo.Chat` or `com.picturesuo.GlowScribe` in `Application Support`, `Caches`, `HTTPStorages` and `Preferences` in `~/Library`.
+
+These stay either way:
+
+- **API keys and the ChatGPT sign-in**, in Keychain. Before uninstalling, use **Remove Key…** and **Disconnect…** in Settings > AI; afterward, search Keychain Access for `com.picturesuo` and delete what it finds.
+- **Parakeet speech models**, in `~/Library/Application Support/FluidAudio`. Other apps may use this folder; delete it if none do.
+- **Audio from a recording that was cut off**, if any, in `$TMPDIR/temp_recordings`.
+- **Any WorkFlow rows in System Settings**, under Privacy & Security and Login Items.
 
 ## Development
 

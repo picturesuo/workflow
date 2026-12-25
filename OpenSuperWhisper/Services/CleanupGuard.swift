@@ -602,7 +602,10 @@ enum CleanupGuard {
     /// it costs thirty dollars".
     private static func isNumberCorrected(_ range: Range<String.Index>, in source: String, cleaned: String) -> Bool {
         if isCorrected(range, in: source) { return true }
-        let following = String(source[range.upperBound...].prefix(200))
+        let said = source[range].lowercased()
+        // "Thirty second" is read as 32nd too: its unit then stands inside the number.
+        let end = said.hasSuffix("second") ? source.index(range.upperBound, offsetBy: -6) : range.upperBound
+        let following = String(source[end...].prefix(200))
         guard let match = replacedAmountPattern.firstMatch(in: following, range: NSRange(following.startIndex..., in: following)),
               let matched = Range(match.range, in: following) else { return false }
         func part(_ name: String) -> String? {
@@ -610,18 +613,18 @@ enum CleanupGuard {
         }
         var before = " " + source[..<range.lowerBound].suffix(80).lowercased()
         let sign = before.last.flatMap { "$€£".contains($0) ? String(before.removeLast()) : nil }
-        let percent = ["%", "％", "cent"].contains(where: source[range].lowercased().hasSuffix) ? "percent" : nil
+        let percent = ["%", "％", "cent"].contains(where: said.hasSuffix) ? "percent" : nil
         // "From two to three dollars, no, four" takes back only the three.
-        guard let unit = sign ?? percent ?? part("unit"), !joiningWords.contains(unit), !determiners.contains(unit), let again = part("again"),
+        guard let unit = sign ?? percent ?? part("unit"), !joiningWords.contains(unit), !determiners.contains(unit), let again = part("again"), let number = part("number")?.trimmingCharacters(in: .whitespaces),
               again.isEmpty ? !before.hasSuffix(" from ") : before.hasSuffix(" " + again) else { return false }
         let instead = part("sign") ?? part("instead").flatMap { $0 == "of" || !joiningWords.contains($0) ? $0 : nil }
         // No other check requires a lone "one": "one hour" may become "an hour", not "ages".
-        if part("number")?.trimmingCharacters(in: .whitespaces) == "one",
-           cleaned.range(of: #"\b(?:one|1|\#(instead ?? "one"))\b"#, options: [.regularExpression, .caseInsensitive]) == nil { return false }
+        if number == "one" || number.hasPrefix("one-") || number.hasPrefix("one and a "), !numericTokens(in: cleaned).contains("1"),
+           !words(in: cleaned).contains(where: { $0.text == "one" || unitStem($0.text) == instead.map(unitStem) }) { return false }
         guard let instead else { return true }
         let isSame = unitStem(unit) == unitStem(instead)
         // "Wait, one second" and "one day it snowed" name no amount.
-        if ["second", "minute", "day"].contains(instead) { return isSame && following[matched.upperBound...].first != " " }
+        if ["one", "1"].contains(number), ["second", "minute", "day"].contains(instead) { return isSame && following[matched.upperBound...].first != " " }
         return isSame || measures.contains { $0.isSuperset(of: [unitStem(unit), unitStem(instead)]) }
     }
 

@@ -112,7 +112,7 @@ If you sometimes press Escape accidentally, enable **Settings → Dictation → 
 One other app can have a button that starts and stops WorkFlow. The capsule shows as usual, and the shortcut and Escape work on that dictation too. Its words are pasted as spoken, with your Vocabulary spellings but no AI cleanup, even if pasting is off in Settings. For whoever builds the button:
 
 - Post the distributed notification `com.picturesuo.WorkFlow.dictation.request` with `start`, `stop` or `cancel` as its `object` string and no `userInfo`.
-- Listen for `com.picturesuo.WorkFlow.dictation.state`, whose `object` is `listening` once the microphone is on, `done` once the dictation is over and any words are pasted, or `unavailable` if it could not start. Cancel during transcription pastes nothing but keeps the text in History.
+- Listen for `com.picturesuo.WorkFlow.dictation.state`, whose `object` is `listening` once the microphone is on, `done` once the dictation is over, or `unavailable` if it could not start. The words can arrive a moment after `done`, or not at all if the paste failed. Cancel during transcription pastes nothing but keeps the text in History.
 - WorkFlow obeys only the app in `MicrophoneRequestCore.allowedApp`, and only while it is in front. Otherwise, or if WorkFlow isn't running, there is no answer.
 
 ## Custom filters

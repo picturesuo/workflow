@@ -48,7 +48,8 @@ class IndicatorViewModel: ObservableObject {
     /// paste settings say. Set before the recording starts.
     var pastesAsSpoken = false
     /// Told how this dictation goes: the microphone is on, it could not
-    /// start, or it is over, its words already pasted if there were any.
+    /// start, or it is over. Over is not pasted: the words can arrive a
+    /// moment later, or not at all if the paste failed.
     var onProgress: ((MicrophoneRequestCore.Event) -> Void)?
     private var hideTimer: Timer?
     private var confirmCancelTimer: Timer?

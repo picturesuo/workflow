@@ -61,18 +61,22 @@ final class NameLookup {
         return error.code != .timedOut
     }
 
+    /// How many times Delete All has cleared the names.
+    var deletions: Int { log.deletions }
+
     /// Looks for new names in one pasted dictation. Turning cleanup off for
     /// an app keeps its text off the network, so its names stay here too.
     /// Call once History has saved or refused the dictation: a found name is
     /// fixed in its row, if it has one, and always goes to Words.
-    func check(_ cleanup: TranscriptCleanupOutcome, recordingID: UUID, in store: RecordingStore) async {
+    /// `deletions` is read before that save: read here, it would miss a
+    /// Delete All that ended in between.
+    func check(_ cleanup: TranscriptCleanupOutcome, recordingID: UUID, in store: RecordingStore, deletions: Int) async {
         guard isEnabled(), cleanup.source != .disabled,
               HesitationFilter.applies(toLanguage: language(), text: cleanup.text) else { return }
         let names = NameFinder.names(
             in: cleanup.text, heard: cleanup.cleanupInput ?? cleanup.text, vocabulary: VocabularyStore.load(), isDictionaryWord: isDictionaryWord
         ).filter { !log.wasChecked($0.name) }
         guard !names.isEmpty else { return }
-        let deletions = log.deletions
         // Keychain can wait on macOS, so it is never read on the main thread.
         let loadKey = loadKey
         guard let key = await Task.detached(operation: { loadKey() }).value else { return }
@@ -88,8 +92,9 @@ final class NameLookup {
                 log.setProblem(nil)
                 guard let answer, let spelling = NameFinder.accepted(answer, for: name.name) else { continue }
                 let entry = VocabularyEntry(spoken: name.name, replacement: spelling)
-                guard log.deletions == deletions else { return }
                 await store.correctName(entry, in: recordingID)
+                // Checked after History: Delete All can end during that write.
+                guard log.deletions == deletions else { return }
                 VocabularyStore.add(entry)
             } catch {
                 let failure = error as? NameSearchError

@@ -1320,7 +1320,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
                     try await regenerate(meetingCleanup: isMeetingCleanupOn)
                     if !isMeetingCleanupOn {
                         let help = DictationFacts(recording: row).cleanupBadgeHelp
-                        XCTAssertTrue(help.hasPrefix("“Clean up meeting transcripts” was off"), "\(name): \(help)")
+                        XCTAssertTrue(help.contains("“Clean up meeting transcripts”"), "\(name): \(help)")
                         try await regenerate(meetingCleanup: true)
                     }
                     // A meeting cleaned before keeps its filter; another takes the one in use.

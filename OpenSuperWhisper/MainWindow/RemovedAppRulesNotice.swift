@@ -7,7 +7,7 @@ struct RemovedAppRulesNotice: View {
     private let copy: (String) -> Void
     @Environment(\.colorScheme) private var colorScheme
 
-    init(defaults: UserDefaults = .standard, copy: @escaping (String) -> Void = { ClipboardUtil.copyToClipboard($0) }) {
+    init(defaults: UserDefaults = .standard, copy: @escaping (String) -> Void = { ClipboardUtil.copyToClipboard(.plain($0)) }) {
         self.defaults = defaults
         self.copy = copy
         _saved = AppStorage(RemovedAppRules.key, store: defaults)

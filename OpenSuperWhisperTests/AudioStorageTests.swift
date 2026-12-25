@@ -162,10 +162,10 @@ final class RecordingAudioCompressorTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["take.m4a", "take.wav"])
     }
 
-    /// Every sample rate macOS's AAC encoder takes, mono and stereo: the copy
-    /// keeps the rate, the channels and every sample frame.
-    func testSpeechAtEveryRateTheEncoderTakesIsCompressedWithEverySampleFrame() throws {
-        for rate in [8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000] {
+    /// Every sample rate WorkFlow compresses, mono and stereo: the copy keeps
+    /// the rate, the channels and every sample frame.
+    func testSpeechAtACompressedSampleRateKeepsEverySampleFrame() throws {
+        for rate in [8_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000] {
             for channels in [1, 2] {
                 let name = "\(rate)-\(channels)"
                 let source = try Self.speech(at: rate, channels: channels, to: folder.appendingPathComponent("\(name).wav"))
@@ -185,11 +185,11 @@ final class RecordingAudioCompressorTests: XCTestCase {
         }
     }
 
-    /// macOS's AAC encoder refuses these sample rates, so they are skipped,
-    /// which a pass remembers, rather than fail, which every later pass would
-    /// try again.
-    func testSpeechAtARateTheEncoderRefusesStaysWAV() throws {
-        for rate in [6_000, 37_800, 64_000, 88_200, 96_000, 192_000] {
+    /// Skipped, which a pass remembers, rather than failed, which every later
+    /// pass would try again. macOS's AAC encoder refuses these sample rates
+    /// but 11.025 and 12 kHz, where AAC cost Parakeet v3 word errors.
+    func testSpeechAtAnyOtherSampleRateStaysWAV() throws {
+        for rate in [6_000, 11_025, 12_000, 37_800, 64_000, 88_200, 96_000, 192_000] {
             for channels in [1, 2] {
                 let name = "\(rate)-\(channels).wav"
                 let source = try Self.speech(at: rate, channels: channels, to: folder.appendingPathComponent(name))
@@ -1223,10 +1223,13 @@ final class RecordingCompressionStoreTests: XCTestCase {
 
         let staying = Set(rows.filter { $0.value.staysWAV }.map { "\($0.key).wav" })
         XCTAssertEqual(staying.count, 3, "The unreadable, the too-short and the 96 kHz recording")
+        // The newest recording stays WAV, so a pass still has it to read when
+        // the last WAV it rewrites is gone.
         let finished = try await eventually(120) {
-            Set(try await self.store.compressibleFiles().map(\.fileName)) == staying
+            let stillWAV = Set(try await self.store.compressibleFiles().map(\.fileName))
+            return stillWAV == staying && compaction.staysUncompressed == staying
         }
-        XCTAssertTrue(finished, "Nothing a pass rewrites is still WAV")
+        XCTAssertTrue(finished, "Nothing a pass rewrites is still WAV, and it has read the rest")
         let after = try HistoryAudit.read(database, store: store)
         let rewritten = Set(rows.filter { $0.value.isRewritten }.keys)
         XCTAssertEqual(rewritten.count, 8, "Five dictations, the meeting, the failed dictation and the phone call")

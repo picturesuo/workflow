@@ -10,15 +10,16 @@ import Foundation
 /// `segmented-aac` variant of `LongFormPathComparisonTests`, is last in
 /// commit 10b9edd.
 enum RecordingAudioCompressor {
-    /// Bits a second per channel, by sample rate. These are all the sample
-    /// rates macOS's AAC encoder takes, so an import at another one, such as
-    /// 96 kHz, stays WAV. At 16 kHz and 32 kbps Parakeet v3 made one more
-    /// word error on the held-out corpus than on the original WAVs; 48 kbps
-    /// is the most the encoder accepts there. Below 16 kHz it accepts less,
-    /// and each rate has the most it accepts.
+    /// Bits a second per channel, by sample rate; an import at any other
+    /// sample rate stays WAV. macOS's AAC encoder takes none above 48 kHz.
+    /// At 16 kHz and 32 kbps Parakeet v3 made one more word error on the
+    /// held-out corpus than on the original WAVs; 48 kbps is the most the
+    /// encoder accepts there. At 11.025 and 12 kHz the most is 32 kbps, which
+    /// made 2 and 4 more word errors in 14,723 words, so both are left out.
+    /// At 8 kHz the most is 24 kbps, which made 3 fewer.
     static let bitRatePerChannel: [Double: UInt32] = [
-        8_000: 24_000, 11_025: 32_000, 12_000: 32_000,
-        16_000: 48_000, 22_050: 48_000, 24_000: 48_000, 32_000: 48_000, 44_100: 48_000, 48_000: 48_000,
+        8_000: 24_000, 16_000: 48_000, 22_050: 48_000, 24_000: 48_000,
+        32_000: 48_000, 44_100: 48_000, 48_000: 48_000,
     ]
     /// AAC above two channels needs a channel layout the recorder never
     /// writes, so recordings with more channels stay uncompressed.
@@ -30,9 +31,9 @@ enum RecordingAudioCompressor {
     enum Outcome: Equatable {
         case compressed(bytesBefore: Int64, bytesAfter: Int64)
         /// The file is already compressed, over 4 GB, has more channels than
-        /// AAC is given here or a sample rate macOS's encoder does not take,
-        /// is not audio this Mac can read in full, or its AAC copy would not
-        /// be smaller.
+        /// `maximumChannels` or a sample rate `bitRatePerChannel` does not
+        /// have, is not audio this Mac can read in full, or its AAC copy
+        /// would not be smaller.
         case skipped
     }
 

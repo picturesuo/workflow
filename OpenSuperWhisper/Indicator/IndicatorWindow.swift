@@ -81,6 +81,7 @@ class IndicatorViewModel: ObservableObject {
     private var windowTitleSessionID: UUID?
     private let delivery: ((String) -> DictationDisposition)?
     private let windowTitleReader: @Sendable (pid_t) -> String?
+    private let passwordFieldHasFocus: (pid_t?) -> Bool
     private let nameLookup: NameLookup
     
     init(
@@ -91,6 +92,7 @@ class IndicatorViewModel: ObservableObject {
         cleanupPipeline: TranscriptCleanupPipeline? = nil,
         delivery: ((String) -> DictationDisposition)? = nil,
         windowTitleReader: @escaping @Sendable (pid_t) -> String? = { WindowTitleReader.focusedWindowTitle(pid: $0) },
+        passwordFieldHasFocus: @escaping (pid_t?) -> Bool = { PasswordField.hasFocus(in: $0) },
         nameLookup: NameLookup? = nil
     ) {
         self.recordingStore = recordingStore ?? .shared
@@ -100,6 +102,7 @@ class IndicatorViewModel: ObservableObject {
         self.pasteTarget = pasteTarget
         self.delivery = delivery
         self.windowTitleReader = windowTitleReader
+        self.passwordFieldHasFocus = passwordFieldHasFocus
         self.nameLookup = nameLookup ?? .shared
         
         recorder.$isConnecting
@@ -154,12 +157,6 @@ class IndicatorViewModel: ObservableObject {
         showAutoDismissingMessage(.busy)
     }
 
-    /// Says why this press records nothing.
-    func refusePasswordField() {
-        ShortcutManager.endTriggerFlows(outcome: "password_field")
-        showAutoDismissingMessage(.passwordField)
-    }
-
     private func showAutoDismissingMessage(_ message: RecordingState) {
         state = message
 
@@ -173,6 +170,15 @@ class IndicatorViewModel: ObservableObject {
     }
 
     func startRecording() {
+        // Asked before anything opens the microphone or warms up the AI
+        // provider's connection.
+        if passwordFieldHasFocus(pasteTarget?.pid) {
+            ShortcutManager.endTriggerFlows(outcome: "password_field")
+            showAutoDismissingMessage(.passwordField)
+            onProgress?(.couldNotStart)
+            return
+        }
+
         if isTranscriptionBusy {
             ShortcutManager.endTriggerFlows(outcome: "busy")
             showBusyMessage()

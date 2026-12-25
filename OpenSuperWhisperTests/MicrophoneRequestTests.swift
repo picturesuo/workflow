@@ -113,6 +113,21 @@ final class MicrophoneRequestTests: XCTestCase {
         XCTAssertEqual(app.capsule, .recordingFailed)
     }
 
+    /// The ask: a dictation started while a password field has focus is not
+    /// recorded, whichever way it is started, and the capsule says so.
+    func testAStartInAPasswordFieldIsUnavailable() async throws {
+        app.passwordFieldHasFocus = true
+        button.send("start")
+        await answers(["unavailable"])
+        XCTAssertEqual(app.capsule, .passwordField)
+        XCTAssertEqual(app.indicator.window?.isVisible, true, "The notice shows")
+        XCTAssertEqual(app.hardware.captures.count, 0)
+
+        app.passwordFieldHasFocus = false
+        button.send("start")
+        await answers(["unavailable", "listening"])
+    }
+
     func testTheShortcutAndEscEndTheRequestedDictation() async throws {
         button.send("start")
         await answers(["listening"])

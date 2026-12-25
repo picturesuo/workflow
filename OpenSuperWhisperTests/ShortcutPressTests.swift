@@ -390,7 +390,7 @@ final class ShortcutPressFixture {
     let engine = ControlledTranscriptionEngine { _ in }
     let indicator: IndicatorWindowManager
     private(set) var pasted: [String] = []
-    /// What the press is told about the field it would dictate into.
+    /// What a start is told about the field it would dictate into.
     var passwordFieldHasFocus = false
 
     private let shortcut: ShortcutManager
@@ -418,17 +418,18 @@ final class ShortcutPressFixture {
         let store = try BesideQueueFixtures.store(recordingsDirectory: scratch)
         self.store = store
         var paste: (String) -> Void = { _ in }
+        var isPasswordField: () -> Bool = { false }
         indicator = IndicatorWindowManager(defaults: UserDefaults(suiteName: defaultsName)!) { target in
             let dictation = IndicatorViewModel(
                 pasteTarget: target, latestDictationGate: gate, transcriptionService: service, recordingStore: store,
                 cleanupPipeline: cleanupPipeline ?? BesideQueueFixtures.localPipeline(),
-                delivery: { paste($0); return .pasteSent }
+                delivery: { paste($0); return .pasteSent },
+                passwordFieldHasFocus: { _ in isPasswordField() }
             )
             dictation.recorder = recorder
             return dictation
         }
-        var isPasswordField: () -> Bool = { false }
-        shortcut = ShortcutManager(indicator: indicator, passwordFieldHasFocus: { _ in isPasswordField() })
+        shortcut = ShortcutManager(indicator: indicator)
         keys.onKeyDown = { [shortcut] in shortcut.handleKeyDown() }
         keys.onKeyUp = { [shortcut] in shortcut.handleKeyUp() }
         keys.onChord = { [shortcut] in shortcut.handleChord() }

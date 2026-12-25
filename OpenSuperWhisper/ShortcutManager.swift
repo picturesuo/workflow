@@ -36,7 +36,6 @@ class ShortcutManager {
     }()
 
     private let indicator: IndicatorWindowManager
-    private let passwordFieldHasFocus: (pid_t?) -> Bool
     private var holdWorkItem: DispatchWorkItem?
     private let holdThreshold: TimeInterval = 0.3
     private var holdMode = false
@@ -49,12 +48,8 @@ class ShortcutManager {
     /// Registers no trigger: tests press through `handleKeyDown` without
     /// taking a shortcut from the person using the Mac.
     @MainActor
-    init(
-        indicator: IndicatorWindowManager,
-        passwordFieldHasFocus: @escaping (pid_t?) -> Bool = { PasswordField.hasFocus(in: $0) }
-    ) {
+    init(indicator: IndicatorWindowManager) {
         self.indicator = indicator
-        self.passwordFieldHasFocus = passwordFieldHasFocus
     }
 
     @MainActor
@@ -226,17 +221,10 @@ class ShortcutManager {
         let pasteTarget = isStartingRecording ? PasteTarget.captureFrontmost() : nil
 
         if isStartingRecording {
-            // Asked before anything opens the microphone or warms up the AI
-            // provider's connection.
-            let isPasswordField = passwordFieldHasFocus(pasteTarget?.pid)
             // Recording starts before the capsule is drawn, so the first words
             // are not lost to it.
             let vm = indicator.prepare(pasteTarget: pasteTarget)
-            if isPasswordField {
-                vm.refusePasswordField()
-            } else {
-                vm.startRecording()
-            }
+            vm.startRecording()
             indicator.presentWindow(for: vm)
             takeHeldEscapes(for: vm)
         } else {

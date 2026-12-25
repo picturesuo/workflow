@@ -68,7 +68,6 @@ Config: hold-to-record, double-press.
 |---|---|---|
 | keyDown | capturing | stop the dictation |
 | keyDown | not capturing, double-press on, no first tap inside the interval | none; remember the first tap |
-| keyDown | not capturing, a password field has focus | show "Password field, not recorded"; record nothing |
 | keyDown | not capturing | start a dictation; start the hold timer if hold-to-record |
 | hold timer | press still down | hold armed |
 | keyUp | hold armed | stop the dictation, if it is still capturing |

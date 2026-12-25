@@ -280,21 +280,7 @@ final class RecordingMeterCostTests: XCTestCase {
     /// The bug: the recorder read the microphone's loudness 20 times a
     /// second with nothing showing it.
     func testTheMicrophoneIsMeteredOnlyWhileAViewShowsItsLevel() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-meter-\(UUID())")
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let hardware = ScriptedRecordingHardware()
-        let recorder = AudioRecorder(hardware: hardware, temporaryDirectory: directory, stopTail: 0.05)
-        let session = UUID()
-        XCTAssertTrue(recorder.startRecording(sessionID: session))
-        func waitUntil(_ condition: () -> Bool) async {
-            let deadline = Date().addingTimeInterval(5)
-            while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
-        }
-        await waitUntil { !hardware.captures.isEmpty }
-        let capture = try XCTUnwrap(hardware.captures.first)
-        XCTAssertFalse(InputLevelMeter.shared.isShown.value, "An earlier test left a level on show")
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertEqual(capture.levelReadings, 0, "Nothing shows the level")
+        let (capture, stop) = try await recordWithNothingShowingTheLevel()
 
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 60, height: 30), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -308,7 +294,44 @@ final class RecordingMeterCostTests: XCTestCase {
         let readings = capture.levelReadings
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(capture.levelReadings, readings, "The capsule is gone")
-        _ = await recorder.stopRecording(sessionID: session)
+        await stop()
+    }
+
+    /// A meeting has no capsule: the main window's record button, which
+    /// watches a feed, is then all that keeps the microphone metered.
+    func testTheRecordButtonsFeedAloneKeepsTheMicrophoneMetered() async throws {
+        let (capture, stop) = try await recordWithNothingShowingTheLevel()
+        let feed = InputLevelFeed()
+        feed.isOn = true
+        await waitUntil { feed.level > 0.4 }
+        XCTAssertGreaterThan(feed.level, 0.4, "The record button follows the voice")
+
+        feed.isOn = false
+        await waitUntil { InputLevelMeter.shared.level == 0 }
+        let readings = capture.levelReadings
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(capture.levelReadings, readings, "The record button is off screen")
+        await stop()
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    private func recordWithNothingShowingTheLevel() async throws -> (capture: ScriptedCapture, stop: () async -> Void) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-meter-\(UUID())")
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let hardware = ScriptedRecordingHardware()
+        let recorder = AudioRecorder(hardware: hardware, temporaryDirectory: directory, stopTail: 0.05)
+        let session = UUID()
+        XCTAssertTrue(recorder.startRecording(sessionID: session))
+        await waitUntil { !hardware.captures.isEmpty }
+        let capture = try XCTUnwrap(hardware.captures.first)
+        XCTAssertFalse(InputLevelMeter.shared.isShown.value, "An earlier test left a level on show")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(capture.levelReadings, 0, "Nothing shows the level")
+        return (capture, { _ = await recorder.stopRecording(sessionID: session) })
     }
 
     // MARK: The record control

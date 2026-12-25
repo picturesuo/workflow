@@ -23,7 +23,7 @@ struct RemovedAppRulesNotice: View {
                     if let cleanup = Self.cleanupText(removed) { note(cleanup) }
                     if let ended = Self.endedText(removed) { note(ended) }
                     if !removed.styles.isEmpty {
-                        note("To keep a style, copy it into a filter and add the app under the filter’s Use in apps.")
+                        note("To keep a style, copy it into a filter’s rules and add the app under its Auto conditions.")
                         ScrollView {
                             VStack(alignment: .leading, spacing: WFSpace.sm) {
                                 ForEach(Array(removed.styles.enumerated()), id: \.offset) { _, style in row(style) }
@@ -51,12 +51,12 @@ struct RemovedAppRulesNotice: View {
 
     static func cleanupText(_ removed: RemovedAppRules) -> String? {
         guard !removed.keptFromCleanup.isEmpty else { return nil }
-        return "A rule kept \(removed.keptFromCleanup.formatted(.list(type: .and))) out of AI cleanup. AI cleanup is now off, so nothing new is sent. Turning it on in Settings applies to every app."
+        return "A rule kept \(removed.keptFromCleanup.formatted(.list(type: .and))) out of AI cleanup, so this update left AI cleanup off. Turning it on in Settings applies to every app."
     }
 
     static func endedText(_ removed: RemovedAppRules) -> String? {
         guard !removed.ended.isEmpty else { return nil }
-        return "Dictations into \(removed.ended.formatted(.list(type: .and))) now paste and are cleaned up as in every other app."
+        return "Dictations into \(removed.ended.formatted(.list(type: .and))) now follow the same paste and cleanup settings as every other app."
     }
 
     private func note(_ text: String) -> some View {

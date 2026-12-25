@@ -130,8 +130,9 @@ final class RemovedAppRulesTests: XCTestCase {
         var copied: [String] = []
         let host = OffscreenHost(RemovedAppRulesNotice(defaults: defaults) { copied.append($0) }, size: CGSize(width: 780, height: 420))
         let texts = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
-        XCTAssertTrue(texts.contains { $0.hasPrefix("A rule kept Notes out of AI cleanup.") }, "\(texts)")
-        XCTAssertTrue(texts.contains("Dictations into Slack now paste and are cleaned up as in every other app."), "\(texts)")
+        XCTAssertTrue(texts.contains { $0.hasPrefix("A rule kept Notes out of AI cleanup, so this update left AI cleanup off.") }, "\(texts)")
+        XCTAssertTrue(texts.contains("Dictations into Slack now follow the same paste and cleanup settings as every other app."), "\(texts)")
+        XCTAssertTrue(texts.contains("To keep a style, copy it into a filter’s rules and add the app under its Auto conditions."), "\(texts)")
         XCTAssertTrue(texts.contains("Notes: Keep bullet points short."), "\(texts)")
         XCTAssertTrue(texts.contains("Mail: \(long)"), "The whole 500 characters: \(texts)")
 

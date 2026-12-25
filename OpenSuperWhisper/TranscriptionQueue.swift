@@ -336,7 +336,7 @@ class TranscriptionQueue: ObservableObject {
     /// Whether a plain Regenerate of this row would send its text to be
     /// cleaned up: it was before, and cleanup is on now.
     static func regenerateUsesCleanup(_ recording: Recording, pipeline: TranscriptCleanupPipeline = .shared) -> Bool {
-        recording.usesCleanup && pipeline.cleanupRequested(targetBundleID: recording.targetBundleID)
+        recording.usesCleanup && pipeline.cleanupRequested()
     }
 
     /// The audio a regeneration reads: the row's queued source, else its own

@@ -249,7 +249,7 @@ final class RegenerateNoticeTests: XCTestCase {
     /// Asked for: with AI cleanup off, "Regenerate With may still send, and
     /// names the provider".
     func testTheRegenerateMenuNamesTheProviderAndFollowsTheSwitch() throws {
-        let keys = ["bedrockCleanupEnabled", "cleanupProviderID", "azureOpenAIDeployment", "ollamaModelID", "targetAppRulesData"]
+        let keys = ["bedrockCleanupEnabled", "cleanupProviderID", "azureOpenAIDeployment", "ollamaModelID"]
         let standard = UserDefaults.standard
         let saved = keys.map { standard.object(forKey: $0) }
         defer {

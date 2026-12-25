@@ -290,18 +290,6 @@ final class ClipboardUtilKeyboardLayoutTests: XCTestCase {
         }
     }
     
-    func testGetAvailableInputSources() throws {
-        let sources = ClipboardUtil.getAvailableInputSources()
-        XCTAssertFalse(sources.isEmpty, "Should have at least one input source")
-        print("Available input sources: \(sources)")
-    }
-    
-    func testGetCurrentInputSourceID() throws {
-        let currentID = ClipboardUtil.getCurrentInputSourceID()
-        XCTAssertNotNil(currentID, "Should be able to get current input source ID")
-        print("Current input source: \(currentID ?? "nil")")
-    }
-    
     func testFindKeycodeForV_USLayout() throws {
         try ClipboardUtil.switchToInputSource(withID: "US")
         

@@ -600,7 +600,7 @@ final class RewriteOnlyGuardTests: XCTestCase {
     /// "here are fifteen reasons", however either of them writes the number.
     func testAnOpeningNumberInDigitsIsKept() {
         for (spoken, rewrite) in [
-            ("um, so here's a hundred dollars for lunch", "So here's $100 for lunch."),
+            ("um, so here's a hundred dollars for lunch", "Here's $100 for lunch."),
             ("here's twenty percent of the budget", "Here's 20% of the budget."),
             ("here is five thirty on the clock", "Here is 5:30 on the clock."),
             ("here are two to three options", "Here are 2-3 options."),

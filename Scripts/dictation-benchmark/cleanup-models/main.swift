@@ -280,9 +280,11 @@ func prepare(history: String, cases path: String, count: Int, failed: Bool) thro
     print("\(cases.count) dictations, \(vocabulary.count) words")
 }
 
-// AppPreferences migrates earlier settings on first use and saves this flag in
-// a preferences file named for the program. Set in memory, it writes no file.
-UserDefaults.standard.register(defaults: ["didMigratePreferencesToWorkFlow": true])
+// AppPreferences migrates earlier settings on first use and saves these in a
+// preferences file named for the program. Set in memory, they write no file.
+UserDefaults.standard.register(defaults: [
+    "didMigratePreferencesToWorkFlow": true, ProviderUsageStore.cleanupStartKey: Date(),
+])
 
 let arguments = CommandLine.arguments
 switch arguments.dropFirst().first {

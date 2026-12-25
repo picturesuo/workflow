@@ -1328,7 +1328,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         // New filter after Draft and Try, with scripted responses.
         for scheme in schemes {
             resetSuite()
-            let tryOut = FilterTryOut(defaults: defaults) { _, _ in
+            let tryOut = FilterTryOut { _, _ in
                 TranscriptCleanupOutcome(text: "A ball dropped from 20 m falls for about 2 s.", source: .ollama,
                                          inputTokens: 40, outputTokens: 12, modelID: "llama3.2:3b")
             }
@@ -3143,8 +3143,8 @@ private enum Catalog {
     }
 
     static func recordDraftUsage(input: Int, output: Int) {
-        FilterAssistantUsageStore.record(providerID: .bedrock, modelID: BedrockCleanupConfiguration.defaultModelID,
-                                         inputTokens: input, outputTokens: output)
+        ProviderUsageStore.record(.drafting, providerID: .bedrock, modelID: BedrockCleanupConfiguration.defaultModelID,
+                                  inputTokens: input, outputTokens: output)
     }
 
     static func hideHistoryTable(_ database: DatabaseQueue) throws {

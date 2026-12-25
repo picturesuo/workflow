@@ -970,7 +970,7 @@ final class FilterHomeTests: XCTestCase {
     func testNewFilterDraftsTriesAndSaves() async throws {
         let drafter = Drafter(reply: Self.reply(name: "Lab notebook"))
         var tried: [(String, CleanupFilterSnapshot)] = []
-        let tryOut = FilterTryOut(defaults: defaults) { text, filter in
+        let tryOut = FilterTryOut { text, filter in
             tried.append((text, filter))
             return TranscriptCleanupOutcome(text: "The burette read 12.5 mL.", source: .ollama, inputTokens: 40, outputTokens: 9, modelID: "local")
         }

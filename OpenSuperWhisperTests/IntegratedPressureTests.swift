@@ -295,7 +295,8 @@ class ProviderPressureCase: XCTestCase {
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey,
         LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey, LearnedPreferenceStore.reviewedKey,
-    ]
+        "bedrockMonthlyBudgetEnabled", "bedrockMonthlyBudgetUSD", ProviderUsageStore.cleanupStartKey,
+    ] + ProviderUsageStore.Use.allCases.map(\.rawValue)
     private var savedPreferences: [String: Any] = [:]
     var session: URLSession!
     var scratch: [URL] = []
@@ -383,13 +384,13 @@ class ProviderPressureCase: XCTestCase {
     }
 
     /// The production pipeline with the selected provider from the factory.
-    func makePipeline() -> TranscriptCleanupPipeline {
+    func makePipeline(budget: @escaping () async -> BedrockBudgetStatus? = { nil }) -> TranscriptCleanupPipeline {
         let environment = environment
         return TranscriptCleanupPipeline(
             isEnabled: { true },
             providerResolver: { try CleanupProviderFactory.makeSelected(environment: environment) },
             vocabularyProvider: { [] },
-            bedrockBudgetProvider: { nil },
+            bedrockBudgetProvider: budget,
             filterProvider: { CustomCleanupFilterStore.currentSnapshot() },
             autoConfigProvider: { FilterAutoSettings.currentConfig() },
             failureRecorder: { [weak self] in self?.failures.append($0) }
@@ -1138,5 +1139,236 @@ final class BurstAndLateReplyPressureTests: ProviderPressureCase {
                 }
             }
         }
+    }
+}
+
+/// Intent: every cleanup reply the provider bills, refused or not, counts
+/// toward the monthly estimated-cost stop. Amazon's replies are stand-ins in
+/// the Converse API's shape, so these prove what WorkFlow counts, not what
+/// Amazon bills.
+@MainActor
+final class MonthlyCostStopTests: ProviderPressureCase {
+    private let spoken = "do not move the launch to tuesday"
+
+    private enum Answer: CaseIterable {
+        case usable, meaningChanged, empty, cutShort
+        /// HTTP 503, which carries no token counts and is not billed.
+        case busy
+    }
+
+    private enum Afterwards: CaseIterable {
+        case kept, regenerated, deleted, neverSaved
+    }
+
+    /// What the stand-in handed out. Each reply reports twice the tokens of
+    /// the one before, so no missed or repeated reply gives the same total.
+    private final class Bill: @unchecked Sendable {
+        private let lock = NSLock()
+        private var replies = 0
+        private var tokens = (input: 0, output: 0)
+
+        func next() -> (input: Int, output: Int) {
+            lock.withLock {
+                let next = (input: 1_000 << replies, output: 100 << replies)
+                replies += 1
+                tokens = (tokens.input + next.input, tokens.output + next.output)
+                return next
+            }
+        }
+
+        var usd: Double {
+            lock.withLock {
+                (Double(tokens.input) * BedrockPricing.novaMicroInputUSDPerMillionTokens
+                    + Double(tokens.output) * BedrockPricing.novaMicroOutputUSDPerMillionTokens) / 1_000_000
+            }
+        }
+    }
+
+    /// Every pair of answers a dictation's two tries can get, followed by
+    /// everything that can happen to its History row.
+    func testEveryBilledReplyCountsOnceWhateverBecameOfIt() async throws {
+        select(.bedrock)
+        for first in Answer.allCases {
+            for second in first == .usable ? [.usable] : Answer.allCases {
+                for afterwards in Afterwards.allCases {
+                    PressureProviderProtocol.reset()
+                    clearUsage()
+                    let bill = answer { index, _ in index.isMultiple(of: 2) ? first : second }
+                    let store = try makeStore()
+                    let id = UUID()
+                    let outcome = await makePipeline().finalize(spoken)
+                    if afterwards != .neverSaved { try await save(outcome, as: id, in: store) }
+                    if afterwards == .regenerated {
+                        await store.completeRecording(id, transcription: spoken, cleanup: await makePipeline().finalize(spoken))
+                    }
+                    if afterwards == .deleted {
+                        let row = try await store.recording(id)
+                        try await store.deleteRecordingSync(try XCTUnwrap(row))
+                    }
+                    let spent = await store.usageThisMonth().estimatedCostUSD
+                    XCTAssertEqual(spent, bill.usd, accuracy: 1e-12, "\(first), \(second), \(afterwards)")
+                }
+            }
+        }
+    }
+
+    /// The queue a dictation really takes: refused twice, regenerated from
+    /// History with one more refusal, then deleted.
+    func testAQueuedDictationKeepsItsSpendThroughRegenerateAndDelete() async throws {
+        select(.bedrock)
+        clearUsage()
+        let bill = answer { index, _ in index < 3 ? .meaningChanged : .usable }
+        let store = try makeStore()
+        let engine = ScriptedSpeech()
+        let queue = TranscriptionQueue(
+            transcriptionService: TranscriptionService(engine: engine), recordingStore: store, cleanupPipeline: makePipeline()
+        )
+        let url = try audio()
+        engine.say(spoken, in: url)
+        await queue.addFileToQueue(url: url, cleanupRequested: true, captureOrigin: .live)
+        let refused = try await onlyRow(queue, store)
+        XCTAssertEqual(refused.transcription, spoken)
+        let afterRefusals = await store.usageThisMonth().estimatedCostUSD
+        XCTAssertEqual(afterRefusals, bill.usd, accuracy: 1e-12)
+
+        engine.alias(refused.url, to: url)
+        await queue.requeueRecording(refused)
+        let cleaned = try await onlyRow(queue, store)
+        XCTAssertEqual(cleaned.transcription, "Do not move the launch to Tuesday")
+        try await store.deleteRecordingSync(cleaned)
+        let afterDelete = await store.usageThisMonth().estimatedCostUSD
+        XCTAssertEqual(PressureProviderProtocol.sent.count, 4)
+        XCTAssertEqual(afterDelete, bill.usd, accuracy: 1e-12)
+    }
+
+    /// A long dictation's parts are answered side by side. The one refused
+    /// twice is billed twice, though the row keeps only the others' tokens.
+    func testEveryPartOfALongDictationCounts() async throws {
+        select(.bedrock)
+        clearUsage()
+        let subjects = ["design", "sales", "support", "finance", "hiring", "travel", "music", "garden", "kitchen", "library", "robot", "theater"]
+        let long = (subjects + ["window"] + subjects.reversed())
+            .map { "do not move the \($0) launch to tuesday before the whole group has read the plan for it." }
+            .joined(separator: " ")
+        let bill = answer { _, part in part.contains("window") ? .meaningChanged : .usable }
+        let store = try makeStore()
+        let outcome = await makePipeline().finalize(long)
+        XCTAssertEqual(outcome.disposition?.result, .partlyCleaned)
+        try await save(outcome, as: UUID(), in: store)
+        let spent = await store.usageThisMonth().estimatedCostUSD
+        XCTAssertEqual(spent, bill.usd, accuracy: 1e-12)
+    }
+
+    /// Two refused replies cost $0.000147, which reaches the lower stop only.
+    func testRefusedRepliesAloneReachTheStop() async {
+        for (limit, stops) in [(0.0001, true), (0.01, false)] {
+            PressureProviderProtocol.reset()
+            // No row counts, so other tests' rows in the shared store can't either.
+            clearUsage(start: .distantPast)
+            select(.bedrock)
+            AppPreferences.shared.bedrockMonthlyBudgetUSD = limit
+            _ = answer { _, _ in .meaningChanged }
+            let pipeline = makePipeline(budget: { await BedrockBudgetStatus.current() })
+            let refused = await pipeline.finalize(spoken)
+            XCTAssertEqual(refused.source, .rawFallback, "\(limit)")
+            let next = await pipeline.finalize(spoken)
+            XCTAssertEqual(next.source, stops ? .budgetLimited : .rawFallback, "\(limit)")
+            XCTAssertEqual(PressureProviderProtocol.sent.count, stops ? 2 : 4, "\(limit)")
+        }
+    }
+
+    /// Only History holds the tokens of a dictation from before the update,
+    /// and one made since is not counted from its row as well.
+    func testDictationsFromEarlierInTheMonthOfTheUpdateStillCount() async throws {
+        select(.bedrock)
+        let bill = answer { _, _ in .usable }
+        let store = try makeStore()
+        let earlier = bill.next()
+        try await save(TranscriptCleanupOutcome(
+            text: "Earlier.", source: .bedrock, inputTokens: earlier.input, outputTokens: earlier.output,
+            modelID: BedrockCleanupConfiguration.defaultModelID
+        ), as: UUID(), in: store, at: BedrockBudgetStatus.currentMonthStart())
+        AppPreferences.migrateOldPreferences()
+        try await save(await makePipeline().finalize(spoken), as: UUID(), in: store, at: Date(timeIntervalSinceNow: 1))
+        let spent = await store.usageThisMonth().estimatedCostUSD
+        XCTAssertEqual(spent, bill.usd, accuracy: 1e-12)
+
+        let start = UserDefaults.standard.object(forKey: ProviderUsageStore.cleanupStartKey) as? Date
+        AppPreferences.migrateOldPreferences()
+        XCTAssertEqual(UserDefaults.standard.object(forKey: ProviderUsageStore.cleanupStartKey) as? Date, start, "The next launch keeps it")
+    }
+
+    /// New filter's Try sends one sentence and saves no row.
+    func testATryCountsOnceEvenWhenRefused() async throws {
+        select(.bedrock)
+        for result in [Answer.usable, .meaningChanged] {
+            PressureProviderProtocol.reset()
+            clearUsage()
+            let bill = answer { _, _ in result }
+            let pipeline = makePipeline()
+            let tryOut = FilterTryOut { await pipeline.finalize($0, filterOverride: $1) }
+            tryOut.sentence = spoken
+            tryOut.run(.builtIn(.everyday))
+            try await waitUntil({ tryOut.result != nil }, "The try finished")
+            let spent = try await makeStore().usageThisMonth().estimatedCostUSD
+            XCTAssertEqual(spent, bill.usd, accuracy: 1e-12, "\(result)")
+        }
+    }
+
+    /// A dictation, a queued file and a Regenerate can be answered at once.
+    func testRepliesThatArriveTogetherAllCount() {
+        DispatchQueue.concurrentPerform(iterations: 500) { _ in
+            ProviderUsageStore.record(
+                .cleanup, providerID: .bedrock, modelID: BedrockCleanupConfiguration.defaultModelID,
+                inputTokens: 1_000, outputTokens: 100
+            )
+        }
+        let usage = ProviderUsageStore.usage(.cleanup, since: BedrockBudgetStatus.currentMonthStart())
+        XCTAssertEqual(usage.requests, 500)
+        XCTAssertEqual(usage.inputTokens, 500_000)
+    }
+
+    // MARK: Stand-ins
+
+    /// Answers each request by its index, counted from the first one sent, and
+    /// the words it carries.
+    private func answer(_ kind: @escaping (Int, String) -> Answer) -> Bill {
+        let bill = Bill()
+        PressureProviderProtocol.handler = { sent in
+            guard let part = sent.transcript else { return .http(status: 400, body: "{}") }
+            let answer = kind(PressureProviderProtocol.sent.count - 1, part)
+            guard answer != .busy else { return .http(status: 503, body: "{}") }
+            return .http(status: 200, body: Self.converse(answer, to: part, tokens: bill.next()))
+        }
+        return bill
+    }
+
+    private nonisolated static func converse(_ kind: Answer, to part: String, tokens: (input: Int, output: Int)) -> String {
+        let cleaned = part.replacingOccurrences(of: "do not", with: "Do not").replacingOccurrences(of: "tuesday", with: "Tuesday")
+        let content: [[String: Any]] = switch kind {
+        case .usable, .busy: [["text": cleaned]]
+        case .meaningChanged: [["text": cleaned.replacingOccurrences(of: "Do not move", with: "Move")]]
+        case .empty: []
+        case .cutShort: [["text": "Do not move"]]
+        }
+        return String(decoding: try! JSONSerialization.data(withJSONObject: [
+            "output": ["message": ["role": "assistant", "content": content]],
+            "stopReason": kind == .cutShort ? "max_tokens" : "end_turn",
+            "usage": ["inputTokens": tokens.input, "outputTokens": tokens.output, "totalTokens": tokens.input + tokens.output],
+        ] as [String: Any]), as: UTF8.self)
+    }
+
+    private func save(_ outcome: TranscriptCleanupOutcome, as id: UUID, in store: RecordingStore, at date: Date = Date()) async throws {
+        try await store.addRecordingSync(Recording(
+            id: id, timestamp: date, fileName: "\(id).wav", transcription: "",
+            duration: 1, status: .pending, progress: 0, cleanupRequested: true
+        ))
+        await store.completeRecording(id, transcription: outcome.text, cleanup: outcome)
+    }
+
+    /// As after an update a second ago, since History keeps dates to the millisecond.
+    private func clearUsage(start: Date = Date(timeIntervalSinceNow: -1)) {
+        for use in ProviderUsageStore.Use.allCases { UserDefaults.standard.removeObject(forKey: use.rawValue) }
+        UserDefaults.standard.set(start, forKey: ProviderUsageStore.cleanupStartKey)
     }
 }

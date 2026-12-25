@@ -87,11 +87,11 @@ struct BedrockCleanupService: CleanupJSONRequesting {
     }
 
     func read(_ body: Data) -> CleanupReply? {
-        guard let decoded = try? JSONDecoder().decode(ConverseResponse.self, from: body),
-              let text = decoded.output.message.content.first?.text else { return nil }
+        guard let decoded = try? JSONDecoder().decode(ConverseResponse.self, from: body) else { return nil }
         return CleanupReply(
             result: CleanupProviderResult(
-                text: text,
+                // A reply with no text is refused as empty, after its tokens are counted.
+                text: decoded.output.message.content.first?.text ?? "",
                 inputTokens: decoded.usage?.inputTokens,
                 outputTokens: decoded.usage?.outputTokens,
                 modelID: modelID

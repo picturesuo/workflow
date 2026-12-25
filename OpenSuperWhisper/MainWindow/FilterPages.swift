@@ -1511,10 +1511,8 @@ final class FilterTryOut: ObservableObject {
     @Published private(set) var note: String?
     @Published private(set) var isRunning = false
     private let clean: (String, CleanupFilterSnapshot) async -> TranscriptCleanupOutcome
-    private let defaults: UserDefaults
 
     init(
-        defaults: UserDefaults = .standard,
         clean: @escaping (String, CleanupFilterSnapshot) async -> TranscriptCleanupOutcome = { text, filter in
             // A failed try is said here, never recorded as the last cleanup
             // failure. AI cleanup switched off in Settings keeps it from sending.
@@ -1522,7 +1520,6 @@ final class FilterTryOut: ObservableObject {
                 .finalize(text, filterOverride: filter)
         }
     ) {
-        self.defaults = defaults
         self.clean = clean
     }
 
@@ -1533,17 +1530,6 @@ final class FilterTryOut: ObservableObject {
         note = nil
         Task {
             let outcome = await clean(text, filter)
-            // A try is billed like any request outside dictation, so the
-            // monthly cost stop and usage count it; History never sees it.
-            if let provider = CleanupProviderID(rawValue: outcome.source.rawValue) {
-                FilterAssistantUsageStore.record(
-                    providerID: provider,
-                    modelID: outcome.modelID ?? "",
-                    inputTokens: outcome.inputTokens,
-                    outputTokens: outcome.outputTokens,
-                    in: defaults
-                )
-            }
             isRunning = false
             result = outcome.text
             switch outcome.source {
@@ -1598,7 +1584,7 @@ struct NewFilterPage: View {
             FilterAssistantSession(copying: $0, chatResolver: chatResolver, defaults: defaults)
         }))
         _example = State(initialValue: example)
-        _tryOut = StateObject(wrappedValue: tryOut ?? FilterTryOut(defaults: defaults))
+        _tryOut = StateObject(wrappedValue: tryOut ?? FilterTryOut())
     }
 
     private var session: FilterAssistantSession? { watched.session }

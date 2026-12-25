@@ -350,7 +350,8 @@ enum CorrectionLearningRequest {
         }
         try Task.checkCancellation()
         let result = try await provider.complete(CorrectionLearningPrompt.request(target: target, edits: batch))
-        FilterAssistantUsageStore.record(
+        ProviderUsageStore.record(
+            .drafting,
             providerID: provider.providerID,
             modelID: result.modelID,
             inputTokens: result.inputTokens,

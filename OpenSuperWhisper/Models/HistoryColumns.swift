@@ -7,6 +7,7 @@ import GRDB
 
 /// What the monthly cost figures add up.
 struct CleanupUsageColumns: Decodable, FetchableRecord {
+    let timestamp: Date
     let cleanupSource: TranscriptCleanupOutcome.Source?
     let cleanupInputTokens: Int?
     let cleanupOutputTokens: Int?
@@ -15,7 +16,7 @@ struct CleanupUsageColumns: Decodable, FetchableRecord {
     static func request(since startDate: Date) -> QueryInterfaceRequest<CleanupUsageColumns> {
         Recording
             .select(
-                Recording.Columns.cleanupSource, Recording.Columns.cleanupInputTokens,
+                Recording.Columns.timestamp, Recording.Columns.cleanupSource, Recording.Columns.cleanupInputTokens,
                 Recording.Columns.cleanupOutputTokens, Recording.Columns.cleanupModelID
             )
             .filter(Recording.Columns.timestamp >= startDate)

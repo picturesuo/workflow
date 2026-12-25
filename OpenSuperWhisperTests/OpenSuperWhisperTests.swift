@@ -696,11 +696,14 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
         defer { kill(pid, SIGCONT) }
 
         XCTAssertTrue(ClipboardUtil.insertText("the dictated words", targetPID: pid))
+        let changeCount = clipboard.changeCount
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 3))
+        let cameBackEarly = clipboard.changeCount != changeCount
         XCTAssertEqual(kill(pid, SIGCONT), 0)
 
         waitUntil { text(on: page)?.isEmpty == false }
-        XCTAssertEqual(text(on: page), "the dictated words")
+        XCTAssertEqual(text(on: page), "the dictated words",
+                       cameBackEarly ? "The old clipboard came back while TextEdit was paused" : "The clipboard did not change while TextEdit was paused")
         waitUntil { clipboard.string(forType: .string) == "copied before the dictation" }
         XCTAssertEqual(clipboard.string(forType: .string), "copied before the dictation")
     }
@@ -741,7 +744,11 @@ final class ClipboardUtilPasteIntegrationTests: XCTestCase {
         value(kAXValueAttribute, of: page) as? String
     }
 
+    /// Asks for one second at most: this thread also hands TextEdit the pasted
+    /// words, so in the default six each could wait for the other.
     private func value(_ attribute: String, of element: AXUIElement) -> CFTypeRef? {
+        AXUIElementSetMessagingTimeout(element, 1)
+        defer { AXUIElementSetMessagingTimeout(element, 0) }
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
     }

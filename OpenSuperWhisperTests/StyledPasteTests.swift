@@ -132,6 +132,33 @@ final class StyledPasteTests: XCTestCase {
         XCTAssertEqual(pasteboard.data(forType: privateType), Data([0, 1, 2, 3]))
     }
 
+    /// Intent: the user's ask that a paste's font, size and color are accurate.
+    /// An app reads the styled types from its own process, one at a time.
+    func testAnotherProcessReadsTheStyledPasteAsWritten() throws {
+        let payload = ClipboardPayload.make(answer, style: classAnswers, targetBundleID: "com.google.Chrome")
+        XCTAssertTrue(ClipboardUtil.insertText(payload, pasteboard: pasteboard, restoreDelay: 5) { _ in true })
+
+        let reader = Process()
+        reader.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        reader.arguments = ["-l", "JavaScript", "-e", """
+            ObjC.import('AppKit')
+            function run([name]) {
+                const pasteboard = $.NSPasteboard.pasteboardWithName(name)
+                return ['public.rtf', 'public.html', 'public.utf8-plain-text']
+                    .map(type => pasteboard.dataForType(type).base64EncodedStringWithOptions(0).js).join(' ')
+            }
+            """, pasteboard.name.rawValue]
+        let output = Pipe()
+        reader.standardOutput = output
+        try reader.run()
+        // The words are handed over on this thread, so it keeps running.
+        while reader.isRunning { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02)) }
+
+        let read = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .split(whereSeparator: \.isWhitespace).map { Data(base64Encoded: String($0)) }
+        XCTAssertEqual(read, [payload.rtf, payload.html.map { Data($0.utf8) }, Data(answer.utf8)])
+    }
+
     // MARK: Use Copied Style
 
     func testCopiedStyleFromWordProcessorRTF() throws {

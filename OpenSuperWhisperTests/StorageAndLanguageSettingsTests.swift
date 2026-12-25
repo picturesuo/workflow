@@ -433,8 +433,8 @@ final class ClipboardRestoreTests: XCTestCase {
     }
 
     /// Intent: the user's ask that a paste is really what they said. An app
-    /// busy past the restore delay takes Cmd+V late, as TextEdit did in Build
-    /// Check run 51793863396, and must still get the dictation.
+    /// busy past the restore delay takes Cmd+V late and must still get the
+    /// dictation.
     func testAnAppThatTakesThePasteLateGetsTheDictationNotTheOldClipboard() {
         _ = setString("user's own clipboard")
         var pasted: String?

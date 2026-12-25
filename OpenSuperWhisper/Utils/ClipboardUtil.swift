@@ -2,8 +2,9 @@ import Cocoa
 import ApplicationServices
 import Carbon
 
-/// Puts the transcript on the clipboard only when it is first read, which is
-/// the one sign macOS gives that an app has taken a paste.
+/// Puts the transcript on the clipboard only when it is first read, the
+/// closest sign macOS gives that an app took a paste: any app that reads the
+/// clipboard, such as a clipboard manager, looks the same.
 final class PastePromise: NSObject {
     private let payload: ClipboardPayload
     private let onFirstRead: () -> Void
@@ -46,7 +47,7 @@ class ClipboardUtil {
 
     /// Leaves this text on the pasteboard, in place of whatever a paste would
     /// have restored. While an app may still be reading that paste, the text
-    /// waits for the paste's delay to end, or the app would paste this instead.
+    /// waits for that paste to end, or the app would paste this instead.
     static func keepOnClipboard(_ payload: ClipboardPayload, pasteboard: NSPasteboard) {
         guard let pending = pendingPaste,
               pending.pasteboard == pasteboard.name,
@@ -186,13 +187,12 @@ class ClipboardUtil {
             return false
         }
 
-        // Restore original contents only after the target app read the paste,
-        // and only if the pasteboard still holds our text: a different
-        // changeCount means the user (or another app) took over the clipboard
-        // and restoring would clobber their data.
-        pendingPaste = (pasteboard.name, payload.plain, contents, changeCountAfterCopy)
+        // Restore original contents once something read the paste, or once the
+        // limit passed with no read, and only if the pasteboard still holds our
+        // text: a different changeCount means the user (or another app) took
+        // over the clipboard and restoring would clobber their data.
+        pendingPaste = (pasteboard.name, payload.plain, contents, changeCountAfterCopy, promise)
         if let promise {
-            // This also keeps the promise alive, which the pasteboard does not.
             DispatchQueue.main.asyncAfter(deadline: .now() + unreadLimit) {
                 if !promise.isRead { endPaste() }
             }
@@ -203,13 +203,15 @@ class ClipboardUtil {
     }
 
     /// A paste an app may still be reading: its transcript, what the pasteboard
-    /// holds once its delay ends, nil to keep the transcript, and the change
-    /// count of the transcript. Pastes run on the main thread.
+    /// holds once that paste ends, nil to keep the transcript, the change count
+    /// of the transcript, and its promise, which has to live as long as macOS
+    /// may still ask it for another type. Pastes run on the main thread.
     private static var pendingPaste: (
         pasteboard: NSPasteboard.Name,
         text: String,
         contents: PasteboardContents?,
-        changeCount: Int
+        changeCount: Int,
+        promise: PastePromise?
     )?
 
     @discardableResult

@@ -42,7 +42,11 @@ import ctypes
 import json
 import math
 import re
+import signal
 import sys
+
+# Without this, Ctrl-C prints a traceback.
+signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 
 class Timebase(ctypes.Structure):
@@ -110,14 +114,7 @@ for label in sorted(rows):
 
 # zsh has a `log` builtin, so call the system tool by path.
 if [[ -n $watch ]]; then
-    capture=$(mktemp "${TMPDIR:-/tmp}/workflow-field-report.XXXXXX")
-    trap 'rm -f -- "$capture"' EXIT
-    /usr/bin/log stream --signpost --style ndjson --predicate "$predicate" > "$capture" 2>/dev/null &
-    stream_pid=$!
-    sleep "$watch"
-    kill -INT $stream_pid 2>/dev/null || true
-    wait $stream_pid 2>/dev/null || true
-    report < "$capture"
+    /usr/bin/log stream --timeout "$watch" --signpost --style ndjson --predicate "$predicate" | report
 else
     /usr/bin/log show --last "$duration" --signpost --style ndjson --predicate "$predicate" | report
 fi

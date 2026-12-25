@@ -73,7 +73,7 @@ Config: hold-to-record, double-press.
 | keyUp | hold armed | stop the dictation, if it is still capturing |
 | chord (another key or a click in the first second of the press) | this press started a dictation | cancel it, or take back the notice it showed |
 
-Every keyDown, keyUp and chord first cancels the hold timer. `ModifierKeyMonitor` drops keys, clicks and, for Control + Fn, other modifiers after that first second, so only the release or Esc ends the hold.
+Every keyDown, keyUp and chord first cancels the hold timer. `ModifierKeyMonitor` drops keys, clicks and, for Control + Fn, other modifiers after that first second, so only the release or Esc ends the hold. At rest it listens for modifier keys only; it listens for other keys and clicks from the press until that second is over, and when a key landed before it had begun to listen, macOS says when.
 
 Esc reaches `handleEscape` through hot keys registered while the capsule is up, and macOS fires a hot key only with exactly its own modifiers held, Fn included. So besides Esc alone, `RecordingTriggerConfiguration.heldEscapes` gives Esc with the modifiers of each key that can start a dictation. For a modifier key or Control + Fn it is registered once the first second has passed: until then ⌃Esc still belongs to the app in front, and with **Ignore Esc while recording** on the monitor does not count it as a chord.
 

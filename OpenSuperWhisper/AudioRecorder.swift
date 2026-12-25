@@ -136,6 +136,8 @@ class AudioRecorder: NSObject, ObservableObject {
     private let temporaryDirectory: URL
     private var observers: [NSObjectProtocol] = []
     private var levelTimer: DispatchSourceTimer?
+    private var isLevelShown = false
+    private var levelShown: AnyCancellable?
     private var recordingDeviceID: AudioDeviceID?
     private var previousDefaultInputDeviceID: AudioDeviceID?
 
@@ -216,6 +218,12 @@ class AudioRecorder: NSObject, ObservableObject {
     
     private func setup(screenLockNotification: Notification.Name) {
         updateCanRecordStatus()
+        levelShown = InputLevelMeter.shared.isShown.sink { [weak self] shown in
+            self?.workQueue.async {
+                self?.isLevelShown = shown
+                self?.refreshLevelMetering()
+            }
+        }
         
         for name in [Notification.Name.AVCaptureDeviceWasConnected, .AVCaptureDeviceWasDisconnected, .microphoneDidChange] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -977,9 +985,10 @@ class AudioRecorder: NSObject, ObservableObject {
         }
     }
 
-    /// The meter runs while either lane has a capture still recording.
+    /// The meter runs while either lane has a capture still recording and
+    /// something shows its level.
     private func refreshLevelMetering() {
-        if meteredCapture == nil {
+        if !isLevelShown || meteredCapture == nil {
             stopLevelMetering()
         } else if levelTimer == nil {
             startLevelMetering()

@@ -287,19 +287,15 @@ final class LiveTranscriptionTests: XCTestCase {
         }
     }
 
-    /// Writes `samples` through AVAudioFile in 100 ms blocks, letting the live
-    /// recognition read between them, then closes the file.
+    /// Writes `samples` through AVAudioFile. The live recognition hears all but
+    /// the last second from the file still being written.
     private func record(_ samples: [Float], to url: URL, during live: LiveTranscription? = nil) async throws {
         var writer: AVAudioFile? = try AVAudioFile(forWriting: url, settings: GrowingWAVReaderTests.writerSettings(),
                                                    commonFormat: .pcmFormatFloat32, interleaved: false)
+        try writer?.write(from: GrowingWAVReaderTests.buffer(Array(samples.dropLast(16_000))))
         await live?.start()
-        var offset = 0
-        while offset < samples.count {
-            let end = min(samples.count, offset + 1_600)
-            try writer?.write(from: GrowingWAVReaderTests.buffer(Array(samples[offset..<end])))
-            offset = end
-            if offset % 48_000 == 0 { try await Task.sleep(for: .milliseconds(5)) }
-        }
+        if live != nil { try await Task.sleep(for: .milliseconds(400)) }
+        try writer?.write(from: GrowingWAVReaderTests.buffer(Array(samples.suffix(16_000))))
         writer = nil
     }
 
@@ -321,8 +317,6 @@ final class LiveTranscriptionTests: XCTestCase {
         let recognizer = Recognizer()
         let subject = live(url, recognizer: recognizer)
         try await record(audio(seconds: 47), to: url, during: subject)
-        // Give the follower time to read the last full pieces, as during speech.
-        try await Task.sleep(for: .milliseconds(600))
         let before = recognizer.lock.withLock { recognizer.windows.count }
         let text = try await subject.finish(finalAudio: url, engine: engine, language: "en")
         let expected = try await offlineText(url)
@@ -333,18 +327,41 @@ final class LiveTranscriptionTests: XCTestCase {
         XCTAssertNil(fallback)
     }
 
-    func testChangedAudioFallsBackToTheFinishedFile() async throws {
-        let url = directory.appendingPathComponent("changed.wav")
-        let subject = live(url, recognizer: Recognizer())
-        try await record(audio(seconds: 20), to: url, during: subject)
-        try await Task.sleep(for: .milliseconds(400))
-        // The finished file is not what was heard.
-        let finished = directory.appendingPathComponent("finished.wav")
-        try await record(audio(seconds: 20).map { $0 * 0.5 }, to: finished)
-        let text = try await subject.finish(finalAudio: finished, engine: engine, language: "en")
-        XCTAssertNil(text)
-        let fallback = await subject.fallback
-        XCTAssertEqual(fallback, .audioChanged)
+    /// The bug: the growing file was read every 250 ms from the start,
+    /// though a dictation under 14.9 s has no piece to recognize ahead.
+    func testTheFileIsNotReadUntilItCanHoldAPiece() async throws {
+        for (seconds, isRead) in [(10.0, false), (16.0, true)] {
+            let url = directory.appendingPathComponent("\(seconds).wav")
+            let reader = GrowingWAVReader(url: url)
+            let subject = LiveTranscription(
+                reader: reader, transcriber: Recognizer().transcriber(), engine: engine, language: "en")
+            try await record(audio(seconds: seconds), to: url, during: subject)
+            XCTAssertEqual(reader.samplesRead, isRead ? Int(seconds - 1) * 16_000 : 0, "\(seconds) s")
+            _ = try await subject.finish(finalAudio: url, engine: engine, language: "en")
+        }
+    }
+
+    /// What was heard is trusted only as the start of this very recording.
+    func testAnotherFileOrMoreThanItsAudioFallsBackToTheFinishedFile() async throws {
+        for isReplaced in [true, false] {
+            let url = directory.appendingPathComponent("changed-\(isReplaced).wav")
+            let subject = live(url, recognizer: Recognizer())
+            try await record(audio(seconds: 20), to: url, during: subject)
+            var finished = url
+            if isReplaced {
+                finished = directory.appendingPathComponent("finished.wav")
+                try await record(audio(seconds: 20).map { $0 * 0.5 }, to: finished)
+            } else {
+                let handle = try FileHandle(forWritingTo: url)
+                try handle.seekToEnd()
+                try handle.write(contentsOf: Data("LIST".utf8) + Data([4, 0, 0, 0]) + Data("INFO".utf8))
+                try handle.close()
+            }
+            let text = try await subject.finish(finalAudio: finished, engine: engine, language: "en")
+            XCTAssertNil(text)
+            let fallback = await subject.fallback
+            XCTAssertEqual(fallback, .audioChanged)
+        }
     }
 
     func testAnotherEngineOrLanguageFallsBack() async throws {
@@ -373,8 +390,8 @@ final class LiveTranscriptionTests: XCTestCase {
     func testUnsupportedRecordingFallsBack() async throws {
         let url = directory.appendingPathComponent("stereo.wav")
         var writer: AVAudioFile? = try AVAudioFile(forWriting: url, settings: GrowingWAVReaderTests.writerSettings(channels: 2))
-        let buffer = AVAudioPCMBuffer(pcmFormat: writer!.processingFormat, frameCapacity: 16_000)!
-        buffer.frameLength = 16_000
+        let buffer = AVAudioPCMBuffer(pcmFormat: writer!.processingFormat, frameCapacity: 16 * 16_000)!
+        buffer.frameLength = 16 * 16_000
         try writer?.write(from: buffer)
         let subject = live(url, recognizer: Recognizer())
         await subject.start()

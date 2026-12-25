@@ -3,6 +3,129 @@ import KeyboardShortcuts
 import XCTest
 @testable import OpenSuperWhisper
 
+/// At rest WorkFlow listens for modifier keys only. The rule
+/// that must survive it: a key or click makes a held trigger a shortcut only
+/// if it came during the hold and within its first second, whether WorkFlow
+/// heard it or only macOS recorded it.
+final class ModifierKeyMonitorOrderTests: XCTestCase {
+    private enum Step: CaseIterable { case first, second, otherModifier, key }
+    private struct Typed { let step: Step, type: CGEventType, code: UInt16, flags: CGEventFlags, time: CGEventTimestamp }
+    private enum Heard: Equatable { case press, release, shortcut }
+
+    /// Every order of six events from both trigger keys, Shift and a key, 50 ms
+    /// and 400 ms apart, with WorkFlow handling each at once or up to two events late.
+    func testEveryOrderOfKeysIsJudgedAsTyped() {
+        let macOS = EventClock()
+        var heard: [Heard] = []
+        let monitor = ModifierKeyMonitor(lastEvent: macOS.lastEvent)
+        monitor.onKeyDown = { heard.append(.press) }
+        monitor.onKeyUp = { heard.append(.release) }
+        monitor.onChord = { heard.append(.shortcut) }
+        var now: CGEventTimestamp = 1_000_000_000
+        var cases = 0, shortcuts = 0
+        for isChord in [false, true] {
+            for order in Self.orders(of: 6) {
+                for gap in [50_000_000, 400_000_000] as [CGEventTimestamp] {
+                    for delay in 0...2 {
+                        now += 10_000_000_000
+                        let typed = Self.typed(order, from: now, every: gap, isChord: isChord)
+                        now = typed.last!.time
+                        monitor.configureForTesting(isChord
+                            ? .chord(ModifierChordTriggerState()) : .keys(ModifierKeyTriggerState(modifierKeys: [.leftControl])))
+                        heard = []
+                        var wasHeard: [Bool] = []
+                        for index in 0..<(typed.count + delay) {
+                            if index < typed.count {
+                                wasHeard.append(typed[index].type == .flagsChanged || monitor.listensForOtherInput)
+                                macOS.saw(typed[index].type, at: typed[index].time)
+                            }
+                            if index >= delay, wasHeard[index - delay] { Self.send(typed[index - delay], to: monitor) }
+                        }
+                        RunLoop.main.run(until: Date())
+                        let expected = isChord ? Self.controlFn(typed) : Self.leftControl(typed)
+                        XCTAssertEqual(heard, expected, "\(order), \(gap) ns apart, \(delay) late, chord \(isChord)")
+                        XCTAssertFalse(monitor.listensForOtherInput, "Nothing is held any more")
+                        guard heard == expected else { return }
+                        cases += 1
+                        shortcuts += expected.filter { $0 == .shortcut }.count
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(cases, 2 * 4_096 * 2 * 3)
+        XCTAssertGreaterThan(shortcuts, 1_000)
+    }
+
+    private static func orders(of count: Int) -> [[Step]] {
+        (0..<count).reduce([[]]) { orders, _ in orders.flatMap { order in Step.allCases.map { order + [$0] } } }
+    }
+
+    /// Each modifier step presses its key, or lets it go. Whatever is still
+    /// held at the end is let go. `first` is Control and `second` Fn.
+    private static func typed(
+        _ order: [Step], from start: CGEventTimestamp, every gap: CGEventTimestamp, isChord: Bool
+    ) -> [Typed] {
+        let keys: [Step: ModifierKey] = [.first: .leftControl, .second: .fn, .otherModifier: .leftShift]
+        var flags: CGEventFlags = [], typed: [Typed] = []
+        func add(_ step: Step) {
+            let time = start + CGEventTimestamp(typed.count) * gap
+            guard let key = keys[step] else {
+                typed.append(Typed(step: step, type: .keyDown, code: 8, flags: flags, time: time))
+                return
+            }
+            flags.formSymmetricDifference(key.cgEventFlag)
+            typed.append(Typed(step: step, type: .flagsChanged, code: key.keyCode, flags: flags, time: time))
+        }
+        order.forEach(add)
+        for (step, key) in keys.sorted(by: { $0.value.keyCode < $1.value.keyCode }) where flags.contains(key.cgEventFlag) { add(step) }
+        if typed.last?.type != .flagsChanged { add(.otherModifier); add(.otherModifier) }
+        return typed
+    }
+
+    private static func send(_ typed: Typed, to monitor: ModifierKeyMonitor) {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: typed.code, keyDown: true)!
+        event.type = typed.type
+        event.flags = typed.flags
+        event.timestamp = typed.time
+        monitor.handle(type: typed.type, event: event)
+    }
+
+    /// The rule for one trigger key, read off the whole order at once.
+    private static func leftControl(_ typed: [Typed]) -> [Heard] {
+        let changes = typed.indices.filter { typed[$0].step == .first }
+        return stride(from: 0, to: changes.count - 1, by: 2).flatMap { pair -> [Heard] in
+            let press = changes[pair], release = changes[pair + 1]
+            let isShortcut = typed[press...release].contains { $0.step == .key && $0.time <= typed[press].time + 1_000_000_000 }
+            return [.press, isShortcut ? .shortcut : .release]
+        }
+    }
+
+    /// The rule for Control + Fn: it starts with both held and nothing else
+    /// since the first went down, and once per hold.
+    private static func controlFn(_ typed: [Typed]) -> [Heard] {
+        var heard: [Heard] = []
+        var isSpent = false
+        var began: CGEventTimestamp?
+        for item in typed {
+            let isHeld = item.flags.contains([.maskControl, .maskSecondaryFn])
+            let isOther = item.step == .key || item.flags.contains(.maskShift)
+            if let start = began {
+                if isOther, item.time <= start + 1_000_000_000 {
+                    heard.append(.shortcut); began = nil
+                } else if !isHeld {
+                    heard.append(.release); began = nil
+                }
+            } else if isOther {
+                isSpent = true
+            } else if isHeld, !isSpent {
+                heard.append(.press); began = item.time; isSpent = true
+            }
+            if item.flags.isDisjoint(with: [.maskControl, .maskSecondaryFn]) { isSpent = false }
+        }
+        return heard
+    }
+}
+
 final class ModifierChordTriggerStateTests: XCTestCase {
     private let fn = ModifierKey.fn.keyCode
     private let leftControl = ModifierKey.leftControl.keyCode

@@ -410,9 +410,11 @@ final class FilterAssistantSessionTests: XCTestCase {
                         session.send()
                         await waitUntilIdle(session)
                     }
+                    // Turning Auto on may have added its math starter.
+                    let before = CustomCleanupFilterStore.load(from: defaults).map(\.id)
                     let saved = try XCTUnwrap(session.save())
                     let label = "Auto \(auto), \(pick), copy \(copies)"
-                    XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).map(\.id), [existing.id, saved.id], label)
+                    XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).map(\.id), before + [saved.id], label)
                     XCTAssertEqual(defaults.bool(forKey: FilterAutoSettings.enabledKey), auto, label)
                     XCTAssertEqual(CustomCleanupFilterStore.currentSelection(in: defaults), pick, label)
                 }
@@ -422,8 +424,9 @@ final class FilterAssistantSessionTests: XCTestCase {
 
     /// Every order of up to five of these: the person types, presses Draft or
     /// Revise, presses Stop, the provider answers or fails, and a good answer
-    /// to a stopped press arrives late. The words leave the box, and the draft
-    /// changes, only when a draft made from exactly those words arrives.
+    /// to a stopped press arrives late. The words leave the box only when a
+    /// draft made from exactly them arrives, and an answer to a stopped press
+    /// changes nothing.
     func testTheBoxLosesItsWordsOnlyToADraftMadeFromThem() async {
         enum Step: CaseIterable { case type, press, stop, answer, fail, lateAnswer }
         var orders: [[Step]] = [[]]

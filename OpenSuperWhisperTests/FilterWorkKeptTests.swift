@@ -60,8 +60,8 @@ final class FilterWorkKeptTests: XCTestCase {
 
     // MARK: Leaving
 
-    /// Every way off a filter page: the sidebar, the sidebar's own New
-    /// filter, the toolbar's filter chip and the menu bar.
+    /// Each way off a filter page: the sidebar, the toolbar's filter chip and
+    /// the menu bar.
     func testLeavingUnsavedFilterWorkAsksFirst() throws {
         let work: [(name: String, start: () throws -> Void, kept: () throws -> Bool)] = [
             ("a typed description", {
@@ -87,9 +87,9 @@ final class FilterWorkKeptTests: XCTestCase {
             }, { self.shows("Auto settings") }),
             ("the menu bar", { MainWindowRequest.open(.learn) }, { self.shows("Learn from finished writing") }),
         ]
+        try open()
         for work in work {
             for way in ways {
-                try open()
                 try work.start()
                 host.settle()
                 XCTAssertNil(host.window.attachedSheet, "\(work.name): nothing asked yet")
@@ -111,8 +111,6 @@ final class FilterWorkKeptTests: XCTestCase {
 
                 press("Words")
                 XCTAssertNil(host.window.attachedSheet, "\(label): nothing is left to lose")
-                host.close()
-                host = nil
             }
         }
     }
@@ -172,9 +170,10 @@ final class FilterWorkKeptTests: XCTestCase {
     }
 
     private func button(_ label: String) -> HostedAction? {
-        HostedAction.first(in: host.host) {
+        let roles = [NSAccessibility.Role.button.rawValue, NSAccessibility.Role.link.rawValue]
+        return HostedAction.first(in: host.host) {
             HostedAction.spokenText(of: $0) == label
-                && (HostedAction.read("accessibilityRole", of: $0) as? String) == NSAccessibility.Role.button.rawValue
+                && (HostedAction.read("accessibilityRole", of: $0) as? String).map(roles.contains) == true
         }
     }
 
@@ -231,13 +230,15 @@ final class FilterWorkKeptTests: XCTestCase {
         host.settle()
     }
 
-    /// Presses a button of the question the window asks.
+    /// Gives the window's question the answer one of its buttons stands for.
+    /// An alert that was never shown has no parent to report a click to, so
+    /// its end is reported here, with the button's own code.
     private func answer(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
-        let views = host.window.attachedSheet?.contentView.map { host.allViews($0) } ?? []
-        guard let button = views.compactMap({ $0 as? NSButton }).first(where: { $0.title == title }) else {
+        guard let sheet = host.window.attachedSheet, let content = sheet.contentView,
+              let button = host.allViews(content).compactMap({ $0 as? NSButton }).first(where: { $0.title == title }) else {
             return XCTFail("The question offers \(title)", file: file, line: line)
         }
-        button.performClick(nil)
+        host.window.endSheet(sheet, returnCode: NSApplication.ModalResponse(button.tag))
         host.settle()
     }
 

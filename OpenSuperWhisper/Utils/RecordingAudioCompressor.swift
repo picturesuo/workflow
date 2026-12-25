@@ -10,10 +10,16 @@ import Foundation
 /// `segmented-aac` variant of `LongFormPathComparisonTests`, is last in
 /// commit 10b9edd.
 enum RecordingAudioCompressor {
-    /// Per channel. At 32 kbps Parakeet v3 made one more word error on the
-    /// held-out corpus than on the original WAVs; 48 kbps is the highest
-    /// rate the encoder accepts for 16 kHz speech, refusing 56 kbps and up.
-    static let bitRatePerChannel: UInt32 = 48_000
+    /// Bits a second per channel, by sample rate. These are all the sample
+    /// rates the system encoder has, so an import at another one, such as
+    /// 96 kHz, stays WAV. At 16 kHz and 32 kbps Parakeet v3 made one more
+    /// word error on the held-out corpus than on the original WAVs; 48 kbps
+    /// is the most the encoder accepts there. Below 16 kHz it accepts less,
+    /// and each rate has the most it accepts.
+    static let bitRatePerChannel: [Double: UInt32] = [
+        8_000: 24_000, 11_025: 32_000, 12_000: 32_000,
+        16_000: 48_000, 22_050: 48_000, 24_000: 48_000, 32_000: 48_000, 44_100: 48_000, 48_000: 48_000,
+    ]
     /// AAC above two channels needs a channel layout the recorder never
     /// writes, so recordings with more channels stay uncompressed.
     static let maximumChannels: AVAudioChannelCount = 2
@@ -24,8 +30,8 @@ enum RecordingAudioCompressor {
     enum Outcome: Equatable {
         case compressed(bytesBefore: Int64, bytesAfter: Int64)
         /// The file is already compressed, has more channels than AAC is
-        /// given here, is not audio this Mac can read in full, or its AAC
-        /// copy would not be smaller.
+        /// given here or a sample rate AAC does not have, is not audio this
+        /// Mac can read in full, or its AAC copy would not be smaller.
         case skipped
     }
 
@@ -38,6 +44,7 @@ enum RecordingAudioCompressor {
         let format = file.fileFormat
         return format.streamDescription.pointee.mFormatID == kAudioFormatLinearPCM
             && format.channelCount <= maximumChannels
+            && bitRatePerChannel[format.sampleRate] != nil
             && file.length > 0
     }
 
@@ -126,6 +133,9 @@ enum RecordingAudioCompressor {
     /// 23 kB of padding in every M4A, more than a short dictation's audio.
     static func encode(_ input: AVAudioFile, to url: URL) throws {
         let processing = input.processingFormat
+        guard let bitRatePerChannel = bitRatePerChannel[processing.sampleRate] else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioFormatUnsupportedDataFormatError))
+        }
         var aac = AudioStreamBasicDescription(
             mSampleRate: processing.sampleRate,
             mFormatID: kAudioFormatMPEG4AAC,

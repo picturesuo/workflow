@@ -116,6 +116,22 @@ final class RecordingAudioCompressorTests: XCTestCase {
         return url
     }
 
+    /// The voice of jfk.wav as a 16-bit WAV at `rate`, which macOS's own
+    /// converter writes, as an import from a phone call (8 kHz) or a field
+    /// recorder (96 kHz) is kept.
+    static func speech(at rate: Int, channels: Int, to url: URL) throws -> URL {
+        let converter = Process()
+        converter.executableURL = URL(fileURLWithPath: "/usr/bin/afconvert")
+        converter.arguments = ["-f", "WAVE", "-d", "LEI16@\(rate)", "-c", "\(channels)", jfk.path, url.path]
+        try converter.run()
+        converter.waitUntilExit()
+        let file = try AVAudioFile(forReading: url)
+        XCTAssertEqual(file.fileFormat.sampleRate, Double(rate))
+        XCTAssertEqual(file.fileFormat.channelCount, AVAudioChannelCount(channels))
+        XCTAssertEqual(Double(file.length) / Double(rate), 11, accuracy: 0.01)
+        return url
+    }
+
     private var folder: URL!
 
     override func setUpWithError() throws {
@@ -144,6 +160,48 @@ final class RecordingAudioCompressorTests: XCTestCase {
         XCTAssertEqual(written.fileFormat.sampleRate, 16_000)
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path), "The caller removes the WAV, not the compressor")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["take.m4a", "take.wav"])
+    }
+
+    /// Every sample rate AAC has, mono and stereo: the copy keeps the rate,
+    /// the channels and every sample frame. Imports at 8, 11.025 and 12 kHz
+    /// were refused for asking a bit rate too high for them.
+    func testSpeechAtEverySampleRateAACHasIsCompressedWithEverySampleFrame() throws {
+        for rate in [8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000] {
+            for channels in [1, 2] {
+                let name = "\(rate)-\(channels)"
+                let source = try Self.speech(at: rate, channels: channels, to: folder.appendingPathComponent("\(name).wav"))
+                let destination = folder.appendingPathComponent("\(name).m4a")
+
+                guard case .compressed(let before, let after) = try RecordingAudioCompressor.compress(source, to: destination) else {
+                    XCTFail("\(name) was not compressed"); continue
+                }
+
+                XCTAssertLessThan(after * 4, before, name)
+                let written = try AVAudioFile(forReading: destination)
+                XCTAssertEqual(written.fileFormat.streamDescription.pointee.mFormatID, kAudioFormatMPEG4AAC, name)
+                XCTAssertEqual(written.fileFormat.sampleRate, Double(rate), name)
+                XCTAssertEqual(written.fileFormat.channelCount, AVAudioChannelCount(channels), name)
+                XCTAssertEqual(written.length, try AVAudioFile(forReading: source).length, name)
+            }
+        }
+    }
+
+    /// AAC has no such sample rates here, so these are skipped, which a pass
+    /// remembers, rather than fail, which every later pass would try again.
+    func testSpeechAtASampleRateAACDoesNotHaveStaysWAV() throws {
+        for rate in [6_000, 37_800, 64_000, 88_200, 96_000, 192_000] {
+            for channels in [1, 2] {
+                let name = "\(rate)-\(channels).wav"
+                let source = try Self.speech(at: rate, channels: channels, to: folder.appendingPathComponent(name))
+                let bytes = try Data(contentsOf: source)
+
+                XCTAssertEqual(try RecordingAudioCompressor.compress(source, to: folder.appendingPathComponent("copy.m4a")), .skipped, name)
+
+                XCTAssertEqual(try Data(contentsOf: source), bytes, name)
+                XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [name])
+                try FileManager.default.removeItem(at: source)
+            }
+        }
     }
 
     func testAudioThatIsAlreadyCompressedIsLeftAlone() throws {
@@ -509,6 +567,10 @@ enum RealShapedHistory {
         case dictation
         /// A finished two-channel meeting kept as WAV.
         case meeting
+        /// An imported phone call, at 8 kHz.
+        case phoneCall
+        /// An import at 96 kHz, a sample rate AAC does not have.
+        case fieldRecording
         /// A dictation whose transcription failed; its WAV is settled.
         case failed
         /// Compressed earlier: its row names an AAC file.
@@ -523,9 +585,9 @@ enum RealShapedHistory {
         case missing
 
         /// A pass rewrites this kind's WAV as AAC.
-        var isRewritten: Bool { self == .dictation || self == .meeting || self == .failed }
+        var isRewritten: Bool { self == .dictation || self == .meeting || self == .phoneCall || self == .failed }
         /// A pass reads this kind's WAV and leaves it as it is.
-        var staysWAV: Bool { self == .short || self == .unreadable }
+        var staysWAV: Bool { self == .fieldRecording || self == .short || self == .unreadable }
         /// This kind's row has audio that plays.
         var isPlayable: Bool { self != .unreadable && self != .missing }
     }
@@ -533,7 +595,7 @@ enum RealShapedHistory {
     /// Every kind, oldest first, with dictations between them.
     static let small: [Kind] = [
         .dictation, .unreadable, .dictation, .meeting, .failed, .short, .dictation,
-        .compressed, .dictation, .missing, .compressed, .dictation, .queued,
+        .compressed, .dictation, .missing, .compressed, .dictation, .queued, .phoneCall, .fieldRecording,
     ]
 
     private static let sentence = "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
@@ -576,7 +638,9 @@ enum RealShapedHistory {
         var built: [String: Kind] = [:]
         for (index, kind) in kinds.enumerated() {
             let id = UUID()
-            let count = lengths[index % lengths.count]
+            // An import's audio is jfk.wav once, whatever its place in the list.
+            let isImport = kind == .phoneCall || kind == .fieldRecording
+            let count = isImport ? 1 : lengths[index % lengths.count]
             let age = Double(kinds.count - 1 - index) / Double(max(kinds.count - 1, 1)) * 120 * 86_400
             let timestamp = now.addingTimeInterval(-age)
             let text = Array(repeating: sentence, count: count).joined(separator: " ")
@@ -597,6 +661,12 @@ enum RealShapedHistory {
                 recording.status = kind == .failed ? .failed : .pending
                 recording.transcription = ""
                 recording.progress = 0
+            case .phoneCall, .fieldRecording:
+                recording.cleanupSource = .disabled
+                source = DictationSource(
+                    recordingID: id, recognizerText: text, disposition: .pending, filter: .builtIn(.everyday),
+                    captureOrigin: .imported
+                )
             default:
                 let mode = modes[index % modes.count]
                 let kept = index % 7 == 3
@@ -627,6 +697,10 @@ enum RealShapedHistory {
                 try FileManager.default.copyItem(at: try speech(count, channels: 1), to: file)
             case .meeting:
                 try FileManager.default.copyItem(at: try speech(count, channels: 2), to: file)
+            case .phoneCall:
+                _ = try RecordingAudioCompressorTests.speech(at: 8_000, channels: 1, to: file)
+            case .fieldRecording:
+                _ = try RecordingAudioCompressorTests.speech(at: 96_000, channels: 2, to: file)
             case .compressed:
                 try FileManager.default.copyItem(at: try compressed(count), to: file)
                 try RecordingAudioCompressor.markCopy(file, of: directory.appendingPathComponent(AudioRecorder.recordingFileName(id: id)))
@@ -1141,24 +1215,24 @@ final class RecordingCompressionStoreTests: XCTestCase {
         _ = try files(of: rows)
         let broken = Set(rows.filter { !$0.value.isPlayable }.keys)
         let before = try HistoryAudit.read(database, store: store)
-        XCTAssertEqual(before.audio.count, 12, "Every row but the one whose file is gone has audio on disk")
+        XCTAssertEqual(before.audio.count, 14, "Every row but the one whose file is gone has audio on disk")
         XCTAssertEqual(before.unplayable(except: broken), [])
         let compaction = RecordingCompaction(store: store, preferences: preferences, settleDelay: .milliseconds(100))
 
         await compaction.start()
 
         let staying = Set(rows.filter { $0.value.staysWAV }.map { "\($0.key).wav" })
-        XCTAssertEqual(staying.count, 2, "The unreadable and the too-short recording")
+        XCTAssertEqual(staying.count, 3, "The unreadable, the too-short and the 96 kHz recording")
         let finished = try await eventually(120) {
             Set(try await self.store.compressibleFiles().map(\.fileName)) == staying
         }
         XCTAssertTrue(finished, "Nothing a pass rewrites is still WAV")
         let after = try HistoryAudit.read(database, store: store)
         let rewritten = Set(rows.filter { $0.value.isRewritten }.keys)
-        XCTAssertEqual(rewritten.count, 7, "Five dictations, the meeting and the failed dictation")
+        XCTAssertEqual(rewritten.count, 8, "Five dictations, the meeting, the failed dictation and the phone call")
         XCTAssertEqual(after.problems(since: before, rewritten: rewritten, directory: directory, files: try files()), [])
         XCTAssertEqual(after.unplayable(except: broken), [])
-        XCTAssertEqual(after.audio.values.filter { $0.formatID == kAudioFormatMPEG4AAC }.count, 9, "The seven and the two compressed earlier")
+        XCTAssertEqual(after.audio.values.filter { $0.formatID == kAudioFormatMPEG4AAC }.count, 10, "The eight and the two compressed earlier")
         XCTAssertEqual(compaction.staysUncompressed, staying, "Read once and remembered, so later passes leave them")
     }
 

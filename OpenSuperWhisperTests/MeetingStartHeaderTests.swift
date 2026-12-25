@@ -204,7 +204,8 @@ final class MeetingStartHeaderTests: XCTestCase {
         let desk = MicrophoneService.AudioDevice(id: "fixture-desk", name: "Desk Microphone", manufacturer: nil, isBuiltIn: false)
         microphones.availableMicrophones = [MainWindowFixtures.microphone, desk]
         microphones.currentMicrophone = MainWindowFixtures.microphone
-        try await settle { microphoneItems().count == 2 }
+        // Waits for the names, since the Mac running this may have two microphones of its own.
+        try await settle { microphoneItems().map(\.title) == ["Fixture Microphone", "Desk Microphone"] }
         XCTAssertEqual(microphoneItems().map(\.title), ["Fixture Microphone", "Desk Microphone"])
         XCTAssertEqual(microphoneItems().filter { $0.state == .on }.map(\.title), ["Fixture Microphone"])
 
@@ -222,7 +223,8 @@ final class MeetingStartHeaderTests: XCTestCase {
 /// and where Regenerate With sends the text.
 @MainActor
 final class RegenerateNoticeTests: XCTestCase {
-    func testTheWindowShowsAFailedRegenerateUntilItIsDismissed() async throws {
+    /// Synchronous because it turns the run loop, which an async test may not.
+    func testTheWindowShowsAFailedRegenerateUntilItIsDismissed() throws {
         let suite = "RegenerateNoticeTests-\(UUID().uuidString)"
         let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { storage.removePersistentDomain(forName: suite) }
@@ -234,7 +236,7 @@ final class RegenerateNoticeTests: XCTestCase {
         let message = "Couldn’t regenerate the meeting “Product review”. Its audio file is missing. Its text is unchanged."
         XCTAssertFalse(window.headerText.contains(message))
 
-        await queue.requeueRecording(meeting)
+        Task { await queue.requeueRecording(meeting) }
         window.settle { window.headerText.contains(message) }
         XCTAssertTrue(window.headerText.contains(message), "\(window.headerText)")
 

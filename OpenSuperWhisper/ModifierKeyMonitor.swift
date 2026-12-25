@@ -72,16 +72,8 @@ enum ModifierKey: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var eventModifier: NSEvent.ModifierFlags {
-        switch self {
-        case .none: return []
-        case .fn: return .function
-        case .leftCommand, .rightCommand: return .command
-        case .leftOption, .rightOption: return .option
-        case .leftShift, .rightShift: return .shift
-        case .leftControl, .rightControl: return .control
-        }
-    }
+    /// Both flag types use the same bits.
+    var eventModifier: NSEvent.ModifierFlags { .init(rawValue: UInt(cgEventFlag.rawValue)) }
 }
 
 /// Pure press/release tracking for one or more trigger modifier keys.

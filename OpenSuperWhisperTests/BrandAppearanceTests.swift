@@ -271,7 +271,10 @@ final class BrandLayoutTests: XCTestCase {
                 try render(AnyView(VStack(alignment: .leading, spacing: 12) {
                     Toggle("Hold to record", isOn: .constant(true)).toggleStyle(SwitchToggleStyle(tint: ThemePalette.controlTint))
                     Button("Done") {}.buttonStyle(.borderedProminent)
-                    PermissionRow(isGranted: false, title: "Microphone Access", description: "Required for audio recording", action: {})
+                    PermissionNotices(
+                        permissions: PermissionsManager(microphone: false, accessibility: false, inputMonitoring: true),
+                        inputMonitoringShortcut: nil
+                    )
                 }.padding().background(Color(.windowBackgroundColor))), name: "brand-settings-controls", width: 440, scheme: scheme),
             ]
             for bitmap in bitmaps {

@@ -186,6 +186,16 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     view: "SpeakingSummaryStrip", note: "Evidence without measured active speech"
                 )
                 try windowShot("history-empty", size: size, scheme: scheme, view: "HistoryEmptyState")
+                try windowShot(
+                    "import-failed", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                    view: "ImportFailureNotice", method: "TranscriptionQueue.importFailed for two files",
+                    prepare: { window in
+                        window.model.transcriptionQueue.importFailed(ImportFailure(name: "Interview.mp3", error: CocoaError(.fileReadNoSuchFile)))
+                        window.model.transcriptionQueue.importFailed(ImportFailure(name: "Lecture.m4a", error: CocoaError(.fileWriteOutOfSpace)))
+                        window.host.settle(0.3)
+                        return true
+                    }
+                )
 
                 let lock = CatalogDatabaseLock()
                 try windowShot(
@@ -243,7 +253,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     "input-monitoring-notice", size: size, scheme: scheme,
                     rows: history.rows, sources: history.measured, regeneratingID: history.regeneratingID,
                     permissions: PermissionsManager(microphone: true, accessibility: true, inputMonitoring: false),
-                    view: "InputMonitoringNotice", method: "PermissionsManager(microphone:accessibility:inputMonitoring:) with Input Monitoring off"
+                    view: "PermissionNotices", method: "PermissionsManager(microphone:accessibility:inputMonitoring:) with Input Monitoring off"
                 )
                 try windowShot(
                     "history-could-not-open", size: size, scheme: scheme, rows: Array(history.rows.prefix(1)), sources: history.measured,
@@ -459,6 +469,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
     // MARK: - Permissions
 
     func testPermissions() throws {
+        let history = try Catalog.history()
         let cases: [(String, Bool, Bool)] = [
             ("microphone-missing", false, true),
             ("accessibility-missing", true, false),
@@ -468,24 +479,12 @@ final class UIScreenshotCatalogTests: XCTestCase {
             for size in [MainWindowPanes.opening, MainWindowPanes.minimum] {
                 for scheme in schemes {
                     try windowShot(
-                        state, screen: "permissions", size: size, scheme: scheme,
+                        state, screen: "permissions", size: size, scheme: scheme, rows: history.rows,
                         permissions: PermissionsManager(microphone: microphone, accessibility: accessibility, inputMonitoring: true),
-                        waitForHistory: false, view: "PermissionsView",
+                        view: "PermissionNotices",
                         method: "PermissionsManager(microphone:accessibility:inputMonitoring:)"
                     )
                 }
-            }
-        }
-        suite.set(true, forKey: RenamedAppMigration.didMigrateFromChatKey)
-        for size in [MainWindowPanes.opening, MainWindowPanes.minimum] {
-            for scheme in schemes {
-                try windowShot(
-                    "both-missing-after-rename", screen: "permissions", size: size, scheme: scheme,
-                    permissions: PermissionsManager(microphone: false, accessibility: false, inputMonitoring: true),
-                    waitForHistory: false, view: "PermissionsView",
-                    method: "PermissionsManager(...) plus the renamed-app flag in defaultAppStorage",
-                    note: "Shows the note for people who used the app under its earlier name"
-                )
             }
         }
         resetSuite()
@@ -2865,7 +2864,7 @@ private struct CatalogNotCapturable {
         CatalogNotCapturable(
             state: "Alerts and confirmation dialogs", view: "ContentView, AISettingsSection, FilterPage, LearnedPreferencesList, StorageSettingsSection",
             file: "OpenSuperWhisper/ContentView.swift", needle: ".confirmationDialog(",
-            why: "Delete All, Discard unsaved changes, meeting failures, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, Remove Unused Speech Models, and Delete Old Recordings each present a visible window or sheet."
+            why: "Delete Recording, Delete All, Discard unsaved changes, meeting failures, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, Remove Unused Speech Models, and Delete Old Recordings each present a visible window or sheet."
         ),
         CatalogNotCapturable(
             state: "Provider connection test in progress (Testing…)", view: "AISettingsSection",

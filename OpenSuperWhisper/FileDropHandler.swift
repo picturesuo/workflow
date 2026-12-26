@@ -18,6 +18,7 @@ class FileDropHandler: ObservableObject {
     func handleDrop(of providers: [NSItemProvider]) async {
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.audio.identifier) {
+                let name = provider.suggestedName ?? "Dropped audio"
                 do {
                     let url = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL?, Error>) in
                         provider.loadItem(forTypeIdentifier: UTType.audio.identifier) { item, error in
@@ -30,15 +31,14 @@ class FileDropHandler: ObservableObject {
                     }
                     
                     guard let url = url else {
-                        print("Error loading item: not a URL")
+                        transcriptionQueue.importFailed(ImportFailure(name: name, reason: ImportFailure.notAFile))
                         continue
                     }
                     
-                    print("Adding dropped audio file to the transcription queue.")
                     await transcriptionQueue.addFileToQueue(url: url)
                     
                 } catch {
-                    print("Unable to load the dropped audio file.")
+                    transcriptionQueue.importFailed(ImportFailure(name: name, error: error))
                 }
             }
         }

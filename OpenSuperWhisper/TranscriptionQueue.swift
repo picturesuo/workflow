@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import GRDB
 
 /// Says a Regenerate failed and that the recording was left as it was.
 struct RegenerationNotice: Identifiable, Equatable {
@@ -14,19 +15,58 @@ struct RegenerationNotice: Identifiable, Equatable {
     init(_ recording: Recording, reason: String) {
         id = recording.id
         let unchanged = recording.status == .completed ? " Its text is unchanged." : ""
-        message = "Couldn’t regenerate \(Self.name(of: recording)). \(reason)\(unchanged)"
+        message = "Couldn’t regenerate \(recording.nameInASentence). \(reason)\(unchanged)"
+    }
+}
+
+extension Recording {
+    /// What a notice or a question calls this recording.
+    @MainActor
+    var nameInASentence: String {
+        if mode == .meeting { return "the meeting “\(HistoryInspector.title(for: self))”" }
+        if let sourceFileName { return "“\(sourceFileName)”" }
+        return "the dictation from \(timestamp.formatted(date: .abbreviated, time: .shortened))"
+    }
+}
+
+/// A file that did not get into History, and why.
+struct ImportFailure: Equatable {
+    let name: String
+    let reason: String
+    /// The file, once it reached the queue: importing it again clears this
+    /// failure. Without one, the failure stays until dismissed.
+    var file: URL?
+
+    static let notAudio = "not an audio file"
+    static let notAFile = "save it as a file first, then drop that file here"
+
+    init(name: String, reason: String) {
+        self.name = name
+        self.reason = reason
     }
 
-    /// What a notice calls a recording.
-    @MainActor
-    static func name(of recording: Recording) -> String {
-        if recording.mode == .meeting {
-            "the meeting “\(HistoryInspector.title(for: recording))”"
-        } else if let file = recording.sourceFileName {
-            "“\(file)”"
-        } else {
-            "the dictation from \(recording.timestamp.formatted(date: .abbreviated, time: .shortened))"
+    init(name: String, error: Error, file: URL? = nil) {
+        let reason = switch (error as? CocoaError)?.code {
+        // GRDB's own words quote the SQL statement.
+        case nil where (error as? DatabaseError)?.resultCode == .SQLITE_FULL: "the disk is full"
+        case nil where error is DatabaseError: "History couldn’t save it"
+        case .fileReadNoSuchFile, .fileNoSuchFile: "the file is no longer there"
+        // Foundation's own words name the folder beside the file it could not read.
+        case .fileReadNoPermission, .fileWriteNoPermission: "macOS didn’t allow WorkFlow to copy it"
+        case .fileWriteOutOfSpace: "the disk is full"
+        default: error.localizedDescription.trimmingCharacters(in: CharacterSet(charactersIn: "."))
         }
+        self.init(name: name, reason: reason)
+        self.file = file
+    }
+
+    /// One notice for every file still to be read about; nil for none.
+    static func message(_ failures: [ImportFailure]) -> String? {
+        guard let first = failures.first else { return nil }
+        if failures.count == 1 { return "Couldn’t import “\(first.name)”: \(first.reason)." }
+        let shown = failures.prefix(3).map { "“\($0.name)”: \($0.reason)." }
+        let rest = failures.count > shown.count ? ["And \(failures.count - shown.count) more."] : []
+        return (["Couldn’t import \(failures.count) files."] + shown + rest).joined(separator: " ")
     }
 }
 
@@ -38,6 +78,9 @@ class TranscriptionQueue: ObservableObject {
     @Published private(set) var currentRecordingId: UUID?
     /// Failed regenerations the person has not dismissed, oldest first.
     @Published private(set) var regenerationNotices: [RegenerationNotice] = []
+    /// Files that could not be imported, oldest first, until dismissed. One
+    /// that reached the queue also goes when that file is imported again.
+    @Published private(set) var importFailures: [ImportFailure] = []
 
     private let transcriptionService: TranscriptionService
     private let recordingStore: RecordingStore
@@ -49,8 +92,7 @@ class TranscriptionQueue: ObservableObject {
     /// the next launch instead of being transcribed again and again.
     private var unsavedRecordingIds: Set<UUID> = []
     private var progressCancellable: AnyCancellable?
-    /// Awaited after a History import reserves its source and before it
-    /// copies it, so tests can hold that window open.
+    /// Awaited after an import reserves its source and before it copies it, so tests can hold that window open.
     var beforeImportCopy: (@Sendable () async -> Void)?
 
     /// Where learned preferences live, to check what a regeneration may reuse.
@@ -172,8 +214,10 @@ class TranscriptionQueue: ObservableObject {
     /// Queues audio for transcription. A `.live` `captureOrigin` marks a
     /// dictation's own recording: its processing time, which includes
     /// waiting in the queue, is never measured, and its active speech is
-    /// measured once its audio has moved into History. Returns whether History
-    /// took it; when it did not, `url` is left as it was.
+    /// measured once its audio has moved into History. Any other dictation is
+    /// a file someone imports, which is copied into History before it waits:
+    /// the original may be moved, deleted or on a disk that is ejected.
+    /// Returns whether History took it; when it did not, `url` is left as it was.
     @discardableResult
     func addFileToQueue(
         url: URL,
@@ -184,24 +228,34 @@ class TranscriptionQueue: ObservableObject {
         context: DictationContext? = nil,
         captureOrigin: CaptureOrigin = .imported
     ) async -> Bool {
+        let original = url
+        let isImport = mode == .dictation && captureOrigin == .imported
+        var importedCopy: URL?
         do {
             let timestamp = Date()
             let id = UUID()
             var fileName = AudioRecorder.recordingFileName(id: id)
             var url = url
-            // A file picked from History's own folder takes its own copy
-            // now, already at its History name, which the queue then keeps
-            // in place. The original is reserved until the copy is made, so
-            // compression cannot remove it while the copy reads it.
-            if url.deletingLastPathComponent().standardizedFileURL == Recording.recordingsDirectory.standardizedFileURL {
-                fileName = "\(id.uuidString).\(url.pathExtension.lowercased())"
-                let original = url
+            var title = title
+            if isImport {
+                importFailures.removeAll { $0.file == original }
+                title = title ?? original.lastPathComponent
+                if !original.pathExtension.isEmpty {
+                    fileName = "\(id.uuidString).\(original.pathExtension.lowercased())"
+                }
                 let copy = Recording.recordingsDirectory.appendingPathComponent(fileName)
+                importedCopy = copy
+                // The original can be History's own audio. Reserved, it
+                // cannot be compressed away while the copy reads it.
                 recordingStore.reserveAudio(original)
                 defer { recordingStore.releaseAudio(original) }
                 await beforeImportCopy?()
                 try await Task.detached(priority: .userInitiated) {
-                    try FileManager.default.copyItem(at: original, to: copy)
+                    try FileManager.default.createDirectory(
+                        at: Recording.recordingsDirectory, withIntermediateDirectories: true
+                    )
+                    // Copying a link would copy only the link.
+                    try FileManager.default.copyItem(at: original.resolvingSymlinksInPath(), to: copy)
                 }.value
                 url = copy
             }
@@ -256,9 +310,26 @@ class TranscriptionQueue: ObservableObject {
             startProcessingQueue()
             return true
         } catch {
-            print("Failed to add the audio file to the transcription queue.")
+            guard isImport else {
+                print("Failed to add the audio file to the transcription queue.")
+                return false
+            }
+            if let importedCopy {
+                await Task.detached(priority: .utility) {
+                    try? FileManager.default.removeItem(at: importedCopy)
+                }.value
+            }
+            importFailed(ImportFailure(name: original.lastPathComponent, error: error, file: original))
             return false
         }
+    }
+
+    func importFailed(_ failure: ImportFailure) {
+        importFailures.append(failure)
+    }
+
+    func dismissImportFailures() {
+        importFailures = []
     }
 
     /// Regenerates a row from History, with the filter picked there by hand or
@@ -324,7 +395,7 @@ class TranscriptionQueue: ObservableObject {
     private func leaveForNextLaunch(_ recording: Recording, text: String? = nil) {
         unsavedRecordingIds.insert(recording.id)
         recordingStore.updateRecordingProgressTransient(recording.id, progress: 0, status: .pending)
-        let name = RegenerationNotice.name(of: recording)
+        let name = recording.nameInASentence
         let retry = "\(AppIdentity.productName) tries again the next time it opens."
         if let text {
             recordingStore.reportUnsaved("History couldn’t save the text of \(name). The text is on the clipboard, and \(retry)", text: .plain(text))

@@ -263,6 +263,8 @@ class ContentViewModel: ObservableObject {
         recordingError == Self.diskFilledMessage ? "Recording stopped early" : "Recording failed"
     }
     @Published var historyDeletionError: String?
+    /// The recording the window asks about before deleting it.
+    @Published var recordingToDelete: Recording?
     /// This month's speaking-versus-typing totals for the main window's summary.
     @Published private(set) var speakingSummary = SpeakingSummary.empty
     private var speakingSummaryTask: Task<Void, Never>?
@@ -459,6 +461,11 @@ class ContentViewModel: ObservableObject {
         }
     }
     
+    /// Every Delete Recording in the window comes here first.
+    func askToDelete(_ recording: Recording) {
+        recordingToDelete = recording
+    }
+
     func deleteRecording(_ recording: Recording) {
         Task {
             do {
@@ -781,22 +788,11 @@ struct ContentView: View {
 
     var body: some View {
         FixedMinimumSizeLayout(minimum: MainWindowPanes.minimum, ideal: MainWindowPanes.opening) {
-            Group {
-                // Settings stays reachable before the permissions are granted.
-                if page != .settings,
-                   permissionsManager.hasCompletedInitialCheck,
-                   !permissionsManager.isMicrophonePermissionGranted
-                    || !permissionsManager.isAccessibilityPermissionGranted
-                {
-                    PermissionsView(permissionsManager: permissionsManager)
-                } else {
-                    GeometryReader { proxy in
-                        panes(width: proxy.size.width)
-                    }
-                    // The sidebar and the toolbar reach the window's top edge, beside the traffic lights.
-                    .ignoresSafeArea(.container, edges: .top)
-                }
+            GeometryReader { proxy in
+                panes(width: proxy.size.width)
             }
+            // The sidebar and the toolbar reach the window's top edge, beside the traffic lights.
+            .ignoresSafeArea(.container, edges: .top)
         }
         .background(ThemePalette.chromeBackground(colorScheme))
         .background(WindowChromeConfigurator())
@@ -849,6 +845,20 @@ struct ContentView: View {
             Text(viewModel.hasSetAsideHistory
                 ? "This deletes every recording, including recordings outside the current search. It also deletes the History that Start Fresh set aside. This cannot be undone."
                 : "This deletes every recording, including recordings outside the current search. This cannot be undone.")
+        }
+        .confirmationDialog(
+            viewModel.recordingToDelete.map { "Delete \($0.nameInASentence)?" } ?? "",
+            isPresented: Binding(
+                get: { viewModel.recordingToDelete != nil },
+                set: { if !$0 { viewModel.recordingToDelete = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: viewModel.recordingToDelete
+        ) { recording in
+            Button("Delete", role: .destructive) { viewModel.deleteRecording(recording) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This deletes its words and its audio. This cannot be undone.")
         }
         .alert(
             meetingController.issue?.title ?? "Meeting recording failed",
@@ -926,18 +936,16 @@ struct ContentView: View {
                 toolbar(visibility, inspectorFits: inspectorFits)
                 WFHairline()
 
-                if permissionsManager.hasCompletedInitialCheck,
-                   requiresInputMonitoring,
-                   !permissionsManager.isInputMonitoringPermissionGranted {
-                    InputMonitoringNotice(shortcut: currentShortcutDescription) {
-                        permissionsManager.requestInputMonitoringPermissionOrOpenSystemPreferences()
-                    }
-                }
+                PermissionNotices(
+                    permissions: permissionsManager,
+                    inputMonitoringShortcut: requiresInputMonitoring ? currentShortcutDescription : nil
+                )
 
                 HistoryProblemNotice(store: viewModel.recordingStore)
                 SaveFailureNotice(store: viewModel.recordingStore)
                 RegenerationNotices(queue: viewModel.transcriptionQueue)
                 RemovedAppRulesNotice()
+                ImportFailureNotice(queue: viewModel.transcriptionQueue)
 
                 if page == .history(.meetings) {
                     MeetingStartHeader(
@@ -945,6 +953,7 @@ struct ContentView: View {
                         title: $meetingTitle,
                         focusRequested: $meetingNameFocusRequested,
                         onStart: {
+                            guard !permissionsManager.asksForMicrophoneInstead() else { return }
                             // The default name carries the start time, so it is made now.
                             _ = meetingController.start(title: refreshMeetingTitle(force: false))
                         },
@@ -964,11 +973,11 @@ struct ContentView: View {
                         history: viewModel.history,
                         search: viewModel.search,
                         live: viewModel.live,
-                        showsLiveRow: viewModel.scope == .all,
+                        scope: viewModel.scope,
                         selection: $selectedID,
                         regenerationFilters: writingFilter.filters,
                         shortcut: currentShortcutDescription,
-                        onDelete: viewModel.deleteRecording
+                        onDelete: viewModel.askToDelete
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .environment(\.historyInspectorShown, visibility.inspector)
@@ -978,9 +987,10 @@ struct ContentView: View {
                         InspectorPane(
                             history: viewModel.history,
                             store: viewModel.recordingStore,
+                            scope: viewModel.scope,
                             selectedID: selectedID,
                             regenerationFilters: writingFilter.filters,
-                            onDelete: viewModel.deleteRecording,
+                            onDelete: viewModel.askToDelete,
                             tab: $inspectorTab
                         )
                         .frame(width: shownWidth)
@@ -1137,7 +1147,8 @@ struct ContentView: View {
                     transcriptionQueue: viewModel.transcriptionQueue,
                     microphoneService: viewModel.microphoneService,
                     meetingController: meetingController,
-                    shortcut: currentShortcutDescription
+                    shortcut: currentShortcutDescription,
+                    asksForMicrophoneInstead: permissionsManager.asksForMicrophoneInstead
                 )
             }
         )
@@ -1199,6 +1210,7 @@ struct ContentView: View {
 struct InspectorPane: View {
     @ObservedObject var history: RecordingHistoryModel
     let store: RecordingStore
+    let scope: HistoryScope
     let selectedID: UUID?
     let regenerationFilters: [CustomCleanupFilter]
     let onDelete: (Recording) -> Void
@@ -1228,6 +1240,7 @@ struct InspectorPane: View {
         let audioURL = recording?.playableAudioURL
         HistoryInspector(
             recording: recording,
+            scope: scope,
             source: sourceKey == key ? source : nil,
             sourceLoaded: sourceKey == key,
             changes: sourceKey == key ? changes : [],
@@ -1282,15 +1295,42 @@ struct InspectorPane: View {
     }
 }
 
-struct InputMonitoringNotice: View {
-    let shortcut: String
-    let onEnable: () -> Void
+/// What macOS does not allow WorkFlow yet, one line for each.
+struct PermissionNotices: View {
+    @ObservedObject var permissions: PermissionsManager
+    /// The dictation shortcut, when it is one that needs Input Monitoring.
+    let inputMonitoringShortcut: String?
 
     var body: some View {
-        NoticeBanner(
-            message: "Enable Input Monitoring to use \(shortcut).",
-            button: "Enable", buttonLabel: "Enable Input Monitoring", action: onEnable
-        )
+        if permissions.hasCompletedInitialCheck {
+            if !permissions.isMicrophonePermissionGranted {
+                notice("Enable Microphone to record.", permission: "Microphone",
+                       action: permissions.requestMicrophonePermissionOrOpenSystemPreferences)
+            }
+            if !permissions.isAccessibilityPermissionGranted {
+                notice("Enable Accessibility to paste into other apps.", permission: "Accessibility",
+                       action: permissions.requestAccessibilityPermissionOrOpenSystemPreferences)
+            }
+            if let inputMonitoringShortcut, !permissions.isInputMonitoringPermissionGranted {
+                notice("Enable Input Monitoring to use \(inputMonitoringShortcut).", permission: "Input Monitoring",
+                       action: permissions.requestInputMonitoringPermissionOrOpenSystemPreferences)
+            }
+        }
+    }
+
+    private func notice(_ message: String, permission: String, action: @escaping () -> Void) -> some View {
+        NoticeBanner(message: message, button: "Enable", buttonLabel: "Enable \(permission)", action: action)
+    }
+}
+
+/// The files that could not be imported, until the person dismisses them.
+struct ImportFailureNotice: View {
+    @ObservedObject var queue: TranscriptionQueue
+
+    var body: some View {
+        if let message = ImportFailure.message(queue.importFailures) {
+            NoticeBanner(message: message, button: "Dismiss", buttonLabel: "Dismiss", action: queue.dismissImportFailures)
+        }
     }
 }
 
@@ -1513,6 +1553,7 @@ struct HistoryLoadError: View {
 }
 
 struct HistoryEmptyState: View {
+    var scope = HistoryScope.all
     let isSearching: Bool
     var query = ""
     /// The saved dictation shortcut, so the first thing the window teaches
@@ -1534,6 +1575,11 @@ struct HistoryEmptyState: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 30, weight: .regular))
                     .foregroundStyle(.tertiary)
+            }
+        } else if scope == .meetings {
+            message(title: "Your meetings will appear here",
+                    detail: "Each one is saved here, with its words and audio, when you stop it.") {
+                WorkFlowMark(size: 52)
             }
         } else {
             message(title: "Your dictations will appear here", detail: Self.guidance(shortcut: shortcut)) {
@@ -1560,91 +1606,6 @@ struct HistoryEmptyState: View {
         }
         .frame(maxWidth: 340)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-struct PermissionsView: View {
-    @ObservedObject var permissionsManager: PermissionsManager
-    @AppStorage(RenamedAppMigration.didMigrateFromChatKey) private var didMigrateFromChat = false
-
-    var body: some View {
-        VStack(spacing: 20) {
-            Spacer()
-
-            // Centered in the window and no wider than a readable column.
-            VStack(spacing: WFSpace.md) {
-                WorkFlowMark(size: 52)
-                    .padding(.bottom, WFSpace.xs)
-                Text("Permissions needed")
-                    .font(WFType.title)
-                    .padding(.bottom, WFSpace.sm)
-
-                if didMigrateFromChat {
-                    Text("WorkFlow now has its own macOS identity. Your settings and History were preserved, but macOS needs these permissions once more.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .accessibilityLabel("WorkFlow was renamed. Settings and History were preserved. Grant permissions once more.")
-                }
-
-                PermissionRow(
-                    isGranted: permissionsManager.isMicrophonePermissionGranted,
-                    title: "Microphone Access",
-                    description: "Required for audio recording",
-                    action: {
-                        permissionsManager.requestMicrophonePermissionOrOpenSystemPreferences()
-                    }
-                )
-
-                PermissionRow(
-                    isGranted: permissionsManager.isAccessibilityPermissionGranted,
-                    title: "Accessibility Access",
-                    description: "Required to paste transcriptions into other apps",
-                    action: { permissionsManager.requestAccessibilityPermissionOrOpenSystemPreferences() }
-                )
-            }
-            .frame(maxWidth: 480)
-
-            Spacer()
-        }
-        .padding()
-    }
-}
-
-struct PermissionRow: View {
-    let isGranted: Bool
-    let title: String
-    let description: String
-    let action: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        // The description sits under its title, not under the icon.
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: isGranted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                .foregroundStyle(isGranted ? ThemePalette.success(colorScheme) : ThemePalette.caution(colorScheme))
-                .font(.headline)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.headline)
-                Text(description)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer(minLength: WFSpace.md)
-
-            if !isGranted {
-                Button("Grant Access") {
-                    action()
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityLabel("Grant \(title)")
-            }
-        }
-        .padding()
-        .surfaceCard()
     }
 }
 

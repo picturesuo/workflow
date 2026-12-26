@@ -278,26 +278,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     func application(_ sender: NSApplication, openFile filename: String) -> Bool {
         let url = URL(fileURLWithPath: filename)
-        guard isAudioFile(url) else {
-            return false
-        }
-
         queueAudioURLs([url])
-        return true
+        return isAudioFile(url)
     }
 
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
-        let audioURLs = filenames
-            .map { URL(fileURLWithPath: $0) }
-            .filter { isAudioFile($0) }
-
-        sender.reply(toOpenOrPrint: audioURLs.isEmpty ? .failure : .success)
-        queueAudioURLs(audioURLs)
+        let urls = filenames.map { URL(fileURLWithPath: $0) }
+        sender.reply(toOpenOrPrint: urls.contains(where: isAudioFile) ? .success : .failure)
+        queueAudioURLs(urls)
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        let audioURLs = urls.filter { isAudioFile($0) }
-        queueAudioURLs(audioURLs)
+        queueAudioURLs(urls)
     }
 
     private func queueAudioURLs(_ urls: [URL]) {
@@ -307,7 +299,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             showMainWindow()
 
             for url in urls {
-                await TranscriptionQueue.shared.addFileToQueue(url: url)
+                if isAudioFile(url) {
+                    await TranscriptionQueue.shared.addFileToQueue(url: url)
+                } else {
+                    TranscriptionQueue.shared.importFailed(
+                        ImportFailure(name: url.lastPathComponent, reason: ImportFailure.notAudio)
+                    )
+                }
             }
         }
     }

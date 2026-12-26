@@ -59,7 +59,7 @@ final class PrivacyAccessTests: XCTestCase {
     }
 
     /// The read-only calls keep their first answer until the copy quits, so
-    /// after Grant it has to ask the way that sees the switch change.
+    /// after Enable it has to ask the way that sees the switch change.
     func testACopyAsksLikeTheInstalledAppOnceAPersonPressesGrant() {
         for copy in copies {
             XCTAssertEqual(calls(identifier: copy, grantPressed: true), ["adds a row"], copy ?? "no identifier")

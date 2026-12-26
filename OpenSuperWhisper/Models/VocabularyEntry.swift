@@ -47,6 +47,37 @@ enum VocabularyStore {
     }
 }
 
+/// Words deleted on the Words page, so Undo can put each back in its place.
+struct DeletedWords {
+    private var deletions: [(entry: VocabularyEntry, index: Int, twins: Set<UUID>)] = []
+
+    /// The word Undo brings back next.
+    var last: VocabularyEntry? { deletions.last?.entry }
+
+    mutating func delete(_ id: UUID, from words: inout [VocabularyEntry]) {
+        guard let index = words.firstIndex(where: { $0.id == id }) else { return }
+        let entry = words.remove(at: index)
+        deletions.append((entry, index, Self.inUse(like: entry, in: words)))
+    }
+
+    /// A word put in use for the same spoken words since the deletion stays
+    /// the one in use, as when adding, so the deleted one comes back switched
+    /// off. The page's switch and Heard as field can put two in use: a pair
+    /// from before the deletion comes back as it was.
+    mutating func undo(in words: inout [VocabularyEntry]) {
+        guard words.count < VocabularyStore.maximumEntries,
+              var (entry, index, twins) = deletions.popLast() else { return }
+        if !Self.inUse(like: entry, in: words).isSubset(of: twins) { entry.isEnabled = false }
+        words.insert(entry, at: min(index, words.count))
+    }
+
+    private static func inUse(like entry: VocabularyEntry, in words: [VocabularyEntry]) -> Set<UUID> {
+        let spoken = VocabularyRewriter.key(entry.spoken)
+        guard !spoken.isEmpty else { return [] }
+        return Set(words.filter { $0.isEnabled && VocabularyRewriter.key($0.spoken) == spoken }.map(\.id))
+    }
+}
+
 extension Notification.Name {
     /// Posted when Vocabulary changed outside its editor.
     static let vocabularyDidChange = Notification.Name("WorkFlowVocabularyDidChange")

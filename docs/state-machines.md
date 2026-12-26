@@ -161,7 +161,7 @@ Invariants (tested in `RecordingRecoveryTests`, `RecordingRecoveryCoreTests` and
 - A second pass adopts nothing: adopted audio has left the folder, or is referenced by its row when it could not move.
 - Deleting a History row also deletes its audio that is still in the recorder's folder (a queued row, or audio kept there after a failed move), so launch recovery never brings back a recording the user deleted (`testDeletingARowDeletesItsTemporaryAudioSoItIsNeverRecovered`).
 
-Queued imports were already recovered and still are, because they get a pending row through `TranscriptionQueue.addFileToQueue`. A dictation stopped while the queue is transcribing no longer takes a pending row: it is recognized beside the queue and saved by `finishDictation`, so until then launch recovery covers it like any other dictation.
+Queued imports were already recovered and still are, because they get a pending row through `TranscriptionQueue.addFileToQueue`, though only once the file has been copied into History's folder (see Limits). A dictation stopped while the queue is transcribing no longer takes a pending row: it is recognized beside the queue and saved by `finishDictation`, so until then launch recovery covers it like any other dictation.
 
 **Nothing discarded comes back.** Recovery turns every leftover recording into a row, so a path that drops a recording must delete its file. Every owner of a temporary recording was followed to its end:
 
@@ -186,6 +186,7 @@ One outcome leaves an unowned file on purpose: when `addFileToQueue` cannot save
 
 Limits, by decision:
 - A dictation whose process dies after its audio has moved into History's folder but before its row is saved is not recovered, and that file is never removed. Between the move and the row in `finishDictation` only the paste gate, the synchronous paste (a pasteboard write and a posted Cmd+V, no model call and no wait) and building the row's evidence run, and the row is then inserted by an unstructured task; cleanup runs before the move. The window is milliseconds, the text has usually been pasted by then, and the scan is deliberately not widened to History's folder for it.
+- An import whose process dies while its file is being copied into History's folder leaves no row and a partial file there that is never removed; the person's own file is untouched, so they can import it again. The scan stays out of History's folder here too. A copy that fails while the app runs is removed.
 - A recording the user meant to discard by force-quitting comes back as a recovered row; they delete it from History like any other.
 - An older WorkFlow build still being used alongside this one can leave a discarded file that this build then recovers, because that build does not delete a deleted row's temporary audio. The "recovery active since" date covers only what was left before this build first launched.
 - A recording lost before the first launch of a build that recovers is not recovered; it is deleted by the sweep at 24 hours, as before this change.
@@ -195,7 +196,7 @@ Limits, by decision:
 
 ## 7. Transcription queue and engine reservation (suspected only)
 
-**When History refuses a write.** No audio is deleted, finished text goes on the clipboard, and the person is told (`UnsavedHistoryTests`):
+**When History refuses a write.** No recorded audio is deleted, finished text goes on the clipboard, and the person is told (`UnsavedHistoryTests`):
 
 | What was refused | Audio | Said where |
 |---|---|---|
@@ -203,8 +204,9 @@ Limits, by decision:
 | a stopped meeting's row | stays where it was recorded, so the next launch tries again | the meeting's alert and menu bar title |
 | the row of a meeting ended by quitting WorkFlow | stays where it was recorded, so a recovered row returns at the next launch; the meeting's name and its automatic transcription are lost | nowhere before WorkFlow closes; the recovered row says it was not in History |
 | a waiting row's result | with the row | the main window's notice |
+| an imported file's row | WorkFlow's copy is removed, and the person's own file is untouched | the main window's failed-import notice (`TranscriptionQueue.importFailures`) |
 
-The main window shows one notice, about the newest refusal, and counts the ones before it until it is dismissed. Unsaved text goes on the clipboard at once, unless an app may still be reading a paste; then it waits for that paste to end (`ClipboardUtil.keepOnClipboard`): 1.5 seconds after the paste, or, when the earlier clipboard is to come back, 1.5 seconds after an app reads the words, or 10 seconds if none does.
+For failed saves the main window shows one notice, about the newest refusal, and counts the ones before it until it is dismissed. Unsaved text goes on the clipboard at once, unless an app may still be reading a paste; then it waits for that paste to end (`ClipboardUtil.keepOnClipboard`): 1.5 seconds after the paste, or, when the earlier clipboard is to come back, 1.5 seconds after an app reads the words, or 10 seconds if none does.
 
 A waiting row whose result is refused stays pending. The queue leaves it out until the next launch (`unsavedRecordingIds`), so it is transcribed once, not over and over, and the rows behind it still run.
 

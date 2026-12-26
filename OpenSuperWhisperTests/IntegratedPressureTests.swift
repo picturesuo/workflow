@@ -826,9 +826,9 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
     }
 
     /// Every failure a provider can return during a regeneration keeps the
-    /// spoken words in History and the original evidence, and records only
-    /// the fixed safe message.
-    func testRegenerationFailuresKeepTheSpokenWordsAndTheOriginalEvidence() async throws {
+    /// cleaned text in History and the original evidence, says so, and records
+    /// only the fixed safe message.
+    func testRegenerationFailuresKeepTheCleanedTextAndTheOriginalEvidence() async throws {
         let spoken = "remind the team that the launch moved to tuesday"
         for provider in [CleanupProviderID.openAI, .anthropic, .bedrock] {
             PressureProviderProtocol.reset()
@@ -870,10 +870,12 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
                 let tries = name == "rejected key" || name == "timeout" ? 1 : 2
                 XCTAssertEqual(PressureProviderProtocol.sent.count, before + tries, "\(provider) \(name) reached the provider \(tries) times")
                 XCTAssertEqual(row.status, .completed, "\(provider) \(name)")
-                XCTAssertEqual(row.transcription, spoken, "\(provider) \(name): the spoken words stay in History")
-                XCTAssertEqual(row.cleanupSource, .rawFallback, "\(provider) \(name)")
+                XCTAssertEqual(row.transcription, "Remind the team that the launch moved to tuesday.", "\(provider) \(name): the cleaned text stays")
+                XCTAssertEqual(row.cleanupSource, source(provider), "\(provider) \(name)")
+                XCTAssertEqual(queue.regenerationNotices.map(\.id), [row.id], "\(provider) \(name)")
                 for secret in PressureKeys.all + ["PRIVATE-REASONING"] {
                     XCTAssertFalse(row.transcription.contains(secret), "\(provider) \(name)")
+                    XCTAssertFalse(queue.regenerationNotices.contains { $0.message.contains(secret) }, "\(provider) \(name)")
                 }
                 let kept = try await store.dictationSource(for: row.id)
                 XCTAssertEqual(kept?.emittedText, evidence?.emittedText, "\(provider) \(name)")

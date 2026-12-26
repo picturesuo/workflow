@@ -188,6 +188,15 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         cleanupRequested || (cleanupSource != nil && cleanupSource != .disabled)
     }
 
+    /// How much of the text this row shows now AI cleanup left as spoken,
+    /// from 0 to 1. Rows cleaned before parts were counted read as whole.
+    var uncleanedShare: Double {
+        switch cleanupSource {
+        case nil, .disabled, .rawFallback, .budgetLimited: 1
+        default: cleanupDisposition?.failedShare ?? 0
+        }
+    }
+
     /// Whether this outcome is a Regenerate with cleanup switched off since:
     /// the row keeps its filter, so the next one with cleanup on uses it.
     fileprivate func keepsFilter(after cleanup: TranscriptCleanupOutcome) -> Bool {
@@ -1428,7 +1437,7 @@ class RecordingStore: ObservableObject {
         (try? JSONEncoder().encode(value)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
-    /// Ends a row that could not be transcribed. A row regenerated from a
+    /// Ends a row whose transcription or cleanup failed. A row regenerated from a
     /// finished one goes back to how it was, and is returned. A row another
     /// WorkFlow finished meanwhile is left alone. Any other row becomes a
     /// failed one that says `message`. Throws when History refuses the change.

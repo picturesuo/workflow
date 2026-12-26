@@ -23,6 +23,9 @@ struct CleanupDisposition: Codable, Equatable, Sendable {
     /// Why the first failed part failed; nil when nothing failed.
     let reason: CleanupFailureReason?
 
+    /// How much of the text was kept as spoken, from 0 to 1.
+    var failedShare: Double { chunks > 0 ? Double(failedChunks) / Double(chunks) : 0 }
+
     init(chunks: Int, failedChunks: Int, retries: Int, reason: CleanupFailureReason?) {
         self.chunks = chunks
         self.failedChunks = failedChunks

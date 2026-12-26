@@ -123,8 +123,8 @@ struct TranscriptCleanupOutcome: Equatable {
 
 final class TranscriptCleanupPipeline {
     static let shared = TranscriptCleanupPipeline(connectionWarmer: CleanupConnectionWarmer.warmIfSelected)
-    static let safeFailureMessage = "Cleanup failed; local text was used."
-    static let partialFailureMessage = "Cleanup failed for part of a dictation; local text was used for that part."
+    static let safeFailureMessage = "Cleanup failed."
+    static let partialFailureMessage = "Cleanup failed for part of a dictation."
 
     private let isEnabled: () -> Bool
     private let providerResolver: () throws -> any TranscriptCleanupProviding

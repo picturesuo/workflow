@@ -648,6 +648,25 @@ private final class GatedSpeech: TranscriptionEngine {
     }
 }
 
+/// Cleans the first `cleanedParts` parts to arrive and refuses the rest. The
+/// parts arrive side by side, so the count is guarded by a lock.
+private final class StoppingCleanup: TranscriptCleanupProviding, @unchecked Sendable {
+    private let lock = NSLock()
+    let providerID: CleanupProviderID = .bedrock
+    var cleanedParts = 0
+    var parts = 0
+    var isCostStopReached = false
+
+    func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
+        let isCleaned = lock.withLock {
+            parts += 1
+            return parts <= cleanedParts
+        }
+        guard isCleaned else { throw BedrockCleanupError.requestFailed(statusCode: 403, message: "synthetic") }
+        return CleanupProviderResult(text: transcript, inputTokens: 1, outputTokens: 1, modelID: "scripted")
+    }
+}
+
 /// What the scripted provider received, and how it replies. URL loading
 /// calls it on its own thread, so it is guarded by a lock.
 private final class ScriptedReplies: @unchecked Sendable {
@@ -746,6 +765,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     override func tearDown() async throws {
         session.invalidateAndCancel()
         CleanupURLProtocol.handler = nil
+        AppPreferences.shared.fixed = FixedSettings()
         for url in cleanup { try? FileManager.default.removeItem(at: url) }
         for (key, value) in originals {
             if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
@@ -1071,18 +1091,29 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertEqual(requests.count, 2, "Neither sent anything")
 
         engine.words = "the meeting moved to monday"
+        reply = { _ in "The meeting moved to May 26." }
+        for (step, pick) in [("Its own filter", nil), ("Another filter", CleanupFilterSelection.custom(spanish.id))] {
+            await queue.requeueRecording(row, with: pick)
+            try await checkUnchanged("Cleanup failed: \(step)")
+            let message = queue.regenerationNotices.first?.message ?? ""
+            XCTAssertTrue(message.hasSuffix(". Cleanup failed because the reply couldn’t be used. Its text is unchanged."), message)
+        }
+        reply = { _ in nil }
+
+        engine.words = "the meeting moved to monday"
         await queue.requeueRecording(row)
         row = try await settled(queue)
         XCTAssertEqual(row.transcription, "The meeting moved to monday.")
         XCTAssertTrue(try XCTUnwrap(requests.last).system.contains(plain.instructions), "The next Regenerate uses the filter the row kept")
     }
 
-    /// README's Privacy section: with AI cleanup off, no text goes to a
-    /// cleanup provider. Regenerate With is the person's own yes to one send.
+    /// README's Privacy section: with AI cleanup off, a dictation's text goes
+    /// out only when a filter is picked under Regenerate With, which is the person's own yes to one send.
     func testRegenerateSendsNothingWhileCleanupIsOffAndRegenerateWithDoes() async throws {
         let engine = GatedSpeech()
         engine.words = "the meeting moved to friday"
         let queue = queue(engine)
+        AppPreferences.shared.meetingCleanupEnabled = true // Must not reach a dictation.
         await queue.addFileToQueue(url: try queuedAudio(), cleanupRequested: true)
         let cleaned = try await settled(queue)
         XCTAssertEqual(requests.count, 1)
@@ -1130,27 +1161,192 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertEqual(onItsPage, [row.id])
     }
 
-    /// Found in review: a meeting has no filter to pick in Regenerate With,
-    /// so one regenerated with cleanup off could never be cleaned up again.
-    func testAMeetingRegeneratedWithCleanupOffIsCleanedAgainOnceItIsOn() async throws {
+    /// Sent in four parts, all at once.
+    private static let longSpeech = Array(repeating: "we agreed to ship the new version on friday", count: 48).joined(separator: " ")
+
+    private func queue(_ engine: GatedSpeech, _ provider: StoppingCleanup) -> TranscriptionQueue {
+        TranscriptionQueue(
+            transcriptionService: TranscriptionService(engine: engine), recordingStore: store,
+            cleanupPipeline: TranscriptCleanupPipeline(
+                isEnabled: { true }, providerResolver: { provider }, vocabularyProvider: { [] },
+                bedrockBudgetProvider: { BedrockBudgetStatus(spentUSD: provider.isCostStopReached ? 1 : 0, limitUSD: 1) },
+                failureRecorder: { _ in }
+            )
+        )
+    }
+
+    /// Saves a row that had ended this way, then regenerates it with another filter.
+    private func regenerateFinished(
+        on queue: TranscriptionQueue, _ status: RecordingStatus, _ source: TranscriptCleanupOutcome.Source?,
+        disposition: CleanupDisposition? = nil
+    ) async throws -> (before: Recording, after: Recording) {
+        let id = UUID()
+        var row = Recording(
+            id: id, timestamp: Date(), fileName: "\(id).wav", transcription: "We agreed to ship on Friday.", duration: 4,
+            status: status, progress: 1, cleanupSource: source, cleanupRequested: source != nil && source != .disabled,
+            cleanupMode: .everyday, cleanupFilterName: Fixtures.plain.name, cleanupFilterInstructions: Fixtures.plain.instructions,
+            cleanupFilterReason: .manual, cleanupLearned: ["Use contractions."]
+        )
+        row.sourceFileURL = row.url.path
+        row.cleanupDisposition = disposition
+        try FileManager.default.createDirectory(at: Recording.recordingsDirectory, withIntermediateDirectories: true)
+        try Data("synthetic audio".utf8).write(to: row.url)
+        try await store.addRecordingSync(row)
+        let before = try await store.recording(id)
+        await queue.requeueRecording(row, with: .custom(Fixtures.spanish.id))
+        let newest = try await settled(queue)
+        XCTAssertEqual(newest.id, id)
+        let after = try await store.recording(id)
+        return (try XCTUnwrap(before), try XCTUnwrap(after))
+    }
+
+    /// Asked for: "when only the AI cleanup step of a Regenerate fails, the
+    /// recording keeps its old cleaned text, filter and learned preferences and
+    /// the existing notice says why". Every way cleanup can end short of whole,
+    /// over every kind of finished row.
+    func testNoFailedCleanupReplacesAFinishedRow() async throws {
+        let provider = StoppingCleanup()
+        let engine = GatedSpeech()
+        engine.words = Self.longSpeech
+        XCTAssertGreaterThan(TranscriptChunker.chunks(engine.words).count, 1, "Sent in parts, so one can fail alone")
+        let queue = queue(engine, provider)
+        func regenerate(
+            _ status: RecordingStatus, _ source: TranscriptCleanupOutcome.Source?
+        ) async throws -> (before: Recording, after: Recording) {
+            provider.parts = 0
+            return try await regenerateFinished(on: queue, status, source)
+        }
+
+        let failures: [(cleanedParts: Int, costStop: Bool, reason: String)] = [
+            (0, false, "Cleanup failed because the provider rejected the request."),
+            (1, false, "Cleanup failed for part of it because the provider rejected the request."),
+            (0, true, "This month’s cost stop was reached."),
+        ]
+        let uncleaned: [TranscriptCleanupOutcome.Source?] = [nil, .disabled, .rawFallback, .budgetLimited]
+        for failure in failures {
+            provider.cleanedParts = failure.cleanedParts
+            provider.isCostStopReached = failure.costStop
+            for source in [nil] + TranscriptCleanupOutcome.Source.allCases.map(Optional.some) {
+                let name = "\(source?.rawValue ?? "not recorded"): \(failure.reason)"
+                let (before, after) = try await regenerate(.completed, source)
+                let notice = queue.regenerationNotices.first { $0.id == after.id }?.message
+                if failure.cleanedParts > 0, uncleaned.contains(source) {
+                    XCTAssertEqual(after.cleanupDisposition?.result, .partlyCleaned, "\(name) Some cleanup beats none")
+                    XCTAssertEqual(after.cleanupFilterName, Fixtures.spanish.name, name)
+                    XCTAssertNil(notice, name)
+                } else {
+                    XCTAssertTrue(after.hasSameContent(as: before), name)
+                    XCTAssertEqual(notice?.hasSuffix(". \(failure.reason) Its text is unchanged."), true, "\(name) \(notice ?? "No notice")")
+                    if source == .disabled {
+                        XCTAssertEqual(
+                            DictationFacts(recording: after).cleanupBadgeHelp,
+                            "AI cleanup was off, so this is the recognized text with your vocabulary applied.",
+                            "\(name) The text was sent, so nothing says it stayed on this Mac"
+                        )
+                    }
+                }
+            }
+            // A row that failed before has no text to keep, so it gets the words.
+            let (_, after) = try await regenerate(.failed, nil)
+            XCTAssertEqual(after.status, .completed, failure.reason)
+            XCTAssertTrue(after.transcription.hasPrefix("we agreed to ship the new version on friday"), failure.reason)
+            XCTAssertFalse(queue.regenerationNotices.contains { $0.id == after.id }, failure.reason)
+        }
+    }
+
+    /// The choice made for a recording that is only Partly cleaned: "Save the
+    /// retry when a smaller share of its parts failed". Every way a retry sent
+    /// in four parts can end, over rows of one to four parts with any of them failed.
+    func testAPartlyCleanedRetryIsSavedOnlyWhenASmallerShareOfItFailed() async throws {
+        let provider = StoppingCleanup()
+        let engine = GatedSpeech()
+        engine.words = Self.longSpeech
+        XCTAssertEqual(TranscriptChunker.chunks(engine.words).count, 4)
+        let queue = queue(engine, provider)
+        for parts in 1...4 {
+            for failed in 0...parts {
+                for failedInRetry in 0...4 {
+                    provider.parts = 0
+                    provider.cleanedParts = 4 - failedInRetry
+                    let (before, after) = try await regenerateFinished(
+                        on: queue, .completed, failed == parts ? .rawFallback : .bedrock,
+                        disposition: CleanupDisposition(chunks: parts, failedChunks: failed, retries: 0, reason: .rejected)
+                    )
+                    let name = "\(failed) of \(parts) failed, then \(failedInRetry) of 4"
+                    let hasNotice = queue.regenerationNotices.contains { $0.id == after.id }
+                    if failedInRetry == 0 || failedInRetry * parts < failed * 4 {
+                        XCTAssertEqual(after.cleanupDisposition?.failedChunks, failedInRetry, name)
+                        XCTAssertEqual(after.cleanupFilterName, Fixtures.spanish.name, name)
+                        XCTAssertFalse(hasNotice, name)
+                    } else {
+                        XCTAssertTrue(after.hasSameContent(as: before), name)
+                        XCTAssertTrue(hasNotice, name)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Asked for: "Regenerate Transcript on a meeting follows the meeting
+    /// switch, Clean up meeting transcripts, as its first transcription does:
+    /// on cleans it, off sends nothing, whatever the AI cleanup switch for
+    /// dictations says". The switch is now a setting fixed at off. Every value
+    /// of the two, over every kind of row.
+    func testAMeetingRegenerateFollowsOnlyTheMeetingSetting() async throws {
+        enum First: CaseIterable { case cleaned, uncleaned, failed }
+        let spoken = "the meeting moved to friday"
+        let engine = GatedSpeech()
+        engine.words = spoken
+        let queue = queue(engine)
+        for first in First.allCases {
+            for isAICleanupOn in [false, true] {
+                for isMeetingCleanupOn in [false, true] {
+                    let name = "\(first), AI cleanup \(isAICleanupOn), meeting cleanup \(isMeetingCleanupOn)"
+                    CustomCleanupFilterStore.select(.custom(Fixtures.plain.id))
+                    engine.fails = first == .failed
+                    AppPreferences.shared.meetingCleanupEnabled = first == .cleaned
+                    await queue.addFileToQueue(url: try queuedAudio(), mode: .meeting, cleanupRequested: first == .cleaned)
+                    var row = try await settled(queue)
+                    engine.fails = false
+                    CustomCleanupFilterStore.select(.builtIn(.everyday))
+                    replies.isCleanupOn = isAICleanupOn
+
+                    func regenerate(meetingCleanup: Bool) async throws {
+                        AppPreferences.shared.meetingCleanupEnabled = meetingCleanup
+                        let sent = requests.count
+                        await queue.requeueRecording(row)
+                        row = try await settled(queue)
+                        XCTAssertEqual(requests.count - sent, meetingCleanup ? 1 : 0, name)
+                        XCTAssertEqual(row.transcription, meetingCleanup ? "The meeting moved to friday." : spoken, name)
+                    }
+                    try await regenerate(meetingCleanup: isMeetingCleanupOn)
+                    if !isMeetingCleanupOn {
+                        XCTAssertEqual(
+                            DictationFacts(recording: row).cleanupBadgeHelp,
+                            "This is the recognized text with your vocabulary applied. Meetings aren’t sent for AI cleanup.",
+                            name
+                        )
+                        try await regenerate(meetingCleanup: true)
+                    }
+                    // A meeting cleaned before keeps its filter; another takes the one in use.
+                    XCTAssertEqual(row.cleanupFilterName, first == .cleaned ? Fixtures.plain.name : nil, name)
+                    XCTAssertEqual(requests.last?.system.contains(Fixtures.plain.instructions), first == .cleaned, name)
+                }
+            }
+        }
+    }
+
+    /// README's Privacy section: "A meeting's text isn't sent for AI cleanup."
+    /// An earlier version saved the ask with the meetings it queued.
+    func testAMeetingQueuedToBeCleanedUpIsNotSent() async throws {
         let engine = GatedSpeech()
         engine.words = "the meeting moved to friday"
         let queue = queue(engine)
         await queue.addFileToQueue(url: try queuedAudio(), mode: .meeting, cleanupRequested: true)
-        var row = try await settled(queue)
-        XCTAssertEqual(row.transcription, "The meeting moved to friday.")
-
-        replies.isCleanupOn = false
-        await queue.requeueRecording(row)
-        row = try await settled(queue)
+        let row = try await settled(queue)
+        XCTAssertEqual(requests.count, 0)
         XCTAssertEqual(row.transcription, "the meeting moved to friday")
-        XCTAssertEqual(requests.count, 1)
-
-        replies.isCleanupOn = true
-        await queue.requeueRecording(row)
-        row = try await settled(queue)
-        XCTAssertEqual(row.transcription, "The meeting moved to friday.")
-        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(row.cleanupSource, .disabled)
     }
 
     func testQueuedDictationWithAutoOffKeepsTheHandPickedFilter() async throws {

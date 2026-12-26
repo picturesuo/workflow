@@ -324,7 +324,7 @@ struct AISettingsSection: View {
         SettingsPageNotice(
             title: "The last cleanup request didn’t finish",
             detail: message == TranscriptCleanupPipeline.safeFailureMessage
-                ? "That dictation kept its original transcript."
+                ? "That recording kept the text it had."
                 : message
         ) {
             if let date = viewModel.bedrockLastErrorDate {

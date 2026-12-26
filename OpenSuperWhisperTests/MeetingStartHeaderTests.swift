@@ -296,6 +296,20 @@ final class RegenerateNoticeTests: XCTestCase {
         standard.set(CleanupProviderID.ollama.rawValue, forKey: "cleanupProviderID")
         shown = titles()
         XCTAssertTrue(names("Local cleanup:", "local-model", in: shown), "\(shown)")
+
+        // README's Privacy section: "A meeting's text isn't sent for AI
+        // cleanup", so its item never says it would be.
+        standard.set(true, forKey: "bedrockCleanupEnabled")
+        var meeting = recording
+        meeting.mode = .meeting
+        let meetingHost = OffscreenHost(Menu("Regenerate") {
+            RegenerateMenuItems(recording: meeting, filters: [], actions: actions)
+        }, size: CGSize(width: 200, height: 40))
+        let meetingPopUp = try XCTUnwrap(meetingHost.popUps.first)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        meetingPopUp.fillSwiftUIItems()
+        XCTAssertTrue(meetingPopUp.itemTitles.contains("Without AI Cleanup"), "\(meetingPopUp.itemTitles)")
+        XCTAssertFalse(meetingPopUp.itemTitles.contains("Same Filter"), "\(meetingPopUp.itemTitles)")
     }
 }
 

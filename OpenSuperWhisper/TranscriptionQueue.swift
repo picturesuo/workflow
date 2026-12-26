@@ -11,6 +11,20 @@ struct RegenerationNotice: Identifiable, Equatable {
     static let noAudio = "Its audio file is missing."
     static let noSpeech = "No speech was heard in its audio."
 
+    /// Why this cleanup must not replace the row being regenerated, or nil when
+    /// it may. One that failed in part replaces a finished row only when it
+    /// leaves less of the text as spoken than the row does now. A row that had
+    /// failed has no text to keep.
+    static func cleanupFailure(_ cleanup: TranscriptCleanupOutcome, replacing row: Recording) -> String? {
+        guard row.regeneration?.keepsText == true else { return nil }
+        if cleanup.source == .budgetLimited { return "This month’s cost stop was reached." }
+        guard let disposition = cleanup.disposition, disposition.result != .cleaned,
+              disposition.failedShare >= row.uncleanedShare else { return nil }
+        let failed = disposition.result == .partlyCleaned ? "Cleanup failed for part of it" : "Cleanup failed"
+        guard let reason = disposition.reason, reason != .other else { return "\(failed)." }
+        return "\(failed) because \(reason.label)."
+    }
+
     @MainActor
     init(_ recording: Recording, reason: String) {
         id = recording.id
@@ -368,7 +382,7 @@ class TranscriptionQueue: ObservableObject {
         regenerationNotices.append(notice)
     }
 
-    /// Ends a row that could not be transcribed. One regenerated from a
+    /// Ends a row whose transcription or cleanup failed. One regenerated from a
     /// finished row keeps what it had, and a notice gives the `reason`. One
     /// finished elsewhere is left alone. Any other says `message`.
     private func fail(_ recording: Recording, message: String, reason: String) async {
@@ -405,9 +419,12 @@ class TranscriptionQueue: ObservableObject {
     }
 
     /// Whether a plain Regenerate of this row would send its text to be
-    /// cleaned up: it was before, and cleanup is on now.
+    /// cleaned up. A meeting follows its own setting, as its first
+    /// transcription does; a dictation was cleaned up before and AI cleanup
+    /// is on now.
     static func regenerateUsesCleanup(_ recording: Recording, pipeline: TranscriptCleanupPipeline = .shared) -> Bool {
-        recording.usesCleanup && pipeline.cleanupRequested()
+        if recording.mode == .meeting { return AppPreferences.shared.meetingCleanupEnabled }
+        return recording.usesCleanup && pipeline.cleanupRequested()
     }
 
     /// The audio a regeneration reads: the row's queued source, else its own
@@ -588,7 +605,10 @@ class TranscriptionQueue: ObservableObject {
                 // while a Regenerate waits is enough to keep its text here.
                 let usesCleanup = isRegeneration
                     ? pick != nil || Self.regenerateUsesCleanup(recording, pipeline: cleanupPipeline)
+                    // A meeting queued by a version that cleaned meetings up
+                    // still asks for it.
                     : recording.cleanupRequested
+                        && (recording.mode != .meeting || AppPreferences.shared.meetingCleanupEnabled)
                 if usesCleanup {
                     // Learned preferences captured at enqueue apply only to the
                     // mode or filter they were captured for. Queued work keeps
@@ -639,6 +659,10 @@ class TranscriptionQueue: ObservableObject {
                     )
                     if await discardCancelledOutput(recording) { return }
                     if await finishedElsewhere(recording.id) { return }
+                    if let reason = RegenerationNotice.cleanupFailure(cleanup, replacing: recording) {
+                        await fail(recording, message: cleanup.text, reason: reason)
+                        return
+                    }
                     await recordingStore.completeDictationSource(recording.id, recognizerText: text, cleanup: cleanup)
                     await complete(recording, cleanup)
                 } else {

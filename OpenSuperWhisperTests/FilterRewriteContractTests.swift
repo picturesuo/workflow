@@ -355,6 +355,8 @@ final class CustomFilterImmediacyTests: XCTestCase {
         try Data("synthetic meeting audio".utf8).write(to: audio)
         defer { try? FileManager.default.removeItem(at: audio) }
 
+        AppPreferences.shared.meetingCleanupEnabled = true
+        defer { AppPreferences.shared.fixed = FixedSettings() }
         await queue.addFileToQueue(url: audio, mode: .meeting, cleanupRequested: true)
         var row = try await settled(queue)
         defer { try? FileManager.default.removeItem(at: row.url) }

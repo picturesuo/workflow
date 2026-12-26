@@ -11,7 +11,7 @@ import os
 /// Monitoring row and opens a dialog. The installed app needs them, so there
 /// is a row to switch on. A build under any other identifier first uses the
 /// CGPreflight calls, which write nothing. They keep their first answer until
-/// the process ends, so once a person presses Grant, that copy asks like the
+/// the process ends, so once a person presses Enable, that copy asks like the
 /// installed app and sees the switch change; one allowed any other way has to
 /// be reopened.
 enum PrivacyAccess {

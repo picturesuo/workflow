@@ -1108,8 +1108,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     }
 
     /// README's Privacy section: with AI cleanup off, a dictation's text goes
-    /// out only when its app is set to Always clean or a filter is picked under
-    /// Regenerate With, which is the person's own yes to one send.
+    /// out only when a filter is picked under Regenerate With, which is the person's own yes to one send.
     func testRegenerateSendsNothingWhileCleanupIsOffAndRegenerateWithDoes() async throws {
         let engine = GatedSpeech()
         engine.words = "the meeting moved to friday"
@@ -1169,7 +1168,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         TranscriptionQueue(
             transcriptionService: TranscriptionService(engine: engine), recordingStore: store,
             cleanupPipeline: TranscriptCleanupPipeline(
-                isEnabled: { true }, providerResolver: { provider }, vocabularyProvider: { [] }, appRuleProvider: { _ in nil },
+                isEnabled: { true }, providerResolver: { provider }, vocabularyProvider: { [] },
                 bedrockBudgetProvider: { BedrockBudgetStatus(spentUSD: provider.isCostStopReached ? 1 : 0, limitUSD: 1) },
                 failureRecorder: { _ in }
             )

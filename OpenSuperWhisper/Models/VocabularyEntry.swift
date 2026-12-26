@@ -49,22 +49,31 @@ enum VocabularyStore {
 
 /// Words deleted on the Words page, so Undo can put each back in its place.
 struct DeletedWords {
-    private var deletions: [(entry: VocabularyEntry, index: Int)] = []
+    private var deletions: [(entry: VocabularyEntry, index: Int, twins: Set<UUID>)] = []
 
     /// The word Undo brings back next.
     var last: VocabularyEntry? { deletions.last?.entry }
 
     mutating func delete(_ id: UUID, from words: inout [VocabularyEntry]) {
         guard let index = words.firstIndex(where: { $0.id == id }) else { return }
-        deletions.append((words.remove(at: index), index))
+        let entry = words.remove(at: index)
+        deletions.append((entry, index, Self.inUse(like: entry, in: words)))
     }
 
-    /// The list can have changed since the deletion: a lookup adds words, and
-    /// an imported backup replaces them all and may hold this one again.
+    /// A word put in use for the same spoken words since the deletion stays
+    /// the one in use, as when adding, so the deleted one comes back switched
+    /// off. An older list can hold two in use: they come back as they were.
     mutating func undo(in words: inout [VocabularyEntry]) {
-        guard words.count < VocabularyStore.maximumEntries, let (entry, index) = deletions.popLast(),
-              !words.contains(where: { $0.id == entry.id }) else { return }
+        guard words.count < VocabularyStore.maximumEntries,
+              var (entry, index, twins) = deletions.popLast() else { return }
+        if !Self.inUse(like: entry, in: words).isSubset(of: twins) { entry.isEnabled = false }
         words.insert(entry, at: min(index, words.count))
+    }
+
+    private static func inUse(like entry: VocabularyEntry, in words: [VocabularyEntry]) -> Set<UUID> {
+        let spoken = VocabularyRewriter.key(entry.spoken)
+        guard !spoken.isEmpty else { return [] }
+        return Set(words.filter { $0.isEnabled && VocabularyRewriter.key($0.spoken) == spoken }.map(\.id))
     }
 }
 

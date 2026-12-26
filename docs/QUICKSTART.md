@@ -191,7 +191,7 @@ When you restart by saying the same words again, as in "I can't, I can't make it
 
 ## Names WorkFlow doesn't know
 
-Add a name to **Words** in the sidebar and WorkFlow writes it your way: **Heard as** is what it wrote by mistake, **Write as** is the right spelling. Adding the same **Heard as** again replaces the old spelling. After you delete a word, **Undo** at the bottom of the page brings it back until you leave Words.
+Add a name to **Words** in the sidebar and WorkFlow writes it your way: **Heard as** is what it wrote by mistake, **Write as** is the right spelling. Adding the same **Heard as** again replaces the old spelling. After you delete a word, **Undo** at the bottom of the page brings it back until you leave Words. If its **Heard as** has a new spelling by then, the old one comes back switched off.
 
 If this version cannot read an entry of Words, your filters or their rules, such as one a newer WorkFlow saved, it keeps the others and sets a copy of the whole list aside before the next change. The list's page says so for as long as the copy exists: **Save…** writes it to a file, **Delete…** removes it.
 

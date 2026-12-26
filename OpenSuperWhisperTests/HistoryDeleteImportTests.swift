@@ -137,6 +137,57 @@ final class HistoryDeleteImportTests: XCTestCase {
         XCTAssertEqual(cases, 1 + 2 + 5 + 16 + 65 + 326, "Every ordered choice of up to n of n words")
     }
 
+    /// Only one word can be in use for the same Heard as, so a corrected one
+    /// added after the deletion keeps its place when Undo is pressed.
+    func testUndoKeepsTheNewSpellingInUse() throws {
+        let old = VocabularyEntry(spoken: "mary lou", replacement: "Marylou")
+        let new = VocabularyEntry(spoken: "Mary Lou", replacement: "Mary-Lou")
+        VocabularyStore.save([old])
+        let page = OffscreenHost(WordsPage(findLookupKey: { true }).defaultAppStorage(suite), size: CGSize(width: 780, height: 640))
+        XCTAssertTrue(press("Delete replacement from mary lou to Marylou", in: page.host))
+        spin()
+        XCTAssertTrue(VocabularyStore.add(new))
+        spin()
+        XCTAssertTrue(press("Undo", in: page.host))
+        spin()
+        save(try XCTUnwrap(bitmap(page.host)), "word-back-switched-off")
+        var switchedOff = old
+        switchedOff.isEnabled = false
+        XCTAssertEqual(VocabularyStore.load(), [switchedOff, new])
+    }
+
+    /// The rule: Undo always brings the deleted word back, and never leaves
+    /// two words in use for the same Heard as. Bounded: every order of up to
+    /// eight steps, each adding a word for one of two Heard as phrases, deleting
+    /// any word, or pressing Undo.
+    func testUndoNeverLeavesTwoWordsInUseForOneHeardAs() {
+        var switchedOff = 0
+        func check(_ words: [VocabularyEntry], _ deleted: DeletedWords, _ steps: [String]) {
+            let inUse = words.filter(\.isEnabled).map(\.spoken)
+            if Set(inUse).count != inUse.count { XCTFail("Two words in use after \(steps)") }
+            guard steps.count < 8 else { return }
+            for heard in ["mary lou", "jay son"] {
+                let word = VocabularyEntry(spoken: heard, replacement: "Spelling \(steps.count)")
+                if let added = VocabularyStore.adding(word, to: words) { check(added, deleted, steps + ["add \(heard)"]) }
+            }
+            for (index, word) in words.enumerated() {
+                var fewer = words, more = deleted
+                more.delete(word.id, from: &fewer)
+                check(fewer, more, steps + ["delete \(index)"])
+            }
+            if let last = deleted.last {
+                var undone = words, rest = deleted
+                rest.undo(in: &undone)
+                let back = undone.first { $0.id == last.id }
+                if back == nil { XCTFail("Not back after \(steps + ["undo"])") }
+                if back?.isEnabled == false { switchedOff += 1 }
+                check(undone, rest, steps + ["undo"])
+            }
+        }
+        check([], DeletedWords(), [])
+        XCTAssertGreaterThan(switchedOff, 0, "The orders reach a word that was added again")
+    }
+
     // MARK: Permissions
 
     func testAMissingPermissionKeepsHistoryAndShowsANotice() throws {

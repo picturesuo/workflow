@@ -303,7 +303,7 @@ final class FilterTrainingSession: ObservableObject {
                     let result = try await provider.complete(FilterTrainingPrompt.request(
                         target: learning, currentRules: current, part: part, number: index + 1, of: parts.count
                     ))
-                    FilterAssistantUsageStore.record(
+                    ProviderUsageStore.record(
                         providerID: provider.providerID,
                         modelID: result.modelID,
                         inputTokens: result.inputTokens,

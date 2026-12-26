@@ -261,7 +261,7 @@ That's an estimate from the token counts WorkFlow recorded, not an AWS bill, and
 
 ### The monthly stop
 
-By default, once WorkFlow's estimate for the month reaches $0.25, Bedrock cleanup, Draft, Learn, and Teach from file pause until next month, and dictations keep their original transcript. You can set the amount from $0.05 to $10 or turn it off. It covers only Amazon Bedrock with Nova Micro, and it's WorkFlow's estimate, not an AWS billing cap: your AWS bill is authoritative.
+By default, once WorkFlow's estimate for the month reaches $0.25, Bedrock cleanup, Draft, Learn, and Teach from file pause until next month, and dictations keep their original transcript. You can set the amount from $0.05 to $10 or turn it off. The estimate counts every reply Amazon sends, including one WorkFlow can't use, a **Try** and a connection test, and regenerating or deleting a dictation doesn't lower it. A request that times out brings no token count, so it's left out. The stop covers only Amazon Bedrock with Nova Micro, and it's WorkFlow's estimate, not an AWS billing cap: your AWS bill is authoritative.
 
 ### Other providers
 

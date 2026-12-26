@@ -437,7 +437,7 @@ final class FilterAssistantSessionTests: XCTestCase {
         }
         XCTAssertEqual(orders.count, 9_331)
 
-        func answered() -> Int { FilterAssistantUsageStore.usage(since: .distantPast, in: defaults).requests }
+        func answered() -> Int { ProviderUsageStore.usage(since: .distantPast, in: defaults).requests }
         for order in orders {
             let provider = HeldChatProvider()
             let page = WatchedAssistantSession(request: "words 0")
@@ -639,7 +639,7 @@ final class FilterAssistantSessionTests: XCTestCase {
         XCTAssertTrue(bedrock.requests.isEmpty)
         XCTAssertEqual(stopped.errorMessage, FilterAssistantError.budgetReached.localizedDescription)
         XCTAssertEqual(stopped.request, "Digits")
-        XCTAssertEqual(FilterAssistantUsageStore.usage(since: .distantPast, in: defaults).requests, 0)
+        XCTAssertEqual(ProviderUsageStore.usage(since: .distantPast, in: defaults).requests, 0)
 
         let allowed = makeSession(provider: bedrock, budget: BedrockBudgetStatus(spentUSD: 0.01, limitUSD: 0.25))
         allowed.request = "Digits"
@@ -650,7 +650,7 @@ final class FilterAssistantSessionTests: XCTestCase {
         allowed.send()
         await waitUntilIdle(allowed)
 
-        let usage = FilterAssistantUsageStore.usage(since: BedrockBudgetStatus.currentMonthStart(), in: defaults)
+        let usage = ProviderUsageStore.usage(since: BedrockBudgetStatus.currentMonthStart(), in: defaults)
         XCTAssertEqual(usage.requests, 2, "An unusable reply was still billed")
         XCTAssertEqual(usage.inputTokens, 2_000)
         XCTAssertEqual(usage.outputTokens, 400)
@@ -661,10 +661,9 @@ final class FilterAssistantSessionTests: XCTestCase {
 
         var summary = BedrockUsageSummary()
         summary.add(usage)
-        XCTAssertEqual(summary.filterDraftRequests, 2)
         XCTAssertEqual(summary.estimatedCostUSD, expected, accuracy: 1e-12)
         // Only counts are stored, never the conversation.
-        let stored = String(decoding: try XCTUnwrap(defaults.data(forKey: FilterAssistantUsageStore.dataKey)), as: UTF8.self)
+        let stored = String(decoding: try XCTUnwrap(defaults.data(forKey: ProviderUsageStore.dataKey)), as: UTF8.self)
         XCTAssertFalse(stored.contains("Digits"))
     }
 

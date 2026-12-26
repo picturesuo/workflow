@@ -224,17 +224,12 @@ class SettingsViewModel: ObservableObject {
             bedrockLastErrorMessage = error.localizedDescription
             bedrockLastErrorDate = AppPreferences.shared.bedrockLastErrorDate
         }
+        await refreshBedrockUsage()
     }
 
     @MainActor
     func refreshBedrockUsage() async {
-        let now = Date()
-        let components = Calendar.current.dateComponents([.year, .month], from: now)
-        let monthStart = Calendar.current.date(from: components) ?? now
-        var usage = (try? await RecordingStore.shared.bedrockUsage(since: monthStart))
-            ?? BedrockUsageSummary()
-        usage.add(FilterAssistantUsageStore.usage(since: monthStart))
-        bedrockUsageSummary = usage
+        bedrockUsageSummary = await RecordingStore.shared.usageThisMonth()
         bedrockLastErrorMessage = AppPreferences.shared.bedrockLastErrorMessage
         bedrockLastErrorDate = AppPreferences.shared.bedrockLastErrorDate
     }

@@ -38,6 +38,13 @@ extension CleanupRequesting {
                 maxOutputTokens: CleanupTokenBudget.outputTokenLimit(for: raw, mode: filter.mode)
             )
         )
+        // Before any check: the provider bills a reply WorkFlow then refuses.
+        ProviderUsageStore.record(
+            providerID: providerID,
+            modelID: reply.result.modelID,
+            inputTokens: reply.result.inputTokens,
+            outputTokens: reply.result.outputTokens
+        )
         guard reply.isComplete else { throw error(for: .incompleteResponse) }
         do {
             return CleanupProviderResult(

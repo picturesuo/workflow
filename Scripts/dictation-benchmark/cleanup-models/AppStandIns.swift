@@ -1,13 +1,17 @@
 import Foundation
 
-// The cleanup sources name these app types in code the runner never
-// calls. The app's own need GRDB or SwiftUI scenes, which only Xcode builds.
+// The cleanup sources name these app types. The app's own need GRDB or
+// SwiftUI scenes, which only Xcode builds.
 
-struct RecordingStore {
-    struct Usage { let estimatedCostUSD: Double }
-    static let shared = RecordingStore()
+/// Called for every reply. The app's writes to a preferences file; the runner
+/// prices its own replies.
+enum ProviderUsageStore {
+    static let cleanupStartKey = "cleanupUsageStart"
+    static func record(providerID _: CleanupProviderID, modelID _: String, inputTokens _: Int?, outputTokens _: Int?) {}
+}
 
-    func bedrockUsage(since _: Date) async throws -> Usage {
+extension BedrockBudgetStatus {
+    static func current() async -> BedrockBudgetStatus? {
         fatalError("The runner reads no monthly usage")
     }
 }

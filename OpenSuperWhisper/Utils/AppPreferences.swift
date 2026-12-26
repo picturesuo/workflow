@@ -87,6 +87,12 @@ final class AppPreferences {
         }
 
         RemovedAppRules.migrate(in: defaults)
+
+        // Set at launch: a start set by the first reply would be later than
+        // its own dictation, which History would then count again.
+        if defaults.object(forKey: ProviderUsageStore.cleanupStartKey) == nil {
+            defaults.set(Date(), forKey: ProviderUsageStore.cleanupStartKey)
+        }
     }
     
     /// The dictation language, under the key it had when Whisper used it.

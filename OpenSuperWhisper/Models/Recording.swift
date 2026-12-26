@@ -275,15 +275,12 @@ struct BedrockUsageSummary: Equatable {
     var estimatedCostUSD = 0.0
     var unpricedDictations = 0
     var localCleanedDictations = 0
-    var filterDraftRequests = 0
 
-    /// Folds in filter-drafting requests so totals and the Bedrock stop stay truthful.
-    mutating func add(_ drafting: FilterAssistantUsageStore.MonthUsage) {
-        filterDraftRequests += drafting.requests
-        inputTokens += drafting.inputTokens
-        outputTokens += drafting.outputTokens
-        estimatedCostUSD += drafting.estimatedCostUSD
-        unpricedDictations += drafting.unpricedRequests
+    mutating func add(_ usage: ProviderUsageStore.MonthUsage) {
+        inputTokens += usage.inputTokens
+        outputTokens += usage.outputTokens
+        estimatedCostUSD += usage.estimatedCostUSD
+        unpricedDictations += usage.unpricedRequests
     }
 }
 
@@ -814,59 +811,41 @@ class RecordingStore: ObservableObject {
         }
     }
 
-    nonisolated func bedrockUsage(since startDate: Date) async throws -> BedrockUsageSummary {
+    /// This month's usage, as Settings shows it and the monthly stop counts it.
+    nonisolated func usageThisMonth() async -> BedrockUsageSummary {
+        let monthStart = BedrockBudgetStatus.currentMonthStart()
+        let cleanupStart = UserDefaults.standard.object(forKey: ProviderUsageStore.cleanupStartKey) as? Date ?? .distantFuture
+        var summary = BedrockUsageSummary()
+        // Only in the month of the update does History hold tokens the count lacks.
+        if cleanupStart > monthStart {
+            summary = (try? await bedrockUsage(since: monthStart, tokensBefore: cleanupStart)) ?? summary
+        }
+        summary.add(ProviderUsageStore.usage(since: monthStart))
+        return summary
+    }
+
+    /// History's dictations since the date, with the tokens and cost of those
+    /// from before `cutoff`.
+    nonisolated func bedrockUsage(since startDate: Date, tokensBefore cutoff: Date = .distantFuture) async throws -> BedrockUsageSummary {
         let recentRecordings = try await dbQueue.read { db in
             try CleanupUsageColumns.request(since: startDate).fetchAll(db)
         }
 
         return recentRecordings.reduce(into: BedrockUsageSummary()) { summary, recording in
-            switch recording.cleanupSource {
-            case .bedrock:
-                summary.cleanedDictations += 1
-                summary.inputTokens += recording.cleanupInputTokens ?? 0
-                summary.outputTokens += recording.cleanupOutputTokens ?? 0
-                if let modelID = recording.cleanupModelID,
-                   let estimate = BedrockPricing.estimateUSD(
-                       modelID: modelID,
-                       inputTokens: recording.cleanupInputTokens,
-                       outputTokens: recording.cleanupOutputTokens
-                   ) {
-                    summary.estimatedCostUSD += estimate
-                } else {
-                    summary.unpricedDictations += 1
-                }
-            case .ollama:
-                summary.cleanedDictations += 1
-                summary.localCleanedDictations += 1
-                summary.inputTokens += recording.cleanupInputTokens ?? 0
-                summary.outputTokens += recording.cleanupOutputTokens ?? 0
-            case .openAICompatible, .azureOpenAI, .openAI, .anthropic, .claudePlan:
-                summary.cleanedDictations += 1
-                summary.unpricedDictations += 1
-                summary.inputTokens += recording.cleanupInputTokens ?? 0
-                summary.outputTokens += recording.cleanupOutputTokens ?? 0
-            case .chatGPTPlan:
-                // Paid from the plan's allowance; there is no price to add.
-                summary.cleanedDictations += 1
-                summary.inputTokens += recording.cleanupInputTokens ?? 0
-                summary.outputTokens += recording.cleanupOutputTokens ?? 0
-            case .rawFallback:
-                summary.fallbackDictations += 1
-                summary.inputTokens += recording.cleanupInputTokens ?? 0
-                summary.outputTokens += recording.cleanupOutputTokens ?? 0
-                if let modelID = recording.cleanupModelID,
-                   let estimate = BedrockPricing.estimateUSD(
-                       modelID: modelID,
-                       inputTokens: recording.cleanupInputTokens,
-                       outputTokens: recording.cleanupOutputTokens
-                   ) {
-                    summary.estimatedCostUSD += estimate
-                }
-            case .budgetLimited:
-                summary.fallbackDictations += 1
-            case .disabled, nil:
-                break
-            }
+            guard let source = recording.cleanupSource, source != .disabled else { return }
+            let provider = CleanupProviderID(rawValue: source.rawValue)
+            if provider == nil { summary.fallbackDictations += 1 } else { summary.cleanedDictations += 1 }
+            if provider == .ollama { summary.localCleanedDictations += 1 }
+            guard source != .budgetLimited, recording.timestamp < cutoff else { return }
+            var usage = ProviderUsageStore.MonthUsage()
+            // A fallback row names no provider. Before 10 December 2026 it kept
+            // the model and tokens of its cleaned parts, enough for their price.
+            usage.add(
+                provider ?? .bedrock, modelID: recording.cleanupModelID ?? "",
+                inputTokens: recording.cleanupInputTokens, outputTokens: recording.cleanupOutputTokens
+            )
+            if provider == nil { usage.unpricedRequests = 0 }
+            summary.add(usage)
         }
     }
 

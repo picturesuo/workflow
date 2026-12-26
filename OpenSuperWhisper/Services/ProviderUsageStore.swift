@@ -1,16 +1,12 @@
 import Foundation
 
-/// Token counts and estimated cost of every reply a provider sends, added up
-/// as they arrive. History can't hold them: a reply stays billed when WorkFlow
-/// refuses it, and when its row is regenerated, deleted or never saved. Only
-/// counts are stored, never what was sent or written back.
+/// Token counts and estimated cost of provider replies, added up as they
+/// arrive. History can't hold them: a reply stays billed when WorkFlow refuses
+/// it, and when its row is regenerated, deleted or never saved. A refusal from
+/// OpenAI, Anthropic or the ChatGPT plan, or a ChatGPT plan reply cut short,
+/// fails before it reaches this count, which has no price for any of them.
+/// Only counts are stored, never what was sent or written back.
 enum ProviderUsageStore {
-    /// What the requests were for, by the preference that keeps their months.
-    enum Use: String, CaseIterable {
-        case drafting = "filterAssistantUsageData"
-        case cleanup = "cleanupUsageData"
-    }
-
     struct MonthUsage: Codable, Equatable {
         var requests = 0
         var inputTokens = 0
@@ -40,6 +36,8 @@ enum ProviderUsageStore {
         }
     }
 
+    /// Named when only filter drafting was counted here.
+    static let dataKey = "filterAssistantUsageData"
     /// When cleanup replies began to be counted here. The tokens of earlier
     /// dictations are only in History.
     static let cleanupStartKey = "cleanupUsageStart"
@@ -48,27 +46,25 @@ enum ProviderUsageStore {
     private static let lock = NSLock()
 
     static func record(
-        _ use: Use,
         providerID: CleanupProviderID,
         modelID: String,
         inputTokens: Int?,
         outputTokens: Int?,
-        at date: Date = Date(),
         in defaults: UserDefaults = .standard
     ) {
         lock.withLock {
-            var months = load(use, from: defaults)
-            months[monthKey(for: date), default: MonthUsage()]
+            var months = load(from: defaults)
+            months[monthKey(for: Date()), default: MonthUsage()]
                 .add(providerID, modelID: modelID, inputTokens: inputTokens, outputTokens: outputTokens)
             let kept = months.keys.sorted().suffix(retainedMonths)
             months = months.filter { kept.contains($0.key) }
-            defaults.set(try? JSONEncoder().encode(months), forKey: use.rawValue)
+            defaults.set(try? JSONEncoder().encode(months), forKey: dataKey)
         }
     }
 
-    static func usage(_ use: Use, since startDate: Date, in defaults: UserDefaults = .standard) -> MonthUsage {
+    static func usage(since startDate: Date, in defaults: UserDefaults = .standard) -> MonthUsage {
         let startKey = monthKey(for: startDate)
-        return load(use, from: defaults)
+        return load(from: defaults)
             .filter { $0.key >= startKey }
             .values
             .reduce(into: MonthUsage()) { total, month in
@@ -80,8 +76,8 @@ enum ProviderUsageStore {
             }
     }
 
-    private static func load(_ use: Use, from defaults: UserDefaults) -> [String: MonthUsage] {
-        guard let data = defaults.data(forKey: use.rawValue),
+    private static func load(from defaults: UserDefaults) -> [String: MonthUsage] {
+        guard let data = defaults.data(forKey: dataKey),
               let months = try? JSONDecoder().decode([String: MonthUsage].self, from: data) else { return [:] }
         return months
     }
@@ -95,15 +91,16 @@ enum ProviderUsageStore {
 extension BedrockBudgetStatus {
     /// This month's Bedrock spend, or nil when the stop is off or the model has
     /// no checked price.
-    static func current(defaults: UserDefaults = .standard) async -> BedrockBudgetStatus? {
+    static func current() async -> BedrockBudgetStatus? {
         let prefs = AppPreferences.shared
         guard prefs.bedrockMonthlyBudgetEnabled,
               BedrockPricing.supports(modelID: prefs.bedrockModelID) else { return nil }
-        let spent = await RecordingStore.shared.usageThisMonth(defaults: defaults).estimatedCostUSD
+        let spent = await RecordingStore.shared.usageThisMonth().estimatedCostUSD
         return BedrockBudgetStatus(spentUSD: spent, limitUSD: prefs.bedrockMonthlyBudgetUSD)
     }
 
-    static func currentMonthStart(now: Date = Date()) -> Date {
+    static func currentMonthStart() -> Date {
+        let now = Date()
         let parts = Calendar.current.dateComponents([.year, .month], from: now)
         return Calendar.current.date(from: parts) ?? now
     }

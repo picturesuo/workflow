@@ -36,6 +36,22 @@ final class HistoryReadTests: XCTestCase {
         ])
     }
 
+    /// Bedrock cleanup asks for the monthly figure at every dictation. Replies
+    /// since the update are counted without History's rows.
+    func testTheMonthlyFigureReadsHistoryOnlyInTheMonthOfTheUpdate() async throws {
+        let key = ProviderUsageStore.cleanupStartKey
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        let (store, database) = try makeStore()
+
+        UserDefaults.standard.set(Date(), forKey: key)
+        _ = await store.usageThisMonth()
+        XCTAssertEqual(try reads.take(database).count, 1, "The month of the update")
+        UserDefaults.standard.set(BedrockBudgetStatus.currentMonthStart(), forKey: key)
+        _ = await store.usageThisMonth()
+        XCTAssertEqual(try reads.take(database), [], "A later month")
+    }
+
     // MARK: Every mix of row states gives the same answer
 
     /// Every cleanup source, an unknown one and none, with every mix of

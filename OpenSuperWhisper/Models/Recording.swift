@@ -266,10 +266,8 @@ struct BedrockUsageSummary: Equatable {
     var estimatedCostUSD = 0.0
     var unpricedDictations = 0
     var localCleanedDictations = 0
-    var filterDraftRequests = 0
 
-    mutating func add(_ use: ProviderUsageStore.Use, _ usage: ProviderUsageStore.MonthUsage) {
-        if use == .drafting { filterDraftRequests += usage.requests }
+    mutating func add(_ usage: ProviderUsageStore.MonthUsage) {
         inputTokens += usage.inputTokens
         outputTokens += usage.outputTokens
         estimatedCostUSD += usage.estimatedCostUSD
@@ -805,13 +803,15 @@ class RecordingStore: ObservableObject {
     }
 
     /// This month's usage, as Settings shows it and the monthly stop counts it.
-    nonisolated func usageThisMonth(defaults: UserDefaults = .standard) async -> BedrockUsageSummary {
+    nonisolated func usageThisMonth() async -> BedrockUsageSummary {
         let monthStart = BedrockBudgetStatus.currentMonthStart()
-        let cleanupStart = defaults.object(forKey: ProviderUsageStore.cleanupStartKey) as? Date ?? .distantFuture
-        var summary = (try? await bedrockUsage(since: monthStart, tokensBefore: cleanupStart)) ?? BedrockUsageSummary()
-        for use in ProviderUsageStore.Use.allCases {
-            summary.add(use, ProviderUsageStore.usage(use, since: monthStart, in: defaults))
+        let cleanupStart = UserDefaults.standard.object(forKey: ProviderUsageStore.cleanupStartKey) as? Date ?? .distantFuture
+        var summary = BedrockUsageSummary()
+        // Only in the month of the update does History hold tokens the count lacks.
+        if cleanupStart > monthStart {
+            summary = (try? await bedrockUsage(since: monthStart, tokensBefore: cleanupStart)) ?? summary
         }
+        summary.add(ProviderUsageStore.usage(since: monthStart))
         return summary
     }
 
@@ -836,7 +836,7 @@ class RecordingStore: ObservableObject {
                 inputTokens: recording.cleanupInputTokens, outputTokens: recording.cleanupOutputTokens
             )
             if provider == nil { usage.unpricedRequests = 0 }
-            summary.add(.cleanup, usage)
+            summary.add(usage)
         }
     }
 

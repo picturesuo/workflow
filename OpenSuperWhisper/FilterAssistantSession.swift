@@ -164,7 +164,6 @@ final class FilterAssistantSession: ObservableObject {
             let result = try await provider.complete(chatRequest)
             // Billed tokens are recorded even when the reply is unusable or stale.
             ProviderUsageStore.record(
-                .drafting,
                 providerID: provider.providerID,
                 modelID: result.modelID,
                 inputTokens: result.inputTokens,

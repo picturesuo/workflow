@@ -304,7 +304,6 @@ final class FilterTrainingSession: ObservableObject {
                         target: learning, currentRules: current, part: part, number: index + 1, of: parts.count
                     ))
                     ProviderUsageStore.record(
-                        .drafting,
                         providerID: provider.providerID,
                         modelID: result.modelID,
                         inputTokens: result.inputTokens,

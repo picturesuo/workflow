@@ -295,8 +295,8 @@ class ProviderPressureCase: XCTestCase {
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey,
         LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey, LearnedPreferenceStore.reviewedKey,
-        "bedrockMonthlyBudgetEnabled", "bedrockMonthlyBudgetUSD", ProviderUsageStore.cleanupStartKey,
-    ] + ProviderUsageStore.Use.allCases.map(\.rawValue)
+        "bedrockMonthlyBudgetEnabled", "bedrockMonthlyBudgetUSD", ProviderUsageStore.dataKey, ProviderUsageStore.cleanupStartKey,
+    ]
     private var savedPreferences: [String: Any] = [:]
     var session: URLSession!
     var scratch: [URL] = []
@@ -1319,11 +1319,11 @@ final class MonthlyCostStopTests: ProviderPressureCase {
     func testRepliesThatArriveTogetherAllCount() {
         DispatchQueue.concurrentPerform(iterations: 500) { _ in
             ProviderUsageStore.record(
-                .cleanup, providerID: .bedrock, modelID: BedrockCleanupConfiguration.defaultModelID,
+                providerID: .bedrock, modelID: BedrockCleanupConfiguration.defaultModelID,
                 inputTokens: 1_000, outputTokens: 100
             )
         }
-        let usage = ProviderUsageStore.usage(.cleanup, since: BedrockBudgetStatus.currentMonthStart())
+        let usage = ProviderUsageStore.usage(since: BedrockBudgetStatus.currentMonthStart())
         XCTAssertEqual(usage.requests, 500)
         XCTAssertEqual(usage.inputTokens, 500_000)
     }
@@ -1368,7 +1368,7 @@ final class MonthlyCostStopTests: ProviderPressureCase {
 
     /// As after an update a second ago, since History keeps dates to the millisecond.
     private func clearUsage(start: Date = Date(timeIntervalSinceNow: -1)) {
-        for use in ProviderUsageStore.Use.allCases { UserDefaults.standard.removeObject(forKey: use.rawValue) }
+        UserDefaults.standard.removeObject(forKey: ProviderUsageStore.dataKey)
         UserDefaults.standard.set(start, forKey: ProviderUsageStore.cleanupStartKey)
     }
 }

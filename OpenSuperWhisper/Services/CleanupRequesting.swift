@@ -40,7 +40,6 @@ extension CleanupRequesting {
         )
         // Before any check: the provider bills a reply WorkFlow then refuses.
         ProviderUsageStore.record(
-            .cleanup,
             providerID: providerID,
             modelID: reply.result.modelID,
             inputTokens: reply.result.inputTokens,

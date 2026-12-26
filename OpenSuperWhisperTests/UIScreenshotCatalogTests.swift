@@ -3143,7 +3143,7 @@ private enum Catalog {
     }
 
     static func recordDraftUsage(input: Int, output: Int) {
-        ProviderUsageStore.record(.drafting, providerID: .bedrock, modelID: BedrockCleanupConfiguration.defaultModelID,
+        ProviderUsageStore.record(providerID: .bedrock, modelID: BedrockCleanupConfiguration.defaultModelID,
                                   inputTokens: input, outputTokens: output)
     }
 

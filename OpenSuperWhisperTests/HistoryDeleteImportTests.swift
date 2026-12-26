@@ -114,15 +114,17 @@ final class HistoryDeleteImportTests: XCTestCase {
 
     /// The rule: undoing every deletion, newest first, gives back exactly
     /// the words there were, in their order. Bounded: every list of up to
-    /// five words, with every order of deleting any number of them.
+    /// five words in use, each with one of two Heard as phrases or none, and
+    /// every order of deleting any number of them.
     func testUndoingEveryDeletionGivesTheListBack() {
-        var cases = 0
+        var cases = 0, wrong: String?
         func check(_ words: [VocabularyEntry], _ remaining: [VocabularyEntry], _ deleted: DeletedWords, count: Int) {
+            guard wrong == nil else { return }
             var undone = remaining, stack = deleted
             for _ in 0..<count { stack.undo(in: &undone) }
             cases += 1
             if undone != words || stack.last != nil {
-                XCTFail("\(words.map(\.replacement)) came back as \(undone.map(\.replacement)) after \(count) deletions")
+                wrong = "\(words) came back as \(undone) after \(count) deletions"
             }
             for word in remaining {
                 var fewer = remaining, more = deleted
@@ -130,15 +132,19 @@ final class HistoryDeleteImportTests: XCTestCase {
                 check(words, fewer, more, count: count + 1)
             }
         }
+        var lists: [[VocabularyEntry]] = [[]]
         for length in 0...5 {
-            let words = (0..<length).map { VocabularyEntry(spoken: "heard \($0)", replacement: "Word \($0)") }
-            check(words, words, DeletedWords(), count: 0)
+            for words in lists { check(words, words, DeletedWords(), count: 0) }
+            lists = lists.flatMap { words in
+                ["mary lou", "jay son", ""].map { words + [VocabularyEntry(spoken: $0, replacement: "Word \(length)")] }
+            }
         }
-        XCTAssertEqual(cases, 1 + 2 + 5 + 16 + 65 + 326, "Every ordered choice of up to n of n words")
+        XCTAssertNil(wrong)
+        XCTAssertEqual(cases, 1 + 3 * 2 + 9 * 5 + 27 * 16 + 81 * 65 + 243 * 326, "Every ordered choice of up to n of n words, in every list")
     }
 
-    /// Only one word can be in use for the same Heard as, so a corrected one
-    /// added after the deletion keeps its place when Undo is pressed.
+    /// Adding a word keeps one in use for its Heard as, so a corrected one
+    /// added after the deletion stays the one in use when Undo is pressed.
     func testUndoKeepsTheNewSpellingInUse() throws {
         let old = VocabularyEntry(spoken: "mary lou", replacement: "Marylou")
         let new = VocabularyEntry(spoken: "Mary Lou", replacement: "Mary-Lou")
@@ -156,19 +162,20 @@ final class HistoryDeleteImportTests: XCTestCase {
         XCTAssertEqual(VocabularyStore.load(), [switchedOff, new])
     }
 
-    /// The rule: Undo always brings the deleted word back, and never leaves
-    /// two words in use for the same Heard as. Bounded: every order of up to
-    /// eight steps, each adding a word for one of two Heard as phrases, deleting
-    /// any word, or pressing Undo.
+    /// The rule: Undo always brings the deleted word back, and never puts a
+    /// second word in use for a Heard as; a word with none comes back in use.
+    /// Bounded: every order of up to eight steps, each adding a word with one
+    /// Heard as or with none, deleting any word, or pressing Undo.
     func testUndoNeverLeavesTwoWordsInUseForOneHeardAs() {
-        var switchedOff = 0
+        var switchedOff = 0, wrong: String?
         func check(_ words: [VocabularyEntry], _ deleted: DeletedWords, _ steps: [String]) {
-            let inUse = words.filter(\.isEnabled).map(\.spoken)
-            if Set(inUse).count != inUse.count { XCTFail("Two words in use after \(steps)") }
+            guard wrong == nil else { return }
+            let inUse = words.filter { $0.isEnabled && !$0.spoken.isEmpty }.map(\.spoken)
+            if Set(inUse).count != inUse.count { wrong = "Two words in use after \(steps)" }
             guard steps.count < 8 else { return }
-            for heard in ["mary lou", "jay son"] {
+            for heard in ["mary lou", ""] {
                 let word = VocabularyEntry(spoken: heard, replacement: "Spelling \(steps.count)")
-                if let added = VocabularyStore.adding(word, to: words) { check(added, deleted, steps + ["add \(heard)"]) }
+                if let added = VocabularyStore.adding(word, to: words) { check(added, deleted, steps + ["add \"\(heard)\""]) }
             }
             for (index, word) in words.enumerated() {
                 var fewer = words, more = deleted
@@ -179,12 +186,16 @@ final class HistoryDeleteImportTests: XCTestCase {
                 var undone = words, rest = deleted
                 rest.undo(in: &undone)
                 let back = undone.first { $0.id == last.id }
-                if back == nil { XCTFail("Not back after \(steps + ["undo"])") }
-                if back?.isEnabled == false { switchedOff += 1 }
+                if back == nil { wrong = "Not back after \(steps + ["undo"])" }
+                if back?.isEnabled == false {
+                    switchedOff += 1
+                    if last.spoken.isEmpty { wrong = "Back switched off after \(steps + ["undo"])" }
+                }
                 check(undone, rest, steps + ["undo"])
             }
         }
         check([], DeletedWords(), [])
+        XCTAssertNil(wrong)
         XCTAssertGreaterThan(switchedOff, 0, "The orders reach a word that was added again")
     }
 

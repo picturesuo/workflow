@@ -62,7 +62,8 @@ struct DeletedWords {
 
     /// A word put in use for the same spoken words since the deletion stays
     /// the one in use, as when adding, so the deleted one comes back switched
-    /// off. An older list can hold two in use: they come back as they were.
+    /// off. The page's switch and Heard as field can put two in use: a pair
+    /// from before the deletion comes back as it was.
     mutating func undo(in words: inout [VocabularyEntry]) {
         guard words.count < VocabularyStore.maximumEntries,
               var (entry, index, twins) = deletions.popLast() else { return }

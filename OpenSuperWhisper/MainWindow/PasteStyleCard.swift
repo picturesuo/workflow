@@ -107,6 +107,7 @@ struct PasteStyleCard: View {
                     if style.colorHex != nil {
                         Button("Clear") { update { $0.colorHex = nil } }
                             .buttonStyle(.borderless)
+                            .tint(ThemePalette.actionTint)
                             .accessibilityLabel("Leave the color to the app")
                     }
                 }

@@ -1870,7 +1870,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
 
     private func decorate<V: View>(_ view: V, scheme: ColorScheme) -> some View {
         view
-            .tint(ThemePalette.controlTint)
+            .workFlowControlColors()
             .environment(\.colorScheme, scheme)
             .environment(\.appearsActive, true)
             .defaultAppStorage(suite)
@@ -2389,7 +2389,7 @@ private final class CatalogWindow {
             permissionsManager: permissions ?? PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
             finishedFolder: finishedFolder
         )
-        .tint(ThemePalette.controlTint)
+        .workFlowControlColors()
         .environment(\.colorScheme, scheme)
         .environment(\.appearsActive, true)
         .environment(\.transcriptPasteboard, Catalog.pasteboard)

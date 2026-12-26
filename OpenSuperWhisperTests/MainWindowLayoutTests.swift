@@ -1200,6 +1200,7 @@ final class MainWindowHost: HostedControls {
         pasteboard: NSPasteboard.Name = NSPasteboard.Name("MainWindowHost-unused"),
         permissions: PermissionsManager? = nil,
         windowOnScreen: Bool? = true,
+        inFront: Bool = false,
         meetingController: MeetingSessionController? = nil,
         credentials: StoredCredentialStatus = StoredCredentialStatus(
             bedrock: { false }, cleanup: { _ in false }, chatGPTPlan: ChatGPTPlanStandIn.account()),
@@ -1243,12 +1244,15 @@ final class MainWindowHost: HostedControls {
             meetingController: meetingController,
             credentials: credentials
         )
-        .tint(ThemePalette.controlTint)
+        .workFlowControlColors()
         .environment(\.colorScheme, scheme)
         .environment(\.transcriptPasteboard, pasteboard)
         // The window is never shown. Renders draw it as it looks on screen;
         // nil lets the window answer for itself, which is "not on screen".
         .environment(\.windowOnScreenOverride, windowOnScreen)
+        // A window behind others draws its buttons without their tint, and this
+        // one is always behind; `inFront` draws them as in the front window.
+        .transformEnvironment(\.appearsActive) { if inFront { $0 = true } }
         .defaultAppStorage(appStorage)
         .stillPicture(isStill)
 

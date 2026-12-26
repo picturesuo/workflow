@@ -696,6 +696,7 @@ struct FilterPage: View {
             Image(systemName: "ellipsis")
         }
         .menuStyle(.button)
+        .tint(ThemePalette.actionTint)
         .menuIndicator(.hidden)
         .fixedSize()
         .disabled(isEditing)

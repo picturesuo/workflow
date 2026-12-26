@@ -175,6 +175,7 @@ struct FinishedFolderCard: View {
                         Image(systemName: "xmark")
                     }
                     .buttonStyle(.borderless)
+                    .tint(ThemePalette.actionTint)
                     .disabled(session.isLearning)
                     .help("Skip this file until it changes")
                     .accessibilityLabel("Skip \(file.file.name)")

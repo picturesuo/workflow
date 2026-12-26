@@ -213,6 +213,7 @@ struct FilterTrainingCard: View {
                     if proposed.count > 1 {
                         Button("Keep All") { session.approveAll(in: file, target: target) }
                             .buttonStyle(.borderless)
+                            .tint(ThemePalette.actionTint)
                             .controlSize(.small)
                             .accessibilityLabel("Keep every rule from \(file.name)")
                     }
@@ -279,6 +280,7 @@ struct FilterTrainingCard: View {
             if remembered {
                 Button("Ask Before Sending") { session.askBeforeSending() }
                     .buttonStyle(.borderless)
+                    .tint(ThemePalette.actionTint)
                     .controlSize(.small)
                     .help("Ask again before finished writing goes to \(destination.summary)")
                     .accessibilityLabel("Ask before sending finished writing to \(destination.summary)")

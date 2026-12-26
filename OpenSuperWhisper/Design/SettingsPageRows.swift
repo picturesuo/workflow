@@ -211,6 +211,7 @@ struct SettingsPageLink: View {
                 .font(.system(size: SettingsPageStyle.hintSize, weight: .medium))
                 .foregroundStyle(ThemePalette.linkText(colorScheme))
         }
+        .buttonStyle(.link)
         .help(destination.host ?? destination.absoluteString)
     }
 }

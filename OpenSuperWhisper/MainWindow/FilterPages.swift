@@ -516,8 +516,9 @@ struct FilterPage: View {
     @ObservedObject var finishedFolder: FinishedFolderSession
     @ObservedObject var training: FilterTrainingSession
     let onOpen: (MainWindowPage) -> Void
-    /// Opens New filter building on this filter's base.
-    var onMakeFilter: (CleanupMode) -> Void = { _ in }
+    /// Opens New filter with a copy of this filter, or building on it when
+    /// it is built in.
+    var onMakeFilter: (NewFilterSeed) -> Void = { _ in }
     var onLearn: (() -> Void)?
     var defaults: UserDefaults = .standard
 
@@ -569,6 +570,7 @@ struct FilterPage: View {
                 }
             }
         }
+        .unsavedFilterWork([newRule, newWord, useInTitleWords].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
         .task(id: TaskKey(selection: selection, name: listing?.name)) { await loadLatest() }
         .onChange(of: showsRules) { _, _ in loadInstructions() }
         // Saved filters, learned preferences, trained rules and Words all
@@ -685,7 +687,7 @@ struct FilterPage: View {
             if filter != nil {
                 Button("Edit…") { isEditing = true }
             }
-            Button("Make a New Filter from It") { onMakeFilter(baseMode) }
+            Button("Make a New Filter from It") { onMakeFilter(NewFilterSeed(basedOn: baseMode, copying: filter)) }
             Button("Reset What It Learned…") { pendingReset = true }
                 .disabled(learnedCount == 0 || learningSession.isBusy)
             if filter != nil {
@@ -1560,17 +1562,17 @@ final class FilterTryOut: ObservableObject {
 }
 
 /// New filter: describe it or add a sample of writing in its style, press
-/// Draft, then try the draft and save it.
+/// Draft, then try the draft and save it. Opened from a saved filter, it
+/// starts with a copy of that filter as the draft.
 struct NewFilterPage: View {
     let writingFilter: WritingFilterPreferences
     let onOpen: (MainWindowPage) -> Void
     var defaults: UserDefaults = .standard
 
-    @State private var request: String
     @State private var example: DroppedWriting?
     /// Nil lets the provider choose a base instead of using the source filter’s.
     private let basedOn: CleanupMode?
-    @StateObject private var watched = WatchedAssistantSession()
+    @StateObject private var watched: WatchedAssistantSession
     @State private var manualDraft: CustomCleanupFilter?
     @State private var isEditingDraft = false
     @StateObject private var tryOut: FilterTryOut
@@ -1581,6 +1583,7 @@ struct NewFilterPage: View {
         request: String = "",
         example: DroppedWriting? = nil,
         basedOn: CleanupMode? = nil,
+        copying source: CustomCleanupFilter? = nil,
         tryOut: FilterTryOut? = nil,
         defaults: UserDefaults = .standard,
         chatResolver: @escaping () throws -> any CleanupChatCompleting = { try CleanupProviderFactory.makeSelectedChat() },
@@ -1591,7 +1594,9 @@ struct NewFilterPage: View {
         self.onOpen = onOpen
         self.defaults = defaults
         self.basedOn = basedOn
-        _request = State(initialValue: request)
+        _watched = StateObject(wrappedValue: WatchedAssistantSession(request: request, session: source.map {
+            FilterAssistantSession(copying: $0, chatResolver: chatResolver, defaults: defaults)
+        }))
         _example = State(initialValue: example)
         _tryOut = StateObject(wrappedValue: tryOut ?? FilterTryOut(defaults: defaults))
     }
@@ -1607,20 +1612,20 @@ struct NewFilterPage: View {
                     placeholder: session?.proposal == nil
                         ? (basedOn.map { "How should it differ from \($0.displayName)?" } ?? "How should it write?")
                         : "What should change in the draft?",
-                    text: $request,
+                    text: $watched.request,
                     example: $example,
                     actionTitle: session?.proposal == nil ? "Draft" : "Revise",
-                    isEnabled: !isFull && session?.isGenerating != true,
+                    isEnabled: !isFull && session?.isGenerating != true && manualDraft == nil,
                     onCreate: draft
                 )
                 PrivacyLineText(text: FilterPrivacyLine.create(session?.destination ?? CleanupProviderFactory.selectedDestination()), font: .body)
             }
             Button("Write manually") {
-                startManual(CustomCleanupFilter(name: "", baseMode: basedOn ?? .everyday, instructions: request))
+                startManual(CustomCleanupFilter(name: "", baseMode: basedOn ?? .everyday, instructions: watched.request))
             }
             .buttonStyle(.link)
             .font(.title3)
-            .disabled(isFull || manualDraft != nil)
+            .disabled(isFull || manualDraft != nil || session?.proposal != nil || session?.isGenerating == true)
             .accessibilityLabel("Start a blank filter")
             if isFull {
                 Text("You’ve saved \(CustomCleanupFilterStore.maximumFilters) filters, the most WorkFlow keeps. Delete one to add another.")
@@ -1628,7 +1633,7 @@ struct NewFilterPage: View {
                     .foregroundStyle(.secondary)
             }
             if let session {
-                DraftCard(session: session, tryOut: tryOut, isEditing: $isEditingDraft) { saved in
+                DraftCard(session: session, tryOut: tryOut, isEditing: $isEditingDraft, defaults: defaults) { saved in
                     onOpen(.filter(.custom(saved.id)))
                 } onStartOver: {
                     watched.session = nil
@@ -1645,17 +1650,15 @@ struct NewFilterPage: View {
                 }
             }
         }
+        .unsavedFilterWork(watched.hasUnsavedWork || example != nil)
     }
 
     private func draft() {
         guard !isFull else { return }
-        let current = session ?? FilterAssistantSession(basedOn: basedOn, chatResolver: chatResolver, defaults: defaults)
-        current.request = request.trimmingCharacters(in: .whitespacesAndNewlines)
-        current.example = example?.text ?? ""
-        watched.session = current
-        manualDraft = nil
-        request = ""
-        current.send()
+        watched.draft(
+            with: session ?? FilterAssistantSession(basedOn: basedOn, chatResolver: chatResolver, defaults: defaults),
+            example: example?.text ?? ""
+        )
     }
 
     private func startManual(_ filter: CustomCleanupFilter) {
@@ -1665,15 +1668,44 @@ struct NewFilterPage: View {
     }
 }
 
-/// Holds New filter's draft session and passes on its changes, so the
-/// page follows the draft as it arrives. @State alone would keep the
-/// session without observing it.
+/// Holds New filter's box and draft session, and passes on the session's
+/// changes, so the page follows the draft as it arrives. @State alone would
+/// keep the session without observing it.
 @MainActor
 final class WatchedAssistantSession: ObservableObject {
+    /// The words in the box.
+    @Published var request: String
     @Published var session: FilterAssistantSession? {
-        didSet { changes = session?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() } }
+        didSet { watch() }
     }
     private var changes: AnyCancellable?
+
+    init(request: String = "", session: FilterAssistantSession? = nil) {
+        self.request = request
+        self.session = session
+        watch()
+    }
+
+    private func watch() {
+        changes = session?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+
+    var hasUnsavedWork: Bool {
+        !request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session?.hasUnsavedWork == true
+    }
+
+    /// Sends the box's words. They leave the box only once a draft made from
+    /// them arrives, and stay if they were changed while it was written.
+    func draft(with session: FilterAssistantSession, example: String) {
+        guard !session.isGenerating else { return }
+        let sent = request
+        session.request = sent
+        session.example = example
+        self.session = session
+        session.send { [weak self] in
+            if self?.request == sent { self?.request = "" }
+        }
+    }
 }
 
 /// The draft on New filter: progress while it is written, then its icon,
@@ -1682,6 +1714,7 @@ private struct DraftCard: View {
     @ObservedObject var session: FilterAssistantSession
     @ObservedObject var tryOut: FilterTryOut
     @Binding var isEditing: Bool
+    let defaults: UserDefaults
     let onSaved: (CustomCleanupFilter) -> Void
     let onStartOver: () -> Void
     @Environment(\.colorScheme) private var colorScheme
@@ -1767,7 +1800,10 @@ private struct DraftCard: View {
             mode: proposal.baseMode,
             customName: proposal.name,
             customInstructions: proposal.instructions,
-            customWritesDigits: proposal.writesDigits
+            // A copy is tried with the rules it will be saved with.
+            customID: session.source?.id,
+            customWritesDigits: proposal.writesDigits,
+            learned: session.source.map { LearnedPreferenceStore.activePreferences(for: .filter($0), in: defaults) } ?? []
         )
     }
 

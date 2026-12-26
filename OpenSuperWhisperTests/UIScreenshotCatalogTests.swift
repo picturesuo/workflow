@@ -2865,7 +2865,7 @@ private struct CatalogNotCapturable {
         CatalogNotCapturable(
             state: "Alerts and confirmation dialogs", view: "ContentView, AISettingsSection, FilterPage, LearnedPreferencesList, StorageSettingsSection",
             file: "OpenSuperWhisper/ContentView.swift", needle: ".confirmationDialog(",
-            why: "Delete All, meeting failures, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, Remove Unused Speech Models, and Delete Old Recordings each present a visible window or sheet."
+            why: "Delete All, Discard unsaved changes, meeting failures, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, Remove Unused Speech Models, and Delete Old Recordings each present a visible window or sheet."
         ),
         CatalogNotCapturable(
             state: "Provider connection test in progress (Testing…)", view: "AISettingsSection",

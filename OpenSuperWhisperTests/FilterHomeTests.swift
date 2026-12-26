@@ -1027,6 +1027,43 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertTrue(press("Start over", in: host), "The box can be cleared")
     }
 
+    /// Fault 6 of the pressure test, on Revise: Stop emptied the box. The
+    /// words stay for the next press, and go once the revised draft arrives.
+    func testAStoppedReviseKeepsTheWordsAndSendsThemOnTheNextPress() async throws {
+        let drafter = Drafter(reply: Self.reply(name: "Lab notebook"))
+        let host = OffscreenHost(AnyView(
+            NewFilterPage(writingFilter: WritingFilterPreferences(), request: "Past tense.", defaults: defaults,
+                          chatResolver: { drafter }) { _ in }
+                .defaultAppStorage(defaults)
+                .background(Color(.windowBackgroundColor))
+        ), size: CGSize(width: 780, height: 700))
+        settle(host)
+        func box() throws -> NSTextView {
+            try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.isEditable }, "The describe box")
+        }
+        XCTAssertTrue(press("Draft", in: host))
+        await waitForControl("Try the draft", in: host)
+        XCTAssertEqual(try box().string, "", "The words are in the draft now")
+
+        let editor = try box()
+        editor.string = "Use × for times."
+        editor.didChangeText()
+        settle(host)
+        drafter.isHeld = true
+        XCTAssertTrue(press("Revise", in: host))
+        await waitForControl("Stop", in: host)
+        XCTAssertTrue(press("Stop", in: host))
+        try capture(host, "new-filter-stopped-revise")
+        XCTAssertEqual(try box().string, "Use × for times.")
+        XCTAssertFalse(isEnabled("Start a blank filter", in: host), "Writing by hand would drop the draft")
+
+        drafter.isHeld = false
+        XCTAssertTrue(press("Revise", in: host))
+        for _ in 0..<300 where try !box().string.isEmpty { try await Task.sleep(nanoseconds: 10_000_000); settle(host) }
+        XCTAssertEqual(try box().string, "")
+        XCTAssertTrue(try XCTUnwrap(drafter.requests.last?.messages.last).content.contains("Use × for times."))
+    }
+
     /// New filter's Write manually: the typed description goes into
     /// the editor, built on the filter New filter was opened from, and
     /// Save keeps it without the provider.
@@ -1041,6 +1078,7 @@ final class FilterHomeTests: XCTestCase {
         settle(host)
 
         XCTAssertTrue(press("Start a blank filter", in: host))
+        XCTAssertFalse(isEnabled("Draft", in: host), "A draft would drop the filter being written")
         let field = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextField }.first { $0.isEditable }, "Filter name field")
         field.stringValue = "Lab report"
         field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
@@ -1059,10 +1097,13 @@ final class FilterHomeTests: XCTestCase {
         let providerID = CleanupProviderID.ollama
         let reply: String
         private(set) var requests: [ProviderChatRequest] = []
+        /// Answers nothing until the request is cancelled.
+        var isHeld = false
         init(reply: String) { self.reply = reply }
         var sent: String { requests.flatMap(\.messages).map(\.content).joined(separator: "\n") }
         func complete(_ request: ProviderChatRequest) async throws -> CleanupProviderResult {
             requests.append(request)
+            if isHeld { try await Task.sleep(nanoseconds: 60_000_000_000) }
             return CleanupProviderResult(text: reply, inputTokens: 10, outputTokens: 10, modelID: "local")
         }
     }
@@ -1156,6 +1197,12 @@ final class FilterHomeTests: XCTestCase {
         }
         settle(host)
         return pressed
+    }
+
+    private func isEnabled(_ label: String, in host: OffscreenHost<AnyView>) -> Bool {
+        AccessibilityTree.withSwiftUITree {
+            HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == label }?.isEnabled ?? false
+        }
     }
 
     @MainActor

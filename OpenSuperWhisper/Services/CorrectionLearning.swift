@@ -40,7 +40,9 @@ struct LearningTarget: Hashable, Sendable {
 
     /// Stable key for stored evidence: the mode's raw value for built-ins, so
     /// what earlier versions stored keeps its meaning.
-    var storageKey: String { filterID.map { "filter:" + $0.uuidString } ?? mode.rawValue }
+    var storageKey: String { filterID.map(Self.storageKey(filter:)) ?? mode.rawValue }
+
+    static func storageKey(filter id: UUID) -> String { "filter:" + id.uuidString }
 
     /// "Writing" or "Lab report".
     var displayName: String { filterName ?? mode.displayName }
@@ -433,6 +435,23 @@ enum LearnedPreferenceStore {
         let target = LearningTarget(mode: .everyday, filterID: id, filterName: nil, filterWritesDigits: false)
         guard load(from: defaults).contains(where: { $0.filterID == id }) || reviewedEdits(in: defaults)[target.storageKey] != nil else { return }
         reset(target, in: defaults)
+    }
+
+    /// A copy of a saved filter starts with what the filter learned, and
+    /// with the same edits already reviewed.
+    static func copyFilter(_ id: UUID, to newID: UUID, in defaults: UserDefaults = .standard) {
+        let values = load(from: defaults)
+        let copies = values.filter { $0.filterID == id }.map { preference in
+            var copy = preference
+            copy.id = UUID()
+            copy.filterID = newID
+            return copy
+        }
+        if !copies.isEmpty { save(values + copies, to: defaults) }
+        var reviewed = reviewedEdits(in: defaults)
+        guard let edits = reviewed[LearningTarget.storageKey(filter: id)] else { return }
+        reviewed[LearningTarget.storageKey(filter: newID)] = edits
+        defaults.set(reviewed, forKey: reviewedKey)
     }
 
     /// Fingerprints of edits already learned from or classified for a target.

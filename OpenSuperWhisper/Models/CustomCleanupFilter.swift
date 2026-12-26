@@ -373,10 +373,32 @@ enum CustomCleanupFilterStore {
         let filters = load(from: defaults).filter { $0.id != id }
         save(filters, to: defaults)
         LearnedPreferenceStore.removeFilter(id, in: defaults)
-        let key = LearningTarget(mode: .everyday, filterID: id, filterName: nil, filterWritesDigits: false).storageKey
+        let key = LearningTarget.storageKey(filter: id)
         FilterTrainingStore.removeTarget(key, in: defaults)
         TypedRuleStore.removeTarget(key, in: defaults)
         return filters
+    }
+
+    /// Gives a new filter everything another was taught, typed or learned:
+    /// what `delete` takes away.
+    static func copyRules(of id: UUID, to newID: UUID, in defaults: UserDefaults = .standard) {
+        LearnedPreferenceStore.copyFilter(id, to: newID, in: defaults)
+        let key = LearningTarget.storageKey(filter: id), newKey = LearningTarget.storageKey(filter: newID)
+        FilterTrainingStore.copyTarget(key, to: newKey, in: defaults)
+        TypedRuleStore.copyTarget(key, to: newKey, in: defaults)
+    }
+
+    /// "Lab report copy", or "Lab report copy 2" when that is taken, with a
+    /// long name cut so the whole fits.
+    static func copyName(of name: String, among filters: [CustomCleanupFilter]) -> String {
+        let taken = Set(filters.map { $0.name.lowercased() })
+        var number = 1
+        while true {
+            let ending = number == 1 ? " copy" : " copy \(number)"
+            let copy = name.prefix(maximumNameLength - ending.count).trimmingCharacters(in: .whitespaces) + ending
+            if !taken.contains(copy.lowercased()) { return copy }
+            number += 1
+        }
     }
 
     /// Picks a filter by hand. That always wins, so it also turns Auto off.

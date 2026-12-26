@@ -97,10 +97,24 @@ struct OpenMainWindowPageRequests: ViewModifier {
     }
 }
 
-/// What a filter page hands to New filter: the built-in it builds on and
-/// a rule typed there. A new seed is a new New filter page.
+/// What a filter page hands to New filter: the built-in it builds on, or
+/// the saved filter it copies. A new seed is a new New filter page.
 struct NewFilterSeed: Equatable {
     let id = UUID()
-    let request: String
     let basedOn: CleanupMode
+    var copying: CustomCleanupFilter? = nil
+}
+
+/// Whether the open page holds filter work that leaving it would lose. Each
+/// view that holds some adds its own with `unsavedFilterWork`.
+struct UnsavedFilterWork: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = nextValue() || value }
+}
+
+extension View {
+    func unsavedFilterWork(_ isUnsaved: Bool) -> some View {
+        // preference(key:value:) would replace what the views inside report.
+        transformPreference(UnsavedFilterWork.self) { $0 = $0 || isUnsaved }
+    }
 }

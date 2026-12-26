@@ -199,6 +199,8 @@ struct FilterTriggerField: View {
 struct FilterEditor: View {
     @State private var draft: CustomCleanupFilter
     @State private var errorMessage = ""
+    /// The filter as the editor opened.
+    @State private var original: CustomCleanupFilter
     let onDone: (CustomCleanupFilter?) -> Void
     private let defaults: UserDefaults
     @Environment(\.colorScheme) private var colorScheme
@@ -206,6 +208,7 @@ struct FilterEditor: View {
     /// - Parameter onDone: the saved filter, or nil after Cancel.
     init(draft: CustomCleanupFilter, defaults: UserDefaults = .standard, onDone: @escaping (CustomCleanupFilter?) -> Void) {
         _draft = State(initialValue: draft)
+        _original = State(initialValue: draft)
         self.defaults = defaults
         self.onDone = onDone
     }
@@ -267,6 +270,7 @@ struct FilterEditor: View {
                     .keyboardShortcut(.defaultAction)
             }
         }
+        .unsavedFilterWork(draft != original)
     }
 
     private func save() {

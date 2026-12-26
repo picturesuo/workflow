@@ -279,6 +279,25 @@ private final class ScriptedChatProvider: CleanupChatCompleting, TranscriptClean
     }
 }
 
+/// Holds each request until the test answers it, cancelled or not, as a
+/// provider whose reply was already on its way when Stop was pressed.
+private final class HeldChatProvider: CleanupChatCompleting {
+    let providerID = CleanupProviderID.ollama
+    private let lock = NSLock()
+    private var held: [CheckedContinuation<String, Error>] = []
+
+    var waiting: Int { lock.withLock { held.count } }
+
+    func answer(_ index: Int, _ reply: Result<String, Error>) {
+        lock.withLock { held.remove(at: index) }.resume(with: reply)
+    }
+
+    func complete(_ request: ProviderChatRequest) async throws -> CleanupProviderResult {
+        let text = try await withCheckedThrowingContinuation { reply in lock.withLock { held.append(reply) } }
+        return CleanupProviderResult(text: text, inputTokens: 1, outputTokens: 1, modelID: "local")
+    }
+}
+
 @MainActor
 final class FilterAssistantSessionTests: XCTestCase {
     private var defaults: UserDefaults!
@@ -329,7 +348,7 @@ final class FilterAssistantSessionTests: XCTestCase {
         XCTAssertTrue(provider.requests.isEmpty)
     }
 
-    func testMultiTurnCreateRefineSaveAndSelectWithoutTouchingOtherFilters() async throws {
+    func testMultiTurnCreateRefineAndSaveWithoutTouchingOtherFilters() async throws {
         let existing = CustomCleanupFilterStore.examples[0]
         CustomCleanupFilterStore.save([existing], to: defaults)
         CustomCleanupFilterStore.select(.builtIn(.technical), in: defaults)
@@ -370,19 +389,185 @@ final class FilterAssistantSessionTests: XCTestCase {
         XCTAssertEqual(saved.name, "Math 21a ×")
         XCTAssertEqual(saved.baseMode, .homework)
         XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).map(\.name), [existing.name, "Math 21a ×"])
-        XCTAssertEqual(CustomCleanupFilterStore.currentSelection(in: defaults), .custom(saved.id))
-        XCTAssertEqual(CustomCleanupFilterStore.currentSnapshot(in: defaults).customInstructions, saved.instructions)
     }
 
-    func testSaveWithoutSelectingKeepsCurrentSelection() async throws {
-        let session = makeSession(provider: ScriptedChatProvider())
-        session.request = "Digits please"
-        session.send()
-        await waitUntilIdle(session)
-        session.selectAfterSaving = false
-        let saved = try XCTUnwrap(session.save())
-        XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).map(\.id), [saved.id])
-        XCTAssertEqual(CustomCleanupFilterStore.currentSelection(in: defaults), .builtIn(.everyday))
+    /// Fault from the pressure test: saving an AI draft turned Auto off and
+    /// put the new filter in use, which only Use on a filter's page may do.
+    func testSavingADraftOrACopyLeavesAutoAndThePickedFilterAlone() async throws {
+        let existing = CustomCleanupFilterStore.examples[0]
+        let picks = CleanupMode.allCases.map { CleanupFilterSelection.builtIn($0) } + [.custom(existing.id)]
+        for auto in [true, false] {
+            for pick in picks {
+                for copies in [true, false] {
+                    CustomCleanupFilterStore.save([existing], to: defaults)
+                    CustomCleanupFilterStore.select(pick, in: defaults)
+                    FilterAutoSettings.setEnabled(auto, in: defaults)
+                    let session = FilterAssistantSession(
+                        copying: copies ? existing : nil, chatResolver: { ScriptedChatProvider() }, budgetProvider: { nil }, defaults: defaults
+                    )
+                    if !copies {
+                        session.request = "Digits please"
+                        session.send()
+                        await waitUntilIdle(session)
+                    }
+                    // Turning Auto on may have added its math starter.
+                    let before = CustomCleanupFilterStore.load(from: defaults).map(\.id)
+                    let saved = try XCTUnwrap(session.save())
+                    let label = "Auto \(auto), \(pick), copy \(copies)"
+                    XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).map(\.id), before + [saved.id], label)
+                    XCTAssertEqual(defaults.bool(forKey: FilterAutoSettings.enabledKey), auto, label)
+                    XCTAssertEqual(CustomCleanupFilterStore.currentSelection(in: defaults), pick, label)
+                }
+            }
+        }
+    }
+
+    /// Every order of up to five of these: the person types, presses Draft or
+    /// Revise, presses Stop, the provider answers or fails, and a good answer
+    /// to a stopped press arrives late. The words leave the box only when a
+    /// draft made from exactly them arrives, and an answer to a stopped press
+    /// changes nothing.
+    func testTheBoxLosesItsWordsOnlyToADraftMadeFromThem() async {
+        enum Step: CaseIterable { case type, press, stop, answer, fail, lateAnswer }
+        var orders: [[Step]] = [[]]
+        var longest = orders
+        for _ in 1...5 {
+            longest = longest.flatMap { order in Step.allCases.map { order + [$0] } }
+            orders += longest
+        }
+        XCTAssertEqual(orders.count, 9_331)
+
+        func answered() -> Int { FilterAssistantUsageStore.usage(since: .distantPast, in: defaults).requests }
+        for order in orders {
+            let provider = HeldChatProvider()
+            let page = WatchedAssistantSession(request: "words 0")
+            let session = FilterAssistantSession(chatResolver: { provider }, budgetProvider: { nil }, defaults: defaults)
+            // What the page should show, worked out from the rule alone.
+            var words = "words 0"
+            var draft: String?
+            var asked: String?
+            // Stopped requests the provider still holds, older than any live one.
+            var stopped = 0
+            for (index, step) in order.enumerated() {
+                switch step {
+                case .type:
+                    words = "words \(index + 1)"
+                    page.request = words
+                case .press:
+                    page.draft(with: session, example: "")
+                    if asked == nil, !words.isEmpty {
+                        asked = words
+                        await settle { provider.waiting == stopped + 1 }
+                    }
+                case .stop:
+                    session.cancelGeneration()
+                    if asked != nil { stopped += 1 }
+                    asked = nil
+                case .answer:
+                    guard let sent = asked else { continue }
+                    provider.answer(stopped, .success(replyJSON(name: "Draft \(index)")))
+                    await settle { !session.isGenerating }
+                    if words == sent { words = "" }
+                    draft = "Draft \(index)"
+                    asked = nil
+                case .fail:
+                    guard asked != nil else { continue }
+                    provider.answer(stopped, .failure(URLError(.notConnectedToInternet)))
+                    await settle { !session.isGenerating }
+                    asked = nil
+                case .lateAnswer:
+                    guard stopped > 0 else { continue }
+                    let before = answered()
+                    provider.answer(0, .success(replyJSON(name: "Late")))
+                    stopped -= 1
+                    // Its tokens are counted, then the session decides on it.
+                    await settle { answered() == before + 1 }
+                    for _ in 0..<5 { await Task.yield() }
+                }
+                guard page.request == words, session.proposal?.name == draft, session.isGenerating == (asked != nil) else {
+                    return XCTFail("After \(order.prefix(index + 1)) the box holds “\(page.request)”, not “\(words)”, "
+                        + "and the draft is \(session.proposal?.name ?? "none"), not \(draft ?? "none")")
+                }
+            }
+            while provider.waiting > 0 { provider.answer(0, .failure(CancellationError())) }
+        }
+    }
+
+    /// Make a New Filter from It on a saved filter copied only its base.
+    /// Every filter that can be made from these parts, one or none of each
+    /// kind of rule: its copy asks cleanup for exactly what it asks for.
+    func testACopyAsksCleanupForExactlyWhatTheOriginalDoes() throws {
+        for mode in CleanupMode.allCases {
+            for parts in 0..<64 {
+                func has(_ part: Int) -> Bool { parts & (1 << part) != 0 }
+                defaults.removePersistentDomain(forName: suiteName)
+                let original = CustomCleanupFilter(
+                    name: "Lab report", baseMode: mode, instructions: "Past tense.\nSI units.", writesDigits: has(0),
+                    triggers: ["procedure", "beaker"], symbol: has(1) ? "flask" : nil,
+                    useIn: [FilterUseRule(bundleID: "com.google.Chrome", appName: "Google Chrome", titleWords: "HW")],
+                    pasteStyle: has(1) ? PasteStyle(colorHex: "#8B0000", bold: true) : nil
+                )
+                CustomCleanupFilterStore.save([original], to: defaults)
+                let target = LearningTarget.filter(original)
+                if has(2) { try TypedRuleStore.add("Never use em dashes", to: target, in: defaults) }
+                if has(3) {
+                    LearnedPreferenceStore.merge([LearnedPreference(
+                        mode: mode, kind: .semicolonJoin, from: nil, to: nil, origin: .cleanup, evidence: ["a", "b"],
+                        fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date(), filterID: original.id
+                    )], into: target, in: defaults)
+                }
+                if has(4) {
+                    try FilterTrainingStore.add(TrainedFile(
+                        targetKey: target.storageKey, name: "Essay final.docx", importedAt: Date(), characters: 900, partsSent: 1,
+                        matchedDictations: 0, contributions: [], reviewed: [],
+                        rules: [TrainedRule(text: "Open with the result.", status: .approved),
+                                TrainedRule(text: "Number each step.", status: .proposed)]
+                    ), in: defaults)
+                }
+                LearnedPreferenceStore.setLearningEnabled(has(5), in: defaults)
+                let label = "\(mode), parts \(String(parts, radix: 2))"
+                func asks(_ id: UUID) -> [String]? {
+                    // The request names the filter, the one thing that differs.
+                    FilterPage.requestInstructions(for: .custom(id), in: defaults)?.map {
+                        "\($0.source): \($0.text.replacingOccurrences(of: "Lab report copy", with: "Lab report"))"
+                    }
+                }
+                let asked = try XCTUnwrap(asks(original.id))
+                // Without the parts there would be nothing to lose.
+                XCTAssertEqual(asked.contains { $0.contains("Never use em dashes") }, has(2), label)
+                XCTAssertEqual(asked.contains { $0.contains("semicolon rather than") }, has(3) && has(5), label)
+                XCTAssertEqual(asked.contains { $0.contains("Open with the result.") }, has(4) && has(5), label)
+
+                let session = FilterAssistantSession(copying: original, chatResolver: { throw URLError(.cancelled) }, defaults: defaults)
+                XCTAssertFalse(session.hasUnsavedWork, "\(label): a copy nobody changed can be made again")
+                let copy = try XCTUnwrap(session.save(), label)
+                XCTAssertEqual(asks(copy.id), asked, label)
+                XCTAssertEqual(asks(original.id), asked, "\(label): the original is unchanged")
+                XCTAssertEqual(copy.writesDigits, original.writesDigits, label)
+                XCTAssertEqual(copy.symbol, original.symbol, label)
+                XCTAssertEqual(copy.pasteStyle, original.pasteStyle, label)
+                // Auto sends a phrase or an app to one filter only.
+                XCTAssertEqual(copy.triggers, [], label)
+                XCTAssertEqual(copy.useIn, [], label)
+
+                // The copy's rules are its own.
+                CustomCleanupFilterStore.delete(id: copy.id, in: defaults)
+                XCTAssertEqual(asks(original.id), asked, "\(label): deleting the copy leaves the original")
+            }
+        }
+    }
+
+    func testACopyGetsAFreeNameThatFits() {
+        let long = String(repeating: "n", count: 40)
+        let saved = ["Lab report", "lab report COPY", long].map { CustomCleanupFilter(name: $0, baseMode: .everyday, instructions: "x") }
+        XCTAssertEqual(CustomCleanupFilterStore.copyName(of: "Lab report", among: saved), "Lab report copy 2")
+        XCTAssertEqual(CustomCleanupFilterStore.copyName(of: long, among: saved), String(repeating: "n", count: 35) + " copy")
+    }
+
+    private func settle(_ isDone: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(5)
+        while !isDone(), Date() < deadline { await Task.yield() }
+        XCTAssertTrue(isDone(), "The step finished")
     }
 
     func testFailuresPreserveDraftComposerAndSavedFilters() async throws {
@@ -555,8 +740,8 @@ final class FilterAssistantMathCleanupTests: XCTestCase {
         assistant.request = "Digits, √ for square root, and x with spaces for times."
         assistant.send()
         for _ in 0..<200 where assistant.isGenerating { try await Task.sleep(nanoseconds: 5_000_000) }
-        XCTAssertNotNil(assistant.save())
-        let filter = CustomCleanupFilterStore.currentSnapshot(in: defaults)
+        let saved = try XCTUnwrap(assistant.save())
+        let filter = try XCTUnwrap(CustomCleanupFilterStore.snapshot(for: .custom(saved.id), in: defaults))
         XCTAssertEqual(filter.customName, "Math 21a notation")
         XCTAssertTrue(filter.writesDigits, "The assistant's digits choice is saved with the filter")
 

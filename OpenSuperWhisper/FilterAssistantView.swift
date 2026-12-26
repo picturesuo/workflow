@@ -50,8 +50,6 @@ struct FilterProposalEditor: View {
             )
             FilterTriggerField(phrases: binding.triggers, accessibilityLabel: "Proposed trigger phrases")
             HStack {
-                Toggle("Use for new dictations", isOn: $session.selectAfterSaving)
-                    .toggleStyle(.checkbox)
                 Spacer()
                 CharacterCounter(value: binding.wrappedValue.instructions, limit: CustomCleanupFilterStore.maximumInstructionLength)
                     .font(.caption)

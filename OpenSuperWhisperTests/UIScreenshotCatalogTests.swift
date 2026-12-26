@@ -469,7 +469,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
     // MARK: - Permissions
 
     func testPermissions() throws {
-        let history = try Catalog.history(now: Date())
+        let history = try Catalog.history()
         let cases: [(String, Bool, Bool)] = [
             ("microphone-missing", false, true),
             ("accessibility-missing", true, false),

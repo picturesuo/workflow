@@ -6,7 +6,9 @@ import XCTest
 /// Intent: an open WorkFlow window asks macOS about permissions only while
 /// one is missing or the window has just gained focus, announces only real
 /// changes, and still sees a permission granted or taken away.
-/// macOS's answers are scripted; focus is announced as AppKit announces it.
+/// macOS's answers are scripted; focus is announced as AppKit announces it,
+/// but only to the manager under test: AppKit and windows left by earlier tests
+/// listen on the default center, and no window really gained focus.
 @MainActor
 final class PermissionsManagerTests: XCTestCase {
     private final class ScriptedStatus: @unchecked Sendable {
@@ -30,15 +32,16 @@ final class PermissionsManagerTests: XCTestCase {
     }
 
     private let answers = ScriptedStatus()
+    private let notifications = NotificationCenter()
 
     private func makeManager() async throws -> PermissionsManager {
-        let manager = PermissionsManager(readStatus: answers.read)
+        let manager = PermissionsManager(readStatus: answers.read, notifications: notifications)
         try await wait("the first check") { manager.hasCompletedInitialCheck }
         return manager
     }
 
     private func post(_ name: Notification.Name) {
-        NotificationCenter.default.post(name: name, object: nil)
+        notifications.post(name: name, object: nil)
     }
 
     private func wait(_ what: String, until condition: () -> Bool) async throws {
@@ -98,7 +101,7 @@ final class PermissionsManagerTests: XCTestCase {
     /// before the person came back, so it cannot end that focus's checks.
     func testAnAnswerReadBeforeFocusDoesNotHideALoss() async throws {
         answers.delay = 0.3
-        let manager = PermissionsManager(readStatus: answers.read)
+        let manager = PermissionsManager(readStatus: answers.read, notifications: notifications)
         try await wait("the first read") { answers.count == 1 }
         answers.set(\.microphone, false)
         post(NSWindow.didBecomeKeyNotification)

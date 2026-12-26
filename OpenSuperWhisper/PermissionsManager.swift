@@ -41,6 +41,7 @@ class PermissionsManager: ObservableObject {
     private let checkQueue = DispatchQueue(label: "com.opensuperwhisper.permissions", qos: .utility)
     private var isCheckInFlight = false
     private var readStatus = PermissionStatus.system
+    private var notifications = NotificationCenter.default
 
     private var permissionCheckTimer: Timer?
     private var windowObservers: [NSObjectProtocol] = []
@@ -48,8 +49,12 @@ class PermissionsManager: ObservableObject {
     /// every millisecond of the main runloop there belongs to the animation.
     private var isIndicatorSessionActive = false
 
-    init(readStatus: @escaping () -> PermissionStatus = PermissionStatus.system) {
+    init(
+        readStatus: @escaping () -> PermissionStatus = PermissionStatus.system,
+        notifications: NotificationCenter = .default
+    ) {
         self.readStatus = readStatus
+        self.notifications = notifications
         checkAllPermissions()
 
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -74,12 +79,12 @@ class PermissionsManager: ObservableObject {
         stopPermissionChecking()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         for observer in windowObservers {
-            NotificationCenter.default.removeObserver(observer)
+            notifications.removeObserver(observer)
         }
     }
 
     private func setupWindowObservers() {
-        let showObserver = NotificationCenter.default.addObserver(
+        let showObserver = notifications.addObserver(
             forName: NSWindow.didBecomeKeyNotification,
             object: nil,
             queue: .main
@@ -87,7 +92,7 @@ class PermissionsManager: ObservableObject {
             self?.startPermissionChecking()
         }
 
-        let closeObserver = NotificationCenter.default.addObserver(
+        let closeObserver = notifications.addObserver(
             forName: NSWindow.willCloseNotification,
             object: nil,
             queue: .main
@@ -95,7 +100,7 @@ class PermissionsManager: ObservableObject {
             self?.stopPermissionChecking()
         }
 
-        let hideObserver = NotificationCenter.default.addObserver(
+        let hideObserver = notifications.addObserver(
             forName: NSWindow.didResignKeyNotification,
             object: nil,
             queue: .main
@@ -103,7 +108,7 @@ class PermissionsManager: ObservableObject {
             self?.stopPermissionChecking()
         }
 
-        let indicatorShowObserver = NotificationCenter.default.addObserver(
+        let indicatorShowObserver = notifications.addObserver(
             forName: .indicatorWindowWillShow,
             object: nil,
             queue: .main
@@ -111,7 +116,7 @@ class PermissionsManager: ObservableObject {
             self?.isIndicatorSessionActive = true
         }
 
-        let indicatorHideObserver = NotificationCenter.default.addObserver(
+        let indicatorHideObserver = notifications.addObserver(
             forName: .indicatorWindowDidHide,
             object: nil,
             queue: .main
@@ -160,7 +165,7 @@ class PermissionsManager: ObservableObject {
                 self.publish(status.inputMonitoring, to: \.isInputMonitoringPermissionGranted)
                 self.publish(true, to: \.hasCompletedInitialCheck)
                 if status.inputMonitoring && !inputMonitoringWasGranted {
-                    NotificationCenter.default.post(name: .hotkeySettingsChanged, object: nil)
+                    self.notifications.post(name: .hotkeySettingsChanged, object: nil)
                 }
                 // An answer read before the window gained focus may already
                 // be out of date, so it does not end that focus's checking.

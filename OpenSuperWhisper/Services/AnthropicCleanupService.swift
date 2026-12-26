@@ -45,9 +45,9 @@ final class AnthropicCleanupService: CleanupJSONRequesting {
     }
 
     /// Claude Haiku 5.5 starts new paragraphs, but only inside the text one
-    /// request holds. In parts of 900 characters it kept about four times the
-    /// breaks it kept in parts of 600 and cleaned as many words, while Amazon
-    /// Nova Micro cleaned fewer.
+    /// request holds. On ten made-up long dictations it kept 17 breaks in parts
+    /// of 900 characters and 4 in parts of 600, and Amazon Nova Micro cleaned
+    /// fewer words at 900. Whether Haiku cleans as many at 900 is not settled.
     var partCharacterLimit: Int {
         model == Self.recommendedModelID ? 900 : TranscriptChunker.defaultCharacterLimit
     }

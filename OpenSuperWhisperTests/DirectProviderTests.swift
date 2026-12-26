@@ -103,6 +103,37 @@ final class ProviderFixtureProtocol: URLProtocol {
     }
 }
 
+/// Runs `send` along every chain of up to three redirects over five addresses:
+/// `server` itself, another host, a host whose name starts with its name,
+/// another port, and http in place of https or the reverse. Each chain must
+/// stop before another server, and each request on the way must be whole.
+/// `send` is told whether an answer awaits it.
+@MainActor
+func assertRedirectsStay(
+    on server: String, _ name: String, reply: String,
+    isWhole: (URLRequest, Data) -> Bool, send: (_ isAnswered: Bool) async -> Void
+) async {
+    let own = "\(server)/moved", host = URL(string: server)!.host!
+    let addresses = [own, "https://b.example/moved", "https://\(host).b.example/moved", "https://\(host):8443/moved",
+                     own.hasPrefix("https") ? "http" + own.dropFirst(5) : "https" + own.dropFirst(4)]
+    let chains = addresses.flatMap { first in
+        [[first]] + addresses.flatMap { second in [[first, second]] + addresses.map { [first, second, $0] } }
+    }
+    for chain in chains {
+        ProviderFixtureProtocol.reset()
+        ProviderFixtureProtocol.handler = { _, _ in
+            let step = ProviderFixtureProtocol.requests.count
+            return step > chain.count ? .http(status: 200, body: reply) : .redirect(to: chain[step - 1])
+        }
+        await send(chain.allSatisfy { $0 == own })
+        let arrived = ProviderFixtureProtocol.requests
+        let reached = arrived.map { $0.request.url?.absoluteString ?? "" }
+        XCTAssertEqual(reached.first?.hasPrefix("\(server)/"), true, "\(name) starts at its own server")
+        XCTAssertEqual(Array(reached.dropFirst()), Array(chain.prefix { $0 == own }), "\(name) stops before another server on \(chain)")
+        XCTAssertTrue(arrived.allSatisfy { isWhole($0.request, $0.body) }, "\(name) is whole at its own server on \(chain)")
+    }
+}
+
 enum ProviderFixtureReplies {
     static func openAI(_ content: String?, finishReason: String = "stop", refusal: String? = nil) -> String {
         var message: [String: Any] = ["role": "assistant", "content": content ?? NSNull()]

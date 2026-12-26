@@ -12,6 +12,8 @@ enum ProviderErrorText {
         let summary: String
         var includesDetail = true
         switch statusCode {
+        case 301, 302, 303, 307, 308:
+            summary = "The server redirected to another one, which WorkFlow doesn’t follow."
         case 401:
             summary = "The API key was rejected. Enter a new key and Save & Test."
             includesDetail = false

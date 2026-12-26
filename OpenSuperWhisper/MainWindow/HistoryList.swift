@@ -255,14 +255,24 @@ struct RecordingRow: View {
     let onRegenerate: () -> Void
     var onRegenerateWith: ((CleanupFilterSelection) -> Void)?
     var regenerationFilters: [CustomCleanupFilter] = []
+    /// Asks the disk, so a redraw never calls it.
+    var findAudio: (Recording) -> URL? = { $0.playableAudioURL }
     private let audioRecorder = AudioRecorder.shared
     @Environment(\.transcriptPasteboard) private var pasteboardName
     @State private var isPlaying = false
+    @State private var audioURL: URL?
+
+    /// What a row's audio file depends on: compression renames it, and a
+    /// transcription that ends has moved it into History.
+    private struct AudioKey: Equatable {
+        let fileName: String
+        let sourceFileURL: String?
+        let status: RecordingStatus
+    }
 
     var body: some View {
         // Audio kept at its temporary path after a failed move still plays;
         // a row with no audio left offers neither playback nor Regenerate.
-        let audioURL = recording.playableAudioURL
         HistoryRow(
             recording: recording,
             searchQuery: searchQuery,
@@ -272,6 +282,7 @@ struct RecordingRow: View {
                 if isPlaying {
                     audioRecorder.stopPlaying()
                 } else {
+                    audioURL = findAudio(recording)
                     audioRecorder.playHistoryRecording(recording, in: .shared)
                 }
             },
@@ -287,6 +298,10 @@ struct RecordingRow: View {
             isSelected: isSelected,
             onSelect: onSelect
         )
+        .onChange(of: AudioKey(fileName: recording.fileName, sourceFileURL: recording.sourceFileURL,
+                               status: recording.status), initial: true) {
+            audioURL = findAudio(recording)
+        }
         .onReceive(
             audioRecorder.$isPlaying.combineLatest(audioRecorder.$currentlyPlayingURL)
                 .map { playing, url in playing && url != nil && url == audioURL }
@@ -317,7 +332,7 @@ struct HistoryRow: View {
     @State private var isHovered = false
     @Environment(\.historyInspectorShown) private var inspectorShown
     @State private var isExpanded = false
-    @State private var limitedHeight: CGFloat = 0
+    @State private var foldedText: FoldedText?
     @State private var fullHeight: CGFloat = 0
     private let typingWPM = SpeakingEfficiency.defaultTypingWPM
     @Environment(\.colorScheme) private var colorScheme
@@ -568,26 +583,48 @@ struct HistoryRow: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// Keeps the width rule's answer, not the width: a width in state would
+    /// redraw every row at each step of a window resize.
+    private struct FoldedText: Equatable {
+        let height: CGFloat
+        let isTooLong: Bool
+    }
+
+    /// Whether `text` is cut off at `width` points whatever its words are.
+    /// Body characters average over 3 points, so three lines hold fewer
+    /// characters than the column is points wide.
+    nonisolated static func cannotFit(_ text: String, width: CGFloat) -> Bool {
+        !text.dropFirst(Int(min(CGFloat(shownCharacterLimit), width))).isEmpty
+    }
+
     /// With no inspector beside History, the row itself is the only place
     /// to read a long dictation, so it offers its whole text, selectable.
     private var expandableTranscript: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let displayText = displayText
+        return VStack(alignment: .leading, spacing: 4) {
             transcript(Text(Self.rowText(displayText, query: searchQuery, expanded: isExpanded)))
                 .lineLimit(isExpanded ? nil : Self.textLineLimit)
                 .truncationMode(.tail)
                 .textSelection(.enabled)
                 .accessibilityLabel(displayText)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self, of: \.size.height) { limitedHeight = $0 }
+                .onGeometryChange(for: FoldedText.self) {
+                    FoldedText(height: $0.size.height, isTooLong: Self.cannotFit(displayText, width: $0.size.width))
+                } action: { foldedText = $0 }
                 .background(alignment: .top) {
-                    // The whole text, unclipped and invisible, to measure against.
-                    transcript(Text(displayText))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .hidden()
-                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { fullHeight = $0 }
-                        .accessibilityHidden(true)
+                    // Only a text short enough that it may fit is laid out
+                    // whole and invisible, to measure against. Until the
+                    // width is known, any text up to the shown limit may fit;
+                    // waiting for the width would cost the row another pass.
+                    if !isExpanded, !(foldedText?.isTooLong ?? Self.cannotFit(displayText, width: .greatestFiniteMagnitude)) {
+                        transcript(Text(displayText))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .hidden()
+                            .onGeometryChange(for: CGFloat.self, of: \.size.height) { fullHeight = $0 }
+                            .accessibilityHidden(true)
+                    }
                 }
-            if isExpanded || fullHeight > limitedHeight + 1 {
+            if isExpanded || foldedText.map({ $0.isTooLong || fullHeight > $0.height + 1 }) == true {
                 Button { isExpanded.toggle() } label: {
                     Label(isExpanded ? "Show less" : "Show full text", systemImage: isExpanded ? "chevron.up" : "chevron.down")
                         .labelStyle(InlineLinkLabelStyle())

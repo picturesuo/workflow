@@ -653,6 +653,121 @@ final class MainWindowLayoutTests: XCTestCase {
         XCTAssertEqual(folded.runs.filter { $0.backgroundColor != nil }.count, 1)
     }
 
+    /// Intent: without the inspector, "Show full text" shows on every row
+    /// whose words are cut off and on no row shown whole. Each expected
+    /// answer is read off the lines the text needs at that width.
+    func testShowFullTextIsOfferedExactlyWhereTextIsCutOff() {
+        let sentence = "The French Revolution began in 1789 and changed how people thought about power. "
+        let threeLines = sentence + "It still shapes how we vote today."
+        let essay = MainWindowFixtures.longEssay
+        let cases: [(name: String, text: String, width: CGFloat, offered: Bool)] = [
+            ("a few words", "Call the dentist.", 440, false),
+            ("three short lines", "Milk\nEggs\nBread", 440, false),
+            ("two short lines and a line break", "Milk\nEggs\n", 440, false),
+            ("three short lines and a line break", "Milk\nEggs\nBread\n", 440, true),
+            ("four short lines", "Milk\nEggs\nBread\nTea", 440, true),
+            ("three full lines", threeLines, 440, false),
+            ("one line more", sentence + sentence, 440, true),
+            ("four sentences in a narrow window", String(repeating: sentence, count: 4), 440, true),
+            ("the same four in a wide window", String(repeating: sentence, count: 4), 1_200, false),
+            ("an essay", essay, 440, true),
+            ("an essay in a wide window", essay, 1_200, true),
+            // The row draws only the first 1,000 characters, so a longer
+            // text is cut off even where three lines would hold it.
+            ("1,040 characters in a very wide window", String(repeating: sentence, count: 13), 2_600, true),
+        ]
+        for (name, text, width, offered) in cases {
+            XCTAssertEqual(FoldedRow(text, width: width).offers("Show full text"), offered, name)
+        }
+
+        // The same row, resized after it was drawn. Its 400 characters are
+        // more than the column is points wide at 440, however wide the time is.
+        let resized = FoldedRow(String(repeating: sentence, count: 5), width: 440)
+        XCTAssertTrue(resized.offers("Show full text"))
+        resized.setWidth(1_200)
+        XCTAssertFalse(resized.offers("Show full text"), "Widened until its words fit")
+        resized.setWidth(440)
+        XCTAssertTrue(resized.offers("Show full text"), "and narrowed again")
+
+        // The same row, its text replaced by one that draws at the same
+        // size, as Regenerate can.
+        let replaced = FoldedRow(essay, width: 440)
+        XCTAssertTrue(replaced.offers("Show full text"))
+        replaced.setText(threeLines)
+        XCTAssertFalse(replaced.offers("Show full text"), "The new text is shown whole")
+        replaced.setText(essay)
+        XCTAssertTrue(replaced.offers("Show full text"), "and the essay is cut off again")
+
+        // One text decided by its length, one by its fourth line.
+        for text in [essay, sentence + sentence] {
+            let row = FoldedRow(text, width: 440)
+            let folded = row.height
+            XCTAssertTrue(row.press("Show full text"))
+            XCTAssertGreaterThan(row.height, folded, "The whole text is taller")
+            XCTAssertFalse(row.offers("Show full text"))
+            XCTAssertTrue(row.press("Show less"))
+            XCTAssertEqual(row.height, folded, accuracy: 0.5, "Show less folds it again")
+            XCTAssertTrue(row.offers("Show full text"))
+        }
+    }
+
+    /// One History row with no inspector beside it.
+    @MainActor
+    private final class FoldedRow {
+        private var recording: Recording
+        private var width: CGFloat
+        private let host: NSHostingView<AnyView>
+        var height: CGFloat { host.fittingSize.height }
+
+        init(_ text: String, width: CGFloat) {
+            recording = Recording(id: UUID(), timestamp: Date(), fileName: "row.wav", transcription: text, duration: 2,
+                                  status: .completed, progress: 1)
+            self.width = width
+            host = NSHostingView(rootView: AnyView(EmptyView()))
+            draw()
+        }
+
+        func setWidth(_ width: CGFloat) {
+            self.width = width
+            draw()
+        }
+
+        func setText(_ text: String) {
+            recording.transcription = text
+            draw()
+        }
+
+        private func draw() {
+            host.rootView = AnyView(
+                HistoryRow(recording: recording, searchQuery: "", isPlaying: false, onPlay: {}, onCopy: {}, onDelete: {}, onRegenerate: {})
+                    .environment(\.historyInspectorShown, false)
+                    .frame(width: width)
+            )
+            settle()
+        }
+
+        private func settle() {
+            for _ in 0..<4 {
+                host.frame.size = host.fittingSize
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            }
+        }
+
+        private func link<T>(_ label: String, _ body: (HostedAction) -> T) -> T? {
+            AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: host) { HostedAction.read("accessibilityLabel", of: $0) as? String == label }.map(body)
+            }
+        }
+
+        func offers(_ label: String) -> Bool { link(label) { _ in true } == true }
+
+        func press(_ label: String) -> Bool {
+            defer { settle() }
+            return link(label) { $0.press() } == true
+        }
+    }
+
     /// Review finding: deleting a selected row that is not first, from a
     /// page that stays full, left the inspector empty. The selection is kept
     /// again whenever the selected row leaves the list, even when the first

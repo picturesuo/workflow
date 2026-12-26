@@ -378,6 +378,76 @@ final class HistoryPerformanceBehaviorTests: XCTestCase {
         withExtendedLifetime(viewModel) {}
     }
 
+    // MARK: Audio file checks
+
+    /// Intent: a row asks the disk for its audio when it appears and when
+    /// that audio could have changed or Play is pressed, never because it was
+    /// redrawn, and offers Play and Regenerate exactly when there is audio.
+    /// The files are real, and nothing plays: Play is pressed once the file
+    /// is gone.
+    func testARowAsksTheDiskForItsAudioOnlyWhenItCouldHaveChanged() throws {
+        var recording = row("A few words.")
+        recording.fileName = "audio-check-\(UUID().uuidString).wav"
+        let wav = recording.url
+        let compressed = wav.deletingPathExtension().appendingPathExtension("m4a")
+        try FileManager.default.createDirectory(at: Recording.recordingsDirectory, withIntermediateDirectories: true)
+        defer { for url in [wav, compressed] { try? FileManager.default.removeItem(at: url) } }
+
+        var checks = 0
+        func view(selected: Bool = true) -> some View {
+            RecordingRow(recording: recording, searchQuery: "", isSelected: selected, onDelete: {}, onRegenerate: {},
+                         findAudio: { checks += 1; return $0.playableAudioURL })
+                .frame(width: 480)
+        }
+        recording.status = .transcribing
+        let host = NSHostingView(rootView: view())
+        func settle() {
+            host.frame.size = host.fittingSize
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            host.layoutSubtreeIfNeeded()
+        }
+        func rowActions<T>(_ read: (HostedAction) -> T) -> T? {
+            AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: host) { HostedAction(node: $0).customActionNames.contains("Delete Recording") }.map(read)
+            }
+        }
+        func audioActions() -> [String]? {
+            rowActions { $0.customActionNames.filter { ["Play Recording", "Regenerate Transcript"].contains($0) }.sorted() }
+        }
+        let withAudio = ["Play Recording", "Regenerate Transcript"]
+        settle()
+        XCTAssertEqual(audioActions(), [], "No audio is saved yet")
+        XCTAssertEqual(checks, 1, "Appearing asks once")
+
+        try Data("audio".utf8).write(to: wav)
+        recording.status = .completed
+        host.rootView = view()
+        settle()
+        XCTAssertEqual(audioActions(), withAudio, "The transcription that ended saved the audio")
+        XCTAssertEqual(checks, 2)
+
+        for redraw in 0..<20 {
+            recording.progress = Float(redraw) / 20
+            host.rootView = view(selected: redraw.isMultiple(of: 2))
+            settle()
+        }
+        XCTAssertEqual(checks, 2, "Twenty redraws ask nothing")
+
+        try FileManager.default.moveItem(at: wav, to: compressed)
+        recording.fileName = compressed.lastPathComponent
+        host.rootView = view()
+        settle()
+        XCTAssertEqual(audioActions(), withAudio, "The compressed file is found under its new name")
+        XCTAssertEqual(checks, 3)
+
+        try FileManager.default.removeItem(at: compressed)
+        XCTAssertEqual(rowActions { $0.perform(customAction: "Play Recording") }, true)
+        settle()
+        XCTAssertEqual(checks, 4, "Play asks again")
+        XCTAssertEqual(audioActions(), [], "and a row whose audio is gone stops offering it")
+    }
+
     // MARK: Row formatting and word counting
 
     func testDurationFormattingIsUnchanged() {

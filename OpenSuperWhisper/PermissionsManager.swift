@@ -9,6 +9,22 @@ enum Permission {
     case inputMonitoring
 }
 
+struct PermissionStatus {
+    var microphone: Bool
+    var accessibility: Bool
+    var inputMonitoring: Bool
+
+    var allGranted: Bool { microphone && accessibility && inputMonitoring }
+
+    static func system() -> PermissionStatus {
+        PermissionStatus(
+            microphone: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+            accessibility: PrivacyAccess.hasAccessibility(),
+            inputMonitoring: IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
+        )
+    }
+}
+
 class PermissionsManager: ObservableObject {
     @Published var isMicrophonePermissionGranted = false
     @Published var isAccessibilityPermissionGranted = false
@@ -24,6 +40,8 @@ class PermissionsManager: ObservableObject {
     // frames every second while the polling timer was active).
     private let checkQueue = DispatchQueue(label: "com.opensuperwhisper.permissions", qos: .utility)
     private var isCheckInFlight = false
+    private var readStatus = PermissionStatus.system
+    private var notifications = NotificationCenter.default
 
     private var permissionCheckTimer: Timer?
     private var windowObservers: [NSObjectProtocol] = []
@@ -31,7 +49,12 @@ class PermissionsManager: ObservableObject {
     /// every millisecond of the main runloop there belongs to the animation.
     private var isIndicatorSessionActive = false
 
-    init() {
+    init(
+        readStatus: @escaping () -> PermissionStatus = PermissionStatus.system,
+        notifications: NotificationCenter = .default
+    ) {
+        self.readStatus = readStatus
+        self.notifications = notifications
         checkAllPermissions()
 
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -56,12 +79,12 @@ class PermissionsManager: ObservableObject {
         stopPermissionChecking()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         for observer in windowObservers {
-            NotificationCenter.default.removeObserver(observer)
+            notifications.removeObserver(observer)
         }
     }
 
     private func setupWindowObservers() {
-        let showObserver = NotificationCenter.default.addObserver(
+        let showObserver = notifications.addObserver(
             forName: NSWindow.didBecomeKeyNotification,
             object: nil,
             queue: .main
@@ -69,7 +92,7 @@ class PermissionsManager: ObservableObject {
             self?.startPermissionChecking()
         }
 
-        let closeObserver = NotificationCenter.default.addObserver(
+        let closeObserver = notifications.addObserver(
             forName: NSWindow.willCloseNotification,
             object: nil,
             queue: .main
@@ -77,7 +100,7 @@ class PermissionsManager: ObservableObject {
             self?.stopPermissionChecking()
         }
 
-        let hideObserver = NotificationCenter.default.addObserver(
+        let hideObserver = notifications.addObserver(
             forName: NSWindow.didResignKeyNotification,
             object: nil,
             queue: .main
@@ -85,7 +108,7 @@ class PermissionsManager: ObservableObject {
             self?.stopPermissionChecking()
         }
 
-        let indicatorShowObserver = NotificationCenter.default.addObserver(
+        let indicatorShowObserver = notifications.addObserver(
             forName: .indicatorWindowWillShow,
             object: nil,
             queue: .main
@@ -93,7 +116,7 @@ class PermissionsManager: ObservableObject {
             self?.isIndicatorSessionActive = true
         }
 
-        let indicatorHideObserver = NotificationCenter.default.addObserver(
+        let indicatorHideObserver = notifications.addObserver(
             forName: .indicatorWindowDidHide,
             object: nil,
             queue: .main
@@ -109,12 +132,15 @@ class PermissionsManager: ObservableObject {
         }
     }
 
+    /// Checks each second from the moment a window gains focus until every
+    /// permission is granted. macOS sends no notice when one changes, but
+    /// taking one away means leaving the window, so the next focus sees it.
     private func startPermissionChecking() {
         guard permissionCheckTimer == nil else { return }
         permissionCheckTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            guard let self = self, !self.isIndicatorSessionActive else { return }
-            self.checkAllPermissions()
+            self?.checkAllPermissions()
         }
+        checkAllPermissions()
     }
 
     private func stopPermissionChecking() {
@@ -123,34 +149,45 @@ class PermissionsManager: ObservableObject {
     }
 
     private func checkAllPermissions() {
-        guard !isCheckInFlight else { return }
+        guard !isCheckInFlight, !isIndicatorSessionActive else { return }
         isCheckInFlight = true
+        let timer = permissionCheckTimer
 
-        checkQueue.async { [weak self] in
-            let microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-            let accessibility = PrivacyAccess.hasAccessibility()
-            let inputMonitoring = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
+        checkQueue.async { [weak self, readStatus] in
+            let status = readStatus()
 
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 let inputMonitoringWasGranted = self.isInputMonitoringPermissionGranted
                 self.isCheckInFlight = false
-                self.isMicrophonePermissionGranted = microphone
-                self.isAccessibilityPermissionGranted = accessibility
-                self.isInputMonitoringPermissionGranted = inputMonitoring
-                self.hasCompletedInitialCheck = true
-                if inputMonitoring && !inputMonitoringWasGranted {
-                    NotificationCenter.default.post(name: .hotkeySettingsChanged, object: nil)
+                self.publish(status.microphone, to: \.isMicrophonePermissionGranted)
+                self.publish(status.accessibility, to: \.isAccessibilityPermissionGranted)
+                self.publish(status.inputMonitoring, to: \.isInputMonitoringPermissionGranted)
+                self.publish(true, to: \.hasCompletedInitialCheck)
+                if status.inputMonitoring && !inputMonitoringWasGranted {
+                    self.notifications.post(name: .hotkeySettingsChanged, object: nil)
+                }
+                // An answer read before the window gained focus may already
+                // be out of date, so it does not end that focus's checking.
+                if status.allGranted, timer === self.permissionCheckTimer {
+                    self.stopPermissionChecking()
                 }
             }
         }
+    }
+
+    /// @Published announces every write, even of the same value, and each
+    /// announcement re-evaluates the main window.
+    private func publish(_ value: Bool, to property: ReferenceWritableKeyPath<PermissionsManager, Bool>) {
+        guard self[keyPath: property] != value else { return }
+        self[keyPath: property] = value
     }
 
     func checkAccessibilityPermission() {
         checkQueue.async { [weak self] in
             let granted = PrivacyAccess.hasAccessibility()
             DispatchQueue.main.async {
-                self?.isAccessibilityPermissionGranted = granted
+                self?.publish(granted, to: \.isAccessibilityPermissionGranted)
             }
         }
     }

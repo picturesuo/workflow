@@ -129,7 +129,6 @@ final class TranscriptCleanupPipeline {
     private let isEnabled: () -> Bool
     private let providerResolver: () throws -> any TranscriptCleanupProviding
     private let vocabularyProvider: () -> [VocabularyEntry]
-    private let appRuleProvider: (String?) -> TargetAppRule?
     private let bedrockBudgetProvider: () async -> BedrockBudgetStatus?
     private let filterProvider: () -> CleanupFilterSnapshot
     /// Rules approved from finished files for the filter a dictation uses,
@@ -159,7 +158,6 @@ final class TranscriptCleanupPipeline {
             try CleanupProviderFactory.makeSelected()
         },
         vocabularyProvider: @escaping () -> [VocabularyEntry] = { VocabularyStore.load() },
-        appRuleProvider: @escaping (String?) -> TargetAppRule? = { TargetAppRuleStore.rule(for: $0) },
         bedrockBudgetProvider: @escaping () async -> BedrockBudgetStatus? = {
             await BedrockBudgetStatus.current()
         },
@@ -185,7 +183,6 @@ final class TranscriptCleanupPipeline {
         self.isEnabled = isEnabled
         self.providerResolver = providerResolver
         self.vocabularyProvider = vocabularyProvider
-        self.appRuleProvider = appRuleProvider
         self.bedrockBudgetProvider = bedrockBudgetProvider
         self.filterProvider = filterProvider
         self.trainedRulesProvider = trainedRulesProvider
@@ -209,16 +206,14 @@ final class TranscriptCleanupPipeline {
         return .manual(filterProvider())
     }
 
-    /// Whether `finalize` would clean up a dictation for this app.
-    func cleanupRequested(targetBundleID: String?) -> Bool {
-        TargetAppRuleStore.cleanupEnabled(rule: appRuleProvider(targetBundleID), globalDefault: isEnabled())
-    }
+    /// Whether `finalize` would clean up a dictation.
+    func cleanupRequested() -> Bool { isEnabled() }
 
-    /// Called as a dictation starts: when it would be cleaned up for this
-    /// app by a provider the latest cleanup found ready, opens that
-    /// provider's connection while the person speaks.
-    func warmConnectionIfRequested(targetBundleID: String?) {
-        guard cleanupRequested(targetBundleID: targetBundleID),
+    /// Called as a dictation starts: when it would be cleaned up by a
+    /// provider the latest cleanup found ready, opens that provider's
+    /// connection while the person speaks.
+    func warmConnectionIfRequested() {
+        guard cleanupRequested(),
               let providerID = readyProvider.withLock({ readyProviderID }) else { return }
         Task.detached(priority: .utility) { [bedrockBudgetProvider, connectionWarmer] in
             if providerID == .bedrock, let budget = await bedrockBudgetProvider(), budget.isExhausted { return }
@@ -232,7 +227,6 @@ final class TranscriptCleanupPipeline {
 
     func finalize(
         _ rawTranscript: String,
-        targetBundleID: String? = nil,
         cleanupOverride: Bool? = nil,
         filterOverride: CleanupFilterSnapshot? = nil,
         filterPlan: CleanupFilterPlan? = nil
@@ -245,18 +239,8 @@ final class TranscriptCleanupPipeline {
         let plan = filterOverride.map(CleanupFilterPlan.manual) ?? filterPlan ?? selectedPlan()
         let choice = plan.resolve(text: localTranscript)
         let filter = choice.filter
-        let appRule = appRuleProvider(targetBundleID)
-        let cleanupEnabled: Bool
-        if let cleanupOverride {
-            cleanupEnabled = cleanupOverride
-        } else {
-            cleanupEnabled = TargetAppRuleStore.cleanupEnabled(
-                rule: appRule,
-                globalDefault: isEnabled()
-            )
-        }
 
-        guard cleanupEnabled else {
+        guard cleanupOverride ?? cleanupRequested() else {
             return TranscriptCleanupOutcome(
                 text: localTranscript,
                 source: .disabled,
@@ -310,7 +294,6 @@ final class TranscriptCleanupPipeline {
             setReadyProvider(provider.providerID)
             let systemPrompt = CleanupPromptBuilder.systemPrompt(
                 filter: filter,
-                instruction: appRule?.cleanupInstruction,
                 vocabulary: VocabularyTerms.preferred(vocabulary),
                 trained: trainedRulesProvider(filter),
                 typed: typedRulesProvider(filter)

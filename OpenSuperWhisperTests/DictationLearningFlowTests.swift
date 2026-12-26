@@ -122,7 +122,6 @@ final class DictationLearningFlowTests: XCTestCase {
                 isEnabled: { true },
                 providerResolver: { cleanup },
                 vocabularyProvider: { [] },
-                appRuleProvider: { _ in nil },
                 bedrockBudgetProvider: { nil },
                 filterProvider: { CustomCleanupFilterStore.currentSnapshot(in: defaults) },
                 failureRecorder: { _ in }

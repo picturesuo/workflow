@@ -198,7 +198,7 @@ class PreferenceLearningTestCase: XCTestCase {
     func pipeline(_ cleanup: LiteralCleanup, filter: (() -> CleanupFilterSnapshot)? = nil) -> TranscriptCleanupPipeline {
         let defaults = defaults!
         return TranscriptCleanupPipeline(
-            isEnabled: { true }, providerResolver: { cleanup }, vocabularyProvider: { [] }, appRuleProvider: { _ in nil },
+            isEnabled: { true }, providerResolver: { cleanup }, vocabularyProvider: { [] },
             bedrockBudgetProvider: { nil },
             filterProvider: filter ?? { CustomCleanupFilterStore.currentSnapshot(in: defaults) },
             failureRecorder: { _ in }

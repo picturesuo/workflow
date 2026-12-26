@@ -85,6 +85,8 @@ final class AppPreferences {
            !LanguageUtil.parakeetV3Languages.contains(language) {
             defaults.set(LanguageUtil.fallbackLanguage, forKey: "whisperLanguage")
         }
+
+        RemovedAppRules.migrate(in: defaults)
     }
     
     /// The dictation language, under the key it had when Whisper used it.
@@ -171,9 +173,6 @@ final class AppPreferences {
     /// and each lookup costs money.
     @UserDefault(key: "nameLookupEnabled", defaultValue: false)
     var nameLookupEnabled: Bool
-
-    @OptionalUserDefault(key: "targetAppRulesData")
-    var targetAppRulesData: Data?
 
     @OptionalUserDefault(key: "bedrockLastErrorMessage")
     var bedrockLastErrorMessage: String?

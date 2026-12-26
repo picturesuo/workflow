@@ -432,7 +432,6 @@ private func makeLocalPipeline(
             return provider
         },
         vocabularyProvider: { vocabulary },
-        appRuleProvider: { _ in nil },
         bedrockBudgetProvider: { nil },
         filterProvider: { filter },
         failureRecorder: { _ in }

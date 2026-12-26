@@ -10,7 +10,6 @@ enum MainWindowPage: Hashable {
     case filter(CleanupFilterSelection)
     case newFilter
     case words
-    case apps
     case learn
     case settings
 
@@ -22,7 +21,6 @@ enum MainWindowPage: Hashable {
         case .filter: "Filters"
         case .newFilter: "New filter"
         case .words: "Words"
-        case .apps: "Apps"
         case .learn: "Learn"
         case .settings: "Settings"
         }

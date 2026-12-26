@@ -88,7 +88,7 @@ WORKFLOW_NOTARY_PROFILE=workflow-notary \
 
 The packaging script verifies the certificate type and app version, refuses a build whose bundle carries LLVM code-coverage instrumentation or lacks the `LICENSE` and `NOTICE` files, builds Release, enables hardened runtime, signs nested code, submits to Apple, staples the ticket, runs Gatekeeper assessment, and writes `dist/WorkFlow-VERSION-macOS-arm64.zip` and the `dist/workflow.rb` cask. The legacy `CHAT_SIGNING_IDENTITY` and `CHAT_NOTARY_PROFILE` aliases remain accepted only for migration during the 0.x series.
 
-Test the archive on a second Mac. Verify first-run permissions, a short and a rapid back-to-back `Fn` dictation, Bedrock and local fallback, targeted paste, clipboard fallback, vocabulary, per-app rules, meeting recording, History, VoiceOver labels, and launch at login.
+Test the archive on a second Mac. Verify first-run permissions, a short and a rapid back-to-back `Fn` dictation, Bedrock and local fallback, targeted paste, clipboard fallback, vocabulary, meeting recording, History, VoiceOver labels, and launch at login.
 
 ### GitHub Actions
 

@@ -371,7 +371,6 @@ final class MathDigitsTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { EchoProvider() },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { CustomCleanupFilterStore.currentSnapshot(in: defaults) },
             autoConfigProvider: { FilterAutoSettings.currentConfig(in: defaults) },
@@ -536,7 +535,7 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
         )
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { true }, providerResolver: { EchoProvider() }, vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
+            bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
         )
         let queue = TranscriptionQueue(
             transcriptionService: TranscriptionService(engine: engine), recordingStore: store, cleanupPipeline: pipeline
@@ -854,7 +853,7 @@ final class SubjectRegenerationTests: AutoPreferencesTestCase {
         let engine = FixedTextEngine(spoken)
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { true }, providerResolver: { provider }, vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
+            bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
         )
         let queue = TranscriptionQueue(
             transcriptionService: TranscriptionService(engine: engine), recordingStore: store, cleanupPipeline: pipeline
@@ -1044,7 +1043,6 @@ final class SubjectNotationTransportTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { provider },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { CustomCleanupFilterStore.currentSnapshot(in: defaults) },
             autoConfigProvider: { FilterAutoSettings.currentConfig(in: defaults) },

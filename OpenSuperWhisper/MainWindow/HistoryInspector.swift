@@ -377,12 +377,10 @@ final class RegenerateMenuSettings: ObservableObject {
     struct State: Equatable {
         let destination: CleanupProviderDestination
         let isCleanupOn: Bool
-        let appRules: [TargetAppRule]
 
         static var saved: State {
             State(destination: CleanupProviderFactory.selectedDestination(),
-                  isCleanupOn: AppPreferences.shared.bedrockCleanupEnabled,
-                  appRules: TargetAppRuleStore.load())
+                  isCleanupOn: AppPreferences.shared.bedrockCleanupEnabled)
         }
     }
 

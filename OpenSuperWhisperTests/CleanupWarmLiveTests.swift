@@ -76,7 +76,7 @@ final class CleanupWarmLiveTests: XCTestCase {
         prefs.cleanupProviderID = provider.rawValue
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { true }, providerResolver: { ReadyProvider(providerID: provider) },
-            vocabularyProvider: { [] }, appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
+            vocabularyProvider: { [] }, bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in },
             connectionWarmer: CleanupConnectionWarmer.warmIfSelected
         )
@@ -86,7 +86,7 @@ final class CleanupWarmLiveTests: XCTestCase {
         var presses = 0
         if mode != "cold" {
             let pressed = Date()
-            pipeline.warmConnectionIfRequested(targetBundleID: nil)
+            pipeline.warmConnectionIfRequested()
             presses = 1
             hookMilliseconds = Date().timeIntervalSince(pressed) * 1_000
         }

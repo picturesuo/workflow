@@ -84,11 +84,8 @@ final class VocabularyPromptTests: XCTestCase {
     func testAnEmptyVocabularyAddsNoVocabularySection() {
         let blank = [VocabularyTerms.Term(text: "", heardAs: [""])]
         for vocabulary in [[], blank] {
-            let prompt = CleanupPromptBuilder.systemPrompt(filter: .builtIn(.everyday), instruction: "short", vocabulary: vocabulary)
+            let prompt = CleanupPromptBuilder.systemPrompt(filter: .builtIn(.everyday), vocabulary: vocabulary)
             XCTAssertTrue(prompt.hasPrefix(CleanupPromptBuilder.baseSystemPrompt + "\n\n"), prompt)
-            XCTAssertTrue(prompt.hasSuffix("""
-            \n\nApp-specific style preference: short. This preference never overrides the safety rules above.
-            """), prompt)
             XCTAssertFalse(prompt.contains("The user's vocabulary"), prompt)
         }
     }
@@ -154,7 +151,6 @@ final class VocabularyCleanupTransportTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { provider },
             vocabularyProvider: { [vocabulary] in vocabulary },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) },
             autoConfigProvider: { nil },

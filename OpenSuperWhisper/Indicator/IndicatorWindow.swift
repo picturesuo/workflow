@@ -234,7 +234,7 @@ class IndicatorViewModel: ObservableObject {
         state = .recording
         recordingStartedAt = Date()
         if !pastesAsSpoken {
-            cleanupPipeline.warmConnectionIfRequested(targetBundleID: pasteTarget?.bundleID)
+            cleanupPipeline.warmConnectionIfRequested()
         }
         readWindowTitle(for: sessionID)
     }
@@ -393,11 +393,10 @@ class IndicatorViewModel: ObservableObject {
             } else {
                 let plan = cleanupPipeline.selectedPlan().applying(self.dictationContext)
                 self.isFinalizing = true
-                let cleanupRequested = !self.pastesAsSpoken && self.cleanupPipeline.cleanupRequested(targetBundleID: self.pasteTarget?.bundleID)
+                let cleanupRequested = !self.pastesAsSpoken && self.cleanupPipeline.cleanupRequested()
                 let cleanupInterval = PerfSignpost.begin(.cleanup)
                 let cleanup = await self.cleanupPipeline.finalize(
                     rawText,
-                    targetBundleID: self.pasteTarget?.bundleID,
                     // Esc before now: the words are saved as heard, and none are sent.
                     cleanupOverride: cleanupRequested && !self.isDeliveryCancelled,
                     filterPlan: plan
@@ -543,7 +542,7 @@ class IndicatorViewModel: ObservableObject {
                 selectedFilter: plan.provisionalFilter,
                 selectedReason: plan.fixedReason,
                 autoConfig: plan.autoConfig,
-                cleanupRequested: !pastesAsSpoken && cleanupPipeline.cleanupRequested(targetBundleID: pasteTarget?.bundleID),
+                cleanupRequested: !pastesAsSpoken && cleanupPipeline.cleanupRequested(),
                 targetBundleID: pasteTarget?.bundleID,
                 recordingStartedAt: recordingStartedAt,
                 keepAudio: recorder.keepTemporaryRecording
@@ -581,24 +580,13 @@ class IndicatorViewModel: ObservableObject {
         }
     }
 
-    /// Delivers the text as the app rule and preferences ask and reports
+    /// Delivers the text as the preferences ask and reports
     /// what was done. A posted Cmd+V is not proof the target inserted it.
     func deliver(_ text: String, style: PasteStyle? = nil) -> DictationDisposition {
         guard !text.isEmpty else { return .pasteFailed }
         let finalText = Self.applyPostProcessing(text)
         let payload = ClipboardPayload.make(finalText, style: style, targetBundleID: pasteTarget?.bundleID)
         let prefs = AppPreferences.shared
-        let appRule = pastesAsSpoken ? nil : TargetAppRuleStore.rule(for: pasteTarget?.bundleID)
-
-        switch appRule?.pasteBehavior ?? .appDefault {
-        case .never:
-            return .savedOnly
-        case .copyOnly:
-            ClipboardUtil.copyToClipboard(payload)
-            return .copiedOnly
-        case .appDefault:
-            break
-        }
 
         if prefs.autoPasteTranscription || pastesAsSpoken {
             let posted = if prefs.autoCopyToClipboard {

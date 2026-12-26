@@ -265,7 +265,7 @@ final class RepeatedTakeDictationTests: XCTestCase {
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { true },
             providerResolver: { service },
-            vocabularyProvider: { [] }, appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
+            vocabularyProvider: { [] }, bedrockBudgetProvider: { nil },
             filterProvider: { [unowned self] in .builtIn(mode) }, autoConfigProvider: { nil },
             failureRecorder: { [unowned self] in failures.append($0) }
         )

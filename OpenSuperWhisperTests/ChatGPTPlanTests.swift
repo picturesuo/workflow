@@ -736,7 +736,6 @@ final class ChatGPTPlanTransportTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { try CleanupProviderFactory.makeSelected(environment: environment) },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { XCTFail("Only Bedrock reads the Bedrock stop"); return nil },
             filterProvider: { .builtIn(.everyday) },
             failureRecorder: { failures.append($0) }

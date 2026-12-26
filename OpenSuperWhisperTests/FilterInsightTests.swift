@@ -54,7 +54,7 @@ final class FilterInsightTests: XCTestCase {
         let defaults = defaults!
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { true }, providerResolver: { provider },
-            appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
+            bedrockBudgetProvider: { nil },
             filterProvider: { CustomCleanupFilterStore.currentSnapshot(in: defaults) },
             autoConfigProvider: { nil }, failureRecorder: { _ in }
         )

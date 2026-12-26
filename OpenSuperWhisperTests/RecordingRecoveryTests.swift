@@ -922,7 +922,6 @@ final class RecordingRecoveryTests: XCTestCase {
             isEnabled: { false },
             providerResolver: { throw CleanupProviderError.missingCredential("none") },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) },
             failureRecorder: { _ in }

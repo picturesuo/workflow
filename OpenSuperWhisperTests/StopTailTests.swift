@@ -506,22 +506,21 @@ final class CleanupConnectionWarmerTests: XCTestCase {
     }
 
     /// A warm-up needs a provider the latest cleanup reached with a key and
-    /// budget, cleanup on for the app, and an unspent Bedrock budget.
+    /// budget, cleanup on, and an unspent Bedrock budget.
     func testTheConnectionIsWarmedOnlyForACleanupThatWouldReachTheProvider() async {
         var enabled = true
-        var rule: TargetAppRule?
         var resolve: () throws -> any TranscriptCleanupProviding = { throw CleanupProviderError.missingCredential("Bedrock") }
         var budget: BedrockBudgetStatus?
         let warmed = Locked<[CleanupProviderID]>([])
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { enabled },
             providerResolver: { try resolve() },
-            vocabularyProvider: { [] }, appRuleProvider: { _ in rule }, bedrockBudgetProvider: { budget },
+            vocabularyProvider: { [] }, bedrockBudgetProvider: { budget },
             filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in },
             connectionWarmer: { id in warmed.mutate { $0.append(id) } }
         )
         func press() async {
-            pipeline.warmConnectionIfRequested(targetBundleID: "com.example.notes")
+            pipeline.warmConnectionIfRequested()
             try? await Task.sleep(nanoseconds: 200_000_000)
         }
 
@@ -544,10 +543,6 @@ final class CleanupConnectionWarmerTests: XCTestCase {
         enabled = false
         await press()
         XCTAssertEqual(warmed.value, [.bedrock], "Cleanup off: nothing is sent")
-        enabled = true
-        rule = TargetAppRule(bundleID: "com.example.notes", appName: "Notes", cleanupBehavior: .disabled)
-        await press()
-        XCTAssertEqual(warmed.value, [.bedrock], "The app's rule turns cleanup off: nothing is sent")
     }
 
     /// A warm-up that never finishes its TLS handshake does not hold up the

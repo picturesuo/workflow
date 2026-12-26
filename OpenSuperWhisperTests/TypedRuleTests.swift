@@ -37,7 +37,6 @@ final class TypedRuleTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { capture },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { CustomCleanupFilterStore.snapshot(for: selection, in: defaults) ?? .builtIn(.everyday) },
             trainedRulesProvider: { FilterTrainingStore.activeRules(for: $0, in: defaults) },

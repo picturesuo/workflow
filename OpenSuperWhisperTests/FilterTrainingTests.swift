@@ -601,7 +601,6 @@ final class FilterTrainingSessionTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { capture },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { CustomCleanupFilterStore.snapshot(for: .custom(Work.labID), in: defaults) ?? .builtIn(.writing) },
             trainedRulesProvider: { FilterTrainingStore.activeRules(for: $0, in: defaults) },

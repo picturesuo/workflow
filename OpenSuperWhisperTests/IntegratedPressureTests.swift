@@ -290,7 +290,7 @@ private final class ScriptedSpeech: TranscriptionEngine {
 @MainActor
 class ProviderPressureCase: XCTestCase {
     static let preferenceKeys = [
-        "cleanupProviderID", "openAICompatibleModelID", "openAICompatibleBaseURL", "targetAppRulesData",
+        "cleanupProviderID", "openAICompatibleModelID", "openAICompatibleBaseURL",
         "azureOpenAIEndpoint", "azureOpenAIDeployment", "azureOpenAIReasoningDeployment", "ollamaModelID", "chatGPTPlanModelID",
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey,
@@ -389,7 +389,6 @@ class ProviderPressureCase: XCTestCase {
             isEnabled: { true },
             providerResolver: { try CleanupProviderFactory.makeSelected(environment: environment) },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { CustomCleanupFilterStore.currentSnapshot() },
             autoConfigProvider: { FilterAutoSettings.currentConfig() },
@@ -634,7 +633,7 @@ final class UpgradeChainPressureTests: XCTestCase {
                 let provider = BedrockCleanupService(apiKey: "placeholder-key", configuration: BedrockCleanupConfiguration(), session: session)
                 let pipeline = TranscriptCleanupPipeline(
                     isEnabled: { true }, providerResolver: { provider }, vocabularyProvider: { [] },
-                    appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
+                    bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
                 )
                 let queue = TranscriptionQueue(
                     transcriptionService: TranscriptionService(engine: engine), recordingStore: store,

@@ -131,7 +131,7 @@ final class NameLookupTests: XCTestCase {
             recordingStore: store,
             cleanupPipeline: TranscriptCleanupPipeline(
                 isEnabled: { true }, providerResolver: { UnchangedCleanup() }, vocabularyProvider: { VocabularyStore.load() },
-                appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil },
+                bedrockBudgetProvider: { nil },
                 filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in }
             ),
             delivery: { onPaste($0); return .pasteSent },
@@ -218,6 +218,20 @@ final class NameLookupTests: XCTestCase {
             status: .completed, progress: 1, cleanupSource: .ollama
         )
         XCTAssertEqual(DictationFacts(recording: row).cleanupBadgeHelp, "Transcript cleaned by Ollama. Audio stayed on this Mac.")
+    }
+
+    /// Review finding: a spelling typed in Words while the search ran was
+    /// replaced by the search's guess.
+    func testASpellingTypedDuringTheSearchIsKept() async throws {
+        let typed = VocabularyEntry(spoken: "versel", replacement: "Versell")
+        ProviderFixtureProtocol.handler = { _, _ in
+            VocabularyStore.save([typed])
+            return .http(status: 200, body: webSearchReply("<name>Vercel</name>"))
+        }
+        let history = try await check("Ask about Versel.", with: lookup())
+        XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1)
+        XCTAssertEqual(VocabularyStore.load(), [typed])
+        XCTAssertEqual(history, "Ask about Versel.", "History does not get the refused spelling")
     }
 
     func testANameIsPaidForOnceEvenWhenNothingIsFound() async throws {

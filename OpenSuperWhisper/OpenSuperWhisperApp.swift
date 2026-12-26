@@ -219,7 +219,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
         let prefs = AppPreferences.shared
         LaunchAtLoginManager.reconcile(enabled: prefs.launchAtLogin)
-        if prefs.startHiddenInMenuBar && prefs.hasCompletedOnboarding && RecordingStore.shared.historyProblem == nil {
+        if prefs.startHiddenInMenuBar && prefs.hasCompletedOnboarding && RecordingStore.shared.historyProblem == nil
+            && RemovedAppRules.pending() == nil {
             hideMainWindowAtLaunch = true
             mainWindow?.orderOut(nil)
             NSApplication.shared.setActivationPolicy(.accessory)

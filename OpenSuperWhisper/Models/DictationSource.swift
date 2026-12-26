@@ -11,7 +11,8 @@ enum DictationDisposition: String, Codable, Equatable {
     case pasteSent = "paste_sent"
     case pasteFailed = "paste_failed"
     case copiedOnly = "copied_only"
-    /// Saved to History only, by an app rule or with paste and copy off.
+    /// Saved to History only, with paste and copy off or by an app rule from
+    /// before those were removed.
     case savedOnly = "saved_only"
     /// A newer dictation started first, so this one was saved without pasting.
     case staleSkipped = "stale_skipped"

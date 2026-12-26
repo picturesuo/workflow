@@ -64,10 +64,11 @@ final class NameLookup {
     /// How many times Delete All has cleared the names.
     var deletions: Int { log.deletions }
 
-    /// Looks for new names in one pasted dictation. Turning cleanup off for
-    /// an app keeps its text off the network, so its names stay here too.
+    /// Looks for new names in one pasted dictation. Turning cleanup off
+    /// keeps its text off the network, so its names stay here too.
     /// Call once History has saved or refused the dictation: a found name is
-    /// fixed in its row, if it has one, and always goes to Words.
+    /// fixed in its row, if it has one, and goes to Words, unless Words
+    /// already holds it.
     /// `deletions` is read before that save: read here, it would miss a
     /// Delete All that ended in between.
     func check(_ cleanup: TranscriptCleanupOutcome, recordingID: UUID, in store: RecordingStore, deletions: Int) async {
@@ -92,9 +93,17 @@ final class NameLookup {
                 log.setProblem(nil)
                 guard let answer, let spelling = NameFinder.accepted(answer, for: name.name) else { continue }
                 let entry = VocabularyEntry(spoken: name.name, replacement: spelling)
+                // The search takes up to a minute: a spelling the person gave
+                // this name meanwhile stays, and adding would replace it.
+                let isInWords = {
+                    VocabularyStore.load().contains { VocabularyRewriter.key($0.spoken) == VocabularyRewriter.key(name.name) }
+                }
+                guard !isInWords() else { continue }
                 await store.correctName(entry, in: recordingID)
-                // Checked after History: Delete All can end during that write.
+                // Both checked after History: Delete All can end, and the
+                // person can type the name, during that write.
                 guard log.deletions == deletions else { return }
+                guard !isInWords() else { continue }
                 VocabularyStore.add(entry)
             } catch {
                 let failure = error as? NameSearchError

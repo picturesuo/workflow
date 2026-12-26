@@ -7,7 +7,7 @@ app="$here/../../../OpenSuperWhisper"
 sources=()
 for name in \
   Design/{FilterChips,WorkFlowDesign} \
-  Models/{CustomCleanupFilter,PasteStyle,TargetAppRule,VocabularyEntry} \
+  Models/{CustomCleanupFilter,PasteStyle,RemovedAppRules,VocabularyEntry} \
   Services/{AnthropicCleanupService,BedrockCleanupService,BedrockPricing,ChatGPTPlanAuth,ChatGPTPlanCleanupService} \
   Services/{CleanupConnectionWarmer,CleanupDeadline,CleanupDisposition,CleanupGuard,CleanupProvider,CleanupRequesting,CleanupRetry} \
   Services/{CorrectionLearning,FilterAssistant,FilterAutoSelector,FilterTraining,FilterUseIn,HesitationFilter,HomeworkNumberFormatter} \

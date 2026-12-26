@@ -265,7 +265,6 @@ final class ChatGPTPlanRetryTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { try CleanupProviderFactory.makeSelected(environment: environment) },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) },
             failureRecorder: { _ in }
@@ -504,7 +503,6 @@ final class CleanupChunkFallbackTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { provider },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) },
             autoConfigProvider: { nil },
@@ -637,7 +635,6 @@ final class CleanupChunkFallbackTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { throw CleanupProviderError.missingCredential("Bedrock") },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             autoConfigProvider: { nil },
             failureRecorder: { _ in }

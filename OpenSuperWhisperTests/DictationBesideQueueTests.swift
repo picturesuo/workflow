@@ -319,7 +319,6 @@ enum BesideQueueFixtures {
         TranscriptCleanupPipeline(
             isEnabled: { false },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) },
             failureRecorder: { _ in }

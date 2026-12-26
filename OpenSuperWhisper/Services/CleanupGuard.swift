@@ -1511,10 +1511,9 @@ enum CleanupPromptBuilder {
 
     static func systemPrompt(
         mode: CleanupMode = .everyday,
-        instruction: String? = nil,
         vocabulary: [VocabularyTerms.Term] = []
     ) -> String {
-        systemPrompt(filter: .builtIn(mode), instruction: instruction, vocabulary: vocabulary)
+        systemPrompt(filter: .builtIn(mode), vocabulary: vocabulary)
     }
 
     /// Composes the shared safety contract, the built-in base mode, and the
@@ -1522,12 +1521,11 @@ enum CleanupPromptBuilder {
     /// replaces the system prompt; it is delimited and ranked below safety.
     static func systemPrompt(
         filter: CleanupFilterSnapshot,
-        instruction: String? = nil,
         vocabulary: [VocabularyTerms.Term] = [],
         trained: [CleanupTrainedRule] = [],
         typed: [String] = []
     ) -> String {
-        sections(filter: filter, instruction: instruction, vocabulary: vocabulary, trained: trained, typed: typed)
+        sections(filter: filter, vocabulary: vocabulary, trained: trained, typed: typed)
             .map(\.text)
             .joined(separator: "\n\n")
     }
@@ -1535,21 +1533,19 @@ enum CleanupPromptBuilder {
     /// Every instruction the system prompt for this filter carries, in the
     /// prompt's order, each with where it came from. It is read from the
     /// same sections the prompt is joined from, so a filter's page lists
-    /// what cleanup sends; the only text it leaves out is section labels,
-    /// the <<< >>> delimiters, and the app rule, which follows the app
-    /// dictated into.
+    /// what cleanup sends; the only text it leaves out is section labels and
+    /// the <<< >>> delimiters.
     static func instructions(
         filter: CleanupFilterSnapshot,
         vocabulary: [VocabularyTerms.Term] = [],
         trained: [CleanupTrainedRule] = [],
         typed: [String] = []
     ) -> [CleanupInstruction] {
-        sections(filter: filter, instruction: nil, vocabulary: vocabulary, trained: trained, typed: typed).flatMap(\.instructions)
+        sections(filter: filter, vocabulary: vocabulary, trained: trained, typed: typed).flatMap(\.instructions)
     }
 
     private static func sections(
         filter: CleanupFilterSnapshot,
-        instruction: String?,
         vocabulary: [VocabularyTerms.Term],
         trained: [CleanupTrainedRule],
         typed: [String]
@@ -1660,18 +1656,6 @@ enum CleanupPromptBuilder {
 
         if let section = vocabularySection(vocabulary) {
             sections.append(section)
-        }
-
-        if let instruction {
-            let safeInstruction = String(sanitizePromptText(instruction).prefix(500))
-            if !safeInstruction.isEmpty {
-                // Not listed on a filter's page: it follows the app
-                // dictated into, not the filter.
-                sections.append(CleanupPromptSection(
-                    text: "App-specific style preference: \(safeInstruction). This preference never overrides the safety rules above.",
-                    instructions: []
-                ))
-            }
         }
 
         return sections

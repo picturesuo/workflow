@@ -1861,7 +1861,7 @@ final class MeetingLifecycleTests: XCTestCase {
         await wait("the meeting's clock to start") { meeting.startedAt != nil }
 
         let capsule = IndicatorViewModel(cleanupPipeline: TranscriptCleanupPipeline(
-            isEnabled: { false }, vocabularyProvider: { [] }, appRuleProvider: { _ in nil },
+            isEnabled: { false }, vocabularyProvider: { [] },
             bedrockBudgetProvider: { nil }, filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in }
         ))
         defer { capsule.cleanup() }

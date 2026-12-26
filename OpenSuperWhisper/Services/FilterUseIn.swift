@@ -45,14 +45,16 @@ struct FilterUseRule: Codable, Hashable, Sendable, Identifiable {
 enum FilterUseIn {
     static let maximumRules = 8
     static let maximumTitleWordsLength = 40
+    static let maximumBundleIDLength = 255
+    static let maximumAppNameLength = 200
 
     /// Keeps rules with an app, trims their words, and drops repeats.
     static func sanitized(_ rules: [FilterUseRule]) -> [FilterUseRule] {
         var seen = Set<String>()
         var result: [FilterUseRule] = []
         for var rule in rules {
-            rule.bundleID = String(rule.bundleID.trimmingCharacters(in: .whitespacesAndNewlines).prefix(TargetAppRuleStore.maximumBundleIDLength))
-            rule.appName = String(rule.appName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(TargetAppRuleStore.maximumAppNameLength))
+            rule.bundleID = String(rule.bundleID.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maximumBundleIDLength))
+            rule.appName = String(rule.appName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maximumAppNameLength))
             rule.titleWords = String(FilterTriggers.display(rule.titleWords).prefix(maximumTitleWordsLength))
             if rule.appName.isEmpty { rule.appName = rule.bundleID }
             guard !rule.bundleID.isEmpty, seen.insert(rule.id).inserted else { continue }

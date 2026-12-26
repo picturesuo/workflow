@@ -189,7 +189,6 @@ final class TranscriptCleanupPipelineTests: XCTestCase {
                 BedrockCleanupService(apiKey: "secret-test-key", configuration: .init(timeout: 0.5), session: session)
             },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil },
             trainedRulesProvider: { _ in [] },
             typedRulesProvider: { _ in [] }

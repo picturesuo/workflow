@@ -23,20 +23,24 @@ enum VocabularyStore {
         )
     }
 
-    /// Adds one entry, chosen on Learn or found by a name lookup, unless the same replacement for the
-    /// same spoken words is already there, and tells open editors to reload.
-    /// Returns true when the entry is present afterward (added or already
-    /// there) and false only when Vocabulary is full.
+    /// The list with the entry last, where the newest go; nil when it is
+    /// full. An entry in use for the same spoken words goes: only one can
+    /// apply, and cleanup would still be told to prefer the old spelling.
+    static func adding(_ entry: VocabularyEntry, to entries: [VocabularyEntry]) -> [VocabularyEntry]? {
+        let spoken = VocabularyRewriter.key(entry.spoken)
+        var kept = entries
+        kept.removeAll {
+            VocabularyRewriter.key($0.spoken) == spoken
+                && ($0.replacement == entry.replacement || (!spoken.isEmpty && $0.isEnabled))
+        }
+        return kept.count < maximumEntries ? kept + [entry] : nil
+    }
+
+    /// Adds one entry, chosen on Learn or found by a name lookup, and tells
+    /// open editors to reload. False when Vocabulary is full.
     @discardableResult
     static func add(_ entry: VocabularyEntry) -> Bool {
-        var entries = load()
-        if entries.contains(where: {
-            $0.spoken.caseInsensitiveCompare(entry.spoken) == .orderedSame && $0.replacement == entry.replacement
-        }) {
-            return true
-        }
-        guard entries.count < maximumEntries else { return false }
-        entries.append(entry)
+        guard let entries = adding(entry, to: load()) else { return false }
         save(entries)
         NotificationCenter.default.post(name: .vocabularyDidChange, object: nil)
         return true
@@ -49,26 +53,32 @@ extension Notification.Name {
 }
 
 enum VocabularyRewriter {
+    /// Entries whose spoken words have the same key replace the same phrase.
+    static func key(_ spoken: String) -> String {
+        spoken.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
     static func apply(_ text: String, entries: [VocabularyEntry]) -> String {
-        let normalized = entries
+        let usable = entries
             .filter(\.isEnabled)
             .map { (spoken: $0.spoken.trimmingCharacters(in: .whitespacesAndNewlines), replacement: $0.replacement.trimmingCharacters(in: .whitespacesAndNewlines)) }
             .filter { !$0.spoken.isEmpty && !$0.replacement.isEmpty }
+
+        guard !usable.isEmpty else { return text }
+        let alternatives = usable
             .sorted {
                 if $0.spoken.count == $1.spoken.count {
                     return $0.spoken.localizedCaseInsensitiveCompare($1.spoken) == .orderedAscending
                 }
                 return $0.spoken.count > $1.spoken.count
             }
-
-        guard !normalized.isEmpty else { return text }
-        let alternatives = normalized.map { NSRegularExpression.escapedPattern(for: $0.spoken) }
+            .map { NSRegularExpression.escapedPattern(for: $0.spoken) }
         let pattern = "(?<![\\p{L}\\p{N}])(?:\(alternatives.joined(separator: "|")))(?![\\p{L}\\p{N}])"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return text
         }
 
-        let lookup = Dictionary(normalized.map { ($0.spoken.lowercased(), $0.replacement) }, uniquingKeysWith: { first, _ in first })
+        let lookup = Dictionary(usable.map { (key($0.spoken), $0.replacement) }, uniquingKeysWith: { _, newest in newest })
         let nsText = text as NSString
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
         guard !matches.isEmpty else { return text }

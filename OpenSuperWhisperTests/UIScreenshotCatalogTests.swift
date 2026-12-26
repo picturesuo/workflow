@@ -137,7 +137,6 @@ final class UIScreenshotCatalogTests: XCTestCase {
         XCTAssertEqual(NSScroller.preferredScrollerStyle, .overlay,
                        "Renders use overlay scroll bars; something read the scroll bar style before the catalog set it")
         VocabularyStore.save(Catalog.vocabulary)
-        TargetAppRuleStore.save(Catalog.appRules)
         CustomCleanupFilterStore.select(.builtIn(.everyday))
         resetSuite()
     }
@@ -277,6 +276,18 @@ final class UIScreenshotCatalogTests: XCTestCase {
                         window.host.settle(0.3)
                         return window.store.saveFailure?.earlier == 1
                     }
+                )
+                try windowShot(
+                    "app-rules-gone", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                    view: "RemovedAppRulesNotice", method: "Rules saved by an earlier version, moved by RemovedAppRules.migrate(in:)",
+                    note: "One rule kept an app out of cleanup; two apps had a style",
+                    prepare: { window in
+                        UserDefaults.standard.set(Data(Catalog.savedAppRules.utf8), forKey: "targetAppRulesData")
+                        RemovedAppRules.migrate(in: .standard)
+                        window.host.settle(0.3)
+                        return RemovedAppRules.pending() != nil
+                    },
+                    finish: { _ in UserDefaults.standard.removeObject(forKey: RemovedAppRules.key) }
                 )
                 try windowShot(
                     "dictation-connecting", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
@@ -737,7 +748,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             recordingStore: store,
             cleanupPipeline: TranscriptCleanupPipeline(
                 isEnabled: { true }, providerResolver: { cleanup }, vocabularyProvider: { [] },
-                appRuleProvider: { _ in nil }, bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
+                bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
             ),
             delivery: { _ in .savedOnly }
         )
@@ -1244,9 +1255,6 @@ final class UIScreenshotCatalogTests: XCTestCase {
             PageCase(screen: "words-page", state: "name-lookup-needs-key", view: "WordsPage", sizes: [pageSize], setUp: { _ in
                 UserDefaults.standard.set(true, forKey: "nameLookupEnabled")
             }, make: { AnyView(WordsPage(findLookupKey: { false })) }, note: "Look up new names turned on before a Claude key is saved"),
-            PageCase(screen: "apps-page", state: "empty", view: "AppsPage", sizes: [pageSize, narrow], setUp: { _ in
-                UserDefaults.standard.removeObject(forKey: "targetAppRulesData")
-            }, make: { AnyView(AppsPage()) }),
             PageCase(screen: "learn-page", state: "default", view: "LearnPage", sizes: [pageSize, narrow, minimum], setUp: { _ in },
                      make: { AnyView(learnPage()) }),
             PageCase(screen: "learn-page", state: "learning-off", view: "LearnPage", sizes: [pageSize], setUp: { defaults in
@@ -2350,7 +2358,6 @@ private final class CatalogWindow {
                 isEnabled: { false },
                 providerResolver: { throw CleanupProviderError.missingCredential("none") },
                 vocabularyProvider: { [] },
-                appRuleProvider: { _ in nil },
                 bedrockBudgetProvider: { nil },
                 filterProvider: { .builtIn(.everyday) },
                 failureRecorder: { _ in }
@@ -2957,11 +2964,6 @@ private struct CatalogNotCapturable {
             why: "The window server draws the glass only on screen; offscreen renders show the capsule's words and bars without it."
         ),
         CatalogNotCapturable(
-            state: "Personalization export and import status", view: "PersonalizationBackupCard",
-            file: "OpenSuperWhisper/MainWindow/TeachPages.swift", needle: "@State private var archiveStatus = \"\"",
-            why: "Set only after a visible save or open panel."
-        ),
-        CatalogNotCapturable(
             state: "Speaking strip with no data", view: "SpeakingSummaryStrip",
             file: "OpenSuperWhisper/SpeakingEfficiencyViews.swift", needle: "if let text = presentation.stripText",
             why: "Renders nothing, by design. The main window shots without speaking data show its absence."
@@ -3100,11 +3102,15 @@ private enum Catalog {
         VocabularyEntry(spoken: "jason file", replacement: "JSON file", isEnabled: false),
     ]
 
-    static let appRules = [
-        TargetAppRule(bundleID: "com.example.notes", appName: "Notes Fixture", cleanupBehavior: .enabled,
-                      pasteBehavior: .appDefault, cleanupInstruction: "Keep bullet points short."),
-        TargetAppRule(bundleID: "com.example.chat", appName: "Chat Fixture", cleanupBehavior: .inherit, pasteBehavior: .copyOnly),
-    ]
+    /// App rules as the versions that had them saved them.
+    static let savedAppRules = """
+    [{"id":"6B0C1B43-4C0B-4E57-9C39-0E4C9E3C5F01","bundleID":"com.apple.Notes","appName":"Notes","cleanupBehavior":"disabled",\
+    "pasteBehavior":"appDefault","cleanupInstruction":""},\
+    {"id":"6B0C1B43-4C0B-4E57-9C39-0E4C9E3C5F02","bundleID":"com.apple.mail","appName":"Mail","cleanupBehavior":"inherit",\
+    "pasteBehavior":"appDefault","cleanupInstruction":"Short paragraphs, no greeting, and sign off with my first name."},\
+    {"id":"6B0C1B43-4C0B-4E57-9C39-0E4C9E3C5F03","bundleID":"com.tinyspeck.slackmacgap","appName":"Slack","cleanupBehavior":"enabled",\
+    "pasteBehavior":"copyOnly","cleanupInstruction":"Casual, lowercase, no period at the end."}]
+    """
 
     static func learnedPreferences(_ mode: CleanupMode) -> [LearnedPreference] {
         [

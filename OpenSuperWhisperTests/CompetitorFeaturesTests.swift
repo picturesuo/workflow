@@ -1,7 +1,7 @@
 import XCTest
 @testable import OpenSuperWhisper
 
-final class VocabularyAndRulesTests: XCTestCase {
+final class VocabularyTests: XCTestCase {
     func testVocabularyUsesLiteralWholePhraseMatches() {
         let entries = [
             VocabularyEntry(spoken: "fable orchestrator", replacement: "Fable Orchestrator"),
@@ -23,57 +23,58 @@ final class VocabularyAndRulesTests: XCTestCase {
         XCTAssertEqual(VocabularyRewriter.apply("open chat", entries: entries), "open chat")
     }
 
-    func testRuleLookupUsesExactBundleIdentifierIgnoringCase() {
-        let rules = [TargetAppRule(bundleID: "com.apple.TextEdit", appName: "TextEdit")]
-        XCTAssertEqual(
-            TargetAppRuleStore.rule(for: "COM.APPLE.TEXTEDIT", in: rules)?.appName,
-            "TextEdit"
-        )
-        XCTAssertNil(TargetAppRuleStore.rule(for: "com.apple.TextEdit.beta", in: rules))
+    /// Ask: adding a corrected word again takes effect, where the oldest
+    /// entry used to win. The old spelling goes, so cleanup is not still told
+    /// to prefer it.
+    func testAddingACorrectedWordAgainReplacesTheOldSpelling() throws {
+        let jayson = VocabularyEntry(spoken: "jason", replacement: "Jayson")
+        let notebook = VocabularyEntry(spoken: "note book", replacement: "notebook")
+        let off = VocabularyEntry(spoken: "jason", replacement: "JSON", isEnabled: false)
+        let updated = try XCTUnwrap(WordsPage.adding(heard: "Jason", written: "Jaison", to: [jayson, notebook, off]))
+        XCTAssertEqual(updated.map(\.replacement), ["notebook", "JSON", "Jaison"], "A different spelling switched off is kept")
+        XCTAssertEqual(VocabularyRewriter.apply("Ask jason today.", entries: updated), "Ask Jaison today.")
+        XCTAssertEqual(VocabularyTerms.preferred(updated).map(\.text), ["Jaison", "notebook"])
+
+        let names = ["Siobhan", "Kubernetes"].map { VocabularyEntry(spoken: "", replacement: $0) }
+        XCTAssertEqual(WordsPage.adding(heard: "", written: "Fable", to: names)?.map(\.replacement), ["Siobhan", "Kubernetes", "Fable"],
+                       "Words with no Heard as never replace each other")
+
+        let full = [jayson] + (1..<500).map { VocabularyEntry(spoken: "client \($0)", replacement: "Client-\($0)") }
+        XCTAssertEqual(WordsPage.adding(heard: "jason", written: "Jaison", to: full)?.count, 500, "A full list still takes a correction")
+        XCTAssertNil(WordsPage.adding(heard: "sio ban", written: "Siobhan", to: full), "but no new word")
     }
 
-    func testRuleCleanupBehaviorOverridesGlobalDefault() {
-        XCTAssertFalse(TargetAppRuleStore.cleanupEnabled(
-            rule: TargetAppRule(bundleID: "com.example.off", appName: "Off", cleanupBehavior: .disabled),
-            globalDefault: true
-        ))
-        XCTAssertTrue(TargetAppRuleStore.cleanupEnabled(
-            rule: TargetAppRule(bundleID: "com.example.on", appName: "On", cleanupBehavior: .enabled),
-            globalDefault: false
-        ))
-        XCTAssertTrue(TargetAppRuleStore.cleanupEnabled(rule: nil, globalDefault: true))
-    }
-
-    func testRuleSanitizationCapsAndDeduplicatesImports() {
-        let oversized = String(repeating: "x", count: TargetAppRuleStore.maximumInstructionLength + 20)
-        var rules = (0..<(TargetAppRuleStore.maximumEntries + 20)).map { index in
-            TargetAppRule(
-                bundleID: " com.example.app\(index) ",
-                appName: String(repeating: "A", count: TargetAppRuleStore.maximumAppNameLength + 10),
-                cleanupInstruction: oversized
-            )
+    /// The word added last wins for its Heard as, whatever was in the list,
+    /// and other words read as before: every saved list of up to three
+    /// entries, letter case and switched-off entries included, then every add.
+    func testTheWordAddedLastWinsWhateverWasThereBefore() throws {
+        let spoken = ["jason", " Jason ", "note book"], written = ["Jayson", "Jaison"]
+        let choices = spoken.flatMap { spoken in
+            written.flatMap { written in [true, false].map { VocabularyEntry(spoken: spoken, replacement: written, isEnabled: $0) } }
         }
-        rules.insert(TargetAppRule(bundleID: "COM.EXAMPLE.APP0", appName: "Duplicate"), at: 1)
-        rules.insert(TargetAppRule(bundleID: "   ", appName: "Empty"), at: 2)
+        var lists: [[VocabularyEntry]] = [[]]
+        var longest = lists
+        for _ in 0..<3 {
+            longest = longest.flatMap { list in choices.map { list + [$0] } }
+            lists += longest
+        }
+        XCTAssertEqual(lists.count, 1_885)
 
-        let sanitized = TargetAppRuleStore.sanitized(rules)
-
-        XCTAssertEqual(sanitized.count, TargetAppRuleStore.maximumEntries)
-        XCTAssertEqual(sanitized.first?.bundleID, "com.example.app0")
-        XCTAssertEqual(sanitized.first?.appName.count, TargetAppRuleStore.maximumAppNameLength)
-        XCTAssertEqual(sanitized.first?.cleanupInstruction.count, TargetAppRuleStore.maximumInstructionLength)
-        XCTAssertEqual(sanitized.filter { $0.bundleID.lowercased() == "com.example.app0" }.count, 1)
-    }
-
-    func testPromptCapsUserControlledInstruction() {
-        let promptWithoutInstruction = CleanupPromptBuilder.systemPrompt()
-        let prompt = CleanupPromptBuilder.systemPrompt(
-            instruction: String(repeating: "instruction ", count: 100)
-        )
-
-        XCTAssertTrue(prompt.contains(CleanupPromptBuilder.baseSystemPrompt))
-        XCTAssertLessThan(prompt.count, promptWithoutInstruction.count + 600)
-        XCTAssertFalse(prompt.contains(String(repeating: "instruction ", count: 50)))
+        for list in lists {
+            for heard in ["jason", "note book"] {
+                let newest = list.last { $0.isEnabled && $0.spoken.lowercased().contains(heard) }
+                XCTAssertEqual(VocabularyRewriter.apply(heard, entries: list), newest?.replacement ?? heard, "\(list)")
+            }
+            for heard in spoken {
+                for word in written {
+                    let updated = try XCTUnwrap(WordsPage.adding(heard: heard, written: word, to: list))
+                    let isJason = heard.lowercased().contains("jason")
+                    XCTAssertEqual(VocabularyRewriter.apply(isJason ? "jason" : "note book", entries: updated), word, "\(heard) after \(list)")
+                    let other = isJason ? "note book" : "jason"
+                    XCTAssertEqual(VocabularyRewriter.apply(other, entries: updated), VocabularyRewriter.apply(other, entries: list), "\(list)")
+                }
+            }
+        }
     }
 
     func testCleanupGuardRejectsAssistantStyleExpansion() {
@@ -318,7 +319,6 @@ final class ProviderPipelineTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { provider },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: {
                 BedrockBudgetStatus(spentUSD: 0.25, limitUSD: 0.25)
             }
@@ -335,42 +335,13 @@ final class ProviderPipelineTests: XCTestCase {
         XCTAssertFalse(BedrockPricing.supports(modelID: "custom.unpriced-model"))
     }
 
-    func testPerAppDisableSkipsProviderAndStillAppliesVocabulary() async {
-        let provider = FakeCleanupProvider()
-        let rule = TargetAppRule(
-            bundleID: "com.example.private",
-            appName: "Private",
-            cleanupBehavior: .disabled
-        )
-        let pipeline = TranscriptCleanupPipeline(
-            isEnabled: { true },
-            providerResolver: { provider },
-            vocabularyProvider: {
-                [VocabularyEntry(spoken: "fable orchestrator", replacement: "Fable Orchestrator")]
-            },
-            appRuleProvider: { bundleID in
-                TargetAppRuleStore.rule(for: bundleID, in: [rule])
-            }
-        )
-
-        let result = await pipeline.finalize(
-            "Use fable orchestrator.",
-            targetBundleID: "com.example.private"
-        )
-
-        XCTAssertEqual(result.text, "Use Fable Orchestrator.")
-        XCTAssertEqual(result.source, .disabled)
-        XCTAssertEqual(provider.callCount, 0)
-    }
-
     func testLongCleanupUsesMultipleBoundedProviderCalls() async {
         let provider = FakeCleanupProvider()
         let source = (0..<1_000).map { "word\($0)" }.joined(separator: " ")
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { true },
             providerResolver: { provider },
-            vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil }
+            vocabularyProvider: { [] }
         )
 
         let result = await pipeline.finalize(source)
@@ -385,8 +356,7 @@ final class ProviderPipelineTests: XCTestCase {
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { false },
             providerResolver: { provider },
-            vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil }
+            vocabularyProvider: { [] }
         )
 
         let result = await pipeline.finalize("Meeting notes.", cleanupOverride: true)
@@ -401,7 +371,6 @@ final class ProviderPipelineTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { provider },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             filterProvider: { .builtIn(.technical) }
         )
 
@@ -424,8 +393,7 @@ final class ProviderPipelineTests: XCTestCase {
                     VocabularyEntry(spoken: "acme", replacement: "Acme Corp"),
                     VocabularyEntry(spoken: "corp", replacement: "Corporation")
                 ]
-            },
-            appRuleProvider: { _ in nil }
+            }
         )
 
         let result = await pipeline.finalize("acme")
@@ -442,7 +410,6 @@ final class ProviderPipelineTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { provider },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             bedrockBudgetProvider: { nil }
         )
 
@@ -466,7 +433,6 @@ final class ProviderPipelineTests: XCTestCase {
             isEnabled: { true },
             providerResolver: { provider },
             vocabularyProvider: { [] },
-            appRuleProvider: { _ in nil },
             failureRecorder: { recorded.append($0) }
         )
 

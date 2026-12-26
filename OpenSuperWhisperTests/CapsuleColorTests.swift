@@ -224,10 +224,10 @@ final class CapsuleColorRenderTests: XCTestCase {
                         setting: (AnyView) -> AnyView = { AnyView($0.environment(\._accessibilityReduceTransparency, true)) }) throws -> NSBitmapImageRep {
         defaults.set(choice.storedValue, forKey: CapsuleColorChoice.key)
         defaults.set(target.rawValue, forKey: CapsuleColorTarget.key)
-        // Reset per render so every render's clock reads 0:07; compared
-        // renders would differ by a tick if one crossed a second.
-        viewModel.recordingStartedAt = Date().addingTimeInterval(-7.5)
-        let view = IndicatorWindow(viewModel: viewModel, defaults: defaults).environment(\.reduceMotionOverride, true)
+        viewModel.recordingStartedAt = StillPicture.clock.addingTimeInterval(-7)
+        let view = IndicatorWindow(viewModel: viewModel, defaults: defaults)
+            .environment(\.reduceMotionOverride, true)
+            .environment(\.clockOverride, StillPicture.clock)
         return try ShareReadyRenders.render(AnyView(setting(AnyView(view)).background(Color.white)), size: size, scheme: .light)
     }
 

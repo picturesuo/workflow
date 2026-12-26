@@ -74,7 +74,7 @@ final class ShareReadyRenderTests: XCTestCase {
                 }
                 let rows = state == "error" ? [failed] + MainWindowFixtures.history() : MainWindowFixtures.history()
                 let window = try MainWindowHost(recordings: rows, size: MainWindowLayoutTests.opening, scheme: scheme,
-                                                appStorage: appStorage) {
+                                                appStorage: appStorage, isStill: true) {
                     RenderRecordingViewModel(transcriptionService: $0, transcriptionQueue: $1, recordingStore: $2)
                 }
                 let model = try XCTUnwrap(window.viewModel as? RenderRecordingViewModel)
@@ -91,10 +91,6 @@ final class ShareReadyRenderTests: XCTestCase {
                 default:
                     break
                 }
-                // Let the record control's state animation finish, so the
-                // render shows where each state rests, not a transition.
-                window.settle()
-                RunLoop.main.run(until: Date().addingTimeInterval(0.7))
                 window.settle()
                 ShareReadyRenders.save(try window.render(), name: "main-\(state)-\(scheme.label)", in: self)
                 XCTAssertFalse(window.window.isVisible, "Renders stay offscreen")
@@ -482,7 +478,7 @@ final class RecordControlTests: XCTestCase {
         )
         defer { viewModel.cleanup() }
         for _ in 0..<InputLevelMeter.historyLength { InputLevelMeter.shared.push(1) }
-        viewModel.recordingStartedAt = Date().addingTimeInterval(-7)
+        viewModel.recordingStartedAt = StillPicture.clock.addingTimeInterval(-7)
         let size = IndicatorWindow.windowSize
         let settings: [(String, (AnyView) -> AnyView)] = [
             ("reduce-transparency", { AnyView($0.environment(\._accessibilityReduceTransparency, true)) }),
@@ -498,7 +494,8 @@ final class RecordControlTests: XCTestCase {
         let shape = Capsule(style: .continuous)
         for (name, apply) in settings {
             func render(_ view: AnyView) throws -> NSBitmapImageRep {
-                try ShareReadyRenders.render(AnyView(apply(AnyView(view.environment(\.reduceMotionOverride, true)))
+                try ShareReadyRenders.render(AnyView(apply(AnyView(view.environment(\.reduceMotionOverride, true)
+                    .environment(\.clockOverride, StillPicture.clock)))
                     .background(Color.white)), size: size, scheme: .light)
             }
 

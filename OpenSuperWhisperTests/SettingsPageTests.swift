@@ -201,9 +201,11 @@ final class SettingsPageTests: XCTestCase {
         var rows = MainWindowFixtures.history()
         var sources: [DictationSource] = []
         let words = (0..<475).map { _ in "word" }.joined(separator: " ")
+        // After the other rows, which stop at midday.
+        let newest = StillPicture.today(at: 13)
         for index in 0..<100 {
             let id = UUID()
-            rows.append(Recording(id: id, timestamp: Date().addingTimeInterval(-Double(index)), fileName: "s\(index).wav",
+            rows.append(Recording(id: id, timestamp: newest.addingTimeInterval(-Double(index)), fileName: "s\(index).wav",
                                   transcription: "Fixture words.", duration: 200, status: .completed, progress: 1))
             var source = DictationSource(recordingID: id, recognizerText: words, emittedText: words, disposition: .pasteSent,
                                          filter: .builtIn(.everyday), captureOrigin: .live, processingSeconds: 1, speechActivity: .measured)
@@ -211,7 +213,7 @@ final class SettingsPageTests: XCTestCase {
             sources.append(source)
         }
         let main = try MainWindowHost(recordings: rows, sources: sources, size: size, scheme: scheme, appStorage: colors,
-                                      permissions: permissions, credentials: credentials())
+                                      permissions: permissions, credentials: credentials(), isStill: true)
         mainWindows.append(main)
         main.settle(timeout: 8) { main.viewModel.speakingSummary.counted.count == 100 }
         return main

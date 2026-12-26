@@ -203,8 +203,8 @@ struct LiveDictationRow: View {
                     Text(title)
                         .font(.body.weight(.medium))
                     if case .listening(let since) = phase {
-                        TimelineView(.periodic(from: since, by: 1)) { context in
-                            Text(WFTime.clock(max(0, context.date.timeIntervalSince(since))))
+                        WFTimeline(.periodic(from: since, by: 1)) { date in
+                            Text(WFTime.clock(max(0, date.timeIntervalSince(since))))
                                 .font(.body.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }

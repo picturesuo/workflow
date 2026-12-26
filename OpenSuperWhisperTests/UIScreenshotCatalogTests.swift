@@ -1,6 +1,7 @@
 import AppKit
 import FluidAudio
 import GRDB
+import KeyboardShortcuts
 import SwiftUI
 import XCTest
 @testable import OpenSuperWhisper
@@ -22,7 +23,6 @@ import XCTest
 final class UIScreenshotCatalogTests: XCTestCase {
     private static var rows: [CatalogRow] = []
     private static var names: Set<String> = []
-    private static var unreached: [CatalogUnreached] = []
     private static var quietedSharedEngine = false
 
     private var output: URL!
@@ -127,15 +127,13 @@ final class UIScreenshotCatalogTests: XCTestCase {
             "startHiddenInMenuBar": false,
             "autoDeleteRecordingsEnabled": false,
             "autoDeleteRecordingsAfterDays": 30,
-            // Overlay scroll bars whether or not a mouse is connected, so a
-            // scroll view never reserves a legacy scroller's width in one run
-            // and not in another. AppKit reads this once, at its first use,
-            // which comes after this first setUp.
-            "AppleShowScrollBars": "WhenScrolling",
         ]
         for (key, value) in values { standard.set(value, forKey: key) }
-        XCTAssertEqual(NSScroller.preferredScrollerStyle, .overlay,
-                       "Renders use overlay scroll bars; something read the scroll bar style before the catalog set it")
+        // KeyboardShortcuts stores a default shortcut once in a process, so
+        // Settings would show it until this domain is next emptied and Record
+        // Shortcut after. Its setShortcut would also claim the keys Mac-wide.
+        let shortcut = KeyboardShortcuts.Shortcut(.backtick, modifiers: .option)
+        standard.set(String(decoding: try! JSONEncoder().encode(shortcut), as: UTF8.self), forKey: "KeyboardShortcuts_toggleRecord")
         VocabularyStore.save(Catalog.vocabulary)
         CustomCleanupFilterStore.select(.builtIn(.everyday))
         resetSuite()
@@ -168,14 +166,14 @@ final class UIScreenshotCatalogTests: XCTestCase {
     // MARK: - Main window
 
     func testMainWindow() throws {
-        let history = try Catalog.history(now: Date())
+        let history = try Catalog.history()
         fixtureFiles += history.audio
         for size in Catalog.mainSizes {
             for scheme in schemes {
                 try windowShot(
                     "history-populated", size: size, scheme: scheme,
                     rows: history.rows, sources: history.measured, regeneratingID: history.regeneratingID,
-                    note: "30 synthetic rows over 3 days, 14 with measured speech so the time-saved strip shows; one row is regenerating"
+                    note: "30 synthetic rows over 3 days, \(history.measured.count) with measured speech so the time-saved strip shows; one row is regenerating"
                 )
                 try windowShot(
                     "history-no-speaking-data", size: size, scheme: scheme,
@@ -365,30 +363,32 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     },
                     finish: { _ in FileDropHandler.shared.isDragging = false }
                 )
-                try windowShot(
-                    "inspector-heard", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "HistoryInspector", method: "The inspector's Written and Heard control set to Heard",
-                    note: "Shown only where the window has room for the inspector",
-                    prepare: { window in window.showHeard() }
-                )
-                try windowShot(
-                    "inspector-closed", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "HistoryToolbar", method: "The toolbar's inspector toggle clicked with performClick",
-                    note: "Shown only where the window has room for the inspector",
-                    prepare: { window in window.closeInspector() }
-                )
-                try windowShot(
-                    "inspector-widened", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "PaneResizeHandle", method: "Mouse down, drag and up sent to the view AppKit's hit test finds on the inspector's left edge, 120 pt left",
-                    note: "Shown only where the window has room for the inspector",
-                    prepare: { window in window.dragInspectorEdge(by: -120) }
-                )
-                try windowShot(
-                    "inspector-dragged-away", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
-                    view: "PaneResizeHandle", method: "Mouse down, drag and up sent to the view AppKit's hit test finds on the inspector's left edge, 200 pt right",
-                    note: "Shown only where the window has room for the inspector",
-                    prepare: { window in window.dragInspectorEdge(by: 200) }
-                )
+                if MainWindowPanes.visibility(width: size.width).inspector {
+                    try windowShot(
+                        "inspector-heard", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                        view: "HistoryInspector", method: "The inspector's Written and Heard control set to Heard",
+                        note: "Shown only where the window has room for the inspector",
+                        prepare: { window in window.showHeard() }
+                    )
+                    try windowShot(
+                        "inspector-closed", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                        view: "HistoryToolbar", method: "The toolbar's inspector toggle clicked with performClick",
+                        note: "Shown only where the window has room for the inspector",
+                        prepare: { window in window.closeInspector() }
+                    )
+                    try windowShot(
+                        "inspector-widened", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                        view: "PaneResizeHandle", method: "Mouse down, drag and up sent to the view AppKit's hit test finds on the inspector's left edge, 120 pt left",
+                        note: "Shown only where the window has room for the inspector",
+                        prepare: { window in window.dragInspectorEdge(by: -120) }
+                    )
+                    try windowShot(
+                        "inspector-dragged-away", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
+                        view: "PaneResizeHandle", method: "Mouse down, drag and up sent to the view AppKit's hit test finds on the inspector's left edge, 200 pt right",
+                        note: "Shown only where the window has room for the inspector",
+                        prepare: { window in window.dragInspectorEdge(by: 200) }
+                    )
+                }
                 try windowShot(
                     "meetings-list", size: size, scheme: scheme, rows: history.rows, sources: history.measured,
                     view: "MeetingStartHeader",
@@ -401,7 +401,9 @@ final class UIScreenshotCatalogTests: XCTestCase {
                         guard let more = popUps.first(where: { $0.itemTitles.contains("Start Meeting Recording…") }) else { return false }
                         more.menu?.performActionForItem(at: more.indexOfItem(withTitle: "Start Meeting Recording…"))
                         window.host.settle(0.3, timeout: 3) { window.model.recordings.allSatisfy { $0.mode == .meeting } }
-                        return !window.model.recordings.isEmpty && window.model.recordings.allSatisfy { $0.mode == .meeting }
+                        guard !window.model.recordings.isEmpty, window.model.recordings.allSatisfy({ $0.mode == .meeting }) else { return false }
+                        // The field is filled with a name that holds the time.
+                        return Self.typeText(Catalog.meetingName, intoFieldWithPrefix: "Meeting name", in: window.host)
                     }
                 )
             }
@@ -492,8 +494,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
     // MARK: - History rows
 
     func testHistoryRows() throws {
-        // A fixed time of day, so two runs draw the same metadata line.
-        let now = Calendar.current.startOfDay(for: Date()).addingTimeInterval(9 * 3_600 + 41 * 60)
+        let now = StillPicture.today(at: 9, 41)
         let speaking = SpeakingEligibility.eligible(SpeakingSample(
             recordingSeconds: 18, activeSpeechSeconds: 12.5, spokenWords: 44, producedWords: 40, processingSeconds: 1.4
         ))
@@ -649,12 +650,13 @@ final class UIScreenshotCatalogTests: XCTestCase {
     /// The top of Meetings: Start meeting beside the name, and a meeting
     /// starting, recording, recording beside a dictation, and saving.
     func testMeetingStartHeader() throws {
-        let name = "Meeting Dec 10, 2026 at 3:15 PM"
+        let name = Catalog.meetingName
+        let startedAt = StillPicture.clock.addingTimeInterval(-754)
         let cases: [(state: String, status: MeetingStartHeader.Status, dictating: Bool, note: String)] = [
             ("idle", .ready, false, ""),
             ("connecting", .connecting(title: name), false, "The microphone has not delivered audio yet"),
-            ("recording-12-34", .recording(title: name, startedAt: .distantPast), false, "Started 12:34 ago"),
-            ("recording-12-34-dictating", .recording(title: name, startedAt: .distantPast), true, "Started 12:34 ago; a dictation records beside it"),
+            ("recording-12-34", .recording(title: name, startedAt: startedAt), false, "Started 12:34 ago"),
+            ("recording-12-34-dictating", .recording(title: name, startedAt: startedAt), true, "Started 12:34 ago; a dictation records beside it"),
             ("saving", .saving(title: name), false, ""),
         ]
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-catalog-header-\(UUID())")
@@ -662,17 +664,11 @@ final class UIScreenshotCatalogTests: XCTestCase {
         for item in cases {
             for width in [CGFloat(760), 440] {
                 for scheme in schemes {
-                    var status = item.status
-                    if case .recording(let title, _) = status {
-                        // Set for each render, since earlier renders take seconds:
-                        // 754.05 s ago reads 12:34 for the next 0.95 s.
-                        status = .recording(title: title, startedAt: Date().addingTimeInterval(-754.05))
-                    }
                     // Scripted hardware: only the published flag is set, so no microphone opens.
                     let recorder = AudioRecorder(hardware: ScriptedRecordingHardware(), temporaryDirectory: directory)
                     recorder.isRecording = item.dictating
                     let header = MeetingStartHeader(
-                        status: status, title: .constant(name), focusRequested: .constant(false),
+                        status: item.status, title: .constant(name), focusRequested: .constant(false),
                         onStart: {}, onStop: {}, recorder: recorder
                     )
                     try shot(
@@ -703,15 +699,15 @@ final class UIScreenshotCatalogTests: XCTestCase {
     // MARK: - Record button
 
     func testRecordButton() throws {
-        let cases: [(String, RecordButtonPhase, CGFloat, Bool?, String)] = [
-            ("ready", .ready, 0, nil, ""),
-            ("connecting", .connecting, 0, nil, "The arc turns; this is one frame"),
-            ("listening-silent", .listening, 0, nil, ""),
-            ("listening-half-level", .listening, 0.5, nil, ""),
-            ("listening-loud", .listening, 1, nil, ""),
-            ("meeting-loud", .meeting, 1, nil, ""),
-            ("working", .working, 0, nil, "The arc turns; this is one frame; disabled"),
-            ("unavailable", .unavailable, 0, nil, "Disabled"),
+        let cases: [(String, RecordButtonPhase, CGFloat, Bool, String)] = [
+            ("ready", .ready, 0, false, ""),
+            ("connecting", .connecting, 0, false, "The arc turns in the app; held at one angle here"),
+            ("listening-silent", .listening, 0, false, ""),
+            ("listening-half-level", .listening, 0.5, false, ""),
+            ("listening-loud", .listening, 1, false, ""),
+            ("meeting-loud", .meeting, 1, false, ""),
+            ("working", .working, 0, false, "The arc turns in the app; held at one angle here; disabled"),
+            ("unavailable", .unavailable, 0, false, "Disabled"),
             ("connecting-reduce-motion", .connecting, 0, true, "Steady ring instead of the arc"),
             ("working-reduce-motion", .working, 0, true, "Steady ring instead of the arc"),
             ("listening-loud-reduce-motion", .listening, 1, true, "The halo keeps one size and shows the level as strength"),
@@ -725,7 +721,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     size: CGSize(width: WFRecordControl.size, height: WFRecordControl.size),
                     background: ThemePalette.chromeBackground(scheme), family: CatalogFamily.recordControl,
                     view: "RecordButtonFace",
-                    method: reduceMotion == nil ? "RecordButtonFace(phase:level:)" : "RecordButtonFace(phase:level:) with reduceMotionOverride",
+                    method: reduceMotion ? "RecordButtonFace(phase:level:) with reduceMotionOverride" : "RecordButtonFace(phase:level:)",
                     note: note
                 )
             }
@@ -759,7 +755,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CatalogIndicatorCase("recording-silent", .recording, elapsed: 7, note: "Silent microphone, clock at 0:07"),
             CatalogIndicatorCase("recording-loud", .recording, levels: Catalog.loudLevels, elapsed: 7, note: "Loud synthetic levels, clock at 0:07"),
             CatalogIndicatorCase("recording-long-clock", .recording, levels: Catalog.loudLevels, elapsed: 3_725, note: "Clock at 1:02:05"),
-            CatalogIndicatorCase("recording-confirm-cancel", .recording, levels: Catalog.loudLevels, elapsed: 14, confirmCancel: true, note: "isConfirmingCancel; the amber bar counts down"),
+            CatalogIndicatorCase("recording-confirm-cancel", .recording, levels: Catalog.loudLevels, elapsed: 14, confirmCancel: true, note: "isConfirmingCancel; the amber bar is full, as it is when the countdown starts"),
             CatalogIndicatorCase("decoding", .decoding),
             CatalogIndicatorCase("decoding-finalizing", .decoding, finalizing: true, note: "Reached by holding a scripted cleanup provider mid-request"),
             CatalogIndicatorCase("busy", .busy),
@@ -777,7 +773,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         for item in cases {
             InputLevelMeter.shared.reset()
             item.levels?.forEach { InputLevelMeter.shared.push($0) }
-            model.recordingStartedAt = item.elapsed.map { Date().addingTimeInterval(-$0) }
+            model.recordingStartedAt = item.elapsed.map { StillPicture.clock.addingTimeInterval(-$0) }
             var finishing: Task<Void, Never>?
             var audio: URL?
             if item.finalizing {
@@ -795,15 +791,13 @@ final class UIScreenshotCatalogTests: XCTestCase {
             let reached = !item.finalizing || model.isFinalizing
             if reached {
                 for scheme in schemes {
-                    model.recordingStartedAt = item.elapsed.map { Date().addingTimeInterval(-$0) }
                     let width = capsuleWidth(model, scheme: scheme)
                     let panel = IndicatorWindow.windowSize(forCardWidth: width > 0 ? width : IndicatorWindow.cardSize.width)
                     let size = CGSize(width: ceil(panel.width), height: ceil(panel.height))
                     for (name, color) in backdrops {
-                        // Restarted per shot, so the clock reads the same in every render.
-                        model.recordingStartedAt = item.elapsed.map { Date().addingTimeInterval(-$0) }
                         try shot(
-                            IndicatorWindow(viewModel: model), screen: "indicator", state: "\(item.name)-on-\(name)",
+                            // Reduce Motion keeps the countdown bar full instead of running it out.
+                            IndicatorWindow(viewModel: model).environment(\.reduceMotionOverride, item.confirmCancel), screen: "indicator", state: "\(item.name)-on-\(name)",
                             scheme: scheme, size: size, background: color, family: CatalogFamily.indicator,
                             view: "IndicatorWindow",
                             method: item.finalizing ? "IndicatorViewModel.finishDictation held in cleanup, then state = .decoding" : "IndicatorViewModel state set directly",
@@ -812,7 +806,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     }
                 }
             } else {
-                Self.unreached.append(CatalogUnreached(state: "indicator \(item.name)", view: "IndicatorWindow", why: "isFinalizing never became true"))
+                XCTFail("indicator \(item.name): isFinalizing never became true")
             }
             model.isConfirmingCancel = false
             if let finishing {
@@ -1612,10 +1606,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
         let candidates = history
         let method = "FinishedFolderCard(session:) on a real temporary folder, scripted History and provider"
 
+        // One folder for every state, emptied each time: the card shows its path.
         func folder(_ files: [(String, String, TimeInterval)]) throws -> URL {
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("UIScreenshotCatalog-finished-\(UUID().uuidString)", isDirectory: true)
-                .appendingPathComponent("Finished", isDirectory: true)
+            let url = URL(fileURLWithPath: "/tmp/WorkFlow catalog/Finished", isDirectory: true)
+            try? FileManager.default.removeItem(at: url)
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
             fixtureFiles.append(url.deletingLastPathComponent())
             for (name, text, age) in files {
@@ -1882,6 +1876,14 @@ final class UIScreenshotCatalogTests: XCTestCase {
             .defaultAppStorage(suite)
     }
 
+    private func open<V: View>(_ root: V, size: CGSize, scheme: ColorScheme, titled: Bool, settle: TimeInterval) -> CatalogHost {
+        StillPicture.open({
+            let host = CatalogHost(root, size: size, scheme: scheme, titled: titled)
+            host.settle(settle)
+            return host
+        }, view: \.hosting, close: { $0.close() })
+    }
+
     /// Renders at a fixed size in points.
     private func shot<V: View>(_ content: V, screen: String, state: String, scheme: ColorScheme, size: CGSize,
                                background: Color?, family: String, view: String, method: String = "initializer",
@@ -1896,12 +1898,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 .background(background ?? Color.clear),
             scheme: scheme
         )
-        let host = CatalogHost(root, size: size, scheme: scheme, titled: titled)
+        let host = open(root, size: size, scheme: scheme, titled: titled, settle: settle)
         defer { host.close() }
-        host.settle(settle)
         if let prepare, !prepare(host) {
-            Self.unreached.append(CatalogUnreached(state: "\(screen) \(state)", view: view, why: "The control that reaches it was not found offscreen"))
-            return
+            return XCTFail("\(screen) \(state) \(scheme): the control that reaches it was not found")
         }
         try record(host, screen: screen, state: state, scheme: scheme, family: family, view: view, method: method, note: note,
                    requested: size)
@@ -1913,12 +1913,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
                                note: String = "", settle: TimeInterval = 0.3,
                                prepare: ((CatalogHost) -> Bool)? = nil) throws {
         let root = decorate(content.frame(width: width).background(background), scheme: scheme)
-        let host = CatalogHost(root, size: CGSize(width: width, height: 300), scheme: scheme, titled: false)
+        let host = open(root, size: CGSize(width: width, height: 300), scheme: scheme, titled: false, settle: settle)
         defer { host.close() }
-        host.settle(settle)
         if let prepare, !prepare(host) {
-            Self.unreached.append(CatalogUnreached(state: "\(screen) \(state)", view: view, why: "The control that reaches it was not found offscreen"))
-            return
+            return XCTFail("\(screen) \(state) \(scheme): the control that reaches it was not found")
         }
         try recordNatural(host, screen: screen, state: state, scheme: scheme, family: family, view: view, method: method, note: note)
     }
@@ -1927,9 +1925,8 @@ final class UIScreenshotCatalogTests: XCTestCase {
     private func withHost<V: View>(_ content: V, width: CGFloat, scheme: ColorScheme, background: Color,
                                    settle: TimeInterval = 0.4, _ body: (CatalogHost) throws -> Void) throws {
         let root = decorate(content.frame(width: width).background(background), scheme: scheme)
-        let host = CatalogHost(root, size: CGSize(width: width, height: 300), scheme: scheme, titled: false)
+        let host = open(root, size: CGSize(width: width, height: 300), scheme: scheme, titled: false, settle: settle)
         defer { host.close() }
-        host.settle(settle)
         try body(host)
     }
 
@@ -1989,8 +1986,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 try record(window.host, screen: screen, state: state, scheme: scheme, family: CatalogFamily.main,
                            view: view, method: method, note: note, requested: size)
             } else {
-                Self.unreached.append(CatalogUnreached(state: "\(screen) \(state) \(Int(size.width))x\(Int(size.height))", view: view,
-                                                       why: "The window did not reach the state offscreen"))
+                XCTFail("\(screen) \(state) \(scheme) \(Int(size.width))x\(Int(size.height)): the window never reached the state")
             }
         } catch {
             finish?(window)
@@ -2010,7 +2006,8 @@ final class UIScreenshotCatalogTests: XCTestCase {
         let width = Int(size.width.rounded())
         let height = Int(size.height.rounded())
         let name = "\(Self.slug(screen))__\(Self.slug(state))__\(Self.schemeName(scheme))__\(width)x\(height).png"
-        let bitmap = try XCTUnwrap(host.capture(), "No bitmap for \(name)")
+        guard let bitmap = host.captureAtRest() else { return XCTFail("\(name): the screen never stopped changing") }
+        XCTAssertEqual(StillPicture.shortFields(in: host.hosting), [], "\(name): a field is too short for its text")
         let srgb = bitmap.converting(to: .sRGB, renderingIntent: .default) ?? bitmap
         let data = try XCTUnwrap(srgb.representation(using: .png, properties: [:]), "PNG encoding failed for \(name)")
         XCTAssertFalse(host.window.isVisible, "\(name): renders stay offscreen")
@@ -2025,30 +2022,8 @@ final class UIScreenshotCatalogTests: XCTestCase {
             file: name, family: family, screen: screen, state: state, scheme: Self.schemeName(scheme),
             width: width, height: height, pixelWidth: srgb.pixelsWide, pixelHeight: srgb.pixelsHigh,
             viewType: view, source: CatalogSource.declaration(of: view), method: method, note: note,
-            backingScale: Double(host.window.backingScaleFactor),
-            animated: Self.drawsWallClockAnimation(screen: screen, state: state)
+            backingScale: Double(host.window.backingScaleFactor)
         ))
-    }
-
-    /// States that draw one frame of an animation driven by the wall clock,
-    /// so two runs differ there and only there: the record control's progress
-    /// arc while connecting or working, the indicator's processing wave while
-    /// transcribing or refining, and the cancel countdown bar.
-    static func drawsWallClockAnimation(screen: String, state: String) -> Bool {
-        switch screen {
-        case "record-button":
-            // Reduce Motion replaces the arc with a steady ring.
-            return ["connecting", "working"].contains(state)
-        case "toolbar-record-control":
-            // Statuses whose record control is connecting or working.
-            return ["connecting", "transcribing", "loading-model", "processing-queue", "saving-meeting"].contains(state)
-        case "main-window":
-            return ["dictation-connecting", "dictation-transcribing", "dictation-processing-queue"].contains(state)
-        case "indicator":
-            return state.hasPrefix("decoding-") || state.hasPrefix("recording-confirm-cancel-")
-        default:
-            return false
-        }
     }
 
     /// Types into a SwiftUI text field the way AppKit reports typing.
@@ -2139,17 +2114,17 @@ final class UIScreenshotCatalogTests: XCTestCase {
         ordered in or made key. Hover, pressed, and focus-ring states are not drawn (see `not-capturable.md`).
 
         Run it again with `TEST_RUNNER_WF_UI_SHOTS_OUT=<folder> ./Scripts/test.sh UIScreenshotCatalogTests`; file names stay the same, so two folders can be compared file by file. \
-        Rows marked animated draw one frame of a wall-clock animation, so they differ between runs and are compared by eye.
+        Clocks and animations are held still, so the same code draws the same pixels: a picture that differs shows a change.
 
         """
         for family in CatalogFamily.order {
             let rows = all.filter { $0.family == family }
             guard !rows.isEmpty else { continue }
             markdown += "\n## \(family) (\(rows.count))\n\n"
-            markdown += "| File | Screen | State | Scheme | Size (pt) | Animated | View | Source | How reached | Note |\n"
-            markdown += "|---|---|---|---|---|---|---|---|---|---|\n"
+            markdown += "| File | Screen | State | Scheme | Size (pt) | View | Source | How reached | Note |\n"
+            markdown += "|---|---|---|---|---|---|---|---|---|\n"
             for row in rows {
-                markdown += "| \(cell(row.file)) | \(cell(row.screen)) | \(cell(row.state)) | \(row.scheme) | \(row.width)x\(row.height) | \(row.animated ? "yes" : "no") | `\(cell(row.viewType))` | `\(cell(row.source))` | \(cell(row.method)) | \(cell(row.note)) |\n"
+                markdown += "| \(cell(row.file)) | \(cell(row.screen)) | \(cell(row.state)) | \(row.scheme) | \(row.width)x\(row.height) | `\(cell(row.viewType))` | `\(cell(row.source))` | \(cell(row.method)) | \(cell(row.note)) |\n"
             }
         }
         try? markdown.write(to: output.appendingPathComponent("index.md"), atomically: true, encoding: .utf8)
@@ -2170,12 +2145,6 @@ final class UIScreenshotCatalogTests: XCTestCase {
         """
         for item in CatalogNotCapturable.all {
             markdown += "| \(cell(item.state)) | `\(cell(item.view))` | `\(CatalogSource.line(item.file, item.needle))` | \(cell(item.why)) |\n"
-        }
-        if !Self.unreached.isEmpty {
-            markdown += "\n## Attempted in this run, not reached\n\n| State | View | Why |\n|---|---|---|\n"
-            for item in Self.unreached {
-                markdown += "| \(cell(item.state)) | `\(cell(item.view))` | \(cell(item.why)) |\n"
-            }
         }
         try? markdown.write(to: output.appendingPathComponent("not-capturable.md"), atomically: true, encoding: .utf8)
     }
@@ -2210,8 +2179,16 @@ private final class CatalogHost {
         }
         // The catalog shows every surface as it looks on screen, in a window
         // that is never shown.
-        let view = NSHostingView(rootView: root.environment(\.windowOnScreenOverride, true))
-        window.contentView = view
+        let view = NSHostingView(rootView: root.environment(\.windowOnScreenOverride, true).stillPicture())
+        if titled {
+            window.contentView = view
+        } else {
+            // SwiftUI resizes a window whose content view is its own, so a
+            // picture could shrink between being measured and being drawn.
+            let container = NSView()
+            container.addSubview(view)
+            window.contentView = container
+        }
         view.frame = NSRect(origin: .zero, size: size)
         self.window = window
         self.hosting = view
@@ -2219,12 +2196,15 @@ private final class CatalogHost {
         view.layoutSubtreeIfNeeded()
     }
 
-    func settle(_ seconds: TimeInterval = 0.3, timeout: TimeInterval = 4, until condition: () -> Bool = { true }) {
+    func settle(_ seconds: TimeInterval = 0.3, timeout: TimeInterval = 4, line: UInt = #line, until condition: () -> Bool = { true }) {
         let deadline = Date().addingTimeInterval(timeout)
+        var reached = false
         repeat {
             RunLoop.main.run(until: Date().addingTimeInterval(0.03))
             hosting.layoutSubtreeIfNeeded()
-        } while !condition() && Date() < deadline
+            reached = condition()
+        } while !reached && Date() < deadline
+        if !reached { XCTFail("the awaited state never came in \(Int(timeout)) s", line: line) }
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
         hosting.layoutSubtreeIfNeeded()
     }
@@ -2269,6 +2249,21 @@ private final class CatalogHost {
     func frameInHost(_ view: NSView) -> CGRect {
         let frame = view.convert(view.bounds, to: hosting)
         return hosting.isFlipped ? frame : CGRect(x: frame.minX, y: hosting.bounds.height - frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    /// The first picture that matches the one a tenth of a second before it,
+    /// so no screen is caught halfway through a change however slow the Mac;
+    /// nil when the screen is still changing after `timeout`.
+    func captureAtRest(timeout: TimeInterval = 5) -> NSBitmapImageRep? {
+        let deadline = Date().addingTimeInterval(timeout)
+        var last: Data?
+        repeat {
+            guard let bitmap = capture(), let pixels = bitmap.tiffRepresentation else { return nil }
+            if pixels == last { return bitmap }
+            last = pixels
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        } while Date() < deadline
+        return nil
     }
 
     /// The hosting view at 2x, plus the traffic lights of a titled window,
@@ -2316,6 +2311,29 @@ private final class CatalogHost {
             layer.render(in: cg)
             cg.restoreGState()
         }
+    }
+}
+
+@MainActor
+final class CatalogHostTests: XCTestCase {
+    /// A picture is named by its height before it is drawn.
+    func testAScreenKeepsItsHeightWhenItsContentGetsShorter() {
+        final class Model: ObservableObject { @Published var height: CGFloat = 80 }
+        struct Bar: View {
+            @ObservedObject var model: Model
+            var body: some View { Color.black.frame(width: 100, height: model.height) }
+        }
+        let model = Model()
+        let host = CatalogHost(Bar(model: model), size: CGSize(width: 100, height: 300), scheme: .light, titled: false)
+        defer { host.close() }
+        host.settle(0.1)
+        host.fitHeight()
+        XCTAssertEqual(host.hosting.bounds.height, 80)
+        model.height = 40
+        host.settle(0.1)
+        XCTAssertEqual(host.hosting.bounds.height, 80)
+        host.window.setContentSize(CGSize(width: 100, height: 40))
+        XCTAssertEqual(host.hosting.bounds.height, 80, "Not even a shorter window changes it")
     }
 }
 
@@ -2431,11 +2449,9 @@ private final class CatalogWindow {
         return true
     }
 
-    /// Drags the inspector's left edge `dx` points to the right, where the
-    /// window has room for the inspector.
+    /// Drags the inspector's left edge `dx` points to the right.
     func dragInspectorEdge(by dx: CGFloat) -> Bool {
         let width = host.hosting.bounds.width
-        guard MainWindowPanes.visibility(width: width).inspector else { return false }
         let target = host.window.dragMouse(fromX: width - MainWindowPanes.inspectorWidth, by: dx)
         host.settle(0.5)
         return target is PaneResizeHandle.HandleView
@@ -2723,53 +2739,6 @@ private struct CatalogRow: Codable {
     var method: String
     var note: String
     var backingScale: Double
-    var animated: Bool
-
-    init(file: String, family: String, screen: String, state: String, scheme: String, width: Int, height: Int,
-         pixelWidth: Int, pixelHeight: Int, viewType: String, source: String, method: String, note: String,
-         backingScale: Double, animated: Bool) {
-        self.file = file
-        self.family = family
-        self.screen = screen
-        self.state = state
-        self.scheme = scheme
-        self.width = width
-        self.height = height
-        self.pixelWidth = pixelWidth
-        self.pixelHeight = pixelHeight
-        self.viewType = viewType
-        self.source = source
-        self.method = method
-        self.note = note
-        self.backingScale = backingScale
-        self.animated = animated
-    }
-
-    /// Rows written before the flag existed read as not animated.
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        file = try container.decode(String.self, forKey: .file)
-        family = try container.decode(String.self, forKey: .family)
-        screen = try container.decode(String.self, forKey: .screen)
-        state = try container.decode(String.self, forKey: .state)
-        scheme = try container.decode(String.self, forKey: .scheme)
-        width = try container.decode(Int.self, forKey: .width)
-        height = try container.decode(Int.self, forKey: .height)
-        pixelWidth = try container.decode(Int.self, forKey: .pixelWidth)
-        pixelHeight = try container.decode(Int.self, forKey: .pixelHeight)
-        viewType = try container.decode(String.self, forKey: .viewType)
-        source = try container.decode(String.self, forKey: .source)
-        method = try container.decode(String.self, forKey: .method)
-        note = try container.decode(String.self, forKey: .note)
-        backingScale = try container.decode(Double.self, forKey: .backingScale)
-        animated = try container.decodeIfPresent(Bool.self, forKey: .animated) ?? false
-    }
-}
-
-private struct CatalogUnreached {
-    let state: String
-    let view: String
-    let why: String
 }
 
 /// Where views and the state they hold are declared, read from the sources
@@ -2990,6 +2959,7 @@ private func spin(timeout: TimeInterval, until condition: () -> Bool) {
 
 /// Invented data only: no row, name, or value comes from a real History.
 private enum Catalog {
+    static let meetingName = "Meeting Dec 10, 2026 at 3:15 PM"
     static let microphone = MicrophoneService.AudioDevice(id: "catalog-built-in", name: "MacBook Pro Microphone", manufacturer: nil, isBuiltIn: true)
     static let headset = MicrophoneService.AudioDevice(id: "catalog-usb", name: "USB Headset", manufacturer: "Fixture Audio", isBuiltIn: false)
     static let pasteboard = NSPasteboard.Name("UIScreenshotCatalogTests-private")
@@ -3051,14 +3021,14 @@ private enum Catalog {
             : CleanupProviderDestination(providerID: .ollama, model: "llama3.2:3b", isOnThisMac: true)
         return FilterTrainingSession(
             destinationProvider: { destination }, chatResolver: { chat }, budgetProvider: { nil },
-            candidateProvider: { [] }, defaults: defaults
+            candidateProvider: { [] }, now: { Date(timeIntervalSince1970: 1_797_000_000) }, defaults: defaults
         )
     }
 
     /// A finished essay that taught Writing three rules still to Keep or Skip.
     static var suggestedFile: TrainedFile {
         TrainedFile(
-            targetKey: LearningTarget.mode(.writing).storageKey, name: "Essay final.docx", importedAt: Date(),
+            targetKey: LearningTarget.mode(.writing).storageKey, name: "Essay final.docx", importedAt: StillPicture.clock,
             characters: 14_200, partsSent: 1, matchedDictations: 0, contributions: [], reviewed: [],
             rules: [
                 TrainedRule(text: "Use the Oxford comma in lists of three or more.", status: .proposed),
@@ -3222,17 +3192,16 @@ private enum Catalog {
         let audio: [URL]
     }
 
-    /// Thirty synthetic dictations over three days, newest first.
-    static func history(now: Date) throws -> History {
+    /// Thirty synthetic dictations over three days, newest first. Every date
+    /// label reads the same on any day: Today, Yesterday, and one past date.
+    static func history() throws -> History {
         let calendar = Calendar.current
-        let today = calendar.startOfDay(for: now)
-        // Fixed times of day, so two runs differ only in the date labels.
-        let anchor = today.addingTimeInterval(10 * 3_600 + 30 * 60)
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today.addingTimeInterval(-86_400)
-        let earlier = calendar.date(byAdding: .day, value: -2, to: today) ?? today.addingTimeInterval(-172_800)
-        func todayAt(_ step: Int) -> Date { anchor.addingTimeInterval(-Double(step) * 360 - 30) }
-        func yesterdayAt(_ step: Int) -> Date { yesterday.addingTimeInterval(18 * 3_600 - Double(step) * 1_200) }
-        func earlierAt(_ step: Int) -> Date { earlier.addingTimeInterval(17 * 3_600 - Double(step) * 1_500) }
+        let today = StillPicture.today(at: 10, 30)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: StillPicture.today(at: 18))!
+        let earlier = calendar.date(from: DateComponents(year: 2025, month: 12, day: 10, hour: 17))!
+        func todayAt(_ step: Int) -> Date { today.addingTimeInterval(-Double(step) * 360 - 30) }
+        func yesterdayAt(_ step: Int) -> Date { yesterday.addingTimeInterval(-Double(step) * 1_200) }
+        func earlierAt(_ step: Int) -> Date { earlier.addingTimeInterval(-Double(step) * 1_500) }
         let nova = BedrockCleanupConfiguration.defaultModelID
 
         let failed = recording("Failed to transcribe: The speech model could not process the audio.", at: todayAt(4), seconds: 12,
@@ -3298,7 +3267,9 @@ private enum Catalog {
         ]
 
         let comparable = rows.filter { $0.status == .completed && $0.mode == .dictation && !$0.transcription.isEmpty && $0.id != regenerating.id }
-        let measuredRows = Array(comparable.prefix(14))
+        // Today's only: the time saved counts this month, which yesterday is
+        // not in on the first of one.
+        let measuredRows = comparable.filter { calendar.isDateInToday($0.timestamp) }
         try FileManager.default.createDirectory(at: Recording.recordingsDirectory, withIntermediateDirectories: true)
         try Data([0]).write(to: failed.url)
         return History(
@@ -3319,9 +3290,11 @@ private enum Catalog {
             return (0..<count).map { pool[$0 % pool.count] }.joined(separator: " ")
         }
         var result: [(Recording, DictationSource?)] = []
+        // The totals count this month, so no row may fall in the last one.
+        let newest = Calendar.current.dateInterval(of: .month, for: Date())!.start.addingTimeInterval(12 * 3_600)
         func add(seconds: TimeInterval, active: TimeInterval?, spoken: Int, produced: Int) {
             let id = UUID()
-            let row = Recording(id: id, timestamp: Date().addingTimeInterval(-Double(result.count + 1) * 600),
+            let row = Recording(id: id, timestamp: newest.addingTimeInterval(-Double(result.count) * 600),
                                 fileName: "catalog-speaking-\(id.uuidString).wav", transcription: words(produced),
                                 duration: seconds, status: .completed, progress: 1)
             var source = DictationSource(
@@ -3340,7 +3313,7 @@ private enum Catalog {
         for _ in 0..<slow { add(seconds: 50, active: 40, spoken: 10, produced: 10) }
         for _ in 0..<meetings {
             let id = UUID()
-            var meeting = Recording(id: id, timestamp: Date().addingTimeInterval(-7_200), fileName: "catalog-meeting-\(id.uuidString).wav",
+            var meeting = Recording(id: id, timestamp: newest.addingTimeInterval(-7_200), fileName: "catalog-meeting-\(id.uuidString).wav",
                                     transcription: words(400), duration: 600, status: .completed, progress: 1)
             meeting.mode = .meeting
             meeting.title = "Synthetic meeting"

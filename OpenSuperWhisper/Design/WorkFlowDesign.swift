@@ -96,6 +96,39 @@ extension EnvironmentValues {
     }
 }
 
+private struct ClockOverrideKey: EnvironmentKey {
+    static let defaultValue: Date? = nil
+}
+
+extension EnvironmentValues {
+    /// Holds every `WFTimeline` in a subtree at one time; nil lets it run.
+    /// Renders use it, so a clock or a turning arc looks the same in each.
+    var clockOverride: Date? {
+        get { self[ClockOverrideKey.self] }
+        set { self[ClockOverrideKey.self] = newValue }
+    }
+}
+
+/// A `TimelineView` that a render can hold still with `clockOverride`.
+struct WFTimeline<Schedule: TimelineSchedule, Content: View>: View {
+    private let schedule: Schedule
+    private let content: (Date) -> Content
+    @Environment(\.clockOverride) private var heldTime
+
+    init(_ schedule: Schedule, @ViewBuilder content: @escaping (Date) -> Content) {
+        self.schedule = schedule
+        self.content = content
+    }
+
+    var body: some View {
+        if let heldTime {
+            content(heldTime)
+        } else {
+            TimelineView(schedule) { content($0.date) }
+        }
+    }
+}
+
 private struct WindowOnScreenKey: EnvironmentKey {
     static let defaultValue = true
 }

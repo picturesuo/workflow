@@ -76,6 +76,7 @@ final class FilterTrainingSession: ObservableObject {
     private let budgetProvider: () async -> BedrockBudgetStatus?
     private let candidateProvider: () async throws -> [CorrectionCandidate]
     private let filterProvider: () -> [CustomCleanupFilter]
+    private let now: () -> Date
     private let defaults: UserDefaults
     private var generationID: UUID?
     private var task: Task<Void, Never>?
@@ -88,6 +89,7 @@ final class FilterTrainingSession: ObservableObject {
             try await RecordingStore.shared.learningCandidates()
         },
         filterProvider: (() -> [CustomCleanupFilter])? = nil,
+        now: @escaping () -> Date = { Date() },
         defaults: UserDefaults = .standard
     ) {
         self.destinationProvider = destinationProvider
@@ -95,6 +97,7 @@ final class FilterTrainingSession: ObservableObject {
         self.budgetProvider = budgetProvider
         self.candidateProvider = candidateProvider
         self.filterProvider = filterProvider ?? { CustomCleanupFilterStore.load(from: defaults) }
+        self.now = now
         self.defaults = defaults
     }
 
@@ -330,7 +333,7 @@ final class FilterTrainingSession: ObservableObject {
             let file = TrainedFile(
                 targetKey: target.key,
                 name: name,
-                importedAt: Date(),
+                importedAt: now(),
                 characters: text.count,
                 partsSent: parts.count,
                 matchedDictations: matched,

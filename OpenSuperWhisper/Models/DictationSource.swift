@@ -41,7 +41,8 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
     var insertedText: String?
     /// What the box held in the pasted passage's place when WorkFlow last
     /// read it, with "Keep what you change after a paste" on. Nil when the
-    /// switch was off or the box could not be read.
+    /// switch was off, the box could not be read, the passage was left empty,
+    /// or an edit ran into the text around it.
     var keptText: String?
     var disposition: DictationDisposition
     /// The mode selected for this dictation, kept even when cleanup was off.

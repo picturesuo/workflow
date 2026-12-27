@@ -5,39 +5,60 @@ import ApplicationServices
 /// Accessibility so that tests can feed it the box's text.
 struct RetypeSession {
     let recordingID: UUID
-    let place: PastedPlace
-    /// The passage at the last reading that found it.
-    private(set) var kept: String
+    private(set) var place: PastedPlace
     private(set) var isOver = false
-    private var lastLength: Int
+    /// The passage just before a chat box sent it.
+    private var sent: String?
+    /// The passage's place could not be followed through a change.
+    private var lost = false
+    /// The box changed and the change has not been read.
+    private var unread = false
+    private var lastChangeDeleted = false
 
-    init(recordingID: UUID, place: PastedPlace, box: String) {
+    init(recordingID: UUID, place: PastedPlace) {
         self.recordingID = recordingID
         self.place = place
-        kept = place.pasted
-        lastLength = (box as NSString).length
     }
 
-    /// Takes one reading of the box; nil when it could not be read. A box
-    /// that loses the passage's surroundings, or empties at once as a chat box
-    /// does when its message is sent, ends the watch with the reading before.
-    /// Deleting one character at a time to say it again does not.
-    mutating func read(_ box: String?) {
+    /// What to save: nil when the passage is gone, its place was lost, or the
+    /// box changed in a way that could not be read.
+    var kept: String? {
+        guard !lost, !unread else { return nil }
+        let passage = sent ?? place.passage
+        return passage.isEmpty ? nil : passage
+    }
+
+    /// Takes one reading of the box after it changed; nil when it could not
+    /// be read, which the next change's reading makes good. A box that
+    /// empties at once, as a chat box does when its message is sent, ends
+    /// the watch with the passage before it. Deleting the last word right
+    /// after another deletion is clearing it to say it again, not sending.
+    mutating func read(_ box: String?, caret: Int? = nil) {
         guard !isOver else { return }
-        guard let box else { return isOver = true }
-        let length = (box as NSString).length
-        defer { lastLength = length }
-        switch place.reading(of: box) {
-        case .kept(let passage):
-            kept = passage
-        case .emptied:
-            if box.allSatisfy(\.isWhitespace), lastLength - length > 1 { isOver = true }
-        case .lost:
+        guard let box else { return unread = true }
+        unread = false
+        let old = place.box as NSString
+        let new = box as NSString
+        let removed = old.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clearsOneWord = lastChangeDeleted && !removed.contains(where: \.isWhitespace)
+        if new.length < old.length - 1, box.allSatisfy(\.isWhitespace), !removed.isEmpty, !clearsOneWord {
+            sent = place.passage
+            return isOver = true
+        }
+        lastChangeDeleted = new.length < old.length
+        if !place.update(to: box, caret: caret) {
+            lost = true
             isOver = true
         }
     }
+}
 
-    mutating func end() { isOver = true }
+/// What a dictation tells the watch: its text was pasted into an app's box,
+/// or the next dictation has started.
+@MainActor
+protocol PasteWatching: AnyObject {
+    func begin(recordingID: UUID, pasted: String, pid: pid_t, save: @escaping RetypeWatch.Save)
+    func finish()
 }
 
 /// After a paste, watches the box it went into and keeps the person's version
@@ -45,7 +66,7 @@ struct RetypeSession {
 /// once more when focus leaves it, the next dictation starts or
 /// `limit` passes. One box is watched at a time.
 @MainActor
-final class RetypeWatch {
+final class RetypeWatch: PasteWatching {
     static let shared = RetypeWatch()
 
     /// Seconds a box is watched after its paste.
@@ -54,7 +75,9 @@ final class RetypeWatch {
     init(limit: TimeInterval = 10 * 60) {
         self.limit = limit
     }
-    /// A box longer than this, in UTF-16 units, is not read on every change.
+
+    /// A box longer than this, in UTF-16 units, is not read, and nothing is
+    /// kept from it.
     static let maximumBoxLength = 100_000
 
     static let settingHint = "After a paste, rereads that box for up to 10 minutes and saves your version on this Mac. Skips password fields."
@@ -85,27 +108,28 @@ final class RetypeWatch {
     private var generation = 0
 
     /// Starts watching the box `pasted` just went into, in the app `pid`.
-    /// The app inserts a paste when it gets to it, so the box is looked at
-    /// a few times over about a second before giving up.
+    /// The app inserts a paste when it gets to it, and browsers describe
+    /// their pages only once asked, so the box is looked at a few times over
+    /// about a second before giving up.
     func begin(recordingID: UUID, pasted: String, pid: pid_t, save: @escaping Save) {
         finish()
         guard AppPreferences.shared.keepsRetypedText, PrivacyAccess.allowsReadingOtherApps() else { return }
         generation += 1
         let started = generation
+        Self.wake(pid)
         Task { @MainActor in
             for _ in 0..<5 {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard started == generation else { return }
                 switch Self.find(pasted, pid: pid) {
-                case (.password, _, _), (.none, _, _):
+                case (.password, _):
                     return
-                case (.notYet, _, _):
+                case (.notYet, _):
                     continue
-                case (.found(let place), let element?, let box?):
-                    let session = RetypeSession(recordingID: recordingID, place: place, box: box)
-                    watch(Watch(session: session, element: element, pid: pid, save: save))
+                case (.found(let place), let element?):
+                    watch(Watch(session: RetypeSession(recordingID: recordingID, place: place), element: element, pid: pid, save: save))
                     return
-                case (.found, _, _):
+                case (.found, nil):
                     return
                 }
             }
@@ -117,12 +141,14 @@ final class RetypeWatch {
         generation += 1
         guard let watch = current else { return }
         current = nil
-        watch.session.read(Self.text(of: watch.element))
-        watch.session.end()
+        let text = Self.text(of: watch.element)
+        // A box that is gone after its last change was read still has that
+        // reading; one whose last change was never read has none.
+        if text != nil || watch.readPending { watch.session.read(text, caret: text.flatMap { _ in Self.caret(of: watch.element) }) }
         stop(watch)
         // Turning the switch off while a box is watched keeps nothing.
-        guard AppPreferences.shared.keepsRetypedText else { return }
-        let (kept, id, save) = (watch.session.kept, watch.session.recordingID, watch.save)
+        guard AppPreferences.shared.keepsRetypedText, let kept = watch.session.kept else { return }
+        let (id, save) = (watch.session.recordingID, watch.save)
         Task { await save(kept, id) }
     }
 
@@ -130,30 +156,40 @@ final class RetypeWatch {
         case found(PastedPlace)
         /// A password field is never read.
         case password
-        /// The paste is not in the box yet.
+        /// The box, its text or the paste in it is not there yet.
         case notYet
-        case none
     }
 
     /// What the focused box of the pasted app says about the paste.
     /// `box` is read only once the field is known not to be a password field.
     nonisolated static func decide(subrole: String?, box: () -> String?, caret: () -> Int?, pasted: String) -> Found {
         if subrole == kAXSecureTextFieldSubrole { return .password }
-        guard let box = box() else { return .none }
+        guard let box = box() else { return .notYet }
         return PastedPlace.locate(pasted, in: box, caret: caret()).map(Found.found) ?? .notYet
     }
 
-    private static func find(_ pasted: String, pid: pid_t) -> (Found, AXUIElement?, String?) {
+    /// Apps built on Electron, such as Slack and the Claude and ChatGPT apps,
+    /// build their Accessibility text only once an assistive app asks for it.
+    /// Other apps refuse the request, which changes nothing.
+    private static func wake(_ pid: pid_t) {
         let app = AXUIElementCreateApplication(pid)
-        guard let element: AXUIElement = value(kAXFocusedUIElementAttribute, of: app) else { return (.none, nil, nil) }
-        var box: String?
+        AXUIElementSetMessagingTimeout(app, WindowTitleReader.timeoutSeconds)
+        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    }
+
+    private static func find(_ pasted: String, pid: pid_t) -> (Found, AXUIElement?) {
+        let app = AXUIElementCreateApplication(pid)
+        // The role is the read that makes Chrome describe its pages, so the
+        // focused element is asked for after it.
+        guard read(kAXRoleAttribute, of: app).error == .success,
+              let element: AXUIElement = value(kAXFocusedUIElementAttribute, of: app) else { return (.notYet, nil) }
         let found = decide(
             subrole: value(kAXSubroleAttribute, of: element),
-            box: { box = text(of: element); return box },
+            box: { text(of: element) },
             caret: { caret(of: element) },
             pasted: pasted
         )
-        return (found, element, box)
+        return (found, element)
     }
 
     private func watch(_ watch: Watch) {
@@ -211,7 +247,8 @@ final class RetypeWatch {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.current === watch else { return }
                 watch.readPending = false
-                watch.session.read(Self.text(of: watch.element))
+                let text = Self.text(of: watch.element)
+                watch.session.read(text, caret: text.flatMap { _ in Self.caret(of: watch.element) })
                 if watch.session.isOver { self.finish() }
             }
         }
@@ -229,10 +266,15 @@ final class RetypeWatch {
 
     // MARK: Accessibility
 
-    private static func value<T>(_ attribute: String, of element: AXUIElement) -> T? {
+    private static func read(_ attribute: String, of element: AXUIElement) -> (error: AXError, value: CFTypeRef?) {
         AXUIElementSetMessagingTimeout(element, WindowTitleReader.timeoutSeconds)
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success, let value else { return nil }
+        let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+        return (error, value)
+    }
+
+    private static func value<T>(_ attribute: String, of element: AXUIElement) -> T? {
+        guard let value = read(attribute, of: element).value else { return nil }
         // Core Foundation types cast without checking, so their kind is asked.
         if T.self == AXUIElement.self {
             return CFGetTypeID(value) == AXUIElementGetTypeID() ? (value as! T) : nil
@@ -244,20 +286,25 @@ final class RetypeWatch {
     }
 
     /// The box's whole text. Some apps leave the value empty and answer
-    /// only a request for a range of characters.
+    /// only a request for a range of characters. Runs on the main thread, so
+    /// the first call an app leaves unanswered ends the read: a frozen app
+    /// holds WorkFlow for one time limit, not three.
     private static func text(of element: AXUIElement) -> String? {
-        if let count: Int = value(kAXNumberOfCharactersAttribute, of: element), count > maximumBoxLength { return nil }
-        if let text: String = value(kAXValueAttribute, of: element), !text.isEmpty { return text }
-        guard let count: Int = value(kAXNumberOfCharactersAttribute, of: element), count > 0 else {
-            return value(kAXValueAttribute, of: element)
-        }
-        var range = CFRange(location: 0, length: count)
-        guard let whole = AXValueCreate(.cfRange, &range) else { return nil }
-        var text: CFTypeRef?
+        let count = read(kAXNumberOfCharactersAttribute, of: element)
+        guard count.error != .cannotComplete else { return nil }
+        let length = count.value as? Int
+        if let length, length > maximumBoxLength { return nil }
+        let whole = read(kAXValueAttribute, of: element)
+        guard whole.error != .cannotComplete else { return nil }
+        let text = whole.value as? String
+        guard text?.isEmpty ?? true, let length, length > 0 else { return text }
+        var range = CFRange(location: 0, length: length)
+        guard let all = AXValueCreate(.cfRange, &range) else { return nil }
+        var part: CFTypeRef?
         guard AXUIElementCopyParameterizedAttributeValue(
-            element, kAXStringForRangeParameterizedAttribute as CFString, whole, &text
+            element, kAXStringForRangeParameterizedAttribute as CFString, all, &part
         ) == .success else { return nil }
-        return text as? String
+        return part as? String
     }
 
     /// Where the selection ends, in UTF-16 units.

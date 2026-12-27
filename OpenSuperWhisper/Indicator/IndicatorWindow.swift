@@ -84,6 +84,7 @@ class IndicatorViewModel: ObservableObject {
     private let windowTitleReader: @Sendable (pid_t) -> String?
     private let passwordFieldHasFocus: (pid_t?) -> Bool
     private let nameLookup: NameLookup
+    private let pasteWatch: PasteWatching
     
     init(
         pasteTarget: PasteTarget? = nil,
@@ -94,7 +95,8 @@ class IndicatorViewModel: ObservableObject {
         delivery: ((String) -> DictationDisposition)? = nil,
         windowTitleReader: @escaping @Sendable (pid_t) -> String? = { WindowTitleReader.focusedWindowTitle(pid: $0) },
         passwordFieldHasFocus: @escaping (pid_t?) -> Bool = { PasswordField.hasFocus(in: $0) },
-        nameLookup: NameLookup? = nil
+        nameLookup: NameLookup? = nil,
+        pasteWatch: PasteWatching? = nil
     ) {
         self.recordingStore = recordingStore ?? .shared
         self.transcriptionService = transcriptionService ?? .shared
@@ -105,6 +107,7 @@ class IndicatorViewModel: ObservableObject {
         self.windowTitleReader = windowTitleReader
         self.passwordFieldHasFocus = passwordFieldHasFocus
         self.nameLookup = nameLookup ?? .shared
+        self.pasteWatch = pasteWatch ?? RetypeWatch.shared
         
         recorder.$isConnecting
             .receive(on: DispatchQueue.main)
@@ -171,7 +174,6 @@ class IndicatorViewModel: ObservableObject {
     }
 
     func startRecording() {
-        RetypeWatch.shared.finish()
         // Asked before anything opens the microphone or warms up the AI
         // provider's connection.
         if passwordFieldHasFocus(pasteTarget?.pid) {
@@ -229,6 +231,9 @@ class IndicatorViewModel: ObservableObject {
         // Starting a newer recording immediately retires every older async
         // transcription/cleanup result, even before this recording is stopped.
         recorderSessionID = sessionID
+        // The last reading of the box a paste went into waits until the
+        // microphone is on its way, so a slow app cannot delay it.
+        pasteWatch.finish()
         isCaptureCutShort = false
         isDiskFull = false
         dictationGeneration = latestDictationGate.begin()
@@ -383,9 +388,9 @@ class IndicatorViewModel: ObservableObject {
                 isCancelled: { self.isDeliveryCancelled },
                 finalizing: { self.isFinalizing = $0 },
                 deliver: { text, style in self.delivery?(text) ?? self.deliver(text, style: style) },
-                pasted: { [recordingStore, pasteTarget] id, text in
+                pasted: { [recordingStore, pasteTarget, pasteWatch] id, text in
                     guard let pid = pasteTarget?.pid else { return }
-                    RetypeWatch.shared.begin(recordingID: id, pasted: text, pid: pid) { kept, id in
+                    pasteWatch.begin(recordingID: id, pasted: text, pid: pid) { kept, id in
                         await recordingStore.saveKeptText(kept, for: id)
                     }
                 }

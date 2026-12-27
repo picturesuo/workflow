@@ -11,102 +11,278 @@ import XCTest
 // the kept text with the dictation's History row so deleting one deletes all.
 // The switch is off by default. All text here is made up.
 
-final class PastedPlaceTests: XCTestCase {
-    private let pasted = "Meeting about the Maple project moved to Thursday at three."
+/// A box read after every keystroke or edit, as the watch reads it.
+private struct Box {
+    var text: String
+    var place: PastedPlace
 
-    private func place(in box: String) throws -> PastedPlace {
-        let end = (box as NSString).range(of: pasted).upperBound
-        return try XCTUnwrap(PastedPlace.locate(pasted, in: box, caret: end))
+    init(_ text: String, pasted: String) throws {
+        let caret = (text as NSString).range(of: pasted, options: .backwards).upperBound
+        self.text = text
+        place = try XCTUnwrap(PastedPlace.locate(pasted, in: text, caret: caret))
     }
+
+    /// Replaces `length` characters at `location` with `typed`, one change.
+    @discardableResult
+    mutating func edit(_ location: Int, _ length: Int, _ typed: String) -> Bool {
+        text = (text as NSString).replacingCharacters(in: NSRange(location: location, length: length), with: typed)
+        return place.update(to: text, caret: location + (typed as NSString).length)
+    }
+
+    mutating func edit(replacing old: String, with typed: String) -> Bool {
+        let range = (text as NSString).range(of: old)
+        return edit(range.location, range.length, typed)
+    }
+
+    /// Presses Backspace `count` times at `location`.
+    mutating func backspace(_ count: Int, at location: Int) {
+        for offset in 0..<count { edit(location - offset - 1, 1, "") }
+    }
+
+    /// Types `typed` one character at a time at `location`.
+    mutating func type(_ typed: String, at location: Int) {
+        var at = location
+        for character in typed {
+            let unit = String(character)
+            edit(at, 0, unit)
+            at += (unit as NSString).length
+        }
+    }
+
+    var end: Int { (text as NSString).length }
+}
+
+final class PastedPlaceTests: XCTestCase {
+    private let pasted = "Meeting about the Maple project moved to Thursday at three. "
 
     func testKeepsTheRetypedPassageAndNothingAroundIt() throws {
         let before = "Notes for the week, written on Sunday evening.\n"
         let after = "\nRemember the receipts for the trip to Denver."
-        let place = try place(in: before + pasted + after)
-        let edited = before + "Meeting about the Maple project moved to Friday at four." + after
-        XCTAssertEqual(place.reading(of: edited), .kept("Meeting about the Maple project moved to Friday at four."))
+        var box = try Box(before + pasted + after, pasted: pasted)
+        XCTAssertTrue(box.edit(replacing: "Thursday at three", with: "Friday at four"))
+        XCTAssertEqual(box.place.passage, "Meeting about the Maple project moved to Friday at four.")
+    }
+
+    /// Review finding: WorkFlow pastes a space after closing punctuation, and
+    /// the first Backspace removed it and ended the watch.
+    func testBackspacingFromTheEndOfADictationKeepsTheNewEnd() throws {
+        var box = try Box("Lunch is at noon. ", pasted: "Lunch is at noon. ")
+        box.backspace(6, at: box.end)
+        box.type("one.", at: box.end)
+        XCTAssertEqual(box.text, "Lunch is at one.")
+        XCTAssertEqual(box.place.passage, "Lunch is at one.")
+
+        var between = try Box("Dear Sam,\nLunch is at noon. \nRobin", pasted: "Lunch is at noon. ")
+        let end = ("Dear Sam,\nLunch is at noon. " as NSString).length
+        between.backspace(6, at: end)
+        between.type("one.", at: end - 6)
+        XCTAssertEqual(between.place.passage, "Lunch is at one.")
     }
 
     func testAShortMessageSaidAgainInOtherWordsCounts() throws {
-        let place = try XCTUnwrap(PastedPlace.locate("ok thanks", in: "ok thanks", caret: 9))
-        XCTAssertEqual(place.reading(of: "Sounds good."), .kept("Sounds good."))
+        var box = try Box("ok thanks", pasted: "ok thanks")
+        XCTAssertTrue(box.edit(0, box.end, "Sounds good."))
+        XCTAssertEqual(box.place.passage, "Sounds good.")
     }
 
-    func testAReplyTypedAfterThePasteIsNotKept() throws {
-        let place = try place(in: pasted)
-        let typedOn = "Meeting about the Maple project moved to Friday at four. Also, bring snacks for everyone."
-        XCTAssertEqual(place.reading(of: typedOn), .kept("Meeting about the Maple project moved to Friday at four."))
-        let newLine = "Meeting about the Maple project moved to Friday.\nDinner is at seven tonight"
-        XCTAssertEqual(place.reading(of: newLine), .kept("Meeting about the Maple project moved to Friday."))
+    /// Review finding: one shared word ("about") made a new sentence count as
+    /// the dictation's.
+    func testASentenceTypedAfterThePasteIsNotKept() throws {
+        var box = try Box(pasted, pasted: pasted)
+        box.type("What about dinner tonight?", at: box.end)
+        XCTAssertEqual(box.place.passage, "Meeting about the Maple project moved to Thursday at three.")
+
+        let unpunctuated = "Meeting about the Maple project moved to Thursday at three"
+        var plain = try Box(unpunctuated, pasted: unpunctuated)
+        plain.type(". What about dinner tonight?", at: plain.end)
+        XCTAssertEqual(plain.place.passage, unpunctuated)
+    }
+
+    /// Review finding: a fully retyped last sentence shared no word with the
+    /// dictation and was dropped.
+    func testAFullyRetypedLastSentenceIsKept() throws {
+        var box = try Box("Thanks for the update. Talk soon. ", pasted: "Thanks for the update. Talk soon. ")
+        XCTAssertTrue(box.edit(replacing: "Talk soon.", with: "See you Monday."))
+        XCTAssertEqual(box.place.passage, "Thanks for the update. See you Monday.")
+    }
+
+    func testTextTypedBeforeThePasteIsNotKept() throws {
+        var box = try Box("Notes.\n" + pasted, pasted: pasted)
+        box.type("Hi Sam, ", at: ("Notes.\n" as NSString).length)
+        XCTAssertEqual(box.place.passage, "Meeting about the Maple project moved to Thursday at three.")
     }
 
     func testAnEditFarAwayLeavesThePlace() throws {
-        let opening = String(repeating: "An opening paragraph about the garden plans. ", count: 3) + "\n"
-        let closing = "\n" + String(repeating: "A closing paragraph about the budget review. ", count: 3)
-        let place = try place(in: opening + pasted + closing)
-        let edited = "Title\n" + opening + "Meeting about the Maple project moved to Monday." + closing + " Signed, Robin"
-        XCTAssertEqual(place.reading(of: edited), .kept("Meeting about the Maple project moved to Monday."))
+        let opening = "An opening paragraph about the garden plans.\n"
+        let closing = "\nA closing paragraph about the budget review."
+        var box = try Box(opening + pasted + closing, pasted: pasted)
+        box.type("Title\n", at: 0)
+        box.type(" Signed, Robin", at: box.end)
+        XCTAssertTrue(box.edit(replacing: "Thursday at three", with: "Monday"))
+        XCTAssertEqual(box.place.passage, "Meeting about the Maple project moved to Monday.")
     }
 
-    func testChangedSurroundingsLoseThePlace() throws {
-        let place = try place(in: "Dear Sam,\n" + pasted)
-        XCTAssertEqual(place.reading(of: "Hi Sam,\n" + pasted), .lost)
-        XCTAssertEqual(place.reading(of: ""), .lost)
+    func testAChangeAcrossAnEndThatAddsTextLosesThePlace() throws {
+        var box = try Box("Dear Sam,\n" + pasted, pasted: pasted)
+        XCTAssertFalse(box.edit(replacing: "Sam,\nMeeting", with: "Robin, the meeting"))
     }
 
     func testTheCopyNearestTheCaretIsThePastedOne() throws {
         let box = pasted + "\n" + pasted
         let place = try XCTUnwrap(PastedPlace.locate(pasted, in: box, caret: (box as NSString).length))
-        XCTAssertEqual(place.offset, (pasted as NSString).length + 1)
+        XCTAssertEqual(place.range.location, (pasted as NSString).length + 1)
         XCTAssertNil(PastedPlace.locate(pasted, in: box, caret: nil), "With no caret, two copies cannot be told apart")
         XCTAssertNil(PastedPlace.locate(pasted, in: "Something else entirely", caret: 5))
     }
 
-    /// Rule: whatever the person does to the box, the kept text never holds
-    /// a word that was in the box outside the pasted passage when it was
-    /// pasted. Seeded, so it is the same 2,000 cases on every run.
-    func testKeptTextNeverHoldsWordsFromOutsideThePassage() {
+    func testABoxThatDropsTheTrailingSpaceStillFindsThePaste() throws {
+        let place = try XCTUnwrap(PastedPlace.locate("Lunch is at noon. ", in: "Lunch is at noon.", caret: 17))
+        XCTAssertEqual(place.passage, "Lunch is at noon.")
+    }
+
+    /// Rule: the kept text holds only what was in the pasted passage or typed
+    /// inside it - never text that was around it when it was pasted, and
+    /// never text typed outside it afterwards. Each case pastes made-up
+    /// sentences between others, then makes up to 8 changes: retyping words
+    /// inside, backspacing from its end and typing on, typing new sentences
+    /// before or after it, deleting text around it, and deleting across its
+    /// ends. Seeded, so it is the same 2,000 cases on every run.
+    func testKeptTextHoldsOnlyThePassageAndWhatWasTypedInIt() {
+        // First letters differ between lists, so a diff cannot slide text
+        // from one into another at a word's start.
         let outside = ["garden", "budget", "Denver", "receipts", "Robin", "invoice", "window", "harbor"]
         let inside = ["meeting", "Maple", "project", "moved", "Thursday", "three", "agenda", "notes"]
-        let typed = ["Friday", "four", "maybe", "draft", "quick", "review"]
-        let reply = ["snacks", "bring", "everyone", "later"]
+        let typed = ["Friday", "four", "draft", "quick", "yes", "veto"]
+        let reply = ["snacks", "everyone", "later", "kettle"]
         var generator = SeededGenerator(state: 411)
         func pick(_ bound: Int) -> Int { Int.random(in: 0..<bound, using: &generator) }
         func sentence(_ words: [String], _ count: Int) -> String {
             (0..<count).map { _ in words[pick(words.count)] }.joined(separator: " ") + "."
         }
-        var checked = 0
+        func wordStarts(_ text: NSString, in range: ClosedRange<Int>) -> [Int] {
+            range.filter { $0 == 0 || ($0 < text.length && $0 > 0 && [" ", "\n"].contains(text.substring(with: NSRange(location: $0 - 1, length: 1)))) }
+        }
+        var lostCases = 0
         for _ in 0..<2_000 {
             let before = pick(3) == 0 ? "" : sentence(outside, 1 + pick(12)) + (pick(2) == 0 ? "\n" : " ")
-            let after = pick(3) == 0 ? "" : (pick(2) == 0 ? "\n" : " ") + sentence(outside, 1 + pick(12))
-            var passage = (0..<(1 + pick(3))).map { _ in sentence(inside, 1 + pick(8)) }.joined(separator: " ")
-            let box = before + passage + after
-            let caret = (before as NSString).length + (passage as NSString).length
-            guard let place = PastedPlace.locate(passage, in: box, caret: caret) else { continue }
-            // The person retypes words inside the passage and may type new
-            // sentences, in words of their own, at the box's start or after it.
-            var words = passage.split(separator: " ").map(String.init)
-            for _ in 0..<pick(4) where !words.isEmpty {
-                words[pick(words.count)] = typed[pick(typed.count)]
+            // WorkFlow's space after a sentence, then a new line or a space
+            // that was there already, but not both.
+            let space = pick(2) == 0 ? " " : ""
+            let pasted = (0..<(1 + pick(3))).map { _ in sentence(inside, 1 + pick(8)) }.joined(separator: " ") + space
+            let after = pick(3) == 0 ? "" : (pick(2) == 0 || !space.isEmpty ? "\n" : " ") + sentence(outside, 1 + pick(12))
+            var text = before + pasted + after
+            guard var place = PastedPlace.locate(pasted, in: text, caret: (before + pasted as NSString).length) else {
+                XCTFail("Found no paste in \(text.debugDescription)")
+                continue
             }
-            passage = words.joined(separator: " ")
-            let extra = pick(3) == 0 ? " " + sentence(reply, 1 + pick(6)) : ""
-            let prefix = pick(4) == 0 ? sentence(reply, 3) + "\n" : ""
-            let edited = prefix + before + passage + extra + after
-            if case .kept(let kept) = place.reading(of: edited) {
-                checked += 1
-                let found = Set(CorrectionText.words(kept)).intersection(outside.map { $0.lowercased() })
-                XCTAssertEqual(found, [], "Kept \(kept.debugDescription) from \(edited.debugDescription)")
+            // The passage as the person made it, kept here apart from the code.
+            var low = (before as NSString).length
+            var high = low + (pasted as NSString).length
+            var lastEdit: Int?
+            var lost = false
+            for _ in 0..<(1 + pick(8)) {
+                let box = text as NSString
+                var change: (location: Int, length: Int, typed: String)?
+                switch pick(5) {
+                case 0:
+                    // Retypes or deletes words inside.
+                    let starts = wordStarts(box, in: low...max(low, high - 1)).filter { $0 < high }
+                    guard let first = starts.randomElement(using: &generator) else { break }
+                    let last = min(high, first + 1 + pick(high - first))
+                    let words = pick(3) == 0 ? "" : sentence(typed, 1 + pick(3)) + " "
+                    change = (first, last - first, words)
+                    high += (words as NSString).length - (last - first)
+                    lastEdit = first + (words as NSString).length
+                case 1:
+                    // Backspaces from the passage's end and types on.
+                    let count = min(high - low, 1 + pick(10))
+                    if count == 0, lastEdit != high { break }
+                    for _ in 0..<count {
+                        text = (text as NSString).replacingCharacters(in: NSRange(location: high - 1, length: 1), with: "")
+                        high -= 1
+                        if !place.update(to: text, caret: high) { lost = true }
+                    }
+                    let words = pick(2) == 0 ? "" : sentence(typed, 1 + pick(2))
+                    change = (high, 0, words)
+                    lastEdit = high + (words as NSString).length
+                    high += (words as NSString).length
+                    if words.isEmpty { lastEdit = high; change = nil }
+                case 2:
+                    // Types a new sentence at a word's start outside the passage.
+                    let places = wordStarts(box, in: 0...box.length).filter {
+                        $0 < low || $0 > high || ($0 == low && lastEdit != low) || ($0 == high && lastEdit != high)
+                    }
+                    guard let at = places.randomElement(using: &generator) else { break }
+                    let words = sentence(reply, 1 + pick(4)) + " "
+                    change = (at, 0, words)
+                    lastEdit = nil
+                    if at <= low {
+                        low += (words as NSString).length
+                        high += (words as NSString).length
+                    }
+                case 3:
+                    // Deletes text around the passage.
+                    // From a word's start, so the deletion cannot slide into it.
+                    let starts = wordStarts(box, in: 0...box.length)
+                    if pick(2) == 0, let start = starts.filter({ $0 < low }).randomElement(using: &generator) {
+                        let ends = starts.filter { $0 > start && $0 < low } + [low]
+                        let end = ends[pick(ends.count)]
+                        change = (start, end - start, "")
+                        low -= end - start
+                        high -= end - start
+                        lastEdit = nil
+                    } else if let start = starts.filter({ $0 > high && $0 < box.length }).randomElement(using: &generator) {
+                        change = (start, 1 + pick(box.length - start), "")
+                        lastEdit = nil
+                    }
+                default:
+                    // Deletes across one of the passage's ends, from one word's
+                    // start to another's, or to the box's end.
+                    let starts = wordStarts(box, in: 0...box.length) + [box.length]
+                    let ahead = starts.filter { $0 < low }, inPassage = starts.filter { $0 > low && $0 < high }
+                    let after = starts.filter { $0 > high }
+                    if high == low { break }
+                    if pick(2) == 0, let start = ahead.randomElement(using: &generator),
+                       let end = (inPassage + [high]).randomElement(using: &generator) {
+                        change = (start, end - start, "")
+                        high -= end - start
+                        low = start
+                        lastEdit = start
+                    } else if let start = ([low] + inPassage).randomElement(using: &generator),
+                              let end = after.randomElement(using: &generator) {
+                        change = (start, end - start, "")
+                        high = start
+                        lastEdit = start
+                    }
+                }
+                if let change {
+                    text = (text as NSString).replacingCharacters(
+                        in: NSRange(location: change.location, length: change.length), with: change.typed
+                    )
+                    let caret = change.location + (change.typed as NSString).length
+                    if !place.update(to: text, caret: caret) { lost = true }
+                }
+                if lost { break }
             }
+            if lost {
+                lostCases += 1
+                continue
+            }
+            let truth = (text as NSString).substring(with: NSRange(location: low, length: high - low))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let kept = place.passage
+            let foreign = Set(CorrectionText.words(kept)).intersection((outside + reply).map { $0.lowercased() })
+            XCTAssertEqual(foreign, [], "Kept \(kept.debugDescription) from \(text.debugDescription)")
+            XCTAssertEqual(kept, truth, "In \(text.debugDescription)")
         }
-        XCTAssertGreaterThan(checked, 1_000, "Most cases reach a kept passage")
+        XCTAssertEqual(lostCases, 0, "No change in these cases both crosses an end and adds text")
     }
 }
 
 final class RetypeSessionTests: XCTestCase {
     private func session(_ box: String, pasted: String) throws -> RetypeSession {
         let place = try XCTUnwrap(PastedPlace.locate(pasted, in: box, caret: (box as NSString).length))
-        return RetypeSession(recordingID: UUID(), place: place, box: box)
+        return RetypeSession(recordingID: UUID(), place: place)
     }
 
     func testAChatBoxSentAndUsedAgainKeepsTheMessageBeforeSending() throws {
@@ -118,23 +294,45 @@ final class RetypeSessionTests: XCTestCase {
         XCTAssertEqual(session.kept, "see you friday")
     }
 
-    func testDeletingOneCharacterAtATimeToSayItAgainGoesOn() throws {
+    /// Review finding: Option-Delete twice on "ok thanks" was taken for
+    /// sending it, and "ok" was saved.
+    func testDeletingWordByWordToSayItAgainGoesOn() throws {
+        var session = try session("ok thanks", pasted: "ok thanks")
+        session.read("ok ")
+        session.read("")
+        XCTAssertFalse(session.isOver)
+        XCTAssertNil(session.kept, "An empty box keeps nothing")
+        session.read("Sounds good.")
+        XCTAssertEqual(session.kept, "Sounds good.")
+    }
+
+    /// Review finding: deleting letter by letter and leaving saved "o".
+    func testABoxLeftEmptyKeepsNothing() throws {
         var session = try session("ok thanks", pasted: "ok thanks")
         for count in stride(from: 8, through: 0, by: -1) {
             session.read(String("ok thanks".prefix(count)))
         }
-        session.read("Sounds good.")
         XCTAssertFalse(session.isOver)
-        XCTAssertEqual(session.kept, "Sounds good.")
+        XCTAssertNil(session.kept)
     }
 
-    func testAnUnreadableOrChangedBoxEndsWithTheLastReading() throws {
-        var session = try session("Dear Sam,\nLunch is at noon.", pasted: "Lunch is at noon.")
-        session.read("Dear Sam,\nLunch is at one.")
-        session.read(nil)
-        session.read("Dear Sam,\nLunch is at two.")
-        XCTAssertEqual(session.kept, "Lunch is at one.")
+    /// Review finding: a lost place or an unread change saved the pasted text
+    /// as the person's version.
+    func testALostPlaceKeepsNothing() throws {
+        var session = try session("Dear Sam,\nLunch is at noon. ", pasted: "Lunch is at noon. ")
+        session.read("Dear Sam,\nLunch is at one. ")
+        session.read("Hi Robin, lunch is at one. ")
         XCTAssertTrue(session.isOver)
+        XCTAssertNil(session.kept)
+    }
+
+    func testAnUnreadChangeKeepsNothingUntilTheNextReading() throws {
+        var session = try session("Dear Sam,\nLunch is at noon. ", pasted: "Lunch is at noon. ")
+        session.read(nil)
+        XCTAssertFalse(session.isOver, "A missed reading is made good by the next change")
+        XCTAssertNil(session.kept)
+        session.read("Dear Sam,\nLunch is at two. ")
+        XCTAssertEqual(session.kept, "Lunch is at two.")
     }
 
     func testNothingChangedKeepsThePastedText() throws {
@@ -153,14 +351,22 @@ final class RetypeWatchDecisionTests: XCTestCase {
         XCTAssertFalse(read)
     }
 
-    func testAPasteNotYetInTheBoxIsLookedForAgain() {
+    /// Review finding: a browser that had not yet described its page, or a
+    /// box not yet readable, ended the watch at its first look.
+    func testABoxNotYetReadableIsLookedForAgain() {
         XCTAssertEqual(RetypeWatch.decide(subrole: nil, box: { "" }, caret: { 0 }, pasted: "Lunch at noon"), .notYet)
-        XCTAssertEqual(RetypeWatch.decide(subrole: nil, box: { nil }, caret: { nil }, pasted: "Lunch at noon"), .none)
+        XCTAssertEqual(RetypeWatch.decide(subrole: nil, box: { nil }, caret: { nil }, pasted: "Lunch at noon"), .notYet)
     }
 
     func testTheSwitchIsOffUntilTurnedOn() {
         UserDefaults.standard.removeObject(forKey: "keepsRetypedText")
         XCTAssertFalse(AppPreferences.shared.keepsRetypedText)
+    }
+
+    @MainActor
+    func testTheWatchLastsAsLongAsTheSwitchSays() {
+        let minutes = Int(RetypeWatch().limit / 60)
+        XCTAssertTrue(RetypeWatch.settingHint.contains("up to \(minutes) minutes"), RetypeWatch.settingHint)
     }
 }
 
@@ -201,12 +407,108 @@ final class KeptTextStorageTests: XCTestCase {
     }
 }
 
+/// Stands in for the watch at the capsule, recording what the capsule asks.
+@MainActor
+private final class WatchCalls: PasteWatching {
+    var begun: [(id: UUID, pasted: String, pid: pid_t, save: RetypeWatch.Save)] = []
+    var finished = 0
+
+    func begin(recordingID: UUID, pasted: String, pid: pid_t, save: @escaping RetypeWatch.Save) {
+        begun.append((recordingID, pasted, pid, save))
+    }
+
+    func finish() { finished += 1 }
+}
+
+private final class SaysEngine: TranscriptionEngine {
+    let isModelLoaded = true
+    let engineName = "Says fixture"
+    let words: String
+    init(_ words: String) { self.words = words }
+    func initialize() async throws {}
+    func getSupportedLanguages() -> [String] { ["en"] }
+    func cancelTranscription() {}
+    func transcribeAudio(url: URL, settings: OpenSuperWhisper.Settings) async throws -> String { words }
+}
+
+/// Review finding: no test failed if the capsule stopped starting or ending
+/// the watch, and the last reading held up the next dictation's start.
+@MainActor
+final class RetypeWatchWiringTests: XCTestCase {
+    private var scratch: URL!
+
+    override func setUp() async throws {
+        scratch = FileManager.default.temporaryDirectory.appendingPathComponent("workflow-retype-wiring-\(UUID())")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: scratch)
+    }
+
+    func testAPastedDictationIsWatchedAndItsKeptTextSavedWithItsRow() async throws {
+        let store = try BesideQueueFixtures.store(recordingsDirectory: scratch)
+        let calls = WatchCalls()
+        let gate = LatestDictationGate()
+        let capsule = IndicatorViewModel(
+            pasteTarget: PasteTarget(pid: 4242, bundleID: "com.apple.TextEdit", appName: "TextEdit"),
+            latestDictationGate: gate,
+            transcriptionService: TranscriptionService(engine: SaysEngine("Lunch is at noon.")),
+            recordingStore: store,
+            cleanupPipeline: BesideQueueFixtures.localPipeline(),
+            delivery: { _ in .pasteSent },
+            passwordFieldHasFocus: { _ in false },
+            pasteWatch: calls
+        )
+        defer { capsule.cleanup() }
+        let audio = scratch.appendingPathComponent("dictation.wav")
+        try writeSilentWAV(to: audio, seconds: 1)
+        await capsule.finishDictation(audioAt: audio, generation: gate.begin(), recordingStartedAt: Date())
+
+        let call = try XCTUnwrap(calls.begun.first, "The paste is watched")
+        let source = try await store.dictationSource(for: call.id)
+        XCTAssertEqual(call.pasted, try XCTUnwrap(source).insertedText, "The watch looks for exactly what was pasted")
+        XCTAssertEqual(call.pid, 4242)
+        await call.save("Lunch is at one.", call.id)
+        let saved = try await store.dictationSource(for: call.id)
+        XCTAssertEqual(saved?.keptText, "Lunch is at one.")
+        if let row = try await store.fetchRecordings(limit: 1, offset: 0).first {
+            try? FileManager.default.removeItem(at: row.url)
+        }
+    }
+
+    func testTheNextDictationEndsTheWatchOnlyOnceItsRecordingStarts() async throws {
+        let microphones = MicrophoneService.shared
+        let savedMicrophone = microphones.currentMicrophone
+        microphones.currentMicrophone = MainWindowFixtures.microphone
+        defer { microphones.currentMicrophone = savedMicrophone }
+
+        let refused = WatchCalls()
+        let inPasswordField = IndicatorViewModel(passwordFieldHasFocus: { _ in true }, pasteWatch: refused)
+        defer { inPasswordField.cleanup() }
+        inPasswordField.startRecording()
+        XCTAssertEqual(refused.finished, 0, "A dictation that never starts leaves the watch going")
+
+        let calls = WatchCalls()
+        let capsule = IndicatorViewModel(passwordFieldHasFocus: { _ in false }, pasteWatch: calls)
+        defer { capsule.cleanup() }
+        let recorder = AudioRecorder(hardware: ScriptedRecordingHardware(), temporaryDirectory: scratch, stopTail: 0.05)
+        capsule.recorder = recorder
+        capsule.startRecording()
+        XCTAssertEqual(capsule.state, .recording)
+        XCTAssertEqual(calls.finished, 1, "Starting the next dictation ends the watch")
+        capsule.cancelRecording()
+    }
+}
+
 /// Opens TextEdit and pastes into it, so it runs only in Build Check, where
 /// this test app is allowed under Accessibility.
 @MainActor
 final class RetypeWatchTextEditTests: XCTestCase {
     private var textEdit: NSRunningApplication?
-    private let pasted = "Meeting about the Maple project moved to Thursday at three."
+    /// Pasted as WorkFlow pastes a sentence: with a space after it.
+    private let pasted = "Meeting about the Maple project moved to Thursday at three. "
+    private let firstLine = "Notes for the week.\n"
 
     override func setUp() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true", "Runs only in Build Check: it types into TextEdit")
@@ -238,15 +540,15 @@ final class RetypeWatchTextEditTests: XCTestCase {
         XCTAssertEqual(AXUIElementSetAttributeValue(try box, kAXSelectedTextRangeAttribute as CFString, AXValueCreate(.cfRange, &range)!), .success)
     }
 
-    private func type(_ text: String) throws {
+    private func type(_ text: String) async throws {
         XCTAssertEqual(AXUIElementSetAttributeValue(try box, kAXSelectedTextAttribute as CFString, text as CFString), .success)
+        try await Task.sleep(for: .milliseconds(300))
     }
 
-    /// Pastes between two lines as WorkFlow does, retypes the end, and
-    /// starts the next dictation: the row keeps the new end and no other line.
+    /// Pastes between two lines as WorkFlow does and starts watching.
     private func pasteAndWatch(limit: TimeInterval) async throws -> (RetypeWatch, () -> [String]) {
         let pid = try XCTUnwrap(textEdit).processIdentifier
-        try select(("Notes for the week.\n" as NSString).length, 0)
+        try select((firstLine as NSString).length, 0)
         XCTAssertTrue(ClipboardUtil.insertText(pasted, targetPID: pid))
         let watch = RetypeWatch(limit: limit)
         let kept = Kept()
@@ -255,26 +557,39 @@ final class RetypeWatchTextEditTests: XCTestCase {
         return (watch, { kept.all })
     }
 
-    func testTheRetypedPassageIsKeptWhenTheNextDictationStarts() async throws {
+    /// Deletes "three. " from the end, as Backspace does, and types on: the
+    /// row keeps the new end and no other line.
+    func testTheRetypedEndIsKeptWhenTheNextDictationStarts() async throws {
         let (watch, kept) = try await pasteAndWatch(limit: 600)
-        let start = ("Notes for the week.\n" as NSString).length + ("Meeting about the Maple project moved to " as NSString).length
-        try select(start, ("Thursday at three" as NSString).length)
-        try type("Friday at four")
-        try await Task.sleep(for: .milliseconds(500))
+        let end = (firstLine + pasted as NSString).length
+        try select(end - ("three. " as NSString).length, ("three. " as NSString).length)
+        try await type("")
+        try await type("four.")
         watch.finish()
         try await Task.sleep(for: .milliseconds(500))
-        XCTAssertEqual(kept(), ["Meeting about the Maple project moved to Friday at four."])
+        XCTAssertEqual(kept(), ["Meeting about the Maple project moved to Thursday at four."])
     }
 
     func testNothingTypedAfterTheLimitIsKept() async throws {
         let (watch, kept) = try await pasteAndWatch(limit: 1)
         try await Task.sleep(for: .seconds(1))
-        let start = ("Notes for the week.\n" as NSString).length + ("Meeting about the Maple project moved to " as NSString).length
+        let start = (firstLine as NSString).length + ("Meeting about the Maple project moved to " as NSString).length
         try select(start, ("Thursday" as NSString).length)
-        try type("Friday")
+        try await type("Friday")
         watch.finish()
         try await Task.sleep(for: .milliseconds(500))
-        XCTAssertEqual(kept(), [pasted])
+        XCTAssertEqual(kept(), ["Meeting about the Maple project moved to Thursday at three."])
+    }
+
+    func testWithTheSwitchOffNothingIsKept() async throws {
+        AppPreferences.shared.keepsRetypedText = false
+        let (watch, kept) = try await pasteAndWatch(limit: 600)
+        let start = (firstLine as NSString).length + ("Meeting about the Maple project moved to " as NSString).length
+        try select(start, ("Thursday" as NSString).length)
+        try await type("Friday")
+        watch.finish()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(kept(), [])
     }
 }
 

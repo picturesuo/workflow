@@ -50,7 +50,7 @@ An agent can handle the terminal steps, but the user should complete Apple-accou
 When WorkFlow opens, allow:
 
 1. **Microphone**: records speech locally.
-2. **Accessibility**: pastes into the app that was focused when recording began, and, under Auto with a Use in rule that names title words, reads that app's window title as recording begins. While secure typing is on, as it is in a password field, a dictation's start also reads what kind of field has focus in that app.
+2. **Accessibility**: pastes into the app that was focused when recording began, and, under Auto with a Use in rule that names title words, reads that app's window title as recording begins. While secure typing is on, as it is in a password field, a dictation's start also reads what kind of field has focus in that app. With **Keep what you change after a paste** on, it also rereads the text box a dictation was pasted into, for up to 10 minutes.
 3. **Input Monitoring**: needed only when you choose `Fn`/globe or another single-modifier shortcut.
 
 While Microphone or Accessibility is off, a notice at the top of the window says so; press **Enable** there, or open System Settings → Privacy & Security. Pressing record or **Start meeting** in the window without Microphone asks for it instead of recording silence. WorkFlow detects a newly granted Input Monitoring permission and activates the selected shortcut automatically.
@@ -174,7 +174,7 @@ It can only match dictations that are still in History, and History saved before
 
 ### What you change after a paste
 
-Turn on **Settings → Dictation → Keep what you change after a paste** and WorkFlow keeps your version of each pasted dictation. After a paste it rereads that text box as you change it, and once more when you click away, switch apps or start the next dictation, for up to 10 minutes. It finds the dictation by where it was pasted, so a two-word reply you retype completely still counts, and keeps only that passage: text that was already in the box, and a new sentence you type after it, are left out. A chat box that empties when you send keeps the message as it was sent. The kept text is saved with the dictation in History on your Mac, beside the text WorkFlow pasted and the filter it used, and **Delete Recording** deletes all three. Password fields are never read, and nothing is sent.
+Turn on **Settings → Dictation → Keep what you change after a paste** and WorkFlow keeps your version of each pasted dictation. After a paste it rereads that text box as you change it, and once more when you click away, switch apps or start the next dictation, for up to 10 minutes. It follows the dictation's place in the box as you edit, so a two-word reply you retype completely still counts, and keeps only that passage with what you type inside it: text that was already in the box, and anything you type before or after it, are left out. A chat box that empties when you send keeps the message as it was sent; Select All then Delete looks the same as sending, so a message cleared that way keeps what it said before. A box left empty, one too long to read (over 100,000 characters), or an edit that runs from the dictation into the text around it and adds words keeps nothing. The kept text is saved with the dictation in History on your Mac, beside the text WorkFlow pasted and the filter it used, and **Delete Recording** deletes all three. Password fields are never read, and nothing is sent.
 
 ### A watched folder
 

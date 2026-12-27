@@ -87,9 +87,9 @@ final class PastedPlaceTests: XCTestCase {
         XCTAssertEqual(box.place.passage, "Sounds good.")
     }
 
-    /// Review finding, answered with the first option: after the end was
-    /// changed, typing on kept every later sentence. Only the first sentence
-    /// or line typed on from there joins the passage.
+    /// Review finding: after the end was changed, typing on kept every later
+    /// sentence. Only the first sentence or line typed on from there joins
+    /// the passage.
     func testTypingOnFromAChangedEndKeepsOnlyTheFirstSentence() throws {
         var box = try Box("Lunch is at noon. ", pasted: "Lunch is at noon. ")
         box.backspace(1, at: box.end)
@@ -716,8 +716,7 @@ final class RetypeWatchTextEditTests: XCTestCase {
         XCTAssertEqual(kept(), ["Meeting about the Maple project moved to Thursday at three."])
     }
 
-    /// The brief: "Match one known dictation by its place in the box, so
-    /// short messages count."
+    /// A short message counts, because it is found by its place in the box.
     func testAShortMessageTypedOverLetterByLetterIsKept() async throws {
         let (watch, kept) = try await pasteAndWatch("ok thanks ", limit: 600)
         try select((firstLine as NSString).length, ("ok thanks" as NSString).length)
@@ -727,8 +726,7 @@ final class RetypeWatchTextEditTests: XCTestCase {
         XCTAssertEqual(kept(), ["Sounds good."])
     }
 
-    /// The brief: "Keep only the passage that matches the pasted text, and
-    /// nothing else from the box."
+    /// Only the pasted passage is kept, never other text from the box.
     func testOnlyThePassageIsKeptWhateverIsTypedAroundIt() async throws {
         let (watch, kept) = try await pasteAndWatch(limit: 600)
         try select(("Notes for the " as NSString).length, ("week" as NSString).length)
@@ -746,8 +744,8 @@ final class RetypeWatchTextEditTests: XCTestCase {
         XCTAssertEqual(kept(), ["Meeting about the Maple project moved to Friday at three."])
     }
 
-    /// Review finding, answered with the first option: only the first
-    /// sentence typed on from a changed end joins the passage.
+    /// Review finding: only the first sentence typed on from a changed end
+    /// joins the passage.
     func testTypingOnInTextEditKeepsOnlyTheFirstSentence() async throws {
         let (watch, kept) = try await pasteAndWatch(limit: 600)
         let end = (firstLine + pasted as NSString).length
@@ -788,8 +786,8 @@ final class RetypeWatchTextEditTests: XCTestCase {
         withExtendedLifetime(watch) {}
     }
 
-    /// The brief: "Skip password fields." The dialog's hidden answer is a
-    /// real secure text field in another app.
+    /// A password field is never read. The dialog's hidden answer is a real
+    /// secure text field in another app.
     func testADialogsHiddenAnswerIsNeverRead() async throws {
         let dialog = Process()
         dialog.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")

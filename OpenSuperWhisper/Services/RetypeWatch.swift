@@ -29,19 +29,23 @@ struct RetypeSession {
         return passage.isEmpty ? nil : passage
     }
 
-    /// Takes one reading of the box after it changed; nil when it could not
-    /// be read, which the next change's reading makes good. Two changes end
-    /// the watch with the passage before them: a box that empties at once,
-    /// as a chat box does when its message is sent, and one change that puts
-    /// more than a few characters in place of most of the passage, as an app
-    /// does when it fills the box itself.
-    mutating func read(_ box: String?, caret: Int? = nil) {
+    /// Takes one reading of the box; nil when it could not be read, which
+    /// the next change's reading makes good. `announced` is false for a
+    /// reading no change notice asked for. Two changes end the watch with
+    /// the passage before them: a box that empties at once, as a chat box
+    /// does when its message is sent, and one change that puts more than a
+    /// few characters in place of most of the passage, as an app does when
+    /// it fills the box itself. After a missed or unannounced change that
+    /// passage may be out of date, so nothing is kept.
+    mutating func read(_ box: String?, caret: Int? = nil, announced: Bool = true) {
         guard !isOver else { return }
         guard let box else { return unread = true }
+        let missed = unread || !announced
         unread = false
         let old = place.box as NSString
         let new = box as NSString
-        let (changed, inserted) = Self.change(from: old, to: new)
+        guard let change = PastedPlace.Change(from: old, to: new) else { return }
+        let changed = NSRange(location: change.prefix, length: change.removed)
         let removed = old.trimmingCharacters(in: .whitespacesAndNewlines)
         // Deleting the last word right after deleting a word at once, or its
         // last letters one at a time, is clearing it to say it again.
@@ -50,27 +54,16 @@ struct RetypeSession {
         let emptied = new.length < old.length - 1 && box.allSatisfy(\.isWhitespace) && !removed.isEmpty && !clearsOneWord
         let passage = place.range
         let overPassage = NSIntersectionRange(changed, passage).length
-        let replaced = inserted > 3 && changed.length > 0 && overPassage * 2 >= max(passage.length, 1)
+        let replaced = change.inserted > 3 && changed.length > 0 && overPassage * 2 >= max(passage.length, 1)
         if emptied || replaced {
-            sent = place.passage
+            if missed { lost = true } else { sent = place.passage }
             return isOver = true
         }
-        lastDeletion = inserted == 0 ? changed.length : 0
-        if !place.update(to: box, caret: caret) {
+        lastDeletion = change.inserted == 0 ? changed.length : 0
+        if !place.update(to: box, change: change, caret: caret) {
             lost = true
             isOver = true
         }
-    }
-
-    /// The span of `old` one change replaced, and how many UTF-16 units it
-    /// put there.
-    private static func change(from old: NSString, to new: NSString) -> (NSRange, Int) {
-        var prefix = 0
-        while prefix < min(old.length, new.length), old.character(at: prefix) == new.character(at: prefix) { prefix += 1 }
-        var suffix = 0
-        while suffix < min(old.length, new.length) - prefix,
-              old.character(at: old.length - 1 - suffix) == new.character(at: new.length - 1 - suffix) { suffix += 1 }
-        return (NSRange(location: prefix, length: old.length - suffix - prefix), new.length - suffix - prefix)
     }
 }
 
@@ -165,7 +158,10 @@ final class RetypeWatch: PasteWatching {
         let text = Self.text(of: watch.element)
         // A box that is gone after its last change was read still has that
         // reading; one whose last change was never read has none.
-        if text != nil || watch.readPending { watch.session.read(text, caret: text.flatMap { _ in Self.caret(of: watch.element) }) }
+        if text != nil || watch.readPending {
+            let caret = text.flatMap { _ in Self.caret(of: watch.element) }
+            watch.session.read(text, caret: caret, announced: watch.readPending)
+        }
         stop(watch)
         // Turning the switch off while a box is watched keeps nothing.
         guard AppPreferences.shared.keepsRetypedText, let kept = watch.session.kept else { return }

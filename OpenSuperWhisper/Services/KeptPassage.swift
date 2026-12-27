@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 /// Where a pasted dictation sits in its box, followed from one reading to the
 /// next. Each reading differs from the one before by one changed span, so the
@@ -44,20 +45,41 @@ struct PastedPlace: Equatable, Sendable {
         return nil
     }
 
+    /// One change between two readings of a box: `removed` UTF-16 units at
+    /// `prefix` in the old text became `inserted` units in the new.
+    struct Change: Equatable, Sendable {
+        let prefix: Int
+        let removed: Int
+        let inserted: Int
+
+        /// Nil when the two readings are the same.
+        init?(from old: NSString, to new: NSString) {
+            let (oldLength, newLength) = (old.length, new.length)
+            var prefix = 0
+            while prefix < min(oldLength, newLength), old.character(at: prefix) == new.character(at: prefix) { prefix += 1 }
+            guard prefix < max(oldLength, newLength) else { return nil }
+            var suffix = 0
+            while suffix < min(oldLength, newLength) - prefix,
+                  old.character(at: oldLength - 1 - suffix) == new.character(at: newLength - 1 - suffix) { suffix += 1 }
+            (self.prefix, removed, inserted) = (prefix, oldLength - suffix - prefix, newLength - suffix - prefix)
+        }
+    }
+
     /// Moves the passage to a new reading of the box, whose caret is where
     /// the person's edit ended. False when one change both crossed an end of
     /// the passage and added text, so the person's version can no longer be
     /// told apart from what was around it.
     mutating func update(to newBox: String, caret: Int? = nil) -> Bool {
+        update(to: newBox, change: Change(from: box as NSString, to: newBox as NSString), caret: caret)
+    }
+
+    /// As `update(to:caret:)`, with the change from the last reading already
+    /// worked out.
+    mutating func update(to newBox: String, change: Change?, caret: Int?) -> Bool {
+        guard let change else { return true }
         let old = box as NSString, new = newBox as NSString
-        let (oldLength, newLength) = (old.length, new.length)
-        var prefix = 0
-        while prefix < min(oldLength, newLength), old.character(at: prefix) == new.character(at: prefix) { prefix += 1 }
-        guard prefix < max(oldLength, newLength) else { return true }
-        var suffix = 0
-        while suffix < min(oldLength, newLength) - prefix,
-              old.character(at: oldLength - 1 - suffix) == new.character(at: newLength - 1 - suffix) { suffix += 1 }
-        let (removed, inserted) = (oldLength - suffix - prefix, newLength - suffix - prefix)
+        var prefix = change.prefix
+        let (removed, inserted) = (change.removed, change.inserted)
         // Typing or deleting a letter beside the same letter could have
         // happened at either; the caret says which, so the change is moved
         // back to end there.
@@ -107,18 +129,20 @@ struct PastedPlace: Equatable, Sendable {
     }
 
     /// Where the first sentence or line starting after `from` and before
-    /// `end` begins, as macOS splits sentences; a new line ends one too.
+    /// `end` begins. NLTokenizer splits sentences; NSString's own splitting
+    /// cuts after abbreviations such as "Dr." and "Mr.".
     private static func nextSentenceOrLine(in text: NSString, after from: Int, before end: Int, passageStart: Int) -> Int? {
         let typed = NSRange(location: from, length: end - from)
         let line = text.rangeOfCharacter(from: .newlines, options: [], range: typed).location
         var stop = line == NSNotFound ? nil : line
-        let span = NSRange(location: passageStart, length: end - passageStart)
-        text.enumerateSubstrings(in: span, options: [.bySentences, .substringNotRequired]) { _, sentence, _, done in
-            guard sentence.location > from, sentence.location < end else { return }
-            let first = text.substring(with: NSRange(location: sentence.location, length: 1))
-            guard !first.allSatisfy(\.isWhitespace) else { return }
-            stop = min(stop ?? sentence.location, sentence.location)
-            done.pointee = true
+        let string = text.substring(with: NSRange(location: passageStart, length: end - passageStart))
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = string
+        tokenizer.enumerateTokens(in: string.startIndex..<string.endIndex) { sentence, _ in
+            let location = passageStart + NSRange(sentence, in: string).location
+            guard location > from else { return true }
+            if string[sentence].first?.isWhitespace == false { stop = min(stop ?? location, location) }
+            return false
         }
         return stop
     }

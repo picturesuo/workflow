@@ -110,6 +110,12 @@ final class PastedPlaceTests: XCTestCase {
         atOnce.backspace(6, at: atOnce.end)
         XCTAssertTrue(atOnce.edit(atOnce.end, 0, "one. See you there."))
         XCTAssertEqual(atOnce.place.passage, "Lunch is at one.")
+
+        // Review finding: NSString's splitting cut after "Dr.".
+        var title = try Box("Lunch is at noon. ", pasted: "Lunch is at noon. ")
+        title.backspace(6, at: title.end)
+        title.type("one with Dr. Lee. See you there.", at: title.end)
+        XCTAssertEqual(title.place.passage, "Lunch is at one with Dr. Lee.")
     }
 
     /// Review finding: one shared word ("about") made a new sentence count as
@@ -168,12 +174,14 @@ final class PastedPlaceTests: XCTestCase {
     }
 
     /// Rule: the kept text holds only what was in the pasted passage or typed
-    /// inside it - never text that was around it when it was pasted, and
-    /// never text typed outside it afterwards. Each case pastes made-up
-    /// sentences between others, then makes up to 8 changes: retyping words
-    /// inside, backspacing from its end and typing on, typing new sentences
-    /// before or after it, deleting text around it, and deleting across its
-    /// ends. Seeded, so it is the same 2,000 cases on every run.
+    /// inside it, and of what is typed on from an end the person changed,
+    /// only the first sentence or line - never text that was around it when
+    /// it was pasted, and never other text typed outside it afterwards. Each
+    /// case pastes made-up sentences between others, then makes up to 8
+    /// changes: retyping words inside, backspacing from its end and typing
+    /// on one to three sentences or a new line, typing new sentences before
+    /// or after it, deleting text around it, and deleting across its ends.
+    /// Seeded, so it is the same 2,000 cases on every run.
     func testKeptTextHoldsOnlyThePassageAndWhatWasTypedInIt() {
         // First letters differ between lists, so a diff cannot slide text
         // from one into another at a word's start.
@@ -214,7 +222,10 @@ final class PastedPlaceTests: XCTestCase {
                 case 0:
                     // Retypes or deletes words inside.
                     let starts = wordStarts(box, in: low...max(low, high - 1)).filter { $0 < high }
-                    guard let first = starts.randomElement(using: &generator) else { break }
+                    // Text put in place of spaces alone, ending in the
+                    // same space, reads as typed before them.
+                    guard let first = starts.randomElement(using: &generator),
+                          !box.substring(with: NSRange(location: first, length: 1)).allSatisfy(\.isWhitespace) else { break }
                     let last = min(high, first + 1 + pick(high - first))
                     let words = pick(3) == 0 ? "" : sentence(typed, 1 + pick(3)) + " "
                     change = (first, last - first, words)
@@ -229,11 +240,18 @@ final class PastedPlaceTests: XCTestCase {
                         high -= 1
                         if !place.update(to: text, caret: high) { lost = true }
                     }
-                    let words = pick(2) == 0 ? "" : sentence(typed, 1 + pick(2))
-                    change = (high, 0, words)
-                    lastEdit = high + (words as NSString).length
-                    high += (words as NSString).length
-                    if words.isEmpty { lastEdit = high; change = nil }
+                    // Glued to what is left, so the first typed sentence
+                    // continues the one being fixed; later ones start with
+                    // a capital after a space, or on a new line.
+                    let first = pick(2) == 0 ? "" : sentence(typed, 1 + pick(2))
+                    let more = first.isEmpty ? 0 : pick(3)
+                    let rest = (0..<more).map { _ in
+                        (pick(3) == 0 ? "\n" : " ") + sentence(typed, 1 + pick(2)).capitalized
+                    }.joined()
+                    change = (high, 0, first + rest)
+                    high += (first as NSString).length
+                    lastEdit = rest.isEmpty ? high : nil
+                    if first.isEmpty { change = nil }
                 case 2:
                     // Types a new sentence at a word's start outside the passage.
                     let places = wordStarts(box, in: 0...box.length).filter {
@@ -393,6 +411,21 @@ final class RetypeSessionTests: XCTestCase {
         }
         XCTAssertFalse(session.isOver)
         XCTAssertEqual(session.kept, "Sounds good.")
+    }
+
+    /// Review finding: after a missed reading, a message changed and then
+    /// sent or replaced was saved as the pasted text, as if unchanged.
+    func testAChangeMissedBeforeSendingKeepsNothing() throws {
+        var sent = try session("see you thursday", pasted: "see you thursday")
+        sent.read(nil)
+        sent.read("")
+        XCTAssertTrue(sent.isOver)
+        XCTAssertNil(sent.kept)
+
+        var unannounced = try session("see you thursday", pasted: "see you thursday")
+        unannounced.read("Lunch on Friday works for me", announced: false)
+        XCTAssertTrue(unannounced.isOver)
+        XCTAssertNil(unannounced.kept)
     }
 
     func testNothingChangedKeepsThePastedText() throws {

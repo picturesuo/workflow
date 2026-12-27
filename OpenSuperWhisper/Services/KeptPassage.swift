@@ -14,6 +14,9 @@ struct PastedPlace: Equatable, Sendable {
     /// Where the last edit of the passage left the text, so typing on from
     /// there at either end joins the passage instead of starting new text.
     private var editPoint: Int?
+    /// Where typing on from the passage's end began, while it goes on, so
+    /// only the first sentence or line typed from there joins the passage.
+    private var typedFrom: Int?
 
     /// The passage as the person left it, without surrounding spaces.
     var passage: String {
@@ -67,6 +70,8 @@ struct PastedPlace: Equatable, Sendable {
         let (oldEnd, newEnd) = (prefix + removed, prefix + inserted)
         let (start, end) = (range.location, NSMaxRange(range))
         let continues = oldEnd == prefix && prefix == editPoint
+        let typingOn = typedFrom
+        typedFrom = nil
         box = newBox
         if oldEnd < start || (oldEnd == start && !continues) {
             range.location += newEnd - oldEnd
@@ -76,6 +81,19 @@ struct PastedPlace: Equatable, Sendable {
         } else if prefix >= start, oldEnd <= end {
             range.length += newEnd - oldEnd
             editPoint = newEnd
+            // Text typed where only spaces follow in the passage is typing on
+            // from its end. The first sentence or line from there joins the
+            // passage; a second is new text, and the passage stops before it.
+            let rest = old.substring(with: NSRange(location: oldEnd, length: end - oldEnd))
+            if newEnd > prefix, rest.allSatisfy(\.isWhitespace) {
+                let from = removed == 0 && continues ? typingOn ?? prefix : prefix
+                if let stop = Self.nextSentenceOrLine(in: new, after: from, before: newEnd, passageStart: start) {
+                    range.length = stop - start
+                    editPoint = nil
+                } else {
+                    typedFrom = from
+                }
+            }
         } else if newEnd == prefix {
             // A deletion across an end keeps what is left of the passage.
             let keptStart = min(start, prefix)
@@ -86,6 +104,23 @@ struct PastedPlace: Equatable, Sendable {
             return false
         }
         return true
+    }
+
+    /// Where the first sentence or line starting after `from` and before
+    /// `end` begins, as macOS splits sentences; a new line ends one too.
+    private static func nextSentenceOrLine(in text: NSString, after from: Int, before end: Int, passageStart: Int) -> Int? {
+        let typed = NSRange(location: from, length: end - from)
+        let line = text.rangeOfCharacter(from: .newlines, options: [], range: typed).location
+        var stop = line == NSNotFound ? nil : line
+        let span = NSRange(location: passageStart, length: end - passageStart)
+        text.enumerateSubstrings(in: span, options: [.bySentences, .substringNotRequired]) { _, sentence, _, done in
+            guard sentence.location > from, sentence.location < end else { return }
+            let first = text.substring(with: NSRange(location: sentence.location, length: 1))
+            guard !first.allSatisfy(\.isWhitespace) else { return }
+            stop = min(stop ?? sentence.location, sentence.location)
+            done.pointee = true
+        }
+        return stop
     }
 
     private static func occurrences(of words: String, in text: NSString) -> [NSRange] {

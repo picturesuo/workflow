@@ -7,13 +7,14 @@ struct RetypeSession {
     let recordingID: UUID
     private(set) var place: PastedPlace
     private(set) var isOver = false
-    /// The passage just before a chat box sent it.
+    /// The passage just before a chat box sent it or the app replaced it.
     private var sent: String?
     /// The passage's place could not be followed through a change.
     private var lost = false
     /// The box changed and the change has not been read.
     private var unread = false
-    private var lastChangeDeleted = false
+    /// UTF-16 units the last change deleted, 0 when it added text.
+    private var lastDeletion = 0
 
     init(recordingID: UUID, place: PastedPlace) {
         self.recordingID = recordingID
@@ -29,27 +30,47 @@ struct RetypeSession {
     }
 
     /// Takes one reading of the box after it changed; nil when it could not
-    /// be read, which the next change's reading makes good. A box that
-    /// empties at once, as a chat box does when its message is sent, ends
-    /// the watch with the passage before it. Deleting the last word right
-    /// after another deletion is clearing it to say it again, not sending.
+    /// be read, which the next change's reading makes good. Two changes end
+    /// the watch with the passage before them: a box that empties at once,
+    /// as a chat box does when its message is sent, and one change that puts
+    /// more than a few characters in place of most of the passage, as an app
+    /// does when it fills the box itself.
     mutating func read(_ box: String?, caret: Int? = nil) {
         guard !isOver else { return }
         guard let box else { return unread = true }
         unread = false
         let old = place.box as NSString
         let new = box as NSString
+        let (changed, inserted) = Self.change(from: old, to: new)
         let removed = old.trimmingCharacters(in: .whitespacesAndNewlines)
-        let clearsOneWord = lastChangeDeleted && !removed.contains(where: \.isWhitespace)
-        if new.length < old.length - 1, box.allSatisfy(\.isWhitespace), !removed.isEmpty, !clearsOneWord {
+        // Deleting the last word right after deleting a word at once, or its
+        // last letters one at a time, is clearing it to say it again.
+        let clearsOneWord = !removed.contains(where: \.isWhitespace)
+            && (lastDeletion > 1 || (lastDeletion > 0 && (removed as NSString).length <= 2))
+        let emptied = new.length < old.length - 1 && box.allSatisfy(\.isWhitespace) && !removed.isEmpty && !clearsOneWord
+        let passage = place.range
+        let overPassage = NSIntersectionRange(changed, passage).length
+        let replaced = inserted > 3 && changed.length > 0 && overPassage * 2 >= max(passage.length, 1)
+        if emptied || replaced {
             sent = place.passage
             return isOver = true
         }
-        lastChangeDeleted = new.length < old.length
+        lastDeletion = inserted == 0 ? changed.length : 0
         if !place.update(to: box, caret: caret) {
             lost = true
             isOver = true
         }
+    }
+
+    /// The span of `old` one change replaced, and how many UTF-16 units it
+    /// put there.
+    private static func change(from old: NSString, to new: NSString) -> (NSRange, Int) {
+        var prefix = 0
+        while prefix < min(old.length, new.length), old.character(at: prefix) == new.character(at: prefix) { prefix += 1 }
+        var suffix = 0
+        while suffix < min(old.length, new.length) - prefix,
+              old.character(at: old.length - 1 - suffix) == new.character(at: new.length - 1 - suffix) { suffix += 1 }
+        return (NSRange(location: prefix, length: old.length - suffix - prefix), new.length - suffix - prefix)
     }
 }
 
@@ -160,9 +181,10 @@ final class RetypeWatch: PasteWatching {
         case notYet
     }
 
-    /// What the focused box of the pasted app says about the paste.
-    /// `box` is read only once the field is known not to be a password field.
-    nonisolated static func decide(subrole: String?, box: () -> String?, caret: () -> Int?, pasted: String) -> Found {
+    /// What the focused box of the pasted app says about the paste. `box`
+    /// is read only once the field has said it is not a password field.
+    nonisolated static func decide(focus: PasswordField.Focus, box: () -> String?, caret: () -> Int?, pasted: String) -> Found {
+        guard case .element(let subrole) = focus else { return .notYet }
         if subrole == kAXSecureTextFieldSubrole { return .password }
         guard let box = box() else { return .notYet }
         return PastedPlace.locate(pasted, in: box, caret: caret()).map(Found.found) ?? .notYet
@@ -178,17 +200,9 @@ final class RetypeWatch: PasteWatching {
     }
 
     private static func find(_ pasted: String, pid: pid_t) -> (Found, AXUIElement?) {
-        let app = AXUIElementCreateApplication(pid)
-        // The role is the read that makes Chrome describe its pages, so the
-        // focused element is asked for after it.
-        guard read(kAXRoleAttribute, of: app).error == .success,
-              let element: AXUIElement = value(kAXFocusedUIElementAttribute, of: app) else { return (.notYet, nil) }
-        let found = decide(
-            subrole: value(kAXSubroleAttribute, of: element),
-            box: { text(of: element) },
-            caret: { caret(of: element) },
-            pasted: pasted
-        )
+        let (focus, element) = PasswordField.focused(in: pid)
+        guard let element else { return (.notYet, nil) }
+        let found = decide(focus: focus, box: { text(of: element) }, caret: { caret(of: element) }, pasted: pasted)
         return (found, element)
     }
 
@@ -266,15 +280,8 @@ final class RetypeWatch: PasteWatching {
 
     // MARK: Accessibility
 
-    private static func read(_ attribute: String, of element: AXUIElement) -> (error: AXError, value: CFTypeRef?) {
-        AXUIElementSetMessagingTimeout(element, WindowTitleReader.timeoutSeconds)
-        var value: CFTypeRef?
-        let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
-        return (error, value)
-    }
-
     private static func value<T>(_ attribute: String, of element: AXUIElement) -> T? {
-        guard let value = read(attribute, of: element).value else { return nil }
+        guard let value = PasswordField.read(attribute, of: element).value else { return nil }
         // Core Foundation types cast without checking, so their kind is asked.
         if T.self == AXUIElement.self {
             return CFGetTypeID(value) == AXUIElementGetTypeID() ? (value as! T) : nil
@@ -290,11 +297,11 @@ final class RetypeWatch: PasteWatching {
     /// the first call an app leaves unanswered ends the read: a frozen app
     /// holds WorkFlow for one time limit, not three.
     private static func text(of element: AXUIElement) -> String? {
-        let count = read(kAXNumberOfCharactersAttribute, of: element)
+        let count = PasswordField.read(kAXNumberOfCharactersAttribute, of: element)
         guard count.error != .cannotComplete else { return nil }
         let length = count.value as? Int
         if let length, length > maximumBoxLength { return nil }
-        let whole = read(kAXValueAttribute, of: element)
+        let whole = PasswordField.read(kAXValueAttribute, of: element)
         guard whole.error != .cannotComplete else { return nil }
         let text = whole.value as? String
         guard text?.isEmpty ?? true, let length, length > 0 else { return text }

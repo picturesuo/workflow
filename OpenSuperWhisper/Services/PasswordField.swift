@@ -40,21 +40,30 @@ enum PasswordField {
         }
     }
 
-    /// The first call left unanswered ends the read, so a frozen app holds
-    /// the press for one time limit, not three.
     private static func focus(in pid: pid_t) -> Focus {
-        guard PrivacyAccess.allowsReadingOtherApps() else { return .noAnswer }
-        let app = AXUIElementCreateApplication(pid)
-        // The role is the read that makes Chrome describe its pages.
-        guard read(kAXRoleAttribute, of: app).error == .success else { return .noAnswer }
-        let focused = read(kAXFocusedUIElementAttribute, of: app)
-        if focused.error == .noValue { return .nothing }
-        guard focused.error == .success, let element = focused.value,
-              CFGetTypeID(element) == AXUIElementGetTypeID() else { return .noAnswer }
-        return .element(subrole: read(kAXSubroleAttribute, of: element as! AXUIElement).value as? String)
+        focused(in: pid).focus
     }
 
-    private static func read(_ attribute: String, of element: AXUIElement) -> (error: AXError, value: CFTypeRef?) {
+    /// The element with the app's focus, and what it says about itself. The
+    /// first call left unanswered ends the read, so a frozen app holds the
+    /// press for one time limit, not three, and a field that did not say
+    /// whether it is a password field is not taken for an ordinary one.
+    static func focused(in pid: pid_t) -> (focus: Focus, element: AXUIElement?) {
+        guard PrivacyAccess.allowsReadingOtherApps() else { return (.noAnswer, nil) }
+        let app = AXUIElementCreateApplication(pid)
+        // The role is the read that makes Chrome describe its pages.
+        guard read(kAXRoleAttribute, of: app).error == .success else { return (.noAnswer, nil) }
+        let focused = read(kAXFocusedUIElementAttribute, of: app)
+        if focused.error == .noValue { return (.nothing, nil) }
+        guard focused.error == .success, let value = focused.value,
+              CFGetTypeID(value) == AXUIElementGetTypeID() else { return (.noAnswer, nil) }
+        let element = value as! AXUIElement
+        let subrole = read(kAXSubroleAttribute, of: element)
+        guard subrole.error != .cannotComplete else { return (.noAnswer, nil) }
+        return (.element(subrole: subrole.value as? String), element)
+    }
+
+    static func read(_ attribute: String, of element: AXUIElement) -> (error: AXError, value: CFTypeRef?) {
         AXUIElementSetMessagingTimeout(element, WindowTitleReader.timeoutSeconds)
         var value: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)

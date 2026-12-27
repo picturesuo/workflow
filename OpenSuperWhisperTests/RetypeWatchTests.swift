@@ -79,10 +79,37 @@ final class PastedPlaceTests: XCTestCase {
         XCTAssertEqual(between.place.passage, "Lunch is at one.")
     }
 
+    /// Selecting the whole message and typing over it, letter by letter.
     func testAShortMessageSaidAgainInOtherWordsCounts() throws {
         var box = try Box("ok thanks", pasted: "ok thanks")
-        XCTAssertTrue(box.edit(0, box.end, "Sounds good."))
+        XCTAssertTrue(box.edit(0, box.end, "S"))
+        box.type("ounds good.", at: 1)
         XCTAssertEqual(box.place.passage, "Sounds good.")
+    }
+
+    /// Review finding, answered with the first option: after the end was
+    /// changed, typing on kept every later sentence. Only the first sentence
+    /// or line typed on from there joins the passage.
+    func testTypingOnFromAChangedEndKeepsOnlyTheFirstSentence() throws {
+        var box = try Box("Lunch is at noon. ", pasted: "Lunch is at noon. ")
+        box.backspace(1, at: box.end)
+        box.type(" What about dinner tonight?", at: box.end)
+        XCTAssertEqual(box.place.passage, "Lunch is at noon.")
+
+        var retyped = try Box("Thanks for the update. Talk soon. ", pasted: "Thanks for the update. Talk soon. ")
+        retyped.backspace(("Talk soon. " as NSString).length, at: retyped.end)
+        retyped.type("See you Monday. Bring the slides.", at: retyped.end)
+        XCTAssertEqual(retyped.place.passage, "Thanks for the update. See you Monday.")
+
+        var line = try Box("Lunch is at noon. ", pasted: "Lunch is at noon. ")
+        line.backspace(6, at: line.end)
+        line.type("one\nsee you there", at: line.end)
+        XCTAssertEqual(line.place.passage, "Lunch is at one")
+
+        var atOnce = try Box("Lunch is at noon. ", pasted: "Lunch is at noon. ")
+        atOnce.backspace(6, at: atOnce.end)
+        XCTAssertTrue(atOnce.edit(atOnce.end, 0, "one. See you there."))
+        XCTAssertEqual(atOnce.place.passage, "Lunch is at one.")
     }
 
     /// Review finding: one shared word ("about") made a new sentence count as
@@ -335,6 +362,39 @@ final class RetypeSessionTests: XCTestCase {
         XCTAssertEqual(session.kept, "Lunch is at two.")
     }
 
+    /// Review finding: backspacing the last letters of a one-word reply and
+    /// then sending it was taken for clearing it, so the next message was kept.
+    func testAOneWordReplyFixedAndSentIsKept() throws {
+        var session = try session("Thanks. ", pasted: "Thanks. ")
+        session.read("Thanks.")
+        session.read("Thanks")
+        session.read("")
+        XCTAssertTrue(session.isOver)
+        session.read("Next message about the agenda")
+        XCTAssertEqual(session.kept, "Thanks")
+    }
+
+    /// Review finding: text an app put in place of the message, as an
+    /// address bar does when it fills in a page, was kept as the person's.
+    func testAnAppReplacingTheMessageEndsTheWatchWithTheMessageBefore() throws {
+        var session = try session("see you thursday", pasted: "see you thursday")
+        session.read("see you friday")
+        session.read("https://example.com/calendar/friday")
+        XCTAssertTrue(session.isOver)
+        XCTAssertEqual(session.kept, "see you friday")
+    }
+
+    func testSelectingTheMessageAndTypingOverItIsFollowed() throws {
+        var session = try session("ok thanks", pasted: "ok thanks")
+        var typed = ""
+        for letter in "Sounds good." {
+            typed.append(letter)
+            session.read(typed)
+        }
+        XCTAssertFalse(session.isOver)
+        XCTAssertEqual(session.kept, "Sounds good.")
+    }
+
     func testNothingChangedKeepsThePastedText() throws {
         let session = try session("Lunch is at noon. ", pasted: "Lunch is at noon. ")
         XCTAssertEqual(session.kept, "Lunch is at noon.")
@@ -345,7 +405,7 @@ final class RetypeWatchDecisionTests: XCTestCase {
     func testAPasswordFieldIsNeverRead() {
         var read = false
         let found = RetypeWatch.decide(
-            subrole: kAXSecureTextFieldSubrole, box: { read = true; return "hunter2" }, caret: { 7 }, pasted: "hunter2"
+            focus: .element(subrole: kAXSecureTextFieldSubrole), box: { read = true; return "hunter2" }, caret: { 7 }, pasted: "hunter2"
         )
         XCTAssertEqual(found, .password)
         XCTAssertFalse(read)
@@ -354,8 +414,19 @@ final class RetypeWatchDecisionTests: XCTestCase {
     /// Review finding: a browser that had not yet described its page, or a
     /// box not yet readable, ended the watch at its first look.
     func testABoxNotYetReadableIsLookedForAgain() {
-        XCTAssertEqual(RetypeWatch.decide(subrole: nil, box: { "" }, caret: { 0 }, pasted: "Lunch at noon"), .notYet)
-        XCTAssertEqual(RetypeWatch.decide(subrole: nil, box: { nil }, caret: { nil }, pasted: "Lunch at noon"), .notYet)
+        XCTAssertEqual(RetypeWatch.decide(focus: .element(subrole: nil), box: { "" }, caret: { 0 }, pasted: "Lunch at noon"), .notYet)
+        XCTAssertEqual(RetypeWatch.decide(focus: .element(subrole: nil), box: { nil }, caret: { nil }, pasted: "Lunch at noon"), .notYet)
+    }
+
+    /// Review finding: a field that did not answer whether it is a password
+    /// field was read as an ordinary one.
+    func testAFieldThatDoesNotSayWhatItIsIsNotRead() {
+        for focus in [PasswordField.Focus.noAnswer, .nothing] {
+            var read = false
+            let found = RetypeWatch.decide(focus: focus, box: { read = true; return "hunter2" }, caret: { 7 }, pasted: "hunter2")
+            XCTAssertEqual(found, .notYet)
+            XCTAssertFalse(read)
+        }
     }
 
     func testTheSwitchIsOffUntilTurnedOn() {
@@ -568,6 +639,23 @@ final class RetypeWatchTextEditTests: XCTestCase {
         watch.finish()
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(kept(), ["Meeting about the Maple project moved to Thursday at four."])
+    }
+
+    /// Review finding: no test read the box as it changed or ended the watch
+    /// when another app came forward. The second edit moves the passage, so
+    /// only readings taken after each change find it again.
+    func testEachChangeIsReadAndAnotherAppInFrontEndsTheWatch() async throws {
+        let (watch, kept) = try await pasteAndWatch(limit: 600)
+        let start = (firstLine as NSString).length + ("Meeting about the Maple project moved to " as NSString).length
+        try select(start, ("Thursday" as NSString).length)
+        try await type("Friday")
+        try select(("Notes for the " as NSString).length, ("week" as NSString).length)
+        try await type("month")
+        let finder = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+        XCTAssertTrue(finder.activate())
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(kept(), ["Meeting about the Maple project moved to Friday at three."])
+        withExtendedLifetime(watch) {}
     }
 
     func testNothingTypedAfterTheLimitIsKept() async throws {

@@ -171,6 +171,7 @@ class IndicatorViewModel: ObservableObject {
     }
 
     func startRecording() {
+        RetypeWatch.shared.finish()
         // Asked before anything opens the microphone or warms up the AI
         // provider's connection.
         if passwordFieldHasFocus(pasteTarget?.pid) {
@@ -381,7 +382,13 @@ class IndicatorViewModel: ObservableObject {
                 pastesAsSpoken: pastesAsSpoken,
                 isCancelled: { self.isDeliveryCancelled },
                 finalizing: { self.isFinalizing = $0 },
-                deliver: { text, style in self.delivery?(text) ?? self.deliver(text, style: style) }
+                deliver: { text, style in self.delivery?(text) ?? self.deliver(text, style: style) },
+                pasted: { [recordingStore, pasteTarget] id, text in
+                    guard let pid = pasteTarget?.pid else { return }
+                    RetypeWatch.shared.begin(recordingID: id, pasted: text, pid: pid) { kept, id in
+                        await recordingStore.saveKeptText(kept, for: id)
+                    }
+                }
             )
         )
         switch outcome {

@@ -714,6 +714,15 @@ class RecordingStore: ObservableObject {
             try db.execute(sql: "DROP INDEX IF EXISTS recordings_on_transcription")
         }
 
+        // The passage a person left after retyping a pasted dictation.
+        migrator.registerMigration("v20_add_kept_text") { db in
+            if !(try db.columns(in: DictationSource.databaseTableName).map(\.name).contains("keptText")) {
+                try db.alter(table: DictationSource.databaseTableName) { t in
+                    t.add(column: "keptText", .text)
+                }
+            }
+        }
+
         return migrator
     }
 
@@ -1220,6 +1229,23 @@ class RecordingStore: ObservableObject {
     nonisolated func recording(_ id: UUID) async throws -> Recording? {
         try await dbQueue.read { db in
             try Recording.fetchOne(db, key: id)
+        }
+    }
+
+    /// Keeps the passage the person left in the box a dictation was pasted
+    /// into on that dictation's evidence, which is deleted with its row.
+    /// Returns whether a row took it: one deleted meanwhile takes nothing.
+    @discardableResult
+    nonisolated func saveKeptText(_ text: String, for id: UUID) async -> Bool {
+        do {
+            return try await dbQueue.write { db in
+                try DictationSource
+                    .filter(DictationSource.Columns.recordingID == id)
+                    .updateAll(db, DictationSource.Columns.keptText.set(to: text)) > 0
+            }
+        } catch {
+            print("Failed to keep the retyped text of a dictation.")
+            return false
         }
     }
 

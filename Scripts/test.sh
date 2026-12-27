@@ -17,6 +17,8 @@ fi
 left_out=(
     # Opens TextEdit and pastes into it. Runs only in Build Check.
     ClipboardUtilPasteIntegrationTests
+    # Opens TextEdit and types into it. Runs only in Build Check.
+    RetypeWatchTextEditTests
     # Switches the keyboard layout.
     ClipboardUtilKeyboardLayoutTests
     # Shows the capsule on screen.

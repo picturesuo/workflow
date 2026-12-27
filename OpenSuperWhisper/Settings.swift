@@ -75,6 +75,10 @@ class SettingsViewModel: ObservableObject {
         didSet { AppPreferences.shared.autoPasteTranscription = autoPasteTranscription }
     }
 
+    @Published var keepsRetypedText: Bool {
+        didSet { AppPreferences.shared.keepsRetypedText = keepsRetypedText }
+    }
+
     @Published var bedrockCleanupEnabled: Bool {
         didSet { AppPreferences.shared.bedrockCleanupEnabled = bedrockCleanupEnabled }
     }
@@ -125,6 +129,7 @@ class SettingsViewModel: ObservableObject {
         self.startHiddenInMenuBar = prefs.startHiddenInMenuBar
         self.autoCopyToClipboard = prefs.autoCopyToClipboard
         self.autoPasteTranscription = prefs.autoPasteTranscription
+        self.keepsRetypedText = prefs.keepsRetypedText
         self.bedrockCleanupEnabled = prefs.bedrockCleanupEnabled
         self.monthlyStop = MonthlyStop(isOn: prefs.bedrockMonthlyBudgetEnabled, amount: prefs.bedrockMonthlyBudgetUSD)
         self.launchAtLogin = prefs.launchAtLogin

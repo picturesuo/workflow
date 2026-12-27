@@ -653,8 +653,18 @@ final class RetypeWatchTextEditTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
     }
 
+    /// Types `typed` one character at a time where the caret is, as keys do.
+    private func typeLetters(_ typed: String) async throws {
+        for character in typed {
+            XCTAssertEqual(AXUIElementSetAttributeValue(try box, kAXSelectedTextAttribute as CFString, String(character) as CFString), .success)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try await Task.sleep(for: .milliseconds(300))
+    }
+
     /// Pastes between two lines as WorkFlow does and starts watching.
-    private func pasteAndWatch(limit: TimeInterval) async throws -> (RetypeWatch, () -> [String]) {
+    private func pasteAndWatch(_ pasted: String? = nil, limit: TimeInterval) async throws -> (RetypeWatch, () -> [String]) {
+        let pasted = pasted ?? self.pasted
         let pid = try XCTUnwrap(textEdit).processIdentifier
         try select((firstLine as NSString).length, 0)
         XCTAssertTrue(ClipboardUtil.insertText(pasted, targetPID: pid))
@@ -704,6 +714,128 @@ final class RetypeWatchTextEditTests: XCTestCase {
         watch.finish()
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(kept(), ["Meeting about the Maple project moved to Thursday at three."])
+    }
+
+    /// The brief: "Match one known dictation by its place in the box, so
+    /// short messages count."
+    func testAShortMessageTypedOverLetterByLetterIsKept() async throws {
+        let (watch, kept) = try await pasteAndWatch("ok thanks ", limit: 600)
+        try select((firstLine as NSString).length, ("ok thanks" as NSString).length)
+        try await typeLetters("Sounds good.")
+        watch.finish()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(kept(), ["Sounds good."])
+    }
+
+    /// The brief: "Keep only the passage that matches the pasted text, and
+    /// nothing else from the box."
+    func testOnlyThePassageIsKeptWhateverIsTypedAroundIt() async throws {
+        let (watch, kept) = try await pasteAndWatch(limit: 600)
+        try select(("Notes for the " as NSString).length, ("week" as NSString).length)
+        try await type("month")
+        try select(("Notes for the month.\n" as NSString).length, 0)
+        try await typeLetters("Hi Sam, ")
+        let start = ("Notes for the month.\nHi Sam, Meeting about the Maple project moved to " as NSString).length
+        try select(start, ("Thursday" as NSString).length)
+        try await type("Friday")
+        let text = "Notes for the month.\nHi Sam, Meeting about the Maple project moved to Friday at three. \nRemember the receipts."
+        try select((text as NSString).length, 0)
+        try await typeLetters(" Bring snacks.")
+        watch.finish()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(kept(), ["Meeting about the Maple project moved to Friday at three."])
+    }
+
+    /// Review finding, answered with the first option: only the first
+    /// sentence typed on from a changed end joins the passage.
+    func testTypingOnInTextEditKeepsOnlyTheFirstSentence() async throws {
+        let (watch, kept) = try await pasteAndWatch(limit: 600)
+        let end = (firstLine + pasted as NSString).length
+        try select(end - ("three. " as NSString).length, ("three. " as NSString).length)
+        try await type("")
+        try await typeLetters("four. Then lunch at noon.")
+        watch.finish()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(kept(), ["Meeting about the Maple project moved to Thursday at four."])
+    }
+
+    /// Review finding: text an app puts in place of the message ends the
+    /// watch with the message as it was before. The watch ends by itself.
+    func testTextPutInPlaceOfThePassageEndsTheWatchWithThePassageBefore() async throws {
+        let (watch, kept) = try await pasteAndWatch(limit: 600)
+        let start = (firstLine as NSString).length + ("Meeting about the Maple project moved to " as NSString).length
+        try select(start, ("Thursday" as NSString).length)
+        try await type("Friday")
+        try select((firstLine as NSString).length, ("Meeting about the Maple project moved to Friday at three." as NSString).length)
+        try await type("https://example.com/calendar/friday")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(kept(), ["Meeting about the Maple project moved to Friday at three."])
+        withExtendedLifetime(watch) {}
+    }
+
+    /// Review finding: a chat box empties when its message is sent, and the
+    /// next message typed there is not the dictation.
+    func testABoxEmptiedAtOnceKeepsTheMessageBeforeIt() async throws {
+        let (watch, kept) = try await pasteAndWatch(limit: 600)
+        let start = (firstLine as NSString).length + ("Meeting about the Maple project moved to " as NSString).length
+        try select(start, ("Thursday" as NSString).length)
+        try await type("Friday")
+        let text = firstLine + "Meeting about the Maple project moved to Friday at three. \nRemember the receipts."
+        try select(0, (text as NSString).length)
+        try await type("")
+        try await typeLetters("One more thing.")
+        XCTAssertEqual(kept(), ["Meeting about the Maple project moved to Friday at three."])
+        withExtendedLifetime(watch) {}
+    }
+
+    /// The brief: "Skip password fields." The dialog's hidden answer is a
+    /// real secure text field in another app.
+    func testADialogsHiddenAnswerIsNeverRead() async throws {
+        let dialog = Process()
+        dialog.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        dialog.arguments = ["-e", "display dialog \"Made-up password\" default answer \"\" with hidden answer giving up after 30"]
+        try dialog.run()
+        defer { dialog.terminate() }
+        try await Task.sleep(for: .seconds(3))
+        let (focus, element) = PasswordField.focused(in: dialog.processIdentifier)
+        guard case .element(let subrole) = focus else { return XCTFail("The dialog's field did not answer: \(focus)") }
+        XCTAssertEqual(subrole, kAXSecureTextFieldSubrole)
+        XCTAssertNotNil(element)
+        var read = false
+        let found = RetypeWatch.decide(focus: focus, box: { read = true; return "hunter two" }, caret: { nil }, pasted: "hunter two")
+        XCTAssertEqual(found, .password)
+        XCTAssertFalse(read)
+    }
+
+    /// Review finding: a field that does not say whether it is a password
+    /// field is not read, and is looked at again once it answers.
+    func testAFrozenAppIsNotReadAndIsLookedAtAgain() async throws {
+        let pid = try XCTUnwrap(textEdit).processIdentifier
+        try select((firstLine as NSString).length, 0)
+        XCTAssertTrue(ClipboardUtil.insertText(pasted, targetPID: pid))
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(kill(pid, SIGSTOP), 0)
+        defer { kill(pid, SIGCONT) }
+        let (focus, _) = PasswordField.focused(in: pid)
+        guard case .noAnswer = focus else { return XCTFail("A stopped app answered: \(focus)") }
+        var read = false
+        let found = RetypeWatch.decide(focus: focus, box: { read = true; return self.pasted }, caret: { nil }, pasted: pasted)
+        XCTAssertEqual(found, .notYet)
+        XCTAssertFalse(read)
+        let watch = RetypeWatch(limit: 600)
+        let kept = Kept()
+        watch.begin(recordingID: UUID(), pasted: pasted, pid: pid) { text, _ in await kept.add(text) }
+        // begin's wake and its first look, 250 ms later, each wait 250 ms
+        // for the stopped app, so it answers only from the second look on.
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(kill(pid, SIGCONT), 0)
+        try await Task.sleep(for: .seconds(2))
+        let start = (firstLine as NSString).length + ("Meeting about the Maple project moved to " as NSString).length
+        try select(start, ("Thursday" as NSString).length)
+        try await type("Friday")
+        watch.finish()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(kept.all, ["Meeting about the Maple project moved to Friday at three."])
     }
 
     func testWithTheSwitchOffNothingIsKept() async throws {

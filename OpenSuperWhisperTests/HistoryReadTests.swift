@@ -428,11 +428,15 @@ final class HistoryReadTests: XCTestCase {
             try RecordingStore.migrator().migrate(older, upTo: "v18_add_regeneration_request")
             let start = start
             try await older.write { db in
+                // The rows are today's records; the column a later version
+                // adds is there only while they are written.
+                try db.execute(sql: "ALTER TABLE dictation_sources ADD COLUMN keptText TEXT")
                 for (index, text) in texts.enumerated() {
                     let row = Self.dictation(text, at: start.addingTimeInterval(-Double(index)))
                     try row.insert(db)
                     if index % 2 == 0 { try Self.evidence(for: row).insert(db) }
                 }
+                try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN keptText")
             }
             try older.close()
         }
@@ -446,7 +450,7 @@ final class HistoryReadTests: XCTestCase {
                 cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
             )
             XCTAssertNil(store.historyProblem)
-            let after = try Self.contents(of: file)
+            let after = try Self.contents(of: file, columns: before.columns)
             XCTAssertEqual(after.indexes, before.indexes.subtracting(["recordings_on_transcription"]), "Launch \(launch)")
             XCTAssertEqual(after.rows, before.rows, "Launch \(launch)")
             for (query, found) in [
@@ -501,15 +505,23 @@ final class HistoryReadTests: XCTestCase {
     }
 
     /// Every index on recordings, and every stored value with its type.
-    private static func contents(of file: URL) throws -> (indexes: Set<String>, rows: [Row]) {
+    /// The file's indexes and rows. `columns` keeps each table to the
+    /// columns another reading had, so columns later versions add are left out.
+    private static func contents(
+        of file: URL, columns: [String: [String]]? = nil
+    ) throws -> (indexes: Set<String>, rows: [Row], columns: [String: [String]]) {
         let database = try DatabaseQueue(path: file.path)
         defer { try? database.close() }
         return try database.read { db in
             let indexes = try Set(db.indexes(on: "recordings").map(\.name))
+            var read: [String: [String]] = [:]
             let rows = try ["recordings", "dictation_sources"].flatMap { table in
-                try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY rowid")
+                let names = try columns?[table] ?? db.columns(in: table).map(\.name)
+                read[table] = names
+                let list = names.map { "\"\($0)\"" }.joined(separator: ", ")
+                return try Row.fetchAll(db, sql: "SELECT \(list) FROM \(table) ORDER BY rowid")
             }
-            return (indexes, rows)
+            return (indexes, rows, read)
         }
     }
 

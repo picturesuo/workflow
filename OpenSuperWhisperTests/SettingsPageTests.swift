@@ -227,7 +227,7 @@ final class SettingsPageTests: XCTestCase {
         XCTAssertEqual(page.pageTexts().filter(groups.contains), groups)
         XCTAssertEqual(page.controls().map(\.name), [
             "Dictation key", "Second key", "Language", "Paste where you’re typing", "Keep it on the clipboard",
-            "Ignore Esc while recording", "Color the", "Launch at login", "Start in the menu bar", "AI cleanup", "Provider",
+            "Keep what you change after a paste", "Ignore Esc while recording", "Color the", "Launch at login", "Start in the menu bar", "AI cleanup", "Provider",
             "Amazon Bedrock API key", "Monthly stop", "Delete old recordings",
         ])
         let swatches = ["Default", "Follow macOS accent", "Blue", "Purple", "Pink", "Red", "Orange", "Yellow", "Green", "Graphite", "Custom"]
@@ -239,7 +239,8 @@ final class SettingsPageTests: XCTestCase {
         let page = page()
         let expected = [
             "Dictation key": "Left ⌃ Control", "Second key": "Fn", "Language": "English",
-            "Paste where you’re typing": "on", "Keep it on the clipboard": "on", "Ignore Esc while recording": "on",
+            "Paste where you’re typing": "on", "Keep it on the clipboard": "on", "Keep what you change after a paste": "off",
+            "Ignore Esc while recording": "on",
             "Color the": "Waveform", "Launch at login": "on", "Start in the menu bar": "off",
             "AI cleanup": "on", "Provider": "Amazon Bedrock", "Monthly stop": "$0.25", "Delete old recordings": "Never",
         ]

@@ -627,7 +627,11 @@ final class RetypeWatchTextEditTests: XCTestCase {
 
     override func tearDown() async throws {
         UserDefaults.standard.removeObject(forKey: "keepsRetypedText")
-        textEdit?.forceTerminate()
+        guard let textEdit else { return }
+        // The next test's launch fails while this TextEdit is still quitting.
+        let quit = XCTKVOExpectation(keyPath: "isTerminated", object: textEdit, expectedValue: true)
+        textEdit.forceTerminate()
+        await fulfillment(of: [quit], timeout: 10)
     }
 
     private var box: AXUIElement {

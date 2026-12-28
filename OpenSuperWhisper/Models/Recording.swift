@@ -192,9 +192,15 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     /// from 0 to 1. Rows cleaned before parts were counted read as whole.
     var uncleanedShare: Double {
         switch cleanupSource {
-        case nil, .disabled, .rawFallback, .budgetLimited: 1
+        case nil, .disabled, .rawFallback, .budgetLimited, .shortSkipped: 1
         default: cleanupDisposition?.failedShare ?? 0
         }
+    }
+
+    /// Whether no filter shaped this row's text: cleanup was off, or the
+    /// dictation was short enough to skip it. Older rows, with no source, did.
+    var filterWroteNothing: Bool {
+        cleanupSource == .disabled || cleanupSource == .shortSkipped
     }
 
     /// Whether this outcome is a Regenerate with cleanup switched off since:
@@ -784,8 +790,12 @@ class RecordingStore: ObservableObject {
         try await dbQueue.read { db in
             try Self.written(by: filter, Recording.filter(Recording.Columns.mode == RecordingMode.dictation.rawValue))
                 .filter(Recording.Columns.status == RecordingStatus.completed.rawValue)
-                // IS NOT keeps older rows, which have no source.
-                .filter(sql: "cleanupSource IS NOT ?", arguments: [TranscriptCleanupOutcome.Source.disabled.rawValue])
+                // The IS NULL keeps older rows, which have no source.
+                .filter(
+                    sql: "(cleanupSource IS NULL OR cleanupSource NOT IN (?, ?))",
+                    arguments: [TranscriptCleanupOutcome.Source.disabled.rawValue,
+                                TranscriptCleanupOutcome.Source.shortSkipped.rawValue]
+                )
                 .order(Recording.Columns.timestamp.desc)
                 .limit(limit)
                 .fetchAll(db)
@@ -832,7 +842,8 @@ class RecordingStore: ObservableObject {
         }
 
         return recentRecordings.reduce(into: BedrockUsageSummary()) { summary, recording in
-            guard let source = recording.cleanupSource, source != .disabled else { return }
+            // A short dictation skipped AI cleanup: it sent nothing.
+            guard let source = recording.cleanupSource, source != .disabled, source != .shortSkipped else { return }
             let provider = CleanupProviderID(rawValue: source.rawValue)
             if provider == nil { summary.fallbackDictations += 1 } else { summary.cleanedDictations += 1 }
             if provider == .ollama { summary.localCleanedDictations += 1 }

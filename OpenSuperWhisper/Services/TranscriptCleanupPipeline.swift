@@ -12,6 +12,8 @@ struct TranscriptCleanupOutcome: Equatable {
         case claudePlan = "claude_plan"
         case rawFallback
         case budgetLimited = "budget_limited"
+        /// A hotkey dictation short enough to paste without AI cleanup.
+        case shortSkipped = "short_skipped"
         case disabled
     }
 
@@ -125,7 +127,8 @@ final class TranscriptCleanupPipeline {
     static let shared = TranscriptCleanupPipeline(
         workingKeyProvider: savedWorkingKey,
         recordWorkingKey: saveWorkingKey,
-        connectionWarmer: CleanupConnectionWarmer.warmIfSelected
+        connectionWarmer: CleanupConnectionWarmer.warmIfSelected,
+        shortWordLimit: shortDictationWordLimit
     )
     static let savedWorkingKey: () -> CleanupProviderID? = {
         AppPreferences.shared.cleanupProviderWithWorkingKey.flatMap(CleanupProviderID.init(rawValue:))
@@ -135,6 +138,10 @@ final class TranscriptCleanupPipeline {
     }
     static let safeFailureMessage = "Cleanup failed."
     static let partialFailureMessage = "Cleanup failed for part of a dictation."
+    /// A hotkey dictation of this many recognized words or fewer pastes
+    /// without AI cleanup: the cloud round trip, about 0.8 s, was most of
+    /// its wait, and so few words have little for the AI to fix.
+    static let shortDictationWordLimit = 8
 
     private let isEnabled: () -> Bool
     private let providerResolver: () throws -> any TranscriptCleanupProviding
@@ -163,6 +170,10 @@ final class TranscriptCleanupPipeline {
     /// Opens the provider's connection ahead of a request. Only the shared
     /// pipeline reaches the network; others do nothing.
     private let connectionWarmer: (CleanupProviderID) -> Void
+    /// The most recognized words a dictation asking to skip short ones can
+    /// have and still skip cleanup. Only the shared pipeline skips any, so a
+    /// test's short phrase still reaches its provider.
+    private let shortWordLimit: Int
 
     init(
         isEnabled: @escaping () -> Bool = { AppPreferences.shared.bedrockCleanupEnabled },
@@ -193,7 +204,8 @@ final class TranscriptCleanupPipeline {
         selectedProviderID: @escaping () -> CleanupProviderID = { CleanupProviderFactory.selectedProviderID() },
         workingKeyProvider: @escaping () -> CleanupProviderID? = { nil },
         recordWorkingKey: @escaping (CleanupProviderID?) -> Void = { _ in },
-        connectionWarmer: @escaping (CleanupProviderID) -> Void = { _ in }
+        connectionWarmer: @escaping (CleanupProviderID) -> Void = { _ in },
+        shortWordLimit: Int = 0
     ) {
         self.isEnabled = isEnabled
         self.providerResolver = providerResolver
@@ -209,6 +221,7 @@ final class TranscriptCleanupPipeline {
         self.workingKeyProvider = workingKeyProvider
         self.recordWorkingKey = recordWorkingKey
         self.connectionWarmer = connectionWarmer
+        self.shortWordLimit = shortWordLimit
     }
 
     /// The filter a dictation stopped now would use, captured once per
@@ -245,7 +258,8 @@ final class TranscriptCleanupPipeline {
         _ rawTranscript: String,
         cleanupOverride: Bool? = nil,
         filterOverride: CleanupFilterSnapshot? = nil,
-        filterPlan: CleanupFilterPlan? = nil
+        filterPlan: CleanupFilterPlan? = nil,
+        skipsShortDictation: Bool = false
     ) async -> TranscriptCleanupOutcome {
         let vocabulary = vocabularyProvider()
         let localTranscript = VocabularyRewriter.apply(rawTranscript, entries: vocabulary)
@@ -278,6 +292,24 @@ final class TranscriptCleanupPipeline {
             removesHesitation ? HesitationFilter.apply(text, spoken: localTranscript) : text
         }
         let fallbackText = withoutHesitation(localTranscript)
+
+        // Counted as recognized, before Words or the um removal change them.
+        if skipsShortDictation,
+           rawTranscript.split(whereSeparator: \.isWhitespace).count <= shortWordLimit {
+            return TranscriptCleanupOutcome(
+                text: fallbackText,
+                source: .shortSkipped,
+                inputTokens: nil,
+                outputTokens: nil,
+                modelID: nil,
+                filter: filter,
+                rawTokenEstimate: rawTokenEstimate,
+                finalTokenEstimate: LocalTokenEstimator.estimate(fallbackText),
+                tokenEstimatorID: LocalTokenEstimator.identifier,
+                cleanupInput: localTranscript,
+                filterReason: choice.reason
+            )
+        }
 
         var inputTokens = 0
         var outputTokens = 0

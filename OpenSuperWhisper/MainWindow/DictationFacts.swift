@@ -39,7 +39,7 @@ struct DictationFacts {
     /// new, so this reads only for Auto's picks.
     var filterChoiceLabel: String? {
         guard recording.status == .completed,
-              recording.cleanupSource != .disabled,
+              !recording.filterWroteNothing,
               let reason = recording.cleanupFilterReason,
               let label = reason.label else { return nil }
         return "\(filterName) · \(label)"
@@ -50,7 +50,7 @@ struct DictationFacts {
     var filterChip: String? {
         guard recording.mode == .dictation,
               recording.status == .completed,
-              recording.cleanupSource != .disabled,
+              !recording.filterWroteNothing,
               recording.cleanupMode != nil || recording.cleanupFilterName != nil else { return nil }
         let isPlainEveryday = recording.cleanupFilterName == nil && (recording.cleanupMode ?? .everyday) == .everyday
         if pickedByHand { return isPlainEveryday ? nil : filterName }
@@ -67,6 +67,14 @@ struct DictationFacts {
     }
 
     // MARK: Cleanup
+
+    static let shortSkippedLabel = "Short · AI skipped"
+
+    /// The row's chip for a dictation short enough to paste without AI
+    /// cleanup. It is no warning: nothing failed.
+    var shortSkippedChip: String? {
+        recording.status == .completed && recording.cleanupSource == .shortSkipped ? Self.shortSkippedLabel : nil
+    }
 
     /// The row's warning chip: cleanup kept the original words for all or
     /// part of the dictation, or this month's cost stop paused it.
@@ -129,6 +137,8 @@ struct DictationFacts {
             return "Original transcript"
         case .budgetLimited:
             return "Cost stop reached"
+        case .shortSkipped:
+            return Self.shortSkippedLabel
         case .disabled:
             return recording.cleanupRequested ? "Not cleaned up" : "Cleanup off"
         }
@@ -162,6 +172,8 @@ struct DictationFacts {
             return "AI cleanup didn’t finish, so \(AppIdentity.productName) kept the original transcript.\(hasAudio && recording.mode == .dictation ? " Regenerate tries again while AI cleanup is on." : "")"
         case .budgetLimited:
             return "This month’s estimated-cost stop was reached, so cleanup paused and \(AppIdentity.productName) kept the original transcript."
+        case .shortSkipped:
+            return "This dictation was \(TranscriptCleanupPipeline.shortDictationWordLimit) words or fewer, so \(AppIdentity.productName) pasted the recognized text without AI cleanup, with your vocabulary applied and um and uh removed.\(hasAudio ? " Regenerate sends it for AI cleanup." : "")"
         case .disabled where recording.mode == .meeting:
             return "This is the recognized text with your vocabulary applied. Meetings aren’t sent for AI cleanup."
         case .disabled where recording.cleanupRequested:

@@ -602,12 +602,17 @@ struct HistoryRow: View {
     @ViewBuilder
     private var chips: some View {
         let facts = facts
-        if facts.filterChip != nil || facts.warningChip != nil {
+        if facts.filterChip != nil || facts.warningChip != nil || facts.shortSkippedChip != nil {
             HStack(spacing: 6) {
                 if let chip = facts.filterChip {
                     WFChip(title: chip, systemImage: facts.filterSymbol)
                         .help(facts.filterReasonHelp)
                         .accessibilityLabel("Filter: \(chip)")
+                }
+                if let chip = facts.shortSkippedChip {
+                    WFChip(title: chip, systemImage: "hare")
+                        .help(facts.cleanupBadgeHelp)
+                        .accessibilityHint(facts.cleanupBadgeHelp)
                 }
                 if let warning = facts.warningChip {
                     WFChip(title: warning, systemImage: "exclamationmark.triangle", tone: .warning)

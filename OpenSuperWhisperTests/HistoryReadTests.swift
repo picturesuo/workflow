@@ -74,6 +74,8 @@ final class HistoryReadTests: XCTestCase {
             "chatgpt_plan": (1, 0, 0, 0, true, false),
             "rawFallback": (0, 1, 0, 0, true, true),
             "budget_limited": (0, 1, 0, 0, false, false),
+            // A short dictation sent no request.
+            "short_skipped": (0, 0, 0, 0, false, false),
             "disabled": (0, 0, 0, 0, false, false),
             "from_a_newer_version": (0, 0, 0, 0, false, false),
             nil: (0, 0, 0, 0, false, false),
@@ -88,7 +90,7 @@ final class HistoryReadTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(rows.count, 351)
+        XCTAssertEqual(rows.count, 378)
         let start = start
         try await database.write { [rows] db in
             for (index, row) in rows.enumerated() {

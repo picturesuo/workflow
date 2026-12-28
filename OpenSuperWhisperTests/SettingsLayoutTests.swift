@@ -29,8 +29,12 @@ final class SettingsLayoutTests: XCTestCase {
         XCTAssertFalse(card(.rawFallback, hasAudio: false).cleanupBadgeHelp.contains("Regenerate"), "No Regenerate without audio")
         XCTAssertEqual(card(.budgetLimited).cleanupBadgeLabel, "Cost stop reached")
         XCTAssertEqual(card(.disabled).cleanupBadgeLabel, "Cleanup off")
+        XCTAssertEqual(card(.shortSkipped).cleanupBadgeLabel, "Short · AI skipped")
+        XCTAssertTrue(card(.shortSkipped).cleanupBadgeHelp.contains("8 words or fewer"))
+        XCTAssertTrue(card(.shortSkipped).cleanupBadgeHelp.contains("Regenerate"))
+        XCTAssertFalse(card(.shortSkipped, hasAudio: false).cleanupBadgeHelp.contains("Regenerate"), "No Regenerate without audio")
         XCTAssertEqual(card(.bedrock).cleanupBadgeLabel, "Bedrock")
-        for source in [TranscriptCleanupOutcome.Source.rawFallback, .budgetLimited, .disabled] {
+        for source in [TranscriptCleanupOutcome.Source.rawFallback, .budgetLimited, .shortSkipped, .disabled] {
             XCTAssertFalse(card(source).cleanupBadgeHelp.localizedCaseInsensitiveContains("fallback"))
             XCTAssertFalse(card(source).cleanupBadgeHelp.contains("cleaned by"), "Never claims AI cleaned the original")
         }

@@ -260,7 +260,7 @@ struct HistoryInspector: View {
         if let learned = recording.cleanupLearned { return learned }
         guard let source else { return nil }
         // Cleanup wrote nothing, though the row and its evidence may name a filter.
-        guard recording.cleanupSource != .disabled, let mode = recording.cleanupMode else { return [] }
+        guard !recording.filterWroteNothing, let mode = recording.cleanupMode else { return [] }
         guard source.selectedMode == mode, source.filterName == recording.cleanupFilterName else { return nil }
         return source.learnedPreferences.filter(\.isEnabled).map(\.instruction)
     }

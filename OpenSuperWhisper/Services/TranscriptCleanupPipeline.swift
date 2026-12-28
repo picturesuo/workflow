@@ -12,7 +12,7 @@ struct TranscriptCleanupOutcome: Equatable {
         case claudePlan = "claude_plan"
         case rawFallback
         case budgetLimited = "budget_limited"
-        /// A hotkey dictation short enough to paste without AI cleanup.
+        /// A dictation short enough to skip AI cleanup.
         case shortSkipped = "short_skipped"
         case disabled
     }
@@ -138,9 +138,9 @@ final class TranscriptCleanupPipeline {
     }
     static let safeFailureMessage = "Cleanup failed."
     static let partialFailureMessage = "Cleanup failed for part of a dictation."
-    /// A hotkey dictation of this many recognized words or fewer pastes
-    /// without AI cleanup: the cloud round trip, about 0.8 s, was most of
-    /// its wait, and so few words have little for the AI to fix.
+    /// A dictation of this many recognized words or fewer skips AI cleanup:
+    /// the cloud round trip, about 0.8 s, was most of its wait, and so few
+    /// words have little for the AI to fix.
     static let shortDictationWordLimit = 8
 
     private let isEnabled: () -> Bool

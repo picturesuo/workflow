@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 /// Looks up a name the recognizer may have misheard, after the dictation was
-/// pasted and saved. Only the name and the one sentence around it leave the
+/// saved. Only the name and the one sentence around it leave the
 /// Mac. A found spelling is written into that History item and added to
 /// Words, so the next dictation has it right without another lookup.
 @MainActor
@@ -64,7 +64,7 @@ final class NameLookup {
     /// How many times Delete All has cleared the names.
     var deletions: Int { log.deletions }
 
-    /// Looks for new names in one pasted dictation. Turning cleanup off
+    /// Looks for new names in one dictation. Turning cleanup off
     /// keeps its text off the network, so its names stay here too.
     /// Call once History has saved or refused the dictation: a found name is
     /// fixed in its row, if it has one, and goes to Words, unless Words

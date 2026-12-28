@@ -377,7 +377,7 @@ class IndicatorViewModel: ObservableObject {
                 generation: generation,
                 gate: latestDictationGate,
                 target: pasteTarget,
-                context: dictationContext,
+                context: { self.dictationContext },
                 pastesAsSpoken: pastesAsSpoken,
                 isCancelled: { self.isDeliveryCancelled },
                 finalizing: { self.isFinalizing = $0 },
@@ -394,8 +394,8 @@ class IndicatorViewModel: ObservableObject {
             } else {
                 finishDecoding()
             }
-        case .finished(_, let disposition, let isCurrent, let saved, let insertedText):
-            if !isCurrent {
+        case .finished(_, let disposition, let saved, let insertedText):
+            if disposition == .cancelled || disposition == .staleSkipped {
                 delegate?.didFinishDecoding(self)
             } else if !saved {
                 showAutoDismissingMessage(.notSaved)

@@ -13,13 +13,17 @@ final class OneFinishStepTests: XCTestCase {
     private static let short = "Um, send the slides to Maya before lunch."
 
     private var scratch: URL!
+    private var savedAudio: [URL] = []
 
     override func setUp() async throws {
         scratch = FileManager.default.temporaryDirectory.appendingPathComponent("one-finish-step-\(UUID())")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
     }
 
-    override func tearDown() async throws { try? FileManager.default.removeItem(at: scratch) }
+    override func tearDown() async throws {
+        for url in savedAudio { try? FileManager.default.removeItem(at: url) }
+        try? FileManager.default.removeItem(at: scratch)
+    }
 
     func testASpokenSentenceIsCleanedAndSavedAlikeThroughBothStarts() async throws {
         let (capsule, window) = try await bothStarts(recognized: .success(Self.spoken))
@@ -35,7 +39,6 @@ final class OneFinishStepTests: XCTestCase {
         XCTAssertEqual(capsule.comparable, window.comparable)
     }
 
-    // The capsule skipped AI cleanup for 8 words or fewer before the window did.
     func testAShortDictationSkipsTheAIThroughBothStarts() async throws {
         let (capsule, window) = try await bothStarts(recognized: .success(Self.short))
 
@@ -60,6 +63,8 @@ final class OneFinishStepTests: XCTestCase {
         XCTAssertEqual(window.row?.status, .failed)
         XCTAssertEqual(window.row?.transcription, "Failed to transcribe: The speech model could not process the audio.")
         XCTAssertEqual(window.disposition, .pending)
+        XCTAssertEqual(capsule.audioKept, true)
+        XCTAssertEqual(window.audioKept, true)
         XCTAssertEqual(capsule.comparable, window.comparable)
     }
 
@@ -77,6 +82,7 @@ final class OneFinishStepTests: XCTestCase {
         var sent: [String] = []
         var row: Recording?
         var source: DictationSource?
+        var audioKept: Bool?
         var disposition: DictationDisposition? { source?.disposition }
 
         /// What both starts must agree on: the row and its evidence, less
@@ -159,7 +165,12 @@ final class OneFinishStepTests: XCTestCase {
     private func saved(in store: RecordingStore) async throws -> Finished {
         for _ in 0..<50 {
             if let row = try await store.fetchRecordings(limit: 1, offset: 0).first {
-                return Finished(row: row, source: try await store.dictationSource(for: row.id))
+                let audio = row.sourceFileURL ?? row.url.path
+                savedAudio.append(URL(fileURLWithPath: audio))
+                return Finished(
+                    row: row, source: try await store.dictationSource(for: row.id),
+                    audioKept: FileManager.default.fileExists(atPath: audio)
+                )
             }
             try await Task.sleep(nanoseconds: 10_000_000)
         }

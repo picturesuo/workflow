@@ -273,7 +273,7 @@ struct WordsPage: View {
         }
     }
 
-    static let lookupDetail = "After a paste, a name WorkFlow doesn’t know goes to Claude with its sentence for a web search. The spelling it finds is fixed in History and added here. About $0.01 a name, at most \(NameLookup.monthlyLimit) a month."
+    static let lookupDetail = "After a dictation, a name WorkFlow doesn’t know goes to Claude with its sentence for a web search. The spelling it finds is fixed in History and added here. About $0.01 a name, at most \(NameLookup.monthlyLimit) a month."
 
     /// Why lookups are not running while the switch is on.
     static func lookupNotice(isEnabled: Bool, hasKey: Bool, log: NameLookupLog) -> String? {

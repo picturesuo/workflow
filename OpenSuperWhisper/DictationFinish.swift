@@ -13,13 +13,14 @@ struct DictationFinish {
     let nameLookup: NameLookup
 
     /// Pasting or copying into the app the dictation was started over. The
-    /// main window has none: its words go only to History, since a paste
-    /// would land in WorkFlow's own window.
+    /// main window has none, since a paste would land in WorkFlow's own window.
     struct Delivery {
         let generation: UInt64
         let gate: LatestDictationGate
         let target: PasteTarget?
-        let context: DictationContext?
+        /// Read when the filter is chosen, after recognition, so a window
+        /// title that answers after the stop still reaches Auto.
+        let context: () -> DictationContext?
         /// Words stay as spoken and are always pasted.
         let pastesAsSpoken: Bool
         /// Esc after the stop. Read before cleanup starts and again before
@@ -37,8 +38,9 @@ struct DictationFinish {
         case discarded
         /// The recognizer failed; the audio is kept as a failed History row when `saved`.
         case failed(saved: Bool)
-        /// `isCurrent` is false when Esc or a newer dictation took over; nothing was pasted then.
-        case finished(recordingID: UUID, disposition: DictationDisposition, isCurrent: Bool, saved: Bool, insertedText: String)
+        /// `disposition` is cancelled or staleSkipped when Esc or a newer
+        /// dictation took over; nothing was pasted then.
+        case finished(recordingID: UUID, disposition: DictationDisposition, saved: Bool, insertedText: String)
     }
 
     /// `stoppedAt` times processing to ready text; without it, none is claimed.
@@ -81,7 +83,7 @@ struct DictationFinish {
         } catch {
             PerfSignpost.end(.transcribe, outcome: "failed", id: transcribeInterval)
             print("Audio transcription failed; the audio is kept.")
-            let plan = cleanupPipeline.selectedPlan().applying(delivery?.context)
+            let plan = cleanupPipeline.selectedPlan().applying(delivery?.context())
             let saved = await recordingStore.addFailedDictation(
                 audioAt: tempURL,
                 error: error,
@@ -103,7 +105,7 @@ struct DictationFinish {
             print("No speech detected, dictation discarded")
             return .discarded
         }
-        let plan = cleanupPipeline.selectedPlan().applying(delivery?.context)
+        let plan = cleanupPipeline.selectedPlan().applying(delivery?.context())
         delivery?.finalizing(true)
         let cleanupRequested = requestsCleanup()
         let cleanupInterval = PerfSignpost.begin(.cleanup)
@@ -222,6 +224,6 @@ struct DictationFinish {
         } else {
             print("Finished stale or already-pasted dictation without pasting")
         }
-        return .finished(recordingID: recordingId, disposition: disposition, isCurrent: isCurrent, saved: saved, insertedText: insertedText)
+        return .finished(recordingID: recordingId, disposition: disposition, saved: saved, insertedText: insertedText)
     }
 }

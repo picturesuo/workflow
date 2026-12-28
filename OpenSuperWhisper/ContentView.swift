@@ -234,6 +234,7 @@ class ContentViewModel: ObservableObject {
     @Published var transcriptionQueue: TranscriptionQueue
     @Published var recordingStore: RecordingStore
     var cleanupPipeline = TranscriptCleanupPipeline.shared
+    var nameLookup = NameLookup.shared
     /// The History list observes this directly, so its changes never
     /// invalidate views that observe only the window's view model.
     let history: RecordingHistoryModel
@@ -567,8 +568,8 @@ class ContentViewModel: ObservableObject {
         }
     }
 
-    /// Finishes one recording made in this window into History; nothing is
-    /// pasted or copied.
+    /// Finishes one recording made in this window into History. It is never
+    /// pasted, since WorkFlow's own window is in front.
     func finishRecording(
         audioAt tempURL: URL,
         recordingStartedAt: Date? = nil,
@@ -580,7 +581,7 @@ class ContentViewModel: ObservableObject {
             cleanupPipeline: cleanupPipeline,
             recordingStore: recordingStore,
             recorder: recorder,
-            nameLookup: .shared
+            nameLookup: nameLookup
         )
         let outcome = await finish.finish(
             audioAt: tempURL, recordingStartedAt: recordingStartedAt, stoppedAt: stoppedAt, live: live, delivery: nil
@@ -591,7 +592,7 @@ class ContentViewModel: ObservableObject {
             if saved {
                 recordingError = "WorkFlow couldn’t transcribe this recording. Its audio is saved in History, so you can select Regenerate to try again."
             }
-        case .finished(let recordingID, _, _, let saved, _):
+        case .finished(let recordingID, _, let saved, _):
             // The live row gives way to the saved row once History shows it.
             if saved { self.live.await(recordingID, in: history.recordings) }
         case .cancelled, .discarded:

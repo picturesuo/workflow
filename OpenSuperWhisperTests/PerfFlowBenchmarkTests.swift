@@ -466,12 +466,44 @@ final class PerfFlowBenchmarkTests: XCTestCase {
         XCTAssertTrue(ProviderFixtureProtocol.requests.allSatisfy { $0.request.url?.host == "api.openai.com" })
     }
 
+    /// A shortcut dictation of 8 spoken words with cloud cleanup on. The
+    /// provider stand-in answers after 0.82 s, the median cleanup round trip
+    /// measured on Claude Haiku 5.5, so the section shows what skipping
+    /// cleanup for a short dictation saves. The speech is made with macOS's
+    /// `say` into a file; nothing is played.
+    func testStopToDeliveredShortDictation() async throws {
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowPerfShort-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let speech = scratch.appendingPathComponent("short.wav")
+        let say = Process()
+        say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        say.arguments = ["-o", speech.path, "--data-format=LEI16@16000", "Please send the slides to Maya before lunch."]
+        try say.run()
+        say.waitUntilExit()
+        XCTAssertEqual(say.terminationStatus, 0, "say made the speech file")
+
+        let provider = HeldCleanup(delay: .milliseconds(820))
+        try await runStopToDelivered(section: "stop_short_cloud", audio: speech, pipeline: TranscriptCleanupPipeline(
+            isEnabled: { true },
+            providerResolver: { provider },
+            vocabularyProvider: { [] },
+            bedrockBudgetProvider: { nil },
+            filterProvider: { .builtIn(.everyday) },
+            autoConfigProvider: { nil },
+            languageProvider: { "en" },
+            failureRecorder: { _ in },
+            shortWordLimit: TranscriptCleanupPipeline.shortDictationWordLimit
+        ), expectedCleanupSource: .shortSkipped)
+    }
+
     private func runStopToDelivered(
         section: String,
+        audio: URL = PerfFlowBenchmarkTests.jfkURL,
         pipeline: TranscriptCleanupPipeline,
         expectedCleanupSource: TranscriptCleanupOutcome.Source?
     ) async throws {
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: Self.jfkURL.path), "jfk.wav is missing")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: audio.path), "\(audio.lastPathComponent) is missing")
         let service = try await readyTranscriptionService()
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlowPerf-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
@@ -489,7 +521,7 @@ final class PerfFlowBenchmarkTests: XCTestCase {
         for index in 0..<iterations {
             iteration(index, of: section)
             let copy = scratch.appendingPathComponent("\(UUID().uuidString).wav")
-            try FileManager.default.copyItem(at: Self.jfkURL, to: copy)
+            try FileManager.default.copyItem(at: audio, to: copy)
             let viewModel = IndicatorViewModel(
                 latestDictationGate: gate,
                 transcriptionService: service,
@@ -525,7 +557,7 @@ final class PerfFlowBenchmarkTests: XCTestCase {
             let matching = saved.filter { $0.cleanupSource == expectedCleanupSource }.count
             output.append(["metric": "cleanup_source", "section": section, "expected": "\(expectedCleanupSource)",
                            "matching": matching, "total": saved.count])
-            XCTAssertEqual(matching, saved.count, "Every dictation went through the stubbed provider")
+            XCTAssertEqual(matching, saved.count, "Every dictation ended with the expected cleanup source")
         }
         // The view model moves each recording's audio into the test host's
         // own temporary History folder.
@@ -722,5 +754,17 @@ final class PerfFlowBenchmarkTests: XCTestCase {
         }
         let total = try await store.fetchRecordings(limit: count + 10, offset: 0).count
         XCTAssertEqual(total, count)
+    }
+}
+
+/// A cloud provider that answers with the transcript it was sent after a
+/// fixed round trip.
+private struct HeldCleanup: TranscriptCleanupProviding {
+    let providerID: CleanupProviderID = .anthropic
+    let delay: Duration
+
+    func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
+        try await Task.sleep(for: delay)
+        return CleanupProviderResult(text: transcript, inputTokens: 300, outputTokens: 10, modelID: "claude-haiku-5-5")
     }
 }

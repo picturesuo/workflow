@@ -544,6 +544,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CatalogRowCase("badge-original-transcript", make("Check whether the train leaves at eight or at nine.", source: .rawFallback), note: "Cleanup did not finish; caution color"),
             CatalogRowCase("badge-cost-stop", make("Draft a short thank-you note to the team for staying late.", source: .budgetLimited), note: "Monthly cost stop reached; caution color"),
             CatalogRowCase("badge-cleanup-off", make("Pick up printer paper and two blue folders.", source: .disabled)),
+            CatalogRowCase("badge-short-skipped", make("Send the slides to Maia before lunch.", source: .shortSkipped, mode: .writing), note: "8 words or fewer, pasted without AI cleanup; no filter chip"),
             CatalogRowCase("badge-none-older-row", make("Call the dentist to move the cleaning to next week.", source: nil), note: "No cleanup source recorded"),
             CatalogRowCase("filter-auto-triggers", autoTriggers),
             CatalogRowCase("filter-auto-fallback", autoFallback),
@@ -577,6 +578,24 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 group, screen: "history-row", state: "day-header-and-separator", scheme: scheme, width: 560,
                 background: ThemePalette.contentBackground(scheme), family: CatalogFamily.rows,
                 view: "HistoryDayHeader", method: "HistoryDayHeader(title:) and HistoryRowSeparator()"
+            )
+        }
+    }
+
+    /// A shortcut dictation of 8 words, as History's row and inspector show it.
+    func testShortDictationInHistory() throws {
+        let row = Catalog.recording("Send the slides to Maia before lunch.", at: StillPicture.today(at: 9, 41), seconds: 3,
+                                    source: .shortSkipped, mode: .writing)
+        for scheme in schemes {
+            try shot(
+                historyRow(row, selected: true), screen: "history-row", state: "short-dictation", scheme: scheme, width: 480,
+                background: ThemePalette.contentBackground(scheme), family: CatalogFamily.rows,
+                view: "HistoryRow", method: "HistoryRow(recording:searchQuery:isPlaying:hasAudio:...)", settle: 0.3
+            )
+            try windowShot(
+                "inspector-short-dictation", size: MainWindowPanes.opening, scheme: scheme,
+                rows: [row], sources: [Catalog.source(for: row, measured: false)],
+                view: "HistoryInspector", note: "8 words or fewer, pasted without AI cleanup"
             )
         }
     }

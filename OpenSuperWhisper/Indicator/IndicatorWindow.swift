@@ -399,7 +399,8 @@ class IndicatorViewModel: ObservableObject {
                     rawText,
                     // Esc before now: the words are saved as heard, and none are sent.
                     cleanupOverride: cleanupRequested && !self.isDeliveryCancelled,
-                    filterPlan: plan
+                    filterPlan: plan,
+                    skipsShortDictation: true
                 )
                 PerfSignpost.end(.cleanup, id: cleanupInterval)
                 self.isFinalizing = false

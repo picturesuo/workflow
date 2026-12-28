@@ -1222,7 +1222,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
             (1, false, "Cleanup failed for part of it because the provider rejected the request."),
             (0, true, "This month’s cost stop was reached."),
         ]
-        let uncleaned: [TranscriptCleanupOutcome.Source?] = [nil, .disabled, .rawFallback, .budgetLimited]
+        let uncleaned: [TranscriptCleanupOutcome.Source?] = [nil, .disabled, .rawFallback, .budgetLimited, .shortSkipped]
         for failure in failures {
             provider.cleanedParts = failure.cleanedParts
             provider.isCostStopReached = failure.costStop

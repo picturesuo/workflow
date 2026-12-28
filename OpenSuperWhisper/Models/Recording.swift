@@ -95,8 +95,8 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     var finalTokenEstimate: Int? = nil
     var tokenEstimatorID: String? = nil
     /// How cleanup ended: cleaned, partly cleaned or kept as spoken, and
-    /// why. Nil when cleanup was off or the cost stop was reached, and for
-    /// rows saved before it.
+    /// why. Nil when cleanup was off, the cost stop was reached or a short
+    /// dictation skipped it, and for rows saved before it.
     var cleanupDisposition: CleanupDisposition? = nil
     /// Set while a Regenerate of this row waits or runs.
     var regeneration: RegenerationRequest? = nil
@@ -192,9 +192,17 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     /// from 0 to 1. Rows cleaned before parts were counted read as whole.
     var uncleanedShare: Double {
         switch cleanupSource {
-        case nil, .disabled, .rawFallback, .budgetLimited: 1
+        case nil, .disabled, .rawFallback, .budgetLimited, .shortSkipped: 1
         default: cleanupDisposition?.failedShare ?? 0
         }
+    }
+
+    /// Whether no filter's AI cleanup shaped this row's text: cleanup was
+    /// off, or the dictation was short enough to skip it, when only the
+    /// filter's digits on this Mac may have run. An older row, which names
+    /// no source, counts as written by its filter.
+    var filterWroteNothing: Bool {
+        cleanupSource == .disabled || cleanupSource == .shortSkipped
     }
 
     /// Whether this outcome is a Regenerate with cleanup switched off since:
@@ -778,14 +786,18 @@ class RecordingStore: ObservableObject {
     /// The newest dictations a filter wrote last, newest first. Rows that
     /// keep the saved filter's id match by id, so a rename keeps them and a
     /// new filter reusing a deleted one's name starts empty; older rows match
-    /// by name. A failed row, or one written with cleanup off, names a filter
-    /// that has not written it.
+    /// by name. A failed row, one written with cleanup off, or a short one
+    /// that skipped cleanup names a filter that has not written it.
     nonisolated func recentDictations(by filter: FilterUse, limit: Int) async throws -> [Recording] {
         try await dbQueue.read { db in
             try Self.written(by: filter, Recording.filter(Recording.Columns.mode == RecordingMode.dictation.rawValue))
                 .filter(Recording.Columns.status == RecordingStatus.completed.rawValue)
-                // IS NOT keeps older rows, which have no source.
-                .filter(sql: "cleanupSource IS NOT ?", arguments: [TranscriptCleanupOutcome.Source.disabled.rawValue])
+                // The IS NULL keeps older rows, which have no source.
+                .filter(
+                    sql: "(cleanupSource IS NULL OR cleanupSource NOT IN (?, ?))",
+                    arguments: [TranscriptCleanupOutcome.Source.disabled.rawValue,
+                                TranscriptCleanupOutcome.Source.shortSkipped.rawValue]
+                )
                 .order(Recording.Columns.timestamp.desc)
                 .limit(limit)
                 .fetchAll(db)
@@ -832,7 +844,8 @@ class RecordingStore: ObservableObject {
         }
 
         return recentRecordings.reduce(into: BedrockUsageSummary()) { summary, recording in
-            guard let source = recording.cleanupSource, source != .disabled else { return }
+            // A short dictation skipped AI cleanup: it sent nothing.
+            guard let source = recording.cleanupSource, source != .disabled, source != .shortSkipped else { return }
             let provider = CleanupProviderID(rawValue: source.rawValue)
             if provider == nil { summary.fallbackDictations += 1 } else { summary.cleanedDictations += 1 }
             if provider == .ollama { summary.localCleanedDictations += 1 }

@@ -8,8 +8,8 @@ struct CustomCleanupFilter: Identifiable, Codable, Equatable {
     var name: String
     var baseMode: CleanupMode
     var instructions: String
-    /// Writes spoken quantities as digits on this Mac after cleanup, the way
-    /// Homework does, because cleanup models do not reliably follow a digits
+    /// Writes spoken quantities as digits on this Mac after cleanup, or in
+    /// place of it for a short dictation, the way Homework does, because cleanup models do not reliably follow a digits
     /// instruction. It is an explicit choice, never read from the wording.
     var writesDigits = false
     /// Phrases that let Auto pick this filter when at least two different
@@ -125,8 +125,8 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
 
     var isCustom: Bool { customName != nil }
 
-    /// Whether a successful cleanup finishes spoken quantities as digits on
-    /// this Mac: built-in Homework always does, a saved filter when it says
+    /// Whether a successful cleanup, or a short dictation that skipped it,
+    /// finishes spoken quantities as digits on this Mac: built-in Homework always does, a saved filter when it says
     /// so, and either when it learned the person writes digits.
     var writesDigits: Bool {
         everyQuantityAsDigits

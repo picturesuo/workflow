@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Clean up sooner after the first dictation: WorkFlow now opens the AI provider's connection as every dictation starts, the first after launch, wake or a network change included. Before, it waited until one cleanup had finished since launch, so that first dictation also waited for the connection to open. The request carries no key and no words, and nothing is sent with cleanup off, to a provider on your Mac, or past the Amazon Bedrock monthly stop.
 - Keep cleanup with the server you chose: if it redirects to another one, WorkFlow keeps your words as spoken and Settings › AI says why. Enter the other server's address instead.
 - Keep what you type on the filter pages: a Draft or Revise that fails or is stopped leaves your words in the box, and leaving a page with unsaved filter work asks first. Saving a drafted filter no longer turns Auto off or puts the filter in use; press Use on its page. Make a New Filter from It on a saved filter now copies its rules, digits choice, icon and paste style, not only the mode it builds on.
 - Count every reply Amazon Bedrock bills toward the monthly stop and the estimate in Settings: one WorkFlow couldn't use, one that Regenerate replaced, one whose dictation you deleted and a connection test were left out, so the stop came slightly late. The estimate can now read a little higher for the same dictations.

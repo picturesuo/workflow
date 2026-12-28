@@ -7,6 +7,10 @@ import SQLite3
 struct Case: Codable {
     var id: String
     var text: String
+    /// The text as live recognition heard it, piece by piece, which `early`
+    /// offers as it would while the person speaks. Joined with spaces, they
+    /// are `text`.
+    var pieces: [String]?
     var mode: CleanupMode = .everyday
     var filterName: String?
     var filterInstructions: String?
@@ -36,7 +40,11 @@ struct Row: Encodable {
     var model: String
     /// The most characters sent in one part.
     var partSize: Int
-    /// From handing over the recognized words to the final text.
+    /// True when parts went out as the pieces were heard, before the release.
+    var early: Bool
+    /// Parts sent before the release.
+    var sentEarly: Int
+    /// From handing over the recognized words, at the release, to the final text.
     var seconds: Double
     /// `cleaned`, `partly_cleaned` or `original_kept`, as History saves it.
     var result: String
@@ -91,6 +99,8 @@ final class Recorder: TranscriptCleanupProviding, @unchecked Sendable {
     let model: Model
     let partCharacterLimit: Int
     private var recorded: [String: Part] = [:]
+    /// Each part's words, in the order they were first sent.
+    private var order: [String] = []
     private var stopped = false
 
     init(_ model: Model, partSize: Int) {
@@ -102,6 +112,7 @@ final class Recorder: TranscriptCleanupProviding, @unchecked Sendable {
     var timeout: TimeInterval { model.timeout }
     /// How each part ended, by its words.
     var parts: [String: Part] { Self.lock.withLock { recorded } }
+    var sent: [String] { Self.lock.withLock { order } }
     var overBudget: Bool { Self.lock.withLock { stopped } }
 
     func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
@@ -116,6 +127,7 @@ final class Recorder: TranscriptCleanupProviding, @unchecked Sendable {
                 throw OverBudget()
             }
             Self.spentUSD += ceiling
+            if !order.contains(transcript) { order.append(transcript) }
         }
         do {
             let result = try await model.provider.clean(transcript: transcript, systemPrompt: systemPrompt, filter: filter)
@@ -142,38 +154,69 @@ final class Recorder: TranscriptCleanupProviding, @unchecked Sendable {
     }
 }
 
-/// A nil part size is the model's own, as in the app.
-func run(cases path: String, results: String, partSizes: [Int?]) async throws {
+/// How one run sends a dictation: its part size, nil for the model's own as
+/// in the app, and whether its parts go out while the pieces are heard.
+struct Setup {
+    var partSize: Int?
+    var early: Bool
+
+    /// `own`, a number of characters, or either after `early`, such as `early900`.
+    init?(_ name: String) {
+        early = name.hasPrefix("early")
+        let size = early ? String(name.dropFirst(5)) : name
+        if size.isEmpty || size == "own" {
+            partSize = nil
+        } else if let value = Int(size) {
+            partSize = value
+        } else {
+            return nil
+        }
+    }
+}
+
+/// Speaking pace for `early`, as Parakeet's pieces of 6 to 14 s hold 15 to 35 words.
+let wordsPerSecond = 2.5
+
+/// Runs the models whose key is set.
+func run(cases path: String, results: String, setups requested: [Setup]) async throws {
     let environment = ProcessInfo.processInfo.environment
-    guard let amazon = environment["AWS_BEARER_TOKEN_BEDROCK"], let anthropic = environment["ANTHROPIC_API_KEY"] else {
-        fail("Set AWS_BEARER_TOKEN_BEDROCK and ANTHROPIC_API_KEY for this process.")
+    let amazon = environment["AWS_BEARER_TOKEN_BEDROCK"]
+    let anthropic = environment["ANTHROPIC_API_KEY"]
+    guard amazon != nil || anthropic != nil else {
+        fail("Set AWS_BEARER_TOKEN_BEDROCK, ANTHROPIC_API_KEY or both for this process.")
     }
     let file = try JSONDecoder().decode(CaseFile.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
     let configuration = BedrockCleanupConfiguration()
-    let models = [
-        Model(
+    var models: [Model] = []
+    if let amazon {
+        models.append(Model(
             name: "nova-micro",
             inputUSDPerMillion: BedrockPricing.novaMicroInputUSDPerMillionTokens,
             outputUSDPerMillion: BedrockPricing.novaMicroOutputUSDPerMillionTokens,
             timeout: configuration.timeout,
             provider: BedrockCleanupService(apiKey: amazon, configuration: configuration)
-        ),
-        Model(
+        ))
+    }
+    if let anthropic {
+        models.append(Model(
             name: AnthropicCleanupService.recommendedModelID, inputUSDPerMillion: 0.10, outputUSDPerMillion: 0.50,
             timeout: AppPreferences.shared.anthropicTimeoutSeconds,
             provider: AnthropicCleanupService(
                 modelID: AnthropicCleanupService.recommendedModelID, apiKey: anthropic,
                 timeout: AppPreferences.shared.anthropicTimeoutSeconds
             )
-        ),
-    ]
+        ))
+    }
     guard FileManager.default.createFile(atPath: results, contents: nil, attributes: [.posixPermissions: 0o600]),
           let output = FileHandle(forWritingAtPath: results) else { fail("Cannot write \(results)") }
 
-    let setups = models.flatMap { model in partSizes.map { (model: model, partSize: $0 ?? model.provider.partCharacterLimit) } }
+    let setups = models.flatMap { model in
+        requested.map { (model: model, partSize: $0.partSize ?? model.provider.partCharacterLimit, early: $0.early) }
+    }
     for (index, item) in file.cases.enumerated() {
+        let text = item.pieces?.joined(separator: " ") ?? item.text
         // The order reverses on every other case, so no setup is always first.
-        for (model, partSize) in index.isMultiple(of: 2) ? setups : setups.reversed() {
+        for (model, partSize, early) in index.isMultiple(of: 2) ? setups : setups.reversed() {
             // The app opens the connection as a dictation starts.
             if let origin = CleanupConnectionWarmer.origin(for: model.provider.providerID, preferences: .shared) {
                 await withCheckedContinuation { done in
@@ -188,23 +231,40 @@ func run(cases path: String, results: String, partSizes: [Int?]) async throws {
                 providerResolver: { recorder },
                 vocabularyProvider: { file.vocabulary },
                 bedrockBudgetProvider: { nil },
+                filterProvider: { item.filter },
                 trainedRulesProvider: { _ in item.trained.map { CleanupTrainedRule(text: $0, file: "") } },
                 typedRulesProvider: { _ in item.typed },
                 autoConfigProvider: { nil },
                 languageProvider: { "en" },
-                failureRecorder: { _ in }
+                failureRecorder: { _ in },
+                isOnThisMac: { false }
             )
+            // Each piece is offered once the time it takes to say it has
+            // passed, and the key is released after the last piece is said.
+            var earlyCleanup: EarlyCleanup?
+            if early, let pieces = item.pieces {
+                earlyCleanup = pipeline.beginEarlyCleanup { nil }
+                for count in pieces.indices {
+                    let words = pieces[count].split(whereSeparator: \.isWhitespace).count
+                    try await Task.sleep(for: .seconds(Double(words) / wordsPerSecond))
+                    if count < pieces.count - 1 {
+                        await earlyCleanup?.offer(pieces.prefix(count + 1).joined(separator: " "))
+                    }
+                }
+            }
+            let sentEarly = await earlyCleanup?.partsSent ?? 0
             let clock = ContinuousClock()
             let start = clock.now
-            let outcome = await pipeline.finalize(item.text, filterOverride: item.filter)
+            let outcome = await pipeline.finalize(text, early: earlyCleanup)
             let elapsed = start.duration(to: clock.now).components
             if recorder.overBudget { fail("Stopped at the cost limit before case \(index + 1).") }
             let recorded = recorder.parts
-            let sent = TranscriptChunker.chunks(outcome.cleanupInput ?? item.text, characterLimit: partSize).map(\.text)
+            let sent = recorder.sent
             let replies = sent.compactMap { recorded[$0]?.reply }
             func words(_ parts: [String]) -> Int { parts.reduce(0) { $0 + $1.split(whereSeparator: \.isWhitespace).count } }
             let row = Row(
-                id: item.id, model: model.name, partSize: partSize,
+                id: item.id, model: model.name, partSize: partSize, early: early,
+                sentEarly: sentEarly,
                 seconds: Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18,
                 result: outcome.disposition?.result.rawValue ?? "none",
                 parts: sent.count, keptParts: outcome.disposition?.failedChunks ?? 0, retries: outcome.disposition?.retries ?? 0,
@@ -294,9 +354,10 @@ case "prepare" where arguments.count >= 4:
         count: arguments.count > 4 ? Int(arguments[4]) ?? 30 : 30, failed: arguments.last == "failed"
     )
 case "run" where arguments.count >= 4:
-    let sizes = arguments.count > 4 ? Array(arguments[4...]) : ["own"]
-    guard sizes.allSatisfy({ $0 == "own" || Int($0) != nil }) else { fail("A part size is a number of characters or own.") }
-    try await run(cases: arguments[2], results: arguments[3], partSizes: sizes.map { Int($0) })
+    let names = arguments.count > 4 ? Array(arguments[4...]) : ["own"]
+    let setups = names.compactMap(Setup.init)
+    guard setups.count == names.count else { fail("A setup is own, a number of characters, or either after early.") }
+    try await run(cases: arguments[2], results: arguments[3], setups: setups)
 default:
-    fail("usage: compare-cleanup prepare <History file> <cases.json> [count] [failed] | run <cases.json> <results.jsonl> [part size ...]")
+    fail("usage: compare-cleanup prepare <History file> <cases.json> [count] [failed] | run <cases.json> <results.jsonl> [setup ...]")
 }

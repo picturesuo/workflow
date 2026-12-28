@@ -187,7 +187,8 @@ final class EarlyCleanupTests: XCTestCase {
 
         XCTAssertEqual(provider.requests.first?.filterName, nil, "The first part went out under Auto's fallback")
         let afterRelease = provider.requests.filter(\.afterRelease)
-        XCTAssertEqual(afterRelease.map(\.text).joined(separator: " "), whole, "The whole text was sent again")
+        XCTAssertEqual(inSpokenOrder(afterRelease.map(\.text), of: whole).joined(separator: " "), whole,
+                       "The whole text was sent again")
         XCTAssertEqual(Set(afterRelease.map(\.filterName)), ["Calculus"])
         XCTAssertEqual(outcome.customFilterName, "Calculus")
         XCTAssertFalse(outcome.text.contains("<We met"), "No reply cleaned with Auto's fallback is pasted")
@@ -308,17 +309,21 @@ final class EarlyCleanupTests: XCTestCase {
             for count in 1..<max(1, pieces.count) {
                 await early.offer(pieces.prefix(count).joined(separator: " "))
             }
-            let sentAhead = provider.requests.count
-            provider.release()
+            if await early.partsSent > 0 { casesWithEarlyParts += 1 }
             let whole = pieces.joined(separator: " ")
             let outcome = await pipeline.finalize(whole, early: early)
-            if sentAhead > 0 { casesWithEarlyParts += 1 }
 
-            XCTAssertEqual(provider.requests.map(\.text).joined(separator: " "), whole,
+            XCTAssertEqual(inSpokenOrder(provider.requests.map(\.text), of: whole).joined(separator: " "), whole,
                            "Case \(index), limit \(limit): each word in exactly one part, in order")
             XCTAssertEqual(outcome.text, whole, "Case \(index): replies joined in spoken order with their separators")
         }
         XCTAssertGreaterThan(casesWithEarlyParts, cases / 2, "Most cases sent parts while talking")
+    }
+
+    /// Parts go out side by side and can arrive in any order; this puts
+    /// them where their words first appear in `whole`.
+    private func inSpokenOrder(_ parts: [String], of whole: String) -> [String] {
+        parts.sorted { (whole.range(of: $0)?.lowerBound ?? whole.endIndex) < (whole.range(of: $1)?.lowerBound ?? whole.endIndex) }
     }
 
     private func makeStore() throws -> RecordingStore {

@@ -44,6 +44,9 @@ actor EarlyCleanup {
     private var parts: [Task<TranscriptCleanupPipeline.Part, Never>] = []
     private var failedForEveryPart = false
 
+    /// Parts sent so far.
+    var partsSent: Int { parts.count }
+
     init(pipeline: TranscriptCleanupPipeline, context: @escaping @MainActor () -> DictationContext?) {
         self.pipeline = pipeline
         self.context = context

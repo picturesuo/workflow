@@ -153,6 +153,10 @@ final class OneFinishStepTests: XCTestCase {
         window.cleanupPipeline = pipeline(provider)
         window.startRecording()
         try await until { window.isRecording && !hardware.captures.isEmpty }
+        // The window hears the recorder's state one main-queue hop after the
+        // recorder sets it; until then it still holds the reset from the
+        // recorder's first, not-yet-recording state, with no start time.
+        await mainQueueHop()
         hardware.captures[0].feed(seconds: 2)
         window.startDecoding()
         try await until { window.state == .idle }
@@ -175,6 +179,10 @@ final class OneFinishStepTests: XCTestCase {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         return Finished()
+    }
+
+    private func mainQueueHop() async {
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
     }
 
     private func until(_ condition: () -> Bool) async throws {

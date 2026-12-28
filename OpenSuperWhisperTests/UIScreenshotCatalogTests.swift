@@ -582,6 +582,24 @@ final class UIScreenshotCatalogTests: XCTestCase {
         }
     }
 
+    /// A shortcut dictation of 8 words, as History's row and inspector show it.
+    func testShortDictationInHistory() throws {
+        let row = Catalog.recording("Send the slides to Maia before lunch.", at: StillPicture.today(at: 9, 41), seconds: 3,
+                                    source: .shortSkipped, mode: .writing)
+        for scheme in schemes {
+            try shot(
+                historyRow(row, selected: true), screen: "history-row", state: "short-dictation", scheme: scheme, width: 480,
+                background: ThemePalette.contentBackground(scheme), family: CatalogFamily.rows,
+                view: "HistoryRow", method: "HistoryRow(recording:searchQuery:isPlaying:hasAudio:...)", settle: 0.3
+            )
+            try windowShot(
+                "inspector-short-dictation", size: MainWindowPanes.opening, scheme: scheme,
+                rows: [row], sources: [Catalog.source(for: row, measured: false)],
+                view: "HistoryInspector", note: "8 words or fewer, pasted without AI cleanup"
+            )
+        }
+    }
+
     private func historyRow(_ recording: Recording, query: String = "", playing: Bool = false, audio: Bool = true,
                             selected: Bool = false) -> HistoryRow {
         HistoryRow(

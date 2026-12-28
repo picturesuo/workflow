@@ -173,7 +173,7 @@ struct DictationFacts {
         case .budgetLimited:
             return "This month’s estimated-cost stop was reached, so cleanup paused and \(AppIdentity.productName) kept the original transcript."
         case .shortSkipped:
-            return "This dictation was \(TranscriptCleanupPipeline.shortDictationWordLimit) words or fewer, so \(AppIdentity.productName) pasted the recognized text without AI cleanup, with your vocabulary applied and um and uh removed.\(hasAudio ? " Regenerate sends it for AI cleanup." : "")"
+            return "This dictation was \(TranscriptCleanupPipeline.shortDictationWordLimit) words or fewer, so \(AppIdentity.productName) pasted it without AI cleanup: only the steps on your Mac ran, such as your vocabulary and digits.\(hasAudio ? " Regenerate cleans it up while AI cleanup is on." : "")"
         case .disabled where recording.mode == .meeting:
             return "This is the recognized text with your vocabulary applied. Meetings aren’t sent for AI cleanup."
         case .disabled where recording.cleanupRequested:

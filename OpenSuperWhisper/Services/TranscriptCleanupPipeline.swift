@@ -36,8 +36,8 @@ struct TranscriptCleanupOutcome: Equatable {
     let selectedFilter: CleanupFilterSnapshot?
     /// Why this dictation used its filter: picked by hand, or what Auto saw.
     let filterReason: FilterChoiceReason?
-    /// How the provider's cleanup ended; nil when cleanup was off or the
-    /// cost stop was reached.
+    /// How the provider's cleanup ended; nil when cleanup was off, the cost
+    /// stop was reached or a short dictation skipped it.
     let disposition: CleanupDisposition?
 
     /// Whether the saved filter that shaped this cleanup writes quantities as digits.
@@ -173,7 +173,7 @@ final class TranscriptCleanupPipeline {
     /// The most recognized words a dictation asking to skip short ones can
     /// have and still skip cleanup. Only the shared pipeline skips any, so a
     /// test's short phrase still reaches its provider.
-    private let shortWordLimit: Int
+    let shortWordLimit: Int
 
     init(
         isEnabled: @escaping () -> Bool = { AppPreferences.shared.bedrockCleanupEnabled },
@@ -237,14 +237,16 @@ final class TranscriptCleanupPipeline {
         return .manual(filterProvider())
     }
 
-    /// Whether `finalize` would clean up a dictation.
+    /// Whether `finalize` would clean up a dictation, unless it is a short
+    /// one asking to skip cleanup.
     func cleanupRequested() -> Bool { isEnabled() }
 
     /// Called as every dictation starts, the first after launch included:
     /// when it would be cleaned up by the selected provider and that
     /// provider's key has worked before, opens its connection while the
     /// person speaks. It reads only settings, never the Keychain, so a Mac
-    /// where no key has worked sends nothing.
+    /// where no key has worked sends nothing. Its length is not known yet,
+    /// so a dictation that turns out short opens it too.
     func warmConnectionIfRequested() {
         let providerID = selectedProviderID()
         guard cleanupRequested(), workingKeyProvider() == providerID else { return }
@@ -294,17 +296,19 @@ final class TranscriptCleanupPipeline {
         let fallbackText = withoutHesitation(localTranscript)
 
         // Counted as recognized, before Words or the um removal change them.
+        // Only the steps on this Mac run, the filter's digits among them.
         if skipsShortDictation,
            rawTranscript.split(whereSeparator: \.isWhitespace).count <= shortWordLimit {
+            let shortText = withoutHesitation(Self.digits(localTranscript, source: localTranscript, filter: filter))
             return TranscriptCleanupOutcome(
-                text: fallbackText,
+                text: shortText,
                 source: .shortSkipped,
                 inputTokens: nil,
                 outputTokens: nil,
                 modelID: nil,
                 filter: filter,
                 rawTokenEstimate: rawTokenEstimate,
-                finalTokenEstimate: LocalTokenEstimator.estimate(fallbackText),
+                finalTokenEstimate: LocalTokenEstimator.estimate(shortText),
                 tokenEstimatorID: LocalTokenEstimator.identifier,
                 cleanupInput: localTranscript,
                 filterReason: choice.reason
@@ -487,7 +491,8 @@ final class TranscriptCleanupPipeline {
     }
 
     /// Homework, and a saved filter that asks for it, writes quantities as
-    /// digits, which models do not reliably do, so that is finished here. The
+    /// digits, which models do not reliably do, so that is finished here,
+    /// for a short dictation that skipped the model too. The
     /// guard checks the result again, and a rewrite it refuses keeps the
     /// model's own text. The math digits choice permits number formatting
     /// for this local, exact conversion even under Everyday or Technical,

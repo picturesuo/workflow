@@ -19,13 +19,13 @@ final class ShortDictationSkipTests: XCTestCase {
         cleanupURLs.removeAll()
     }
 
-    private func pipeline(_ provider: CountingCleanup) -> TranscriptCleanupPipeline {
+    private func pipeline(_ provider: CountingCleanup, filter: CleanupFilterSnapshot = .builtIn(.everyday)) -> TranscriptCleanupPipeline {
         TranscriptCleanupPipeline(
             isEnabled: { true },
             providerResolver: { provider },
             vocabularyProvider: { [VocabularyEntry(spoken: "Maya", replacement: "Maia")] },
             bedrockBudgetProvider: { nil },
-            filterProvider: { .builtIn(.everyday) },
+            filterProvider: { filter },
             trainedRulesProvider: { _ in [] },
             typedRulesProvider: { _ in [] },
             autoConfigProvider: { nil },
@@ -56,7 +56,8 @@ final class ShortDictationSkipTests: XCTestCase {
     /// Finishes one shortcut dictation of the recognized words, optionally
     /// after Esc, and returns what was pasted.
     private func dictate(
-        _ recognized: String, provider: CountingCleanup, store: RecordingStore, cancelFirst: Bool = false
+        _ recognized: String, provider: CountingCleanup, store: RecordingStore, cancelFirst: Bool = false,
+        filter: CleanupFilterSnapshot = .builtIn(.everyday)
     ) async throws -> [String] {
         var pasted: [String] = []
         let gate = LatestDictationGate()
@@ -64,7 +65,7 @@ final class ShortDictationSkipTests: XCTestCase {
             latestDictationGate: gate,
             transcriptionService: TranscriptionService(engine: RecognizedWords(recognized)),
             recordingStore: store,
-            cleanupPipeline: pipeline(provider),
+            cleanupPipeline: pipeline(provider, filter: filter),
             delivery: { pasted.append($0); return .pasteSent }
         )
         defer { viewModel.cleanup() }
@@ -82,6 +83,12 @@ final class ShortDictationSkipTests: XCTestCase {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         return try XCTUnwrap(nil as Recording?, "History saved the row")
+    }
+
+    /// The owner picked 8 words. Only the shared pipeline, the one the app
+    /// uses, has a limit; read without calling it, which could reach a provider.
+    func testTheAppSkipsCleanupAtEightWordsOrFewer() {
+        XCTAssertEqual(TranscriptCleanupPipeline.shared.shortWordLimit, 8)
     }
 
     func testEightWordsPasteTheOnMacTextWithoutARequest() async throws {
@@ -104,6 +111,20 @@ final class ShortDictationSkipTests: XCTestCase {
         XCTAssertEqual(facts.shortSkippedChip, "Short · AI skipped")
         XCTAssertNil(facts.filterChip, "No filter wrote it")
         XCTAssertNil(facts.warningChip, "Nothing failed")
+    }
+
+    /// The owner chose to keep a filter's digits on short dictations: that
+    /// step runs on the Mac and needs no AI.
+    func testAShortHomeworkDictationStillGetsDigits() async throws {
+        let provider = CountingCleanup()
+        let store = try makeStore()
+
+        let pasted = try await dictate("Um, it went up fifteen percent.", provider: provider, store: store, filter: .builtIn(.homework))
+
+        XCTAssertEqual(pasted, ["It went up 15%."])
+        XCTAssertEqual(provider.transcripts, [])
+        let row = try await newestRow(store)
+        XCTAssertEqual(row.cleanupSource, .shortSkipped)
     }
 
     func testNineWordsAreCleanedUpAsBefore() async throws {

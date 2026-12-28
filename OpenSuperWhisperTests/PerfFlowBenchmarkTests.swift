@@ -557,7 +557,7 @@ final class PerfFlowBenchmarkTests: XCTestCase {
             let matching = saved.filter { $0.cleanupSource == expectedCleanupSource }.count
             output.append(["metric": "cleanup_source", "section": section, "expected": "\(expectedCleanupSource)",
                            "matching": matching, "total": saved.count])
-            XCTAssertEqual(matching, saved.count, "Every dictation went through the stubbed provider")
+            XCTAssertEqual(matching, saved.count, "Every dictation ended with the expected cleanup source")
         }
         // The view model moves each recording's audio into the test host's
         // own temporary History folder.

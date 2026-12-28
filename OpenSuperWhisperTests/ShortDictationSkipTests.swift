@@ -127,6 +127,18 @@ final class ShortDictationSkipTests: XCTestCase {
         XCTAssertEqual(row.cleanupSource, .shortSkipped)
     }
 
+    // Review finding: digits written before the um is removed split
+    // "one hundred um twenty" into 100 and 20.
+    func testAnUmInsideAShortNumberDoesNotSplitIt() async throws {
+        let provider = CountingCleanup()
+        let store = try makeStore()
+
+        let pasted = try await dictate("It rose one hundred um twenty percent.", provider: provider, store: store, filter: .builtIn(.homework))
+
+        XCTAssertEqual(pasted, ["It rose 120%."])
+        XCTAssertEqual(provider.transcripts, [])
+    }
+
     func testNineWordsAreCleanedUpAsBefore() async throws {
         let provider = CountingCleanup()
         let store = try makeStore()

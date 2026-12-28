@@ -297,9 +297,11 @@ final class TranscriptCleanupPipeline {
 
         // Counted as recognized, before Words or the um removal change them.
         // Only the steps on this Mac run, the filter's digits among them.
+        // Digits come after the um removal, so "one hundred, um, twenty"
+        // reads as 120, not 100 and 20; the number check reads the same text.
         if skipsShortDictation,
            rawTranscript.split(whereSeparator: \.isWhitespace).count <= shortWordLimit {
-            let shortText = withoutHesitation(Self.digits(localTranscript, source: localTranscript, filter: filter))
+            let shortText = Self.digits(fallbackText, source: fallbackText, filter: filter)
             return TranscriptCleanupOutcome(
                 text: shortText,
                 source: .shortSkipped,

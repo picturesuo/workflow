@@ -197,9 +197,10 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
         }
     }
 
-    /// Whether no filter shaped this row's text: cleanup was off, or the
-    /// dictation was short enough to skip it. An older row, which names no
-    /// source, counts as written by its filter.
+    /// Whether no filter's AI cleanup shaped this row's text: cleanup was
+    /// off, or the dictation was short enough to skip it, when only the
+    /// filter's digits on this Mac may have run. An older row, which names
+    /// no source, counts as written by its filter.
     var filterWroteNothing: Bool {
         cleanupSource == .disabled || cleanupSource == .shortSkipped
     }
@@ -785,8 +786,8 @@ class RecordingStore: ObservableObject {
     /// The newest dictations a filter wrote last, newest first. Rows that
     /// keep the saved filter's id match by id, so a rename keeps them and a
     /// new filter reusing a deleted one's name starts empty; older rows match
-    /// by name. A failed row, or one written with cleanup off, names a filter
-    /// that has not written it.
+    /// by name. A failed row, one written with cleanup off, or a short one
+    /// that skipped cleanup names a filter that has not written it.
     nonisolated func recentDictations(by filter: FilterUse, limit: Int) async throws -> [Recording] {
         try await dbQueue.read { db in
             try Self.written(by: filter, Recording.filter(Recording.Columns.mode == RecordingMode.dictation.rawValue))

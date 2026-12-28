@@ -544,6 +544,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CatalogRowCase("badge-original-transcript", make("Check whether the train leaves at eight or at nine.", source: .rawFallback), note: "Cleanup did not finish; caution color"),
             CatalogRowCase("badge-cost-stop", make("Draft a short thank-you note to the team for staying late.", source: .budgetLimited), note: "Monthly cost stop reached; caution color"),
             CatalogRowCase("badge-cleanup-off", make("Pick up printer paper and two blue folders.", source: .disabled)),
+            CatalogRowCase("badge-short-skipped", make("Send the slides to Maia before lunch.", source: .shortSkipped, mode: .writing), note: "8 words or fewer, pasted without AI cleanup; no filter chip"),
             CatalogRowCase("badge-none-older-row", make("Call the dentist to move the cleaning to next week.", source: nil), note: "No cleanup source recorded"),
             CatalogRowCase("filter-auto-triggers", autoTriggers),
             CatalogRowCase("filter-auto-fallback", autoFallback),

@@ -198,7 +198,8 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     }
 
     /// Whether no filter shaped this row's text: cleanup was off, or the
-    /// dictation was short enough to skip it. Older rows, with no source, did.
+    /// dictation was short enough to skip it. An older row, which names no
+    /// source, counts as written by its filter.
     var filterWroteNothing: Bool {
         cleanupSource == .disabled || cleanupSource == .shortSkipped
     }

@@ -64,16 +64,15 @@ final class NameLookup {
     /// How many times Delete All has cleared the names.
     var deletions: Int { log.deletions }
 
-    /// Looks for new names in one pasted dictation. Turning cleanup off, or
-    /// a short dictation skipping it, keeps its text off the network, so its
-    /// names stay here too.
+    /// Looks for new names in one pasted dictation. Turning cleanup off
+    /// keeps its text off the network, so its names stay here too.
     /// Call once History has saved or refused the dictation: a found name is
     /// fixed in its row, if it has one, and goes to Words, unless Words
     /// already holds it.
     /// `deletions` is read before that save: read here, it would miss a
     /// Delete All that ended in between.
     func check(_ cleanup: TranscriptCleanupOutcome, recordingID: UUID, in store: RecordingStore, deletions: Int) async {
-        guard isEnabled(), cleanup.source != .disabled, cleanup.source != .shortSkipped,
+        guard isEnabled(), cleanup.source != .disabled,
               HesitationFilter.applies(toLanguage: language(), text: cleanup.text) else { return }
         let names = NameFinder.names(
             in: cleanup.text, heard: cleanup.cleanupInput ?? cleanup.text, vocabulary: VocabularyStore.load(), isDictionaryWord: isDictionaryWord

@@ -81,7 +81,7 @@ actor EarlyCleanup {
         let whole = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !parts.isEmpty, !failed, let connection,
               connection.provider.providerID == provider.providerID,
-              connection.provider.partCharacterLimit == provider.partCharacterLimit,
+              connection.provider.earlyPartCharacterLimit == provider.earlyPartCharacterLimit,
               self.filter == filter, self.systemPrompt == systemPrompt,
               whole.hasPrefix(sentText) else {
             cancelParts()
@@ -128,7 +128,7 @@ actor EarlyCleanup {
         }
         let after = text.dropFirst(sentText.count)
         let rest = String(after.drop(while: \.isWhitespace))
-        let limit = connection.provider.partCharacterLimit
+        let limit = connection.provider.earlyPartCharacterLimit
         guard let end = TranscriptChunker.finishedSentencesEnd(in: rest) else { return }
         let ready = String(rest[..<end])
         // Smaller parts lose what a request holds together, such as

@@ -553,6 +553,11 @@ final class CleanupChunkFallbackTests: XCTestCase {
         }
         XCTAssertEqual(limit("claude-haiku-5-5"), 900)
         XCTAssertEqual(limit("claude-sonnet-5-6"), 600)
+        func earlyLimit(_ model: String) -> Int {
+            AnthropicCleanupService(modelID: model, apiKey: "synthetic", timeout: 1).earlyPartCharacterLimit
+        }
+        XCTAssertEqual(earlyLimit("claude-haiku-5-5"), 1200)
+        XCTAssertEqual(earlyLimit("claude-sonnet-5-6"), 600)
 
         let (source, _) = source(parts: 4)
         let provider = PartProvider(failing: [], error: URLError(.unknown))

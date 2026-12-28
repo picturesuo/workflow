@@ -52,6 +52,14 @@ final class AnthropicCleanupService: CleanupJSONRequesting {
         model == Self.recommendedModelID ? 900 : TranscriptChunker.defaultCharacterLimit
     }
 
+    /// On the same ten dictations, three tries each, Haiku 5.5's parts sent
+    /// while talking pasted sooner than today's parts of 900 on 23 of 30 at
+    /// 1200 characters, and on 16 of 30 at 900, which also left 5 corrections
+    /// in. Today's parts of 1200 sent at the release were slower than 900.
+    var earlyPartCharacterLimit: Int {
+        model == Self.recommendedModelID ? 1200 : partCharacterLimit
+    }
+
     func request(for chat: ProviderChatRequest) throws -> URLRequest {
         guard !model.isEmpty else {
             throw OpenAIChatCleanupError.invalidConfiguration("Enter a model name first.")

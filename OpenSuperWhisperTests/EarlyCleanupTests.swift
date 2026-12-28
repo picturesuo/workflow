@@ -156,6 +156,34 @@ final class EarlyCleanupTests: XCTestCase {
         """])
     }
 
+    /// Claude Haiku 5.5 pasted sooner than today on 23 of 30 dictations with
+    /// parts of 1200 sent while talking, and no sooner with 900: the parts
+    /// sent early and the rest at the release take the early part size, and a
+    /// dictation with nothing sent early keeps today's.
+    func testPartsSentWhileTalkingAndTheirRestTakeTheEarlyPartSize() async throws {
+        let provider = PartRecorder(partCharacterLimit: 100, earlyPartCharacterLimit: 200)
+        let pipeline = pipeline(provider)
+        let early = try XCTUnwrap(pipeline.beginEarlyCleanup { nil })
+        let whole = [firstPiece, secondPiece, lastPiece].joined(separator: " ")
+
+        await early.offer(firstPiece + " " + secondPiece)
+        try await waitForRequests(provider, count: 1)
+        provider.release()
+        _ = await pipeline.finalize(whole, early: early)
+
+        XCTAssertEqual(provider.requests.map(\.text), [
+            "We met the design team on Monday. They liked the plan for the launch. So we walked over to the. Store on the corner for lunch.",
+            "Maya asked about the timeline for March. Thanks.",
+        ])
+        XCTAssertEqual(provider.requests.map(\.afterRelease), [false, true])
+
+        let atRelease = PartRecorder(partCharacterLimit: 100, earlyPartCharacterLimit: 200)
+        atRelease.release()
+        _ = await self.pipeline(atRelease).finalize(whole)
+        XCTAssertGreaterThan(atRelease.requests.count, 1)
+        XCTAssertTrue(atRelease.requests.allSatisfy { $0.text.count <= 100 }, "\(atRelease.requests.map(\.text))")
+    }
+
     /// A correction and the rest of a sentence a pause cut in two are never
     /// cut from the sentence before them, even when a piece ends right after
     /// it; today's parts keep these pairs together for the AI too.
@@ -533,6 +561,7 @@ private final class PartRecorder: TranscriptCleanupProviding, @unchecked Sendabl
 
     let providerID: CleanupProviderID
     let partCharacterLimit: Int
+    let earlyPartCharacterLimit: Int
     private let holds: Bool
     private let echoes: Bool
     private let failsBeforeRelease: Bool
@@ -543,13 +572,14 @@ private final class PartRecorder: TranscriptCleanupProviding, @unchecked Sendabl
 
     init(
         providerID: CleanupProviderID = .anthropic, holds: Bool = false, echoes: Bool = false,
-        failsBeforeRelease: Bool = false, partCharacterLimit: Int = 100
+        failsBeforeRelease: Bool = false, partCharacterLimit: Int = 100, earlyPartCharacterLimit: Int? = nil
     ) {
         self.providerID = providerID
         self.holds = holds
         self.echoes = echoes
         self.failsBeforeRelease = failsBeforeRelease
         self.partCharacterLimit = partCharacterLimit
+        self.earlyPartCharacterLimit = earlyPartCharacterLimit ?? partCharacterLimit
     }
 
     var requests: [Request] { lock.withLock { sent } }

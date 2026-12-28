@@ -214,7 +214,10 @@ func run(cases path: String, results: String, setups requested: [Setup]) async t
           let output = FileHandle(forWritingAtPath: results) else { fail("Cannot write \(results)") }
 
     let setups = models.flatMap { model in
-        requested.map { (model: model, partSize: $0.partSize ?? model.provider.partCharacterLimit, early: $0.early) }
+        requested.map { setup in
+            let own = setup.early ? model.provider.earlyPartCharacterLimit : model.provider.partCharacterLimit
+            return (model: model, partSize: setup.partSize ?? own, early: setup.early)
+        }
     }
     for (index, item) in file.cases.enumerated() {
         let text = item.pieces?.joined(separator: " ") ?? item.text

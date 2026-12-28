@@ -99,6 +99,9 @@ protocol TranscriptCleanupProviding {
     var timeout: TimeInterval { get }
     /// The most characters of a dictation to send in one request.
     var partCharacterLimit: Int { get }
+    /// The same while the person is still talking, for the parts sent then and
+    /// the rest at the release.
+    var earlyPartCharacterLimit: Int { get }
     func clean(
         transcript: String,
         systemPrompt: String,
@@ -110,6 +113,7 @@ extension TranscriptCleanupProviding {
     /// For a provider without a timeout setting of its own.
     var timeout: TimeInterval { BedrockCleanupConfiguration.defaultTimeout }
     var partCharacterLimit: Int { TranscriptChunker.defaultCharacterLimit }
+    var earlyPartCharacterLimit: Int { partCharacterLimit }
 }
 
 enum CleanupProviderError: LocalizedError, Equatable {

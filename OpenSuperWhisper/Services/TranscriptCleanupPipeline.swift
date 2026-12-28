@@ -398,7 +398,7 @@ final class TranscriptCleanupPipeline {
             if let taken = await early?.take(
                 localTranscript, provider: provider, filter: filter, systemPrompt: systemPrompt
             ) {
-                let restChunks = TranscriptChunker.chunks(taken.rest, characterLimit: provider.partCharacterLimit)
+                let restChunks = TranscriptChunker.chunks(taken.rest, characterLimit: provider.earlyPartCharacterLimit)
                 let restParts = await Self.clean(restChunks, with: provider, systemPrompt: systemPrompt, filter: filter)
                 var earlyParts: [Part] = []
                 for task in taken.parts { earlyParts.append(await task.value) }

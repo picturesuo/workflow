@@ -6,7 +6,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 app="$here/../../../OpenSuperWhisper"
 sources=()
 for name in \
-  Design/{FilterChips,WorkFlowDesign} \
+  Design/{FilterChips,WorkFlowDesign} Engines/SpeechSegmenter \
   Models/{CustomCleanupFilter,PasteStyle,RemovedAppRules,VocabularyEntry} \
   Services/{AnthropicCleanupService,BedrockCleanupService,BedrockPricing,ChatGPTPlanAuth,ChatGPTPlanCleanupService} \
   Services/{CleanupConnectionWarmer,CleanupDeadline,CleanupDisposition,CleanupGuard,CleanupProvider,CleanupRequesting,CleanupRetry,EarlyCleanup} \

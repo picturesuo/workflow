@@ -177,6 +177,9 @@ struct Setup {
 /// Speaking pace for `early`, as Parakeet's pieces of 6 to 14 s hold 15 to 35 words.
 let wordsPerSecond = 2.5
 
+/// How long after a piece starts the app recognizes it, in seconds.
+let pieceWait = Double(SpeechSegmenter().holdSamples) / Double(SpeechSegmenter.sampleRate)
+
 /// Runs the models whose key is set.
 func run(cases path: String, results: String, setups requested: [Setup]) async throws {
     let environment = ProcessInfo.processInfo.environment
@@ -237,20 +240,28 @@ func run(cases path: String, results: String, setups requested: [Setup]) async t
                 autoConfigProvider: { nil },
                 languageProvider: { "en" },
                 failureRecorder: { _ in },
+                selectedProviderID: { recorder.providerID },
                 isOnThisMac: { false }
             )
-            // Each piece is offered once the time it takes to say it has
-            // passed, and the key is released after the last piece is said.
+            // The key is released once every piece is said. The app recognizes
+            // a piece only when the recording reaches `pieceWait` past its
+            // start, so a piece is offered then, and a piece whose time comes
+            // after the release is left to the release, as in the app.
             var earlyCleanup: EarlyCleanup?
             if early, let pieces = item.pieces {
                 earlyCleanup = pipeline.beginEarlyCleanup { nil }
-                for count in pieces.indices {
-                    let words = pieces[count].split(whereSeparator: \.isWhitespace).count
-                    try await Task.sleep(for: .seconds(Double(words) / wordsPerSecond))
-                    if count < pieces.count - 1 {
-                        await earlyCleanup?.offer(pieces.prefix(count + 1).joined(separator: " "))
-                    }
+                let said = pieces.map { Double($0.split(whereSeparator: \.isWhitespace).count) / wordsPerSecond }
+                let release = said.reduce(0, +)
+                let talking = ContinuousClock.now
+                var start = 0.0
+                for count in pieces.indices.dropLast() {
+                    let recognized = start + pieceWait
+                    start += said[count]
+                    guard recognized < release else { break }
+                    try await Task.sleep(until: talking + .seconds(recognized))
+                    await earlyCleanup?.offer(pieces.prefix(count + 1).joined(separator: " "))
                 }
+                try await Task.sleep(until: talking + .seconds(release))
             }
             let sentEarly = await earlyCleanup?.partsSent ?? 0
             let clock = ContinuousClock()

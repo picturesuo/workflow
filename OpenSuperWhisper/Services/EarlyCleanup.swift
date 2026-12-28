@@ -6,14 +6,15 @@ import Foundation
 ///
 /// Live recognition offers the transcript after each piece it hears. Once
 /// the sentences after those already sent fill at least half a part, they go
-/// out as parts with the dictation's provider, filter and instructions. The
-/// last sentence is always held back: a pause can end a piece mid-sentence,
-/// and the recognizer then ends it with a period that the next part, holding
-/// both halves, lets the AI join. Words sent stay sent, even when the
-/// dictation is cancelled.
+/// out as parts with the dictation's provider, filter and instructions. A
+/// part ends only where today's parts may: never before the last sentence,
+/// nor before a correction or the rest of a sentence a pause cut in two
+/// ("I went to the. Store"), which the AI can fix only when it reads both
+/// in one request. Words sent stay sent, even when the dictation is
+/// cancelled.
 actor EarlyCleanup {
     /// The provider and settings of a dictation's early parts, read once,
-    /// when the first is about to be sent.
+    /// at the first piece recognized.
     struct Connection {
         let provider: any TranscriptCleanupProviding
         let vocabulary: [VocabularyEntry]
@@ -26,8 +27,6 @@ actor EarlyCleanup {
         let chunks: [TranscriptChunk]
         let parts: [Task<TranscriptCleanupPipeline.Part, Never>]
         let rest: String
-        /// False after a part failed in a way that would fail every part.
-        let sendsRest: Bool
     }
 
     private let pipeline: TranscriptCleanupPipeline
@@ -42,7 +41,10 @@ actor EarlyCleanup {
     private var sentText = ""
     private var chunks: [TranscriptChunk] = []
     private var parts: [Task<TranscriptCleanupPipeline.Part, Never>] = []
-    private var failedForEveryPart = false
+    /// A part came back with no reply for a reason that sending its words
+    /// again at the release could get past, such as a timeout or a network
+    /// drop.
+    private(set) var failed = false
 
     /// Parts sent so far.
     var partsSent: Int { parts.count }
@@ -66,8 +68,9 @@ actor EarlyCleanup {
 
     /// The parts already sent, when they are exactly what `finalize` would
     /// send for the start of `text` with this provider, filter and
-    /// instructions. Otherwise nil, and every part is cancelled. No part is
-    /// sent after this call.
+    /// instructions and none has failed yet. Otherwise nil, and every part is
+    /// cancelled, so `finalize` cleans the whole text as it would without
+    /// them. No part is sent after this call.
     func take(
         _ text: String,
         provider: any TranscriptCleanupProviding,
@@ -76,7 +79,7 @@ actor EarlyCleanup {
     ) async -> Taken? {
         stopped = true
         let whole = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !parts.isEmpty, let connection,
+        guard !parts.isEmpty, !failed, let connection,
               connection.provider.providerID == provider.providerID,
               connection.provider.partCharacterLimit == provider.partCharacterLimit,
               self.filter == filter, self.systemPrompt == systemPrompt,
@@ -90,7 +93,7 @@ actor EarlyCleanup {
         chunks[chunks.count - 1] = TranscriptChunk(
             text: chunks[chunks.count - 1].text, separatorAfter: String(after[..<rest.startIndex])
         )
-        return Taken(chunks: chunks, parts: parts, rest: String(rest), sendsRest: !failedForEveryPart)
+        return Taken(chunks: chunks, parts: parts, rest: String(rest))
     }
 
     private func cancelParts() {
@@ -109,6 +112,12 @@ actor EarlyCleanup {
             connection = found
         }
         guard let connection else { return }
+        // Cleanup turned off or another provider picked mid-dictation: the
+        // words said since go nowhere.
+        guard pipeline.sendsEarly(with: connection.provider.providerID) else {
+            stopped = true
+            return
+        }
         let text = VocabularyRewriter.apply(transcript, entries: connection.vocabulary)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         // Words recognized again, or a Words term now spanning the last part
@@ -155,9 +164,12 @@ actor EarlyCleanup {
         }
     }
 
+    /// An unusable reply was already sent twice, as `finalize` would; any
+    /// other failure sends no more parts and leaves the whole text for the
+    /// release.
     private func finished(_ part: TranscriptCleanupPipeline.Part) {
-        guard part.failure?.triesNextChunk == false else { return }
-        failedForEveryPart = true
+        guard let failure = part.failure, failure != .unusableReply else { return }
+        failed = true
         stopped = true
     }
 }

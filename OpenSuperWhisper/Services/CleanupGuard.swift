@@ -1387,10 +1387,10 @@ enum TranscriptChunker {
         }
     }
 
-    /// Where every sentence of `text` but the last ends, or nil when it
-    /// holds only one.
+    /// The last place before `text`'s final sentence where a part may end,
+    /// by the rule `chunks` prefers, or nil when there is none.
     static func finishedSentencesEnd(in text: String) -> String.Index? {
-        sentenceEnds(in: text).last
+        CleanupGuard.completeSentenceEnds(sentenceEnds(in: text), in: text).last
     }
 
     /// Where each sentence but the last ends, before the whitespace after it.

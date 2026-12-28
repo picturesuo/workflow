@@ -12,8 +12,8 @@ import XCTest
 final class EarlyCleanupTests: XCTestCase {
     /// Pieces as Parakeet writes them: the pause after the first piece cut a
     /// sentence, and the recognizer ended its first half with a period.
-    private let firstPiece = "We met the design team on Monday. They liked the plan for the launch. And then after."
-    private let secondPiece = "Lunch we walked through the budget together. Maya asked about"
+    private let firstPiece = "We met the design team on Monday. They liked the plan for the launch. So we walked over to the."
+    private let secondPiece = "Store on the corner for lunch. Maya asked about"
     private let lastPiece = "the timeline for March. Thanks."
 
     private var heardFirst: String { firstPiece }
@@ -27,25 +27,38 @@ final class EarlyCleanupTests: XCTestCase {
         cleanupURLs.removeAll()
     }
 
+    /// Settings a person can change while a dictation is recorded.
+    private final class Switches: @unchecked Sendable {
+        var enabled = true
+        var onThisMac = false
+        /// The selected provider, when another than the one cleaning up.
+        var selected: CleanupProviderID?
+        var typedRules: [String] = []
+    }
+
     private func pipeline(
         _ provider: PartRecorder,
         enabled: Bool = true,
         onThisMac: Bool = false,
         budget: BedrockBudgetStatus? = nil,
-        auto: FilterAutoConfig? = nil
+        auto: FilterAutoConfig? = nil,
+        switches: Switches = Switches()
     ) -> TranscriptCleanupPipeline {
-        TranscriptCleanupPipeline(
-            isEnabled: { enabled },
+        switches.enabled = switches.enabled && enabled
+        switches.onThisMac = switches.onThisMac || onThisMac
+        return TranscriptCleanupPipeline(
+            isEnabled: { switches.enabled },
             providerResolver: { provider },
             vocabularyProvider: { [] },
             bedrockBudgetProvider: { budget },
             filterProvider: { .builtIn(.everyday) },
             trainedRulesProvider: { _ in [] },
-            typedRulesProvider: { _ in [] },
+            typedRulesProvider: { _ in switches.typedRules },
             autoConfigProvider: { auto },
             languageProvider: { "en" },
             failureRecorder: { _ in },
-            isOnThisMac: { onThisMac },
+            selectedProviderID: { switches.selected ?? provider.providerID },
+            isOnThisMac: { switches.onThisMac },
             shortWordLimit: TranscriptCleanupPipeline.shortDictationWordLimit
         )
     }
@@ -73,13 +86,13 @@ final class EarlyCleanupTests: XCTestCase {
         XCTAssertEqual(provider.requests.map(\.text), [
             "We met the design team on Monday. They liked the plan for the launch.",
             // The held-back half sentence went out with the words after the pause.
-            "And then after. Lunch we walked through the budget together.",
+            "So we walked over to the. Store on the corner for lunch.",
             "Maya asked about the timeline for March. Thanks.",
         ])
         XCTAssertEqual(provider.requests.map(\.afterRelease), [false, false, true], "Only the last stretch waits for the release")
         XCTAssertEqual(outcome.text, """
         <We met the design team on Monday. They liked the plan for the launch.> \
-        <And then after. Lunch we walked through the budget together.> \
+        <So we walked over to the. Store on the corner for lunch.> \
         <Maya asked about the timeline for March. Thanks.>
         """)
         XCTAssertEqual(outcome.source, .anthropic)
@@ -133,14 +146,146 @@ final class EarlyCleanupTests: XCTestCase {
 
         XCTAssertEqual(engine.files, [], "The live recognition's words were used")
         XCTAssertEqual(provider.requests.map(\.text), [
-            "We met the design team on Monday. They liked the plan for the launch. And then after. Lunch we walked through the budget together.",
+            "We met the design team on Monday. They liked the plan for the launch. So we walked over to the. Store on the corner for lunch.",
             "Maya asked about the timeline for March. Thanks.",
         ])
         XCTAssertEqual(provider.requests.map(\.afterRelease), [false, true])
         XCTAssertEqual(pasted, ["""
-        <We met the design team on Monday. They liked the plan for the launch. And then after. \
-        Lunch we walked through the budget together.> <Maya asked about the timeline for March. Thanks.>
+        <We met the design team on Monday. They liked the plan for the launch. So we walked over to the. \
+        Store on the corner for lunch.> <Maya asked about the timeline for March. Thanks.>
         """])
+    }
+
+    /// A correction and the rest of a sentence a pause cut in two are never
+    /// cut from the sentence before them, even when a piece ends right after
+    /// it; today's parts keep these pairs together for the AI too.
+    func testAPartNeverEndsBeforeACorrectionOrTheRestOfACutSentence() async throws {
+        let provider = PartRecorder()
+        let pipeline = pipeline(provider)
+        let early = try XCTUnwrap(pipeline.beginEarlyCleanup { nil })
+        let first = "We met the whole design team at the office this morning. Let's meet on Friday. No, Monday works better."
+        let second = first + " After that we walked over to the. Store on the corner was closed."
+        let whole = second + " Thanks."
+
+        await early.offer(first)
+        try await waitForRequests(provider, count: 1)
+        await early.offer(second)
+        provider.release()
+        _ = await pipeline.finalize(whole, early: early)
+
+        XCTAssertEqual(provider.requests.filter { !$0.afterRelease }.map(\.text),
+                       ["We met the whole design team at the office this morning."])
+        let texts = provider.requests.map(\.text)
+        XCTAssertTrue(texts.contains { $0.contains("Let's meet on Friday. No, Monday works better.") }, "\(texts)")
+        XCTAssertTrue(texts.contains { $0.contains("walked over to the. Store on the corner") }, "\(texts)")
+    }
+
+    /// A part sent early that gets no reply, here a timeout during a network
+    /// drop, sends no more parts; the whole text goes out at the release, as
+    /// without early parts, instead of keeping words as spoken.
+    func testAnEarlyPartWithNoReplyLeavesTheWholeTextForTheRelease() async throws {
+        let provider = PartRecorder(failsBeforeRelease: true)
+        let pipeline = pipeline(provider)
+        let early = try XCTUnwrap(pipeline.beginEarlyCleanup { nil })
+        await early.offer(heardFirst)
+        try await waitForRequests(provider, count: 1)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while await !early.failed, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let sentEarly = provider.requests.count
+        await early.offer(heardSecond)
+        XCTAssertEqual(provider.requests.count, sentEarly, "No part is sent after one failed")
+        provider.release()
+        let outcome = await pipeline.finalize(heardAll, early: early)
+
+        let afterRelease = provider.requests.filter(\.afterRelease).map(\.text)
+        XCTAssertEqual(inSpokenOrder(afterRelease, of: heardAll).joined(separator: " "), heardAll)
+        XCTAssertEqual(outcome.disposition?.failedChunks, 0)
+        XCTAssertEqual(outcome.source, .anthropic)
+    }
+
+    /// Turning cleanup off, picking another provider or one on this Mac
+    /// mid-dictation: the words said since are not sent early.
+    func testChangingCleanupSettingsWhileTalkingStopsEarlyParts() async throws {
+        let changes: [(String, (Switches) -> Void)] = [
+            ("cleanup off", { $0.enabled = false }),
+            ("another provider", { $0.selected = .openAI }),
+            ("a provider on this Mac", { $0.onThisMac = true }),
+        ]
+        for (name, change) in changes {
+            let provider = PartRecorder()
+            let switches = Switches()
+            let pipeline = pipeline(provider, switches: switches)
+            let early = try XCTUnwrap(pipeline.beginEarlyCleanup { nil })
+            await early.offer(heardFirst)
+            try await waitForRequests(provider, count: 1)
+            change(switches)
+            await early.offer(heardSecond)
+            XCTAssertEqual(provider.requests.count, 1, "After \(name), nothing more went out")
+        }
+    }
+
+    /// Instructions changed before the release, here a rule typed on the
+    /// filter's page: no reply made under the old ones is pasted.
+    func testInstructionsChangedBeforeTheReleaseCleanTheWholeText() async throws {
+        let provider = PartRecorder()
+        let switches = Switches()
+        let pipeline = pipeline(provider, switches: switches)
+        let early = try XCTUnwrap(pipeline.beginEarlyCleanup { nil })
+        await early.offer(heardFirst)
+        try await waitForRequests(provider, count: 1)
+        switches.typedRules = ["Use more hyphens."]
+        provider.release()
+        _ = await pipeline.finalize(heardAll, early: early)
+
+        let afterRelease = provider.requests.filter(\.afterRelease).map(\.text)
+        XCTAssertEqual(inSpokenOrder(afterRelease, of: heardAll).joined(separator: " "), heardAll)
+    }
+
+    /// Recognition that comes back empty or fails after the release cancels
+    /// the parts sent while talking, and pastes nothing.
+    func testEmptyOrFailedRecognitionCancelsThePartsSentWhileTalking() async throws {
+        for fails in [false, true] {
+            let provider = PartRecorder(holds: true)
+            let pipeline = pipeline(provider)
+            let early = try XCTUnwrap(pipeline.beginEarlyCleanup { nil })
+            await early.offer(heardFirst)
+            try await waitForRequests(provider, count: 1)
+
+            let url = AudioRecorder.temporaryRecordingsDirectory.appendingPathComponent("early-none-\(UUID().uuidString).wav")
+            try FileManager.default.createDirectory(at: AudioRecorder.temporaryRecordingsDirectory, withIntermediateDirectories: true)
+            try writeSilentWAV(to: url, seconds: 1)
+            cleanupURLs.append(url)
+            let engine = PieceEngine(fails: fails)
+            let live = LiveTranscription(
+                reader: GrowingWAVReader(url: url),
+                transcriber: SegmentedTranscriber { _, _ in
+                    if fails { throw URLError(.cannotDecodeContentData) }
+                    return ""
+                },
+                engine: engine, language: "en", earlyCleanup: early
+            )
+            var pasted: [String] = []
+            let gate = LatestDictationGate()
+            let viewModel = IndicatorViewModel(
+                latestDictationGate: gate,
+                transcriptionService: TranscriptionService(engine: engine),
+                recordingStore: try makeStore(),
+                cleanupPipeline: pipeline,
+                delivery: { pasted.append($0); return .pasteSent }
+            )
+            await viewModel.finishDictation(audioAt: url, generation: gate.begin(), recordingStartedAt: Date(), live: live)
+            viewModel.cleanup()
+
+            let deadline = ContinuousClock.now + .seconds(10)
+            while provider.cancelled == 0, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTAssertEqual(provider.cancelled, 1, fails ? "Failed recognition" : "Empty recognition")
+            XCTAssertEqual(provider.requests.count, 1)
+            XCTAssertEqual(pasted, [])
+        }
     }
 
     /// Cleanup off, a provider on this Mac, Bedrock's monthly stop and a
@@ -356,14 +501,19 @@ private final class PieceEngine: TranscriptionEngine {
     let engineName = "Piece fixture"
     var files: [URL] = []
     private let text: String
+    private let fails: Bool
 
-    init(text: String = "") { self.text = text }
+    init(text: String = "", fails: Bool = false) {
+        self.text = text
+        self.fails = fails
+    }
 
     func initialize() async throws {}
     func getSupportedLanguages() -> [String] { ["en"] }
     func cancelTranscription() {}
     func transcribeAudio(url: URL, settings: OpenSuperWhisper.Settings) async throws -> String {
         files.append(url)
+        if fails { throw URLError(.cannotDecodeContentData) }
         return text
     }
 }
@@ -372,7 +522,8 @@ private final class PieceEngine: TranscriptionEngine {
 /// released by then, and the filter it came with. It answers each part
 /// with its words in angle brackets, after a saved filter's name, or
 /// unchanged when it echoes, so the pasted text shows where each part began
-/// and ended and what shaped it.
+/// and ended and what shaped it. With `failsBeforeRelease` every part sent before
+/// the release times out.
 private final class PartRecorder: TranscriptCleanupProviding, @unchecked Sendable {
     struct Request: Equatable {
         let text: String
@@ -384,15 +535,20 @@ private final class PartRecorder: TranscriptCleanupProviding, @unchecked Sendabl
     let partCharacterLimit: Int
     private let holds: Bool
     private let echoes: Bool
+    private let failsBeforeRelease: Bool
     private let lock = NSLock()
     private var sent: [Request] = []
     private var released = false
     private var cancelCount = 0
 
-    init(providerID: CleanupProviderID = .anthropic, holds: Bool = false, echoes: Bool = false, partCharacterLimit: Int = 100) {
+    init(
+        providerID: CleanupProviderID = .anthropic, holds: Bool = false, echoes: Bool = false,
+        failsBeforeRelease: Bool = false, partCharacterLimit: Int = 100
+    ) {
         self.providerID = providerID
         self.holds = holds
         self.echoes = echoes
+        self.failsBeforeRelease = failsBeforeRelease
         self.partCharacterLimit = partCharacterLimit
     }
 
@@ -402,7 +558,11 @@ private final class PartRecorder: TranscriptCleanupProviding, @unchecked Sendabl
     func release() { lock.withLock { released = true } }
 
     func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
-        lock.withLock { sent.append(Request(text: transcript, afterRelease: released, filterName: filter.customName)) }
+        let afterRelease = lock.withLock {
+            sent.append(Request(text: transcript, afterRelease: released, filterName: filter.customName))
+            return released
+        }
+        if failsBeforeRelease, !afterRelease { throw URLError(.timedOut) }
         if holds {
             do {
                 try await Task.sleep(for: .seconds(60))

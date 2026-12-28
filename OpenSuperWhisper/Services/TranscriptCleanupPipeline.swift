@@ -264,7 +264,7 @@ final class TranscriptCleanupPipeline {
     /// finished sentences can be cleaned up while the person still speaks.
     /// Nil when cleanup is off or the selected provider runs on this Mac,
     /// where requests would wait for one another and for the recognizer.
-    /// `context` is read when the first part is sent.
+    /// `context` is read at the first piece recognized.
     func beginEarlyCleanup(context: @escaping @MainActor () -> DictationContext?) -> EarlyCleanup? {
         guard cleanupRequested(), !isOnThisMac() else { return nil }
         return EarlyCleanup(pipeline: self, context: context)
@@ -281,6 +281,12 @@ final class TranscriptCleanupPipeline {
             vocabulary: vocabularyProvider(),
             plan: selectedPlan().applying(context)
         )
+    }
+
+    /// Whether a dictation's next early part may still go to `providerID`:
+    /// cleanup is on and that provider, not one on this Mac, is selected.
+    func sendsEarly(with providerID: CleanupProviderID) -> Bool {
+        cleanupRequested() && !isOnThisMac() && selectedProviderID() == providerID
     }
 
     /// The instructions every part of a dictation cleaned with `filter` carries.
@@ -393,10 +399,7 @@ final class TranscriptCleanupPipeline {
                 localTranscript, provider: provider, filter: filter, systemPrompt: systemPrompt
             ) {
                 let restChunks = TranscriptChunker.chunks(taken.rest, characterLimit: provider.partCharacterLimit)
-                // A failure that would fail every part leaves the rest unsent, as below.
-                let restParts = taken.sendsRest
-                    ? await Self.clean(restChunks, with: provider, systemPrompt: systemPrompt, filter: filter)
-                    : [Part](repeating: Part(), count: restChunks.count)
+                let restParts = await Self.clean(restChunks, with: provider, systemPrompt: systemPrompt, filter: filter)
                 var earlyParts: [Part] = []
                 for task in taken.parts { earlyParts.append(await task.value) }
                 chunks = taken.chunks + restChunks

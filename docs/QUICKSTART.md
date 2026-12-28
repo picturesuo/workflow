@@ -91,7 +91,7 @@ With `Fn` or another single modifier as the shortcut, pressing another key or cl
 
 To color the capsule, open **Settings → Recording capsule** and pick a **Color**: one of the Mac's accent colors, **Follow macOS accent**, or **Custom** for any color from the Mac's color picker. **Color the** chooses whether the waveform takes the color or the whole capsule does; the sample below shows the result. WorkFlow keeps the color's hue and sets its lightness so the capsule stays readable, which draws a pale pick darker. **Default** keeps the standard capsule, and with Increase Contrast on the capsule always uses it.
 
-With Parakeet, a long dictation is recognized while you speak. WorkFlow cuts it at pauses into pieces of up to about 14 seconds and recognizes each one as soon as it's complete, so when you release the shortcut only the last piece is left, however long you talked. The words are the same as recognizing the whole recording afterward, and if the saved recording is another file, or another length, than the one WorkFlow followed, it recognizes the saved file instead.
+With Parakeet, a long dictation is recognized while you speak. WorkFlow cuts it at pauses into pieces of up to about 14 seconds and recognizes each one as soon as it's complete, so when you release the shortcut only the last piece is left, however long you talked. With AI cleanup on and a provider that isn't on your Mac, finished sentences of a long dictation, usually one past 45 seconds, go to that provider for cleanup while you are still talking, so less waits for it after the release. The words are the same as recognizing the whole recording afterward, and if the saved recording is another file, or another length, than the one WorkFlow followed, it recognizes the saved file instead.
 
 Use Homework for developed prose, Technical for compact commands sent to computers or coding agents, and Everyday for natural messages.
 
@@ -113,7 +113,7 @@ WorkFlow doesn't record in a password field: the capsule says **Password field, 
 
 Escape cancels a dictation. Once a recording has run for 10 seconds, the first Escape only asks you to confirm, and a second Escape within 5 seconds cancels; after those 5 seconds the next Escape asks again, even if WorkFlow was briefly too busy to clear the prompt. Escape works the same while you hold the shortcut. If the shortcut includes both Option and Command, macOS may take that Escape to force quit an app instead.
 
-If you sometimes press Escape accidentally, turn on **Settings → Dictation → Ignore Esc while recording**. Escape will then leave active dictations recording; use the configured recording shortcut to finish normally. Escape while a stopped dictation is still transcribing cancels its paste either way: the words stay in History as they were heard, and nothing is sent to your AI provider.
+If you sometimes press Escape accidentally, turn on **Settings → Dictation → Ignore Esc while recording**. Escape will then leave active dictations recording; use the configured recording shortcut to finish normally. Escape while a stopped dictation is still transcribing cancels its paste either way: the words stay in History as they were heard, and nothing more is sent to your AI provider. Sentences of a long dictation already sent for cleanup while you talked stay sent; their replies aren't used.
 
 ### A microphone button in another app
 

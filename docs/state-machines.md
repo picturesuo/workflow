@@ -104,7 +104,7 @@ Explicit model (one session):
 | processing(transcribing) | failed | notice(transcriptionFailed) if still newest | keepAudio |
 | processing(refining) | text, newest and not cancelled | delivering | save, deliver |
 | processing(refining) | text, stale or cancelled | finished | save only |
-| processing(transcribing) | text, already cancelled | finished | save only; nothing is sent to the cleanup provider |
+| processing(transcribing) | text, already cancelled | finished | save only; nothing more is sent to the cleanup provider, and parts sent while recording are cancelled |
 | processing(any) | cancel | processing(same, delivery cancelled) | hide |
 | delivering | paste failed | notice(pasteFailed or clipboardFailed) | scheduleDismiss |
 | delivering | History refused the row | notice(notSaved) if still newest | text on the clipboard, audio put back, scheduleDismiss |

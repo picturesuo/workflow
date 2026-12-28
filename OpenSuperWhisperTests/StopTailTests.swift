@@ -505,47 +505,78 @@ final class CleanupConnectionWarmerTests: XCTestCase {
         session.invalidateAndCancel()
     }
 
-    /// Every dictation start warms the selected provider, the first after
-    /// launch included, without loading a key. It sends nothing with cleanup off or past
+    /// A dictation start warms the selected provider only once its key has
+    /// brought back a cleaned part, remembered across launches, and never
+    /// loads a key itself. It sends nothing with cleanup off or past
     /// Bedrock's monthly stop; a server on this Mac has no origin to warm,
     /// which `testEachRemoteProviderIsWarmedAtTheHostCleanupSendsToAndNothingElse` owns.
-    func testEveryDictationStartWarmsTheSelectedProviderUnlessCleanupWouldNotReachIt() async {
+    func testADictationStartWarmsOnlyAProviderWhoseKeyHasWorked() async {
         var enabled = true
         var selected = CleanupProviderID.anthropic
+        var resolve: () throws -> any TranscriptCleanupProviding = { throw CleanupProviderError.missingCredential("Anthropic") }
         var budget: BedrockBudgetStatus?
+        let saved = Locked<CleanupProviderID?>(nil)
         let warmed = Locked<[CleanupProviderID]>([])
-        let pipeline = TranscriptCleanupPipeline(
-            isEnabled: { enabled },
-            providerResolver: {
-                XCTFail("A warm-up must not resolve the provider, which loads its key")
-                throw CleanupProviderError.missingCredential("Anthropic")
-            },
-            vocabularyProvider: { [] }, bedrockBudgetProvider: { budget },
-            filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in },
-            selectedProviderID: { selected },
-            connectionWarmer: { id in warmed.mutate { $0.append(id) } }
-        )
-        func press() async {
+        var resolving = false
+        func launch() -> TranscriptCleanupPipeline {
+            TranscriptCleanupPipeline(
+                isEnabled: { enabled },
+                providerResolver: {
+                    XCTAssertTrue(resolving, "A warm-up must not resolve the provider, which loads its key")
+                    return try resolve()
+                },
+                vocabularyProvider: { [] }, bedrockBudgetProvider: { budget },
+                filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in },
+                selectedProviderID: { selected },
+                workingKeyProvider: { saved.value },
+                recordWorkingKey: { id in saved.mutate { $0 = id } },
+                connectionWarmer: { id in warmed.mutate { $0.append(id) } }
+            )
+        }
+        func press(_ pipeline: TranscriptCleanupPipeline) async {
             pipeline.warmConnectionIfRequested()
             try? await Task.sleep(nanoseconds: 200_000_000)
         }
+        func clean(_ pipeline: TranscriptCleanupPipeline, _ words: String) async {
+            resolving = true
+            _ = await pipeline.finalize(words)
+            resolving = false
+        }
 
-        await press()
-        XCTAssertEqual(warmed.value, [.anthropic], "The first dictation after launch is warmed")
-        await press()
-        XCTAssertEqual(warmed.value, [.anthropic, .anthropic], "So is every later one")
+        var pipeline = launch()
+        await press(pipeline)
+        XCTAssertEqual(warmed.value, [], "No key has worked on this Mac yet")
+        await clean(pipeline, "No key saved yet.")
+        await press(pipeline)
+        XCTAssertEqual(warmed.value, [], "The cleanup found no key")
+
+        resolve = { EchoCleanupProvider(.anthropic) }
+        await clean(pipeline, "Now with a key.")
+        pipeline = launch()
+        await press(pipeline)
+        XCTAssertEqual(warmed.value, [.anthropic], "The first dictation after a relaunch is warmed")
 
         selected = .bedrock
+        await press(pipeline)
+        XCTAssertEqual(warmed.value, [.anthropic], "A newly chosen provider waits for its key to work")
+        resolve = { EchoCleanupProvider(.bedrock) }
+        await clean(pipeline, "Bedrock with a key.")
         budget = BedrockBudgetStatus(spentUSD: 0.25, limitUSD: 0.25)
-        await press()
-        XCTAssertEqual(warmed.value, [.anthropic, .anthropic], "A spent Bedrock budget sends nothing")
+        await press(pipeline)
+        XCTAssertEqual(warmed.value, [.anthropic], "A spent Bedrock budget sends nothing")
         budget = nil
-        await press()
-        XCTAssertEqual(warmed.value, [.anthropic, .anthropic, .bedrock])
+        await press(pipeline)
+        XCTAssertEqual(warmed.value, [.anthropic, .bedrock])
 
         enabled = false
-        await press()
-        XCTAssertEqual(warmed.value, [.anthropic, .anthropic, .bedrock], "Cleanup off: nothing is sent")
+        await press(pipeline)
+        XCTAssertEqual(warmed.value, [.anthropic, .bedrock], "Cleanup off: nothing is sent")
+        enabled = true
+
+        resolve = { throw CleanupProviderError.missingCredential("Bedrock") }
+        await clean(pipeline, "The key was removed.")
+        await press(pipeline)
+        XCTAssertEqual(warmed.value, [.anthropic, .bedrock], "Once the key is gone, nothing is sent")
     }
 
     /// A warm-up that never finishes its TLS handshake does not hold up the

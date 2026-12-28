@@ -71,13 +71,15 @@ final class CleanupWarmLiveTests: XCTestCase {
         prefs.bedrockModelID = BedrockCleanupConfiguration.defaultModelID
 
         guard ["warm", "cold"].contains(mode) else { throw XCTSkip("WF_LIVE_WARM is warm or cold") }
-        // No cleanup runs first: this is the first dictation after launch.
+        // The first dictation after launch: no cleanup has run in this
+        // process, and the provider's key worked in an earlier one.
         prefs.cleanupProviderID = provider.rawValue
         let pipeline = TranscriptCleanupPipeline(
             isEnabled: { true },
             providerResolver: { throw CleanupProviderError.missingCredential(provider.displayName) },
             vocabularyProvider: { [] }, bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in },
+            workingKeyProvider: { provider },
             connectionWarmer: CleanupConnectionWarmer.warmIfSelected
         )
 

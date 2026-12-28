@@ -165,19 +165,27 @@ final class OneFinishStepTests: XCTestCase {
         return finished
     }
 
-    /// History saves after delivery, so a row may land just after the start reports done.
+    /// History saves after delivery, so a row may land just after the start
+    /// reports done; it measures the saved audio's speech after that, so the
+    /// row is read once its source no longer reads measuring. A start that
+    /// saves nothing has no row 0.5 s on.
     private func saved(in store: RecordingStore) async throws -> Finished {
-        for _ in 0..<50 {
+        let noRowBy = Date().addingTimeInterval(0.5)
+        let measuredBy = Date().addingTimeInterval(5)
+        while Date() < measuredBy {
             if let row = try await store.fetchRecordings(limit: 1, offset: 0).first {
-                let audio = row.sourceFileURL ?? row.url.path
-                savedAudio.append(URL(fileURLWithPath: audio))
-                return Finished(
-                    row: row, source: try await store.dictationSource(for: row.id),
-                    audioKept: FileManager.default.fileExists(atPath: audio)
-                )
+                let source = try await store.dictationSource(for: row.id)
+                if source?.speechActivity != .measuring {
+                    let audio = row.sourceFileURL ?? row.url.path
+                    savedAudio.append(URL(fileURLWithPath: audio))
+                    return Finished(row: row, source: source, audioKept: FileManager.default.fileExists(atPath: audio))
+                }
+            } else if Date() >= noRowBy {
+                return Finished()
             }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
+        XCTFail("Speech was still being measured after 5 s")
         return Finished()
     }
 

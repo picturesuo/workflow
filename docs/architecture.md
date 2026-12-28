@@ -38,7 +38,7 @@ event sources            pure core                    effect runner             
 |---|---|---|
 | Who owns the microphone, capture phase | two `RecordingLane`s (dictation and meeting), each an `AudioRecordingSessionGate` + capture + URL, plus four published flags, spread over locks, a queue and the main thread | unchanged: with both recorder bugs fixed, nothing measured or proven calls for a core |
 | Hotkey gesture (press, hold, double-press, chord) | five vars in `ShortcutManager`; "is a dictation capturing" is asked of the session owner at each press, never mirrored | unchanged: with the swallowed press fixed, nothing measured or proven calls for a core |
-| Dictation session phase (capturing, stopping, transcribing, refining, notice) | `IndicatorViewModel` flags and timers, duplicated in `ContentViewModel` | one `DictationSessionCore` store that the capsule and the main window's toolbar record control both render |
+| Dictation session phase (capturing, stopping, transcribing, refining, notice) | `IndicatorViewModel` flags and timers, duplicated in `ContentViewModel`; both finish through one `DictationFinish` | one `DictationSessionCore` store that the capsule and the main window's toolbar record control both render |
 | Paste arbitration between overlapping dictations | `LatestDictationGate` | folded into the session store |
 | History list paging and search | `RecordingHistoryModel` (already close to explicit) | same, as a core if it changes again |
 

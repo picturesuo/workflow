@@ -81,7 +81,7 @@ Esc reaches `handleEscape` through hot keys registered while the capsule is up, 
 
 ## 5 and 6. Dictation session (`DictationSessionCore`, planned)
 
-**Today.** `IndicatorViewModel` holds `state` (13 cases), `isConfirmingCancel`, `isFinalizing`, `recorderSessionID`, `dictationGeneration`, `isDeliveryCancelled`, `isCaptureCutShort`, `liveTranscription`, `hideTimer`, `confirmCancelTimer`. `ContentViewModel` holds a second copy for the in-window record button (`state`, `recorderSessionID`, `recordingStartedAt`, `liveTranscription`) and a second implementation of stop, transcribe, clean up and save. `IndicatorWindowManager.viewModel` and `LatestDictationGate` hold the rest.
+**Today.** `IndicatorViewModel` holds `state` (13 cases), `isConfirmingCancel`, `isFinalizing`, `recorderSessionID`, `dictationGeneration`, `isDeliveryCancelled`, `isCaptureCutShort`, `liveTranscription`, `hideTimer`, `confirmCancelTimer`. `ContentViewModel` holds a second copy for the in-window record button (`state`, `recorderSessionID`, `recordingStartedAt`, `liveTranscription`) and its own stop; both finish through `DictationFinish`, which transcribes, cleans up, saves and, for the capsule, pastes. `IndicatorWindowManager.viewModel` and `LatestDictationGate` hold the rest.
 
 Explicit model (one session):
 
@@ -122,7 +122,7 @@ Finding 6, the three timing windows after a stop. A new press:
 - while the older one is in cleanup: recording starts, the older dictation is retired (History only).
 "The newest dictation is the one pasted" is a deliberate, tested policy (`LatestDictationDeliveryTests`), so this is recorded, not changed. Recommendation: deliver every stopped dictation, in stop order, and never refuse a recording because a previous dictation is still processing.
 
-**Lost on process death (finding 8), fixed.** A live dictation is still written to History only in `IndicatorViewModel.finishDictation`, after transcription, cleanup and paste, so a quit, crash or force quit before then leaves only the recorder's `<UUID>.wav` file. Launch recovery in `TranscriptionQueue` reads pending rows only, and `AudioRecorder.sweepTemporaryRecordings` deletes unreferenced recordings once they are 24 hours old. Meetings (before `MeetingSessionController.stop` queues them) are written by the same recorder to the same folder under the same `<UUID>.wav` names.
+**Lost on process death (finding 8), fixed.** A live dictation is still written to History only in `DictationFinish.finish`, after transcription, cleanup and paste, so a quit, crash or force quit before then leaves only the recorder's `<UUID>.wav` file. Launch recovery in `TranscriptionQueue` reads pending rows only, and `AudioRecorder.sweepTemporaryRecordings` deletes unreferenced recordings once they are 24 hours old. Meetings (before `MeetingSessionController.stop` queues them) are written by the same recorder to the same folder under the same `<UUID>.wav` names.
 
 The recorder writes to `temp_recordings` beside History in Application Support (`AudioRecorder.temporaryRecordingsDirectory`). Builds before that wrote to macOS's temporary folder, which macOS empties at every restart, so a restart or power cut lost whatever had not reached History. Launch still reads that earlier folder, so a recording such a build left is recovered.
 
@@ -161,22 +161,22 @@ Invariants (tested in `RecordingRecoveryTests`, `RecordingRecoveryCoreTests` and
 - A second pass adopts nothing: adopted audio has left the folder, or is referenced by its row when it could not move.
 - Deleting a History row also deletes its audio that is still in the recorder's folder (a queued row, or audio kept there after a failed move), so launch recovery never brings back a recording the user deleted (`testDeletingARowDeletesItsTemporaryAudioSoItIsNeverRecovered`).
 
-Queued imports were already recovered and still are, because they get a pending row through `TranscriptionQueue.addFileToQueue`, though only once the file has been copied into History's folder (see Limits). A dictation stopped while the queue is transcribing no longer takes a pending row: it is recognized beside the queue and saved by `finishDictation`, so until then launch recovery covers it like any other dictation.
+Queued imports were already recovered and still are, because they get a pending row through `TranscriptionQueue.addFileToQueue`, though only once the file has been copied into History's folder (see Limits). A dictation stopped while the queue is transcribing no longer takes a pending row: it is recognized beside the queue and saved by `DictationFinish`, so until then launch recovery covers it like any other dictation.
 
 **Nothing discarded comes back.** Recovery turns every leftover recording into a row, so a path that drops a recording must delete its file. Every owner of a temporary recording was followed to its end:
 
 | Outcome | Owner, or where the file is deleted |
 |---|---|
-| Dictation pasted, copied or saved | History row (`IndicatorWindow.swift` `finishDictation`, audio moved by `keepTemporaryRecording`) |
+| Dictation pasted, copied or saved | History row (`DictationFinish.finish`, audio moved by `keepTemporaryRecording`) |
 | Esc while recording | deleted (`AudioRecorder.performStop(discard:)`) |
 | Esc after stop, or superseded by a newer dictation | History row, not pasted |
-| Too short, no speech, or cleanup returned nothing | deleted (`AudioRecorder.stopRecording`, `finishDictation`) |
+| Too short, no speech, or cleanup returned nothing | deleted (`AudioRecorder.stopRecording`, `DictationFinish.finish`) |
 | Ended by a full disk that left its header unfinished | stays for launch recovery (`AudioRecorder.discardTooShort`), which nothing else owns |
 | Refused with "Processing…" at the press | nothing was recorded |
 | Recognizer failed | failed row (`RecordingStore.addFailedDictation`) |
 | History refused the row, recognized or not | put back where it was recorded, for launch recovery (`RecordingStore.putBack`) |
-| Transcription cancelled | deleted (`finishDictation`) |
-| Main-window recording, each of the above | same owners (`ContentViewModel.finishRecording`) |
+| Transcription cancelled | deleted (`DictationFinish.finish`) |
+| Main-window recording, each of the above | same owners, through the same `DictationFinish.finish`, never pasted |
 | Meeting stopped | pending row; cancelled or too short: deleted |
 | Queued dictation with no speech | row and file deleted (`TranscriptionQueue.processRecording`) |
 | Row deleted while queued or after a failed move | deleted with the row (`RecordingStore.finishDeleting`) |
@@ -185,7 +185,7 @@ Queued imports were already recovered and still are, because they get a pending 
 One outcome leaves an unowned file on purpose: when `addFileToQueue` cannot save the pending row for a stopped dictation or meeting, the audio stays so that the next launch recovers it. The user did not discard it.
 
 Limits, by decision:
-- A dictation whose process dies after its audio has moved into History's folder but before its row is saved is not recovered, and that file is never removed. Between the move and the row in `finishDictation` only the paste gate, the synchronous paste (a pasteboard write and a posted Cmd+V, no model call and no wait) and building the row's evidence run, and the row is then inserted by an unstructured task; cleanup runs before the move. The window is milliseconds, the text has usually been pasted by then, and the scan is deliberately not widened to History's folder for it.
+- A dictation whose process dies after its audio has moved into History's folder but before its row is saved is not recovered, and that file is never removed. Between the move and the row in `DictationFinish.finish` only the paste gate, the synchronous paste (a pasteboard write and a posted Cmd+V, no model call and no wait) and building the row's evidence run, and the row is then inserted by an unstructured task; cleanup runs before the move. The window is milliseconds, the text has usually been pasted by then, and the scan is deliberately not widened to History's folder for it.
 - An import whose process dies while its file is being copied into History's folder leaves no row and a partial file there that is never removed; the person's own file is untouched, so they can import it again. The scan stays out of History's folder here too. A copy that fails while the app runs is removed.
 - A recording the user meant to discard by force-quitting comes back as a recovered row; they delete it from History like any other.
 - An older WorkFlow build still being used alongside this one can leave a discarded file that this build then recovers, because that build does not delete a deleted row's temporary audio. The "recovery active since" date covers only what was left before this build first launched.

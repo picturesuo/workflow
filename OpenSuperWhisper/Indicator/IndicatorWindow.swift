@@ -351,8 +351,7 @@ class IndicatorViewModel: ObservableObject {
         }
     }
 
-    /// Transcribes, cleans up, saves, and delivers one stopped dictation.
-    /// `stoppedAt` times processing to ready text; without it, none is claimed.
+    /// Finishes one stopped dictation and shows what became of it.
     func finishDictation(
         audioAt tempURL: URL,
         generation: UInt64,
@@ -361,213 +360,52 @@ class IndicatorViewModel: ObservableObject {
         live: LiveTranscription? = nil,
         stopInterval: UInt64? = nil
     ) async {
-        let finishInterval = PerfSignpost.begin(.finishDictation)
-        // Every exit ends both intervals with what happened; the paths below
-        // set it, and an exit that sets nothing is a failure.
-        var perfOutcome = "failed"
-        defer {
-            PerfSignpost.end(.finishDictation, outcome: perfOutcome, id: finishInterval)
-            if let stopInterval {
-                PerfSignpost.end(.stopToDelivered, outcome: perfOutcome, id: stopInterval)
-            }
-        }
-        let duration = await AudioUtil.audioDuration(url: tempURL)
-        do {
-            print("start decoding...")
-            let transcribeInterval = PerfSignpost.begin(.transcribe)
-            let rawText: String
-            do {
-                rawText = try await transcriptionService.transcribeAudio(
-                    url: tempURL, settings: Settings(), live: live, lane: .live
-                )
-                PerfSignpost.end(.transcribe, id: transcribeInterval)
-            } catch {
-                PerfSignpost.end(.transcribe, outcome: error is CancellationError ? "cancelled" : "failed", id: transcribeInterval)
-                throw error
-            }
-            
-            if rawText.isEmpty {
-                perfOutcome = "discarded_empty"
-                try? FileManager.default.removeItem(at: tempURL)
-                print("No speech detected, dictation discarded")
-            } else {
-                let plan = cleanupPipeline.selectedPlan().applying(self.dictationContext)
-                self.isFinalizing = true
-                let cleanupRequested = !self.pastesAsSpoken && self.cleanupPipeline.cleanupRequested()
-                let cleanupInterval = PerfSignpost.begin(.cleanup)
-                let cleanup = await self.cleanupPipeline.finalize(
-                    rawText,
-                    // Esc before now: the words are saved as heard, and none are sent.
-                    cleanupOverride: cleanupRequested && !self.isDeliveryCancelled,
-                    filterPlan: plan,
-                    skipsShortDictation: true
-                )
-                PerfSignpost.end(.cleanup, id: cleanupInterval)
-                self.isFinalizing = false
-
-                let text = cleanup.text
-                guard !text.isEmpty else {
-                    perfOutcome = "discarded_empty"
-                    try? FileManager.default.removeItem(at: tempURL)
-                    print("Cleanup produced an empty dictation; discarded")
-                    self.finishDecoding()
-                    return
-                }
-                let processingSeconds = stoppedAt.map { SpeakingEfficiency.seconds($0.duration(to: .now)) }
-
-                // Kept after Esc too, so Regenerate cleans the words up with
-                // the filter the dictation would have had.
-                let filter = cleanupRequested ? cleanup.selectedFilter : nil
-                let timestamp = Date()
-                let recordingId = UUID()
-                let fileName = AudioRecorder.recordingFileName(id: recordingId)
-                var newRecording = Recording(
-                    id: recordingId,
-                    timestamp: timestamp,
-                    fileName: fileName,
-                    transcription: text,
-                    duration: duration,
-                    status: .completed,
-                    progress: 1.0,
-                    sourceFileURL: nil,
-                    cleanupSource: cleanup.source,
-                    cleanupInputTokens: cleanup.inputTokens,
-                    cleanupOutputTokens: cleanup.outputTokens,
-                    cleanupModelID: cleanup.modelID,
-                    cleanupRequested: cleanupRequested,
-                    targetBundleID: self.pasteTarget?.bundleID,
-                    cleanupMode: filter?.mode,
-                    cleanupFilterName: filter?.customName,
-                    cleanupFilterInstructions: filter?.customInstructions,
-                    cleanupFilterWritesDigits: filter?.customWritesDigits ?? false,
-                    cleanupFilterEveryQuantityAsDigits: cleanup.everyQuantityAsDigits,
-                    cleanupFilterReason: cleanup.filterReason,
-                    rawTokenEstimate: cleanup.rawTokenEstimate,
-                    finalTokenEstimate: cleanup.finalTokenEstimate,
-                    tokenEstimatorID: cleanup.tokenEstimatorID,
-                    cleanupDisposition: cleanup.disposition
-                )
-                
-                // A failed move must not lose the transcript: it is still
-                // delivered and saved, with whatever audio is left.
-                let audioURL = recorder.keepTemporaryRecording(tempURL, at: newRecording.url)
-                if audioURL != newRecording.url {
-                    newRecording.sourceFileURL = audioURL?.path
-                }
-
-                // claimIfCurrent is process-wide and one-shot, so an older
-                // session finishing late cannot paste over a newer dictation.
-                let isCurrent = !isDeliveryCancelled && self.latestDictationGate.claimIfCurrent(generation)
-                let disposition: DictationDisposition
-                if isCurrent {
-                    let deliverInterval = PerfSignpost.begin(.deliver)
-                    let style = cleanup.selectedFilter?.pasteStyle
-                    disposition = (delivery ?? { self.deliver($0, style: style) })(text)
-                    PerfSignpost.end(.deliver, outcome: Self.perfOutcome(disposition), id: deliverInterval)
-                } else {
-                    disposition = isDeliveryCancelled ? .cancelled : .staleSkipped
-                }
-                perfOutcome = Self.perfOutcome(disposition)
-                PerfSignpost.end(.finishDictation, outcome: perfOutcome, id: finishInterval)
-                if let stopInterval {
-                    PerfSignpost.end(.stopToDelivered, outcome: perfOutcome, id: stopInterval)
-                }
-                let attemptedDelivery = [.pasteSent, .pasteFailed, .copiedOnly].contains(disposition)
-                let source = DictationSource(
-                    recordingID: recordingId,
-                    recordingStartedAt: recordingStartedAt,
-                    recognizerText: rawText,
-                    cleanup: cleanup,
-                    fallbackFilter: plan.provisionalFilter,
-                    disposition: disposition,
-                    insertedText: attemptedDelivery ? Self.applyPostProcessing(text) : nil,
-                    captureOrigin: .live,
-                    processingSeconds: processingSeconds,
-                    speechActivity: .measuring
-                )
-                let nameDeletions = nameLookup.deletions
-                // Saved after delivery, which never waits for History.
-                let saved = await recordingStore.saveDictation(
-                    newRecording,
-                    source: source,
-                    audioAt: audioURL,
-                    recordedAt: tempURL,
-                    clipboard: .make(
-                        Self.applyPostProcessing(text),
-                        style: cleanup.selectedFilter?.pasteStyle,
-                        targetBundleID: pasteTarget?.bundleID
-                    )
-                )
-
-                guard isCurrent else {
-                    print("Finished stale or already-pasted dictation generation \(generation) without pasting")
-                    self.delegate?.didFinishDecoding(self)
-                    return
-                }
-
-                let (nameLookup, recordingStore) = (nameLookup, recordingStore)
-                Task { await nameLookup.check(cleanup, recordingID: recordingId, in: recordingStore, deletions: nameDeletions) }
-
-                guard saved else {
-                    showAutoDismissingMessage(.notSaved)
-                    return
-                }
-
-                guard disposition != .pasteFailed else {
-                    let recoveryState: RecordingState =
-                        NSPasteboard.general.string(forType: .string) == Self.applyPostProcessing(text)
-                        ? .pasteFailed
-                        : .clipboardFailed
-                    showAutoDismissingMessage(recoveryState)
-                    return
-                }
-                print(
-                    "Final transcript source=\(cleanup.source) " +
-                    "inputTokens=\(cleanup.inputTokens.map(String.init) ?? "unknown") " +
-                    "outputTokens=\(cleanup.outputTokens.map(String.init) ?? "unknown")"
-                )
-            }
-        } catch is CancellationError {
-            perfOutcome = "cancelled"
-            self.isFinalizing = false
-            print("Audio transcription cancelled.")
-            try? FileManager.default.removeItem(at: tempURL)
-        } catch {
-            self.isFinalizing = false
-            print("Audio transcription failed; the audio is kept.")
-            let plan = cleanupPipeline.selectedPlan().applying(dictationContext)
-            _ = await recordingStore.addFailedDictation(
-                audioAt: tempURL,
-                error: error,
-                duration: duration,
-                selectedFilter: plan.provisionalFilter,
-                selectedReason: plan.fixedReason,
-                autoConfig: plan.autoConfig,
-                cleanupRequested: !pastesAsSpoken && cleanupPipeline.cleanupRequested(),
-                targetBundleID: pasteTarget?.bundleID,
-                recordingStartedAt: recordingStartedAt,
-                keepAudio: recorder.keepTemporaryRecording
+        let finish = DictationFinish(
+            transcriptionService: transcriptionService,
+            cleanupPipeline: cleanupPipeline,
+            recordingStore: recordingStore,
+            recorder: recorder,
+            nameLookup: nameLookup
+        )
+        let outcome = await finish.finish(
+            audioAt: tempURL,
+            recordingStartedAt: recordingStartedAt,
+            stoppedAt: stoppedAt,
+            live: live,
+            stopInterval: stopInterval,
+            delivery: DictationFinish.Delivery(
+                generation: generation,
+                gate: latestDictationGate,
+                target: pasteTarget,
+                context: { self.dictationContext },
+                pastesAsSpoken: pastesAsSpoken,
+                isCancelled: { self.isDeliveryCancelled },
+                finalizing: { self.isFinalizing = $0 },
+                deliver: { text, style in self.delivery?(text) ?? self.deliver(text, style: style) }
             )
+        )
+        switch outcome {
+        case .cancelled, .discarded:
+            finishDecoding()
+        case .failed:
             // A newer dictation owns the indicator, and a cancelled one has none.
             if latestDictationGate.isCurrent(generation), !isDeliveryCancelled {
                 showAutoDismissingMessage(.transcriptionFailed)
-                return
+            } else {
+                finishDecoding()
             }
-        }
-        
-        finishDecoding()
-    }
-
-    /// A fixed code for the perf signposts, never user content.
-    private static func perfOutcome(_ disposition: DictationDisposition) -> String {
-        switch disposition {
-        case .pasteSent: "paste_sent"
-        case .pasteFailed: "paste_failed"
-        case .copiedOnly: "copied_only"
-        case .savedOnly: "saved_only"
-        case .staleSkipped: "stale_skipped"
-        case .cancelled: "cancelled"
-        default: "other"
+        case .finished(_, let disposition, let saved, let insertedText):
+            if disposition == .cancelled || disposition == .staleSkipped {
+                delegate?.didFinishDecoding(self)
+            } else if !saved {
+                showAutoDismissingMessage(.notSaved)
+            } else if disposition == .pasteFailed {
+                showAutoDismissingMessage(
+                    NSPasteboard.general.string(forType: .string) == insertedText ? .pasteFailed : .clipboardFailed
+                )
+            } else {
+                finishDecoding()
+            }
         }
     }
 

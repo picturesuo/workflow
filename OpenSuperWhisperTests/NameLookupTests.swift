@@ -3,7 +3,7 @@ import XCTest
 @testable import OpenSuperWhisper
 
 // Intent for every test here: a name WorkFlow does not know is looked up
-// after the paste, by sending Claude web search only that name and its
+// after a dictation, by sending Claude web search only that name and its
 // sentence; the found spelling goes into History and Words; and it costs
 // about $0.01 a name, never twice for one name. Anthropic is a stand-in that
 // replies in the shape its web search tool documents, so nothing is paid for
@@ -177,6 +177,34 @@ final class NameLookupTests: XCTestCase {
         defer { later.forEach { try? FileManager.default.removeItem(at: $0.url) } }
         XCTAssertEqual(pasted.last, "Tell Priya Vercel is faster.")
         XCTAssertEqual(ProviderFixtureProtocol.requests.count, 1)
+    }
+
+    // The main window's record button finishes through the same step, so its
+    // recordings get the lookup too, without a paste.
+    func testAMainWindowRecordingIsLookedUpToo() async throws {
+        ProviderFixtureProtocol.handler = { _, _ in .http(status: 200, body: webSearchReply("Vercel fits. <name>Vercel</name>")) }
+        let engine = SpokenNameEngine()
+        engine.spoken = "Send the report. We moved the deploy to Versel under plan B. Then email Priya."
+        let model = ContentViewModel(transcriptionService: TranscriptionService(engine: engine), recordingStore: store)
+        model.cleanupPipeline = TranscriptCleanupPipeline(
+            isEnabled: { true }, providerResolver: { UnchangedCleanup() }, vocabularyProvider: { VocabularyStore.load() },
+            bedrockBudgetProvider: { nil }, filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in }
+        )
+        model.nameLookup = lookup()
+        let audio = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+        try Data("synthetic audio".utf8).write(to: audio)
+
+        await model.finishRecording(audioAt: audio)
+        var row: Recording?
+        for _ in 0..<300 {
+            row = try await store.fetchRecordings(limit: 1, offset: 0).first
+            if row?.transcription.contains("Vercel") == true { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        defer { row.map { try? FileManager.default.removeItem(at: $0.url) } }
+
+        XCTAssertEqual(row?.transcription, "Send the report. We moved the deploy to Vercel under plan B. Then email Priya.")
+        XCTAssertEqual(try sentMessage(), "Heard name: Versel\nSentence: We moved the deploy to Versel under plan B.")
     }
 
     func testRequestAsksForOneWebSearch() async throws {

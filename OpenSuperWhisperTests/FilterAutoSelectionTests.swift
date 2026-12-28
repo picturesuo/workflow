@@ -1499,6 +1499,45 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         try await assertTitleKeptOut(of: row)
     }
 
+    // Review finding: the shared finish step read the title as it began, so a
+    // slow app's title that answered while the words were recognized was lost.
+    func testATitleThatAnswersDuringRecognitionStillPicksTheUseInFilter() async throws {
+        try CustomCleanupFilterStore.upsert(Self.bio)
+        FilterAutoSettings.setEnabled(true)
+        let gate = LatestDictationGate()
+        let engine = GatedSpeech()
+        engine.words = "find the derivative and then the integral of twenty five"
+        engine.isReleased = false
+        let reads = TitleReads(title: Self.privateTitle)
+        let indicator = IndicatorViewModel(
+            pasteTarget: PasteTarget(pid: 4242, bundleID: "com.google.Chrome", appName: "Google Chrome"),
+            latestDictationGate: gate, transcriptionService: TranscriptionService(engine: engine),
+            recordingStore: store, cleanupPipeline: pipeline,
+            delivery: { _ in .pasteSent },
+            windowTitleReader: { reads.read($0) }
+        )
+        defer { indicator.cleanup() }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("FilterUseIn-\(UUID().uuidString).wav")
+        try Data("synthetic audio".utf8).write(to: url)
+
+        let finishing = Task { await indicator.finishDictation(audioAt: url, generation: gate.begin(), recordingStartedAt: Date()) }
+        await Task.yield()
+        await indicator.readWindowTitle(for: UUID())?.value
+        engine.isReleased = true
+        await finishing.value
+
+        var rows: [Recording] = []
+        for _ in 0..<300 {
+            rows = try await store.fetchRecordings(limit: 1, offset: 0)
+            if !rows.isEmpty { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let row = try XCTUnwrap(rows.first)
+        cleanup.append(row.url)
+        XCTAssertEqual(row.cleanupFilterName, Self.bio.name)
+        XCTAssertEqual(row.cleanupFilterReason, .useIn(app: "Google Chrome", titleWords: "HW"))
+    }
+
     func testWithoutATitleRuleNoTitleIsRead() async throws {
         let reads = TitleReads(title: Self.privateTitle)
         FilterAutoSettings.setEnabled(true)

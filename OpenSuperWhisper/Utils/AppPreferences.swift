@@ -135,6 +135,13 @@ final class AppPreferences {
     @UserDefault(key: "cleanupProviderID", defaultValue: CleanupProviderID.bedrock.rawValue)
     var cleanupProviderID: String
 
+    /// The cleanup provider whose key last brought back a cleaned part, kept
+    /// across launches so a dictation start can open a connection early
+    /// without reading the Keychain and never to a provider whose key has not
+    /// worked.
+    @OptionalUserDefault(key: "cleanupProviderWithWorkingKey")
+    var cleanupProviderWithWorkingKey: String?
+
     @UserDefault(key: "cleanupMode", defaultValue: CleanupMode.everyday.rawValue)
     var cleanupMode: String
 

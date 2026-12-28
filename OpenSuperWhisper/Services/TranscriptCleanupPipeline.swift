@@ -122,7 +122,17 @@ struct TranscriptCleanupOutcome: Equatable {
 }
 
 final class TranscriptCleanupPipeline {
-    static let shared = TranscriptCleanupPipeline(connectionWarmer: CleanupConnectionWarmer.warmIfSelected)
+    static let shared = TranscriptCleanupPipeline(
+        workingKeyProvider: savedWorkingKey,
+        recordWorkingKey: saveWorkingKey,
+        connectionWarmer: CleanupConnectionWarmer.warmIfSelected
+    )
+    static let savedWorkingKey: () -> CleanupProviderID? = {
+        AppPreferences.shared.cleanupProviderWithWorkingKey.flatMap(CleanupProviderID.init(rawValue:))
+    }
+    static let saveWorkingKey: (CleanupProviderID?) -> Void = {
+        AppPreferences.shared.cleanupProviderWithWorkingKey = $0?.rawValue
+    }
     static let safeFailureMessage = "Cleanup failed."
     static let partialFailureMessage = "Cleanup failed for part of a dictation."
 
@@ -143,14 +153,16 @@ final class TranscriptCleanupPipeline {
     private let languageProvider: () -> String
     /// Records the last cleanup failure, or clears it with nil.
     private let failureRecorder: (String?) -> Void
+    /// The selected provider, read from settings without loading a key.
+    private let selectedProviderID: () -> CleanupProviderID
+    /// The provider whose key last brought back a cleaned part, or nil, and
+    /// how a cleanup records it. Only the shared pipeline keeps it across
+    /// launches; others remember nothing, so they warm nothing.
+    private let workingKeyProvider: () -> CleanupProviderID?
+    private let recordWorkingKey: (CleanupProviderID?) -> Void
     /// Opens the provider's connection ahead of a request. Only the shared
     /// pipeline reaches the network; others do nothing.
     private let connectionWarmer: (CleanupProviderID) -> Void
-    /// The provider the latest cleanup reached with a key and budget, so a
-    /// warm-up never needs the Keychain; nil until one did, or after a
-    /// cleanup found no key or a spent budget.
-    private let readyProvider = NSLock()
-    private var readyProviderID: CleanupProviderID?
 
     init(
         isEnabled: @escaping () -> Bool = { AppPreferences.shared.bedrockCleanupEnabled },
@@ -178,6 +190,9 @@ final class TranscriptCleanupPipeline {
             AppPreferences.shared.bedrockLastErrorMessage = message
             AppPreferences.shared.bedrockLastErrorDate = message == nil ? nil : Date()
         },
+        selectedProviderID: @escaping () -> CleanupProviderID = { CleanupProviderFactory.selectedProviderID() },
+        workingKeyProvider: @escaping () -> CleanupProviderID? = { nil },
+        recordWorkingKey: @escaping (CleanupProviderID?) -> Void = { _ in },
         connectionWarmer: @escaping (CleanupProviderID) -> Void = { _ in }
     ) {
         self.isEnabled = isEnabled
@@ -190,6 +205,9 @@ final class TranscriptCleanupPipeline {
         self.autoConfigProvider = autoConfigProvider
         self.languageProvider = languageProvider
         self.failureRecorder = failureRecorder
+        self.selectedProviderID = selectedProviderID
+        self.workingKeyProvider = workingKeyProvider
+        self.recordWorkingKey = recordWorkingKey
         self.connectionWarmer = connectionWarmer
     }
 
@@ -209,20 +227,18 @@ final class TranscriptCleanupPipeline {
     /// Whether `finalize` would clean up a dictation.
     func cleanupRequested() -> Bool { isEnabled() }
 
-    /// Called as a dictation starts: when it would be cleaned up by a
-    /// provider the latest cleanup found ready, opens that provider's
-    /// connection while the person speaks.
+    /// Called as every dictation starts, the first after launch included:
+    /// when it would be cleaned up by the selected provider and that
+    /// provider's key has worked before, opens its connection while the
+    /// person speaks. It reads only settings, never the Keychain, so a Mac
+    /// where no key has worked sends nothing.
     func warmConnectionIfRequested() {
-        guard cleanupRequested(),
-              let providerID = readyProvider.withLock({ readyProviderID }) else { return }
+        let providerID = selectedProviderID()
+        guard cleanupRequested(), workingKeyProvider() == providerID else { return }
         Task.detached(priority: .utility) { [bedrockBudgetProvider, connectionWarmer] in
             if providerID == .bedrock, let budget = await bedrockBudgetProvider(), budget.isExhausted { return }
             connectionWarmer(providerID)
         }
-    }
-
-    private func setReadyProvider(_ providerID: CleanupProviderID?) {
-        readyProvider.withLock { readyProviderID = providerID }
     }
 
     func finalize(
@@ -270,7 +286,6 @@ final class TranscriptCleanupPipeline {
         var modelID: String?
 
         do {
-            setReadyProvider(nil)
             let provider = try providerResolver()
             if provider.providerID == .bedrock,
                let budget = await bedrockBudgetProvider(),
@@ -291,7 +306,6 @@ final class TranscriptCleanupPipeline {
                     filterReason: choice.reason
                 )
             }
-            setReadyProvider(provider.providerID)
             let systemPrompt = CleanupPromptBuilder.systemPrompt(
                 filter: filter,
                 vocabulary: VocabularyTerms.preferred(vocabulary),
@@ -300,6 +314,7 @@ final class TranscriptCleanupPipeline {
             )
             let chunks = TranscriptChunker.chunks(localTranscript, characterLimit: provider.partCharacterLimit)
             let parts = await Self.clean(chunks, with: provider, systemPrompt: systemPrompt, filter: filter)
+            if parts.contains(where: { $0.result != nil }) { recordWorkingKey(provider.providerID) }
             var cleanedTranscript = ""
             for (chunk, part) in zip(chunks, parts) {
                 if let result = part.result {
@@ -352,7 +367,9 @@ final class TranscriptCleanupPipeline {
                 disposition: disposition
             )
         } catch {
-            // Only finding the provider throws here: nothing was sent.
+            // Only finding the provider throws here: nothing was sent. With
+            // no usable key, the next dictation start opens no connection.
+            recordWorkingKey(nil)
             print(Self.safeFailureMessage)
             recordFailure(Self.safeFailureMessage)
             let chunkCount = TranscriptChunker.chunks(localTranscript).count

@@ -248,6 +248,44 @@ final class DictationFailureRecoveryTests: XCTestCase {
         XCTAssertEqual(rows.count, 1)
     }
 
+    // Every dictation start opens the cleanup connection early, the main
+    // window's own record button too, not only the shortcut's capsule.
+    func testMainWindowRecordButtonOpensTheCleanupConnectionAsItStarts() async throws {
+        let hardware = ScriptedRecordingHardware()
+        let store = try makeIsolatedStore()
+        let model = ContentViewModel(
+            transcriptionService: TranscriptionService(engine: ScriptedEngine(.success("Book the room for Friday"))),
+            recordingStore: store,
+            recorder: AudioRecorder(hardware: hardware, temporaryDirectory: directory, stopTail: 0.05)
+        )
+        let warmed = expectation(description: "the connection is opened")
+        model.cleanupPipeline = TranscriptCleanupPipeline(
+            isEnabled: { true },
+            providerResolver: { throw CleanupProviderError.missingCredential("Anthropic") },
+            vocabularyProvider: { [] }, bedrockBudgetProvider: { nil },
+            filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in },
+            selectedProviderID: { .anthropic },
+            workingKeyProvider: { .anthropic },
+            connectionWarmer: { providerID in
+                XCTAssertEqual(providerID, .anthropic)
+                warmed.fulfill()
+            }
+        )
+        let savedMicrophone = MicrophoneService.shared.currentMicrophone
+        MicrophoneService.shared.currentMicrophone = MainWindowFixtures.microphone
+        defer { MicrophoneService.shared.currentMicrophone = savedMicrophone }
+
+        model.startRecording()
+        await fulfillment(of: [warmed], timeout: 2)
+
+        await wait("the microphone to open") { model.isRecording && hardware.captures.count == 1 }
+        hardware.captures[0].feed(seconds: 1)
+        model.startDecoding()
+        await wait("the recording to be saved") { model.state == .idle }
+        let rows = try await store.fetchRecordings(limit: 10, offset: 0)
+        for row in rows { try? FileManager.default.removeItem(at: row.url) }
+    }
+
     // Esc cancels a dictation that is still transcribing (the indicator's
     // contract, see EscapeCancelConfirmationTests): nothing is pasted, and the
     // words are kept in History.

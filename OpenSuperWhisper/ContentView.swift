@@ -532,6 +532,7 @@ class ContentViewModel: ObservableObject {
             return
         }
         recorderSessionID = sessionID
+        cleanupPipeline.warmConnectionIfRequested()
     }
 
     func startDecoding() {

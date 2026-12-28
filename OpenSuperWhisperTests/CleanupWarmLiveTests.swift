@@ -71,16 +71,17 @@ final class CleanupWarmLiveTests: XCTestCase {
         prefs.bedrockModelID = BedrockCleanupConfiguration.defaultModelID
 
         guard ["warm", "cold"].contains(mode) else { throw XCTSkip("WF_LIVE_WARM is warm or cold") }
-        // The hook warms the provider the latest cleanup reached; a stand-in
-        // provider marks it ready without a key or a request.
+        // The first dictation after launch: no cleanup has run in this
+        // process, and the provider's key worked in an earlier one.
         prefs.cleanupProviderID = provider.rawValue
         let pipeline = TranscriptCleanupPipeline(
-            isEnabled: { true }, providerResolver: { ReadyProvider(providerID: provider) },
+            isEnabled: { true },
+            providerResolver: { throw CleanupProviderError.missingCredential(provider.displayName) },
             vocabularyProvider: { [] }, bedrockBudgetProvider: { nil },
             filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in },
+            workingKeyProvider: { provider },
             connectionWarmer: CleanupConnectionWarmer.warmIfSelected
         )
-        _ = await pipeline.finalize("Ready.")
 
         var hookMilliseconds = 0.0
         var presses = 0
@@ -126,13 +127,5 @@ final class CleanupWarmLiveTests: XCTestCase {
             try handle.close()
         }
         XCTAssertLessThan(hookMilliseconds, 20, "The dictation start hook never waits for the network")
-    }
-}
-
-private struct ReadyProvider: TranscriptCleanupProviding {
-    let providerID: CleanupProviderID
-
-    func clean(transcript: String, systemPrompt: String, filter: CleanupFilterSnapshot) async throws -> CleanupProviderResult {
-        CleanupProviderResult(text: transcript, inputTokens: 1, outputTokens: 1, modelID: "ready")
     }
 }

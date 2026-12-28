@@ -137,7 +137,8 @@ final class AppPreferences {
 
     /// The cleanup provider whose key last brought back a cleaned part, kept
     /// across launches so a dictation start can open a connection early
-    /// without reading the Keychain and never to a provider with no key.
+    /// without reading the Keychain and never to a provider whose key has not
+    /// worked.
     @OptionalUserDefault(key: "cleanupProviderWithWorkingKey")
     var cleanupProviderWithWorkingKey: String?
 

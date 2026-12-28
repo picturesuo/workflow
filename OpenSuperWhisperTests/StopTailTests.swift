@@ -579,6 +579,51 @@ final class CleanupConnectionWarmerTests: XCTestCase {
         XCTAssertEqual(warmed.value, [.anthropic, .bedrock], "Once the key is gone, nothing is sent")
     }
 
+    /// The provider whose key worked is kept in WorkFlow's real settings, so a
+    /// later launch, another process, reads it back and warms its first
+    /// dictation; a cleanup that finds no key clears it.
+    func testTheProviderWhoseKeyWorkedIsSavedForTheNextLaunch() async throws {
+        let before = AppPreferences.shared.cleanupProviderWithWorkingKey
+        defer { AppPreferences.shared.cleanupProviderWithWorkingKey = before }
+        AppPreferences.shared.cleanupProviderWithWorkingKey = nil
+        var resolve: () throws -> any TranscriptCleanupProviding = { EchoCleanupProvider(.anthropic) }
+        let warmed = Locked<[CleanupProviderID]>([])
+        func launch() -> TranscriptCleanupPipeline {
+            TranscriptCleanupPipeline(
+                isEnabled: { true }, providerResolver: { try resolve() },
+                vocabularyProvider: { [] }, bedrockBudgetProvider: { nil },
+                filterProvider: { .builtIn(.everyday) }, failureRecorder: { _ in },
+                selectedProviderID: { .anthropic },
+                workingKeyProvider: TranscriptCleanupPipeline.savedWorkingKey,
+                recordWorkingKey: TranscriptCleanupPipeline.saveWorkingKey,
+                connectionWarmer: { id in warmed.mutate { $0.append(id) } }
+            )
+        }
+        func readInAnotherProcess() throws -> String? {
+            let defaults = Process()
+            defaults.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+            defaults.arguments = ["read", try XCTUnwrap(Bundle.main.bundleIdentifier), "cleanupProviderWithWorkingKey"]
+            let output = Pipe()
+            defaults.standardOutput = output
+            defaults.standardError = Pipe()
+            try defaults.run()
+            defaults.waitUntilExit()
+            guard defaults.terminationStatus == 0 else { return nil }
+            let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        _ = await launch().finalize("A key that works.")
+        XCTAssertEqual(try readInAnotherProcess(), CleanupProviderID.anthropic.rawValue)
+        launch().warmConnectionIfRequested()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(warmed.value, [.anthropic], "The next launch warms its first dictation")
+
+        resolve = { throw CleanupProviderError.missingCredential("Anthropic") }
+        _ = await launch().finalize("The key was removed.")
+        XCTAssertNil(try readInAnotherProcess(), "A cleanup with no key clears the saved provider")
+    }
+
     /// A warm-up that never finishes its TLS handshake does not hold up the
     /// cleanup request sent after it to the same address on the same
     /// provider session. The stand-in server on this Mac stalls the first

@@ -123,10 +123,16 @@ struct TranscriptCleanupOutcome: Equatable {
 
 final class TranscriptCleanupPipeline {
     static let shared = TranscriptCleanupPipeline(
-        workingKeyProvider: { AppPreferences.shared.cleanupProviderWithWorkingKey.flatMap(CleanupProviderID.init(rawValue:)) },
-        recordWorkingKey: { AppPreferences.shared.cleanupProviderWithWorkingKey = $0?.rawValue },
+        workingKeyProvider: savedWorkingKey,
+        recordWorkingKey: saveWorkingKey,
         connectionWarmer: CleanupConnectionWarmer.warmIfSelected
     )
+    static let savedWorkingKey: () -> CleanupProviderID? = {
+        AppPreferences.shared.cleanupProviderWithWorkingKey.flatMap(CleanupProviderID.init(rawValue:))
+    }
+    static let saveWorkingKey: (CleanupProviderID?) -> Void = {
+        AppPreferences.shared.cleanupProviderWithWorkingKey = $0?.rawValue
+    }
     static let safeFailureMessage = "Cleanup failed."
     static let partialFailureMessage = "Cleanup failed for part of a dictation."
 

@@ -170,6 +170,8 @@ final class TranscriptCleanupPipeline {
     /// Opens the provider's connection ahead of a request. Only the shared
     /// pipeline reaches the network; others do nothing.
     private let connectionWarmer: (CleanupProviderID) -> Void
+    /// Whether the selected provider runs on this Mac, read from settings.
+    private let isOnThisMac: () -> Bool
     /// The most recognized words a dictation asking to skip short ones can
     /// have and still skip cleanup. Only the shared pipeline skips any, so a
     /// test's short phrase still reaches its provider.
@@ -205,6 +207,7 @@ final class TranscriptCleanupPipeline {
         workingKeyProvider: @escaping () -> CleanupProviderID? = { nil },
         recordWorkingKey: @escaping (CleanupProviderID?) -> Void = { _ in },
         connectionWarmer: @escaping (CleanupProviderID) -> Void = { _ in },
+        isOnThisMac: @escaping () -> Bool = { CleanupProviderFactory.selectedDestination().isOnThisMac },
         shortWordLimit: Int = 0
     ) {
         self.isEnabled = isEnabled
@@ -221,6 +224,7 @@ final class TranscriptCleanupPipeline {
         self.workingKeyProvider = workingKeyProvider
         self.recordWorkingKey = recordWorkingKey
         self.connectionWarmer = connectionWarmer
+        self.isOnThisMac = isOnThisMac
         self.shortWordLimit = shortWordLimit
     }
 
@@ -256,13 +260,51 @@ final class TranscriptCleanupPipeline {
         }
     }
 
+    /// Called as a dictation recognized while it is recorded starts, so its
+    /// finished sentences can be cleaned up while the person still speaks.
+    /// Nil when cleanup is off or the selected provider runs on this Mac,
+    /// where requests would wait for one another and for the recognizer.
+    /// `context` is read when the first part is sent.
+    func beginEarlyCleanup(context: @escaping @MainActor () -> DictationContext?) -> EarlyCleanup? {
+        guard cleanupRequested(), !isOnThisMac() else { return nil }
+        return EarlyCleanup(pipeline: self, context: context)
+    }
+
+    /// What an early part is sent with, or nil when none may be sent: cleanup
+    /// was turned off, the provider runs on this Mac, it has no usable key,
+    /// or Bedrock's monthly stop is reached.
+    func earlyConnection(context: DictationContext?) async -> EarlyCleanup.Connection? {
+        guard cleanupRequested(), !isOnThisMac(), let provider = try? providerResolver() else { return nil }
+        if provider.providerID == .bedrock, let budget = await bedrockBudgetProvider(), budget.isExhausted { return nil }
+        return EarlyCleanup.Connection(
+            provider: provider,
+            vocabulary: vocabularyProvider(),
+            plan: selectedPlan().applying(context)
+        )
+    }
+
+    /// The instructions every part of a dictation cleaned with `filter` carries.
+    func systemPrompt(filter: CleanupFilterSnapshot, vocabulary: [VocabularyEntry]) -> String {
+        CleanupPromptBuilder.systemPrompt(
+            filter: filter,
+            vocabulary: VocabularyTerms.preferred(vocabulary),
+            trained: trainedRulesProvider(filter),
+            typed: typedRulesProvider(filter)
+        )
+    }
+
+    /// `early` holds the parts sent while the dictation was recorded. Their
+    /// replies are used only when they are what this call would have sent;
+    /// otherwise they are cancelled and the whole text is cleaned up here.
     func finalize(
         _ rawTranscript: String,
         cleanupOverride: Bool? = nil,
         filterOverride: CleanupFilterSnapshot? = nil,
         filterPlan: CleanupFilterPlan? = nil,
-        skipsShortDictation: Bool = false
+        skipsShortDictation: Bool = false,
+        early: EarlyCleanup? = nil
     ) async -> TranscriptCleanupOutcome {
+        defer { early?.cancel() }
         let vocabulary = vocabularyProvider()
         let localTranscript = VocabularyRewriter.apply(rawTranscript, entries: vocabulary)
         let rawTokenEstimate = LocalTokenEstimator.estimate(rawTranscript)
@@ -344,14 +386,25 @@ final class TranscriptCleanupPipeline {
                     filterReason: choice.reason
                 )
             }
-            let systemPrompt = CleanupPromptBuilder.systemPrompt(
-                filter: filter,
-                vocabulary: VocabularyTerms.preferred(vocabulary),
-                trained: trainedRulesProvider(filter),
-                typed: typedRulesProvider(filter)
-            )
-            let chunks = TranscriptChunker.chunks(localTranscript, characterLimit: provider.partCharacterLimit)
-            let parts = await Self.clean(chunks, with: provider, systemPrompt: systemPrompt, filter: filter)
+            let systemPrompt = systemPrompt(filter: filter, vocabulary: vocabulary)
+            let chunks: [TranscriptChunk]
+            let parts: [Part]
+            if let taken = await early?.take(
+                localTranscript, provider: provider, filter: filter, systemPrompt: systemPrompt
+            ) {
+                let restChunks = TranscriptChunker.chunks(taken.rest, characterLimit: provider.partCharacterLimit)
+                // A failure that would fail every part leaves the rest unsent, as below.
+                let restParts = taken.sendsRest
+                    ? await Self.clean(restChunks, with: provider, systemPrompt: systemPrompt, filter: filter)
+                    : [Part](repeating: Part(), count: restChunks.count)
+                var earlyParts: [Part] = []
+                for task in taken.parts { earlyParts.append(await task.value) }
+                chunks = taken.chunks + restChunks
+                parts = earlyParts + restParts
+            } else {
+                chunks = TranscriptChunker.chunks(localTranscript, characterLimit: provider.partCharacterLimit)
+                parts = await Self.clean(chunks, with: provider, systemPrompt: systemPrompt, filter: filter)
+            }
             if parts.contains(where: { $0.result != nil }) { recordWorkingKey(provider.providerID) }
             var cleanedTranscript = ""
             for (chunk, part) in zip(chunks, parts) {
@@ -439,7 +492,7 @@ final class TranscriptCleanupPipeline {
     private static let partsAtOnce = 8
 
     /// How one part ended. All nil for a part that was never sent.
-    private struct Part: Sendable {
+    struct Part: Sendable {
         var result: CleanupProviderResult?
         var failure: CleanupFailureReason?
         var retries = 0
@@ -461,25 +514,10 @@ final class TranscriptCleanupPipeline {
             func sendNext() {
                 guard !Task.isCancelled, let index = unsent.popFirst() else { return }
                 group.addTask {
-                    // One log for each part: a part whose request was already
-                    // retried gets no other try, whatever the others spent.
-                    let log = CleanupRetry.Log()
-                    var part = Part()
-                    do {
-                        part.result = try await CleanupRetry.$log.withValue(log) {
-                            try await CleanupRetry.clean(
-                                chunks[index].text,
-                                with: provider,
-                                systemPrompt: systemPrompt,
-                                correctedPrompt: correctedPrompt,
-                                filter: filter
-                            )
-                        }
-                    } catch {
-                        part.failure = Task.isCancelled ? .other : CleanupFailureReason(error)
-                    }
-                    part.retries = log.retries
-                    return (index, part)
+                    (index, await cleanPart(
+                        chunks[index].text, with: provider, systemPrompt: systemPrompt,
+                        correctedPrompt: correctedPrompt, filter: filter
+                    ))
                 }
             }
             for _ in 0..<partsAtOnce { sendNext() }
@@ -490,6 +528,35 @@ final class TranscriptCleanupPipeline {
             }
         }
         return parts
+    }
+
+    /// Sends one part, and once more if its reply could not be used.
+    static func cleanPart(
+        _ text: String,
+        with provider: any TranscriptCleanupProviding,
+        systemPrompt: String,
+        correctedPrompt: String,
+        filter: CleanupFilterSnapshot
+    ) async -> Part {
+        // One log for each part: a part whose request was already
+        // retried gets no other try, whatever the others spent.
+        let log = CleanupRetry.Log()
+        var part = Part()
+        do {
+            part.result = try await CleanupRetry.$log.withValue(log) {
+                try await CleanupRetry.clean(
+                    text,
+                    with: provider,
+                    systemPrompt: systemPrompt,
+                    correctedPrompt: correctedPrompt,
+                    filter: filter
+                )
+            }
+        } catch {
+            part.failure = Task.isCancelled ? .other : CleanupFailureReason(error)
+        }
+        part.retries = log.retries
+        return part
     }
 
     /// Homework, and a saved filter that asks for it, writes quantities as

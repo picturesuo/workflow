@@ -29,6 +29,9 @@ actor LiveTranscription {
     /// never mistaken for it.
     let engine: AnyObject
     let language: String
+    /// Told the transcript after each piece, so its finished sentences can
+    /// be cleaned up while the person still speaks; cancelled with this.
+    nonisolated let earlyCleanup: EarlyCleanup?
     private let reader: GrowingWAVReader
     private let transcriber: SegmentedTranscriber
     private var task: Task<Void, Never>?
@@ -45,9 +48,10 @@ actor LiveTranscription {
 
     init(
         reader: GrowingWAVReader, transcriber: SegmentedTranscriber, engine: AnyObject, language: String,
-        onEnd: (@Sendable () -> Void)? = nil
+        earlyCleanup: EarlyCleanup? = nil, onEnd: (@Sendable () -> Void)? = nil
     ) {
         self.reader = reader
+        self.earlyCleanup = earlyCleanup
         self.transcriber = transcriber
         self.engine = engine
         self.language = language
@@ -76,6 +80,7 @@ actor LiveTranscription {
     func cancel() {
         isCancelled = true
         stopRequested = true
+        earlyCleanup?.cancel()
         nap?.cancel()
         task?.cancel()
         guard finishesRunning == 0 else { return }
@@ -137,7 +142,11 @@ actor LiveTranscription {
                     fallback = .tooLong
                     return
                 }
+                let heard = transcriber.recognizedPieces
                 try await transcriber.append(samples)
+                if transcriber.recognizedPieces > heard, !stopRequested {
+                    await earlyCleanup?.offer(transcriber.transcript)
+                }
             } catch {
                 if !isCancelled { fallback = fallback ?? .unreadable }
                 return

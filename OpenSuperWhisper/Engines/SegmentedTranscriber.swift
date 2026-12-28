@@ -26,6 +26,9 @@ final class SegmentedTranscriber {
 
     var samplesToNextPiece: Int { segmenter.samplesToNextPiece }
 
+    /// The transcript of the pieces recognized so far.
+    var transcript: String { Self.join(texts) }
+
     /// Adds samples and recognizes every piece they complete.
     func append<C: Collection>(_ newSamples: C) async throws where C.Element == Float {
         samples.append(contentsOf: newSamples)

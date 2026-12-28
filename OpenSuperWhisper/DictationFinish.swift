@@ -62,6 +62,9 @@ struct DictationFinish {
                 PerfSignpost.end(.stopToDelivered, outcome: perfOutcome, id: stopInterval)
             }
         }
+        // Every exit that sends nothing more cancels the parts sent while
+        // the person spoke; after cleanup it finds them finished.
+        defer { live?.earlyCleanup?.cancel() }
         let duration = await AudioUtil.audioDuration(url: tempURL)
         // Read when it is used, so a setting changed while the words are
         // recognized applies to this dictation.
@@ -114,7 +117,8 @@ struct DictationFinish {
             // Esc before now: the words are saved as heard, and none are sent.
             cleanupOverride: cleanupRequested && delivery?.isCancelled() != true,
             filterPlan: plan,
-            skipsShortDictation: true
+            skipsShortDictation: true,
+            early: live?.earlyCleanup
         )
         PerfSignpost.end(.cleanup, id: cleanupInterval)
         delivery?.finalizing(false)

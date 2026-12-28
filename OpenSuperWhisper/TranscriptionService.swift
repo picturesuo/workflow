@@ -123,14 +123,16 @@ class TranscriptionService: ObservableObject {
     
     /// Starts recognizing a dictation while it is still being recorded to
     /// `url`, when the loaded engine can. Nil means it is recognized from the
-    /// file once it stops, as before.
-    func beginLiveTranscription(audioAt url: URL, settings: Settings) -> LiveTranscription? {
+    /// file once it stops, as before. `earlyCleanup` is told what it hears.
+    func beginLiveTranscription(
+        audioAt url: URL, settings: Settings, earlyCleanup: EarlyCleanup? = nil
+    ) -> LiveTranscription? {
         guard let engine = currentEngine as? FluidAudioEngine else { return nil }
         // Held until the live recognition finishes, is cancelled or is
         // released, even if the engine is reloaded meanwhile.
         let model = SpeechModelChoice.parakeet(version: engine.modelVersion)
         SpeechModelStorage.beginUse(model)
-        guard let live = engine.makeLiveTranscription(audioAt: url, settings: settings, onEnd: {
+        guard let live = engine.makeLiveTranscription(audioAt: url, settings: settings, earlyCleanup: earlyCleanup, onEnd: {
             Task { @MainActor in SpeechModelStorage.endUse(model) }
         }) else {
             SpeechModelStorage.endUse(model)

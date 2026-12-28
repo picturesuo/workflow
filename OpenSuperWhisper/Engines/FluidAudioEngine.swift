@@ -153,7 +153,9 @@ class FluidAudioEngine: TranscriptionEngine {
 
     /// Starts recognizing a dictation that is still being recorded to `url`,
     /// or returns nil when this engine has no model loaded.
-    func makeLiveTranscription(audioAt url: URL, settings: Settings, onEnd: (@Sendable () -> Void)? = nil) -> LiveTranscription? {
+    func makeLiveTranscription(
+        audioAt url: URL, settings: Settings, earlyCleanup: EarlyCleanup? = nil, onEnd: (@Sendable () -> Void)? = nil
+    ) -> LiveTranscription? {
         guard asrManager != nil, let asrModels else { return nil }
         let manager = AsrManager(config: .default, models: asrModels)
         // Built while the person speaks, so the first piece does not wait for it.
@@ -164,6 +166,7 @@ class FluidAudioEngine: TranscriptionEngine {
             transcriber: transcriber,
             engine: self,
             language: settings.selectedLanguage,
+            earlyCleanup: earlyCleanup,
             onEnd: onEnd
         )
     }

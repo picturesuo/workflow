@@ -215,7 +215,9 @@ class IndicatorViewModel: ObservableObject {
             MainActor.assumeIsolated {
                 guard let self, self.recorderSessionID == sessionID, self.liveTranscription == nil else { return }
                 self.liveTranscription = self.transcriptionService.beginLiveTranscription(
-                    audioAt: recordingURL, settings: Settings()
+                    audioAt: recordingURL, settings: Settings(),
+                    earlyCleanup: self.pastesAsSpoken
+                        ? nil : self.cleanupPipeline.beginEarlyCleanup { [weak self] in self?.dictationContext }
                 )
             }
         }) else {

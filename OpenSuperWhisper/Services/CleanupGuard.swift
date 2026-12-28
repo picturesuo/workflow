@@ -1387,6 +1387,12 @@ enum TranscriptChunker {
         }
     }
 
+    /// Where every sentence of `text` but the last ends, or nil when it
+    /// holds only one.
+    static func finishedSentencesEnd(in text: String) -> String.Index? {
+        sentenceEnds(in: text).last
+    }
+
     /// Where each sentence but the last ends, before the whitespace after it.
     private static func sentenceEnds(in text: String) -> [String.Index] {
         var ends: [String.Index] = []

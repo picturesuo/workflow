@@ -9,7 +9,7 @@ struct Case: Codable {
     var text: String
     /// The text as live recognition heard it, piece by piece, which `early`
     /// offers as it would while the person speaks. Joined with spaces, they
-    /// are `text`.
+    /// are the text every setup cleans.
     var pieces: [String]?
     var mode: CleanupMode = .everyday
     var filterName: String?

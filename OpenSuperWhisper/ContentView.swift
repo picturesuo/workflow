@@ -541,6 +541,7 @@ class ContentViewModel: ObservableObject {
         let live = liveTranscription
         liveTranscription = nil
         state = .decoding
+        let recordingStartedAt = self.recordingStartedAt
         resetRecordingStart()
         self.live.set(.transcribing)
         // Processing is timed from the moment the person stopped speaking.
@@ -554,7 +555,7 @@ class ContentViewModel: ObservableObject {
             
             if let tempURL = await self.recorder.stopRecording(sessionID: sessionID) {
                 if diskIsFull { self.recordingError = Self.diskFilledMessage }
-                await self.finishRecording(audioAt: tempURL, stoppedAt: stoppedAt, live: live)
+                await self.finishRecording(audioAt: tempURL, recordingStartedAt: recordingStartedAt, stoppedAt: stoppedAt, live: live)
             } else {
                 if let live { await live.cancel() }
                 await MainActor.run {
@@ -566,109 +567,38 @@ class ContentViewModel: ObservableObject {
         }
     }
 
-    /// Transcribes, cleans up, and saves one recording made in this window.
-    /// `stoppedAt` times processing to ready text; without it, none is claimed.
-    func finishRecording(audioAt tempURL: URL, stoppedAt: ContinuousClock.Instant? = nil, live: LiveTranscription? = nil) async {
-        print("start decoding...")
-        let duration = await AudioUtil.audioDuration(url: tempURL)
-        let rawText: String
-        do {
-            rawText = try await transcriptionService.transcribeAudio(
-                url: tempURL, settings: Settings(), live: live, lane: .live
-            )
-        } catch is CancellationError {
-            try? FileManager.default.removeItem(at: tempURL)
-            state = .idle
-            self.live.set(nil)
-            return
-        } catch {
-            print("Audio-file transcription failed; the audio is kept.")
-            let plan = cleanupPipeline.selectedPlan()
-            let saved = await recordingStore.addFailedDictation(
-                audioAt: tempURL,
-                error: error,
-                duration: duration,
-                selectedFilter: plan.provisionalFilter,
-                autoConfig: plan.autoConfig,
-                cleanupRequested: cleanupPipeline.cleanupRequested(),
-                targetBundleID: nil,
-                recordingStartedAt: nil,
-                keepAudio: recorder.keepTemporaryRecording
-            )
+    /// Finishes one recording made in this window into History; nothing is
+    /// pasted or copied.
+    func finishRecording(
+        audioAt tempURL: URL,
+        recordingStartedAt: Date? = nil,
+        stoppedAt: ContinuousClock.Instant? = nil,
+        live: LiveTranscription? = nil
+    ) async {
+        let finish = DictationFinish(
+            transcriptionService: transcriptionService,
+            cleanupPipeline: cleanupPipeline,
+            recordingStore: recordingStore,
+            recorder: recorder,
+            nameLookup: .shared
+        )
+        let outcome = await finish.finish(
+            audioAt: tempURL, recordingStartedAt: recordingStartedAt, stoppedAt: stoppedAt, live: live, delivery: nil
+        )
+        switch outcome {
+        case .failed(let saved):
             // The store's own notice says what became of an unsaved one.
             if saved {
                 recordingError = "WorkFlow couldn’t transcribe this recording. Its audio is saved in History, so you can select Regenerate to try again."
             }
-            state = .idle
-            self.live.set(nil)
-            return
-        }
-
-        let cleanup = await cleanupPipeline.finalize(rawText)
-        let text = cleanup.text
-
-        if text.isEmpty {
-            try? FileManager.default.removeItem(at: tempURL)
-            print("No speech detected, dictation discarded")
-        } else {
-            let processingSeconds = stoppedAt.map { SpeakingEfficiency.seconds($0.duration(to: .now)) }
-            let timestamp = Date()
-            let recordingId = UUID()
-            let fileName = AudioRecorder.recordingFileName(id: recordingId)
-            var newRecording = Recording(
-                id: recordingId,
-                timestamp: timestamp,
-                fileName: fileName,
-                transcription: text,
-                duration: duration,
-                status: .completed,
-                progress: 1.0,
-                sourceFileURL: nil,
-                cleanupSource: cleanup.source,
-                cleanupInputTokens: cleanup.inputTokens,
-                cleanupOutputTokens: cleanup.outputTokens,
-                cleanupModelID: cleanup.modelID,
-                cleanupRequested: cleanup.source != .disabled,
-                cleanupMode: cleanup.cleanupMode,
-                cleanupFilterName: cleanup.customFilterName,
-                cleanupFilterInstructions: cleanup.customFilterInstructions,
-                cleanupFilterWritesDigits: cleanup.customFilterWritesDigits,
-                cleanupFilterEveryQuantityAsDigits: cleanup.everyQuantityAsDigits,
-                cleanupFilterReason: cleanup.filterReason,
-                rawTokenEstimate: cleanup.rawTokenEstimate,
-                finalTokenEstimate: cleanup.finalTokenEstimate,
-                tokenEstimatorID: cleanup.tokenEstimatorID,
-                cleanupDisposition: cleanup.disposition
-            )
-
-            // A failed move must not lose the transcript: it is still
-            // saved, with whatever audio is left.
-            let audioURL = recorder.keepTemporaryRecording(tempURL, at: newRecording.url)
-            if audioURL != newRecording.url {
-                newRecording.sourceFileURL = audioURL?.path
-            }
-            let source = DictationSource(
-                recordingID: recordingId,
-                recognizerText: rawText,
-                cleanup: cleanup,
-                fallbackFilter: cleanupPipeline.selectedFilter(),
-                disposition: .notInserted,
-                captureOrigin: .live,
-                processingSeconds: processingSeconds,
-                speechActivity: .measuring
-            )
-
-            let saved = await recordingStore.saveDictation(
-                newRecording, source: source, audioAt: audioURL, recordedAt: tempURL, clipboard: .plain(text)
-            )
+        case .finished(let recordingID, _, _, let saved, _):
             // The live row gives way to the saved row once History shows it.
-            if saved { self.live.await(recordingId, in: history.recordings) }
+            if saved { self.live.await(recordingID, in: history.recordings) }
+        case .cancelled, .discarded:
+            break
         }
-
-        await MainActor.run {
-            self.state = .idle
-            if !self.live.isAwaiting { self.live.set(nil) }
-        }
+        state = .idle
+        if !self.live.isAwaiting { self.live.set(nil) }
     }
 
     private func resetRecordingStart() {

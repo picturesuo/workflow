@@ -581,6 +581,41 @@ final class RetypeWatchWiringTests: XCTestCase {
         }
     }
 
+    func testADictationHistoryRefusesIsNotWatched() async throws {
+        let database = try DatabaseQueue()
+        let store = try RecordingStore(
+            database: database, recordingsDirectory: scratch,
+            cancelQueuedRecording: { _ in }, stopPlayback: { _ in }, speechDetector: FixedSpeechDetector(),
+            pasteboard: NSPasteboard(name: NSPasteboard.Name("workflow-retype-refused-\(UUID())"))
+        )
+        // As a full disk refuses it.
+        try await database.write {
+            try $0.execute(sql: """
+                CREATE TRIGGER refuse_insert BEFORE INSERT ON \(Recording.databaseTableName)
+                BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END
+                """)
+        }
+        let calls = WatchCalls()
+        let gate = LatestDictationGate()
+        let capsule = IndicatorViewModel(
+            pasteTarget: PasteTarget(pid: 4242, bundleID: "com.apple.TextEdit", appName: "TextEdit"),
+            latestDictationGate: gate,
+            transcriptionService: TranscriptionService(engine: SaysEngine("Lunch is at noon.")),
+            recordingStore: store,
+            cleanupPipeline: BesideQueueFixtures.localPipeline(),
+            delivery: { _ in .pasteSent },
+            passwordFieldHasFocus: { _ in false },
+            pasteWatch: calls
+        )
+        defer { capsule.cleanup() }
+        let audio = scratch.appendingPathComponent("dictation.wav")
+        try writeSilentWAV(to: audio, seconds: 1)
+        await capsule.finishDictation(audioAt: audio, generation: gate.begin(), recordingStartedAt: Date())
+
+        XCTAssertNotNil(store.saveFailure, "History refused the dictation")
+        XCTAssertTrue(calls.begun.isEmpty, "With no row to keep it in, the box is not watched")
+    }
+
     func testTheNextDictationEndsTheWatchOnlyOnceItsRecordingStarts() async throws {
         let microphones = MicrophoneService.shared
         let savedMicrophone = microphones.currentMicrophone

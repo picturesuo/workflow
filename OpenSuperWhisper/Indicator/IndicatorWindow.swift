@@ -387,13 +387,7 @@ class IndicatorViewModel: ObservableObject {
                 pastesAsSpoken: pastesAsSpoken,
                 isCancelled: { self.isDeliveryCancelled },
                 finalizing: { self.isFinalizing = $0 },
-                deliver: { text, style in self.delivery?(text) ?? self.deliver(text, style: style) },
-                pasted: { [recordingStore, pasteTarget, pasteWatch] id, text in
-                    guard let pid = pasteTarget?.pid else { return }
-                    pasteWatch.begin(recordingID: id, pasted: text, pid: pid) { kept, id in
-                        await recordingStore.saveKeptText(kept, for: id)
-                    }
-                }
+                deliver: { text, style in self.delivery?(text) ?? self.deliver(text, style: style) }
             )
         )
         switch outcome {
@@ -406,7 +400,15 @@ class IndicatorViewModel: ObservableObject {
             } else {
                 finishDecoding()
             }
-        case .finished(_, let disposition, let saved, let insertedText):
+        case .finished(let recordingID, let disposition, let saved, let insertedText):
+            // Only once History holds the row: the kept text needs a row to go
+            // with, and nothing may wait between the paste and the save. A
+            // dictation started meanwhile has its own target and watch.
+            if saved, disposition == .pasteSent, latestDictationGate.isCurrent(generation), let pid = pasteTarget?.pid {
+                pasteWatch.begin(recordingID: recordingID, pasted: insertedText, pid: pid) { [recordingStore] kept, id in
+                    await recordingStore.saveKeptText(kept, for: id)
+                }
+            }
             if disposition == .cancelled || disposition == .staleSkipped {
                 delegate?.didFinishDecoding(self)
             } else if !saved {

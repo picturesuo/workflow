@@ -29,8 +29,6 @@ struct DictationFinish {
         /// Told while cleanup runs.
         let finalizing: (Bool) -> Void
         let deliver: (String, PasteStyle?) -> DictationDisposition
-        /// Told the History row and exact text of a paste that went out.
-        let pasted: (UUID, String) -> Void
     }
 
     enum Outcome {
@@ -179,7 +177,6 @@ struct DictationFinish {
                 let deliverInterval = PerfSignpost.begin(.deliver)
                 disposition = delivery.deliver(text, cleanup.selectedFilter?.pasteStyle)
                 PerfSignpost.end(.deliver, outcome: disposition.rawValue, id: deliverInterval)
-                if disposition == .pasteSent { delivery.pasted(recordingId, insertedText) }
             } else {
                 disposition = delivery.isCancelled() ? .cancelled : .staleSkipped
             }

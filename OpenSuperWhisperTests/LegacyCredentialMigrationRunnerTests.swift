@@ -5,7 +5,8 @@ import XCTest
 /// The launch migration against real Keychain items, on a GitHub Actions
 /// runner only: it writes WorkFlow's own items, so on someone's Mac it would
 /// replace their keys. Keychain prompts are off for the whole test, so a read
-/// that would ask fails with errSecInteractionNotAllowed instead of waiting.
+/// that would ask fails instead of waiting: on GitHub's runner macOS answers
+/// errSecAuthFailed.
 /// WorkFlow's items live in the file-based login keychain, whose prompt switch
 /// and access lists exist only in the deprecated SecKeychain API.
 final class LegacyCredentialMigrationRunnerTests: XCTestCase {
@@ -39,7 +40,7 @@ final class LegacyCredentialMigrationRunnerTests: XCTestCase {
             guard case .keychain(let status) = error as? BedrockCredentialStoreError else {
                 return XCTFail("Unexpected error \(error)")
             }
-            XCTAssertEqual(status, errSecInteractionNotAllowed)
+            XCTAssertEqual(status, errSecAuthFailed)
         }
 
         XCTAssertNoThrow(try LegacyCredentialMigration.run())

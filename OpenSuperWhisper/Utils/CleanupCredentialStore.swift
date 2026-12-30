@@ -34,8 +34,11 @@ struct SavedCleanupKey: Equatable {
     var server: String?
 }
 
-/// The generic-password calls the store makes. Tests substitute memory, but
-/// for `CleanupKeychainRunnerTests`, which run only on a GitHub Actions runner.
+/// The generic-password calls the store makes with a key, so tests can
+/// substitute memory. The real calls are tested only on a GitHub Actions
+/// runner, by `CleanupKeychainRunnerTests` and
+/// `LegacyCredentialMigrationRunnerTests`. `hasLegacyAPIKey` checks the real
+/// keychain directly, since only the launch migration asks it.
 struct CleanupKeychain {
     var load: (_ service: String, _ account: String) throws -> SavedCleanupKey?
     var save: (_ key: SavedCleanupKey, _ service: String, _ account: String) throws -> Void

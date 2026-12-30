@@ -13,10 +13,11 @@
 #
 # BLOCKED BY DEFAULT: applicationDidFinishLaunching always runs the legacy
 # credential migration, and its Keychain service names are fixed to
-# com.picturesuo.WorkFlow.* whatever the bundle identifier is, so even a perf
-# build queries the owner's real WorkFlow Keychain items (and may raise a
-# Keychain access dialog). The script refuses to launch unless
-# WF_PERF_ALLOW_STANDALONE_LAUNCH=1, to be set only once that read is gone.
+# com.picturesuo.* whatever the bundle identifier is. Even a perf build asks
+# whether the owner has a key under WorkFlow's earlier identities, and where
+# one exists it reads and moves that real key (and may raise a Keychain access
+# dialog). The script refuses to launch unless WF_PERF_ALLOW_STANDALONE_LAUNCH=1,
+# to be set only on a Mac with no such legacy key.
 set -euo pipefail
 
 if (( $# < 3 )); then
@@ -46,7 +47,7 @@ fi
 mkdir -p "${OUT_JSONL:h}"
 
 if [[ ${WF_PERF_ALLOW_STANDALONE_LAUNCH:-} != 1 ]]; then
-    note "Cold launch not measured: a standalone launch runs the legacy credential migration, which queries the owner's real com.picturesuo.WorkFlow Keychain items whatever the bundle id. Set WF_PERF_ALLOW_STANDALONE_LAUNCH=1 only after that is fixed."
+    note "Cold launch not measured: a standalone launch runs the legacy credential migration, which reads and moves a key the owner saved under WorkFlow's earlier identities whatever the bundle id. Set WF_PERF_ALLOW_STANDALONE_LAUNCH=1 only on a Mac with no such key."
     exit 3
 fi
 

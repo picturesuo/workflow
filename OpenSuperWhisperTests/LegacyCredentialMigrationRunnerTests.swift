@@ -48,6 +48,8 @@ final class LegacyCredentialMigrationRunnerTests: XCTestCase {
     func testLaunchMovesLegacyKeysToWorkFlow() throws {
         try addItem(service: "\(legacy).bedrock", account: bedrockAccount, value: "made-up-bedrock")
         try addItem(service: "\(legacy).cleanup", account: cleanupAccount, value: "made-up-cleanup")
+        XCTAssertTrue(LegacyCredentialMigration.itemExists(service: "\(legacy).bedrock", account: bedrockAccount))
+        XCTAssertTrue(LegacyCredentialMigration.itemExists(service: "\(legacy).cleanup", account: cleanupAccount))
 
         try LegacyCredentialMigration.run()
 

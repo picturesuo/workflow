@@ -39,6 +39,11 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
     var emittedText: String?
     /// The exact string handed to paste or copy, if delivery was attempted.
     var insertedText: String?
+    /// What the box held in the pasted passage's place when WorkFlow last
+    /// read it, with "Keep what you change after a paste" on. Nil when the
+    /// switch was off, the box could not be read, the passage was left empty,
+    /// or an edit ran into the text around it.
+    var keptText: String?
     var disposition: DictationDisposition
     /// The mode selected for this dictation, kept even when cleanup was off.
     var selectedMode: CleanupMode
@@ -177,6 +182,7 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
         static let recognizerText = Column(CodingKeys.recognizerText)
         static let cleanupInputText = Column(CodingKeys.cleanupInputText)
         static let emittedText = Column(CodingKeys.emittedText)
+        static let keptText = Column(CodingKeys.keptText)
         static let disposition = Column(CodingKeys.disposition)
         static let cleanupSource = Column(CodingKeys.cleanupSource)
         static let speechActivity = Column(CodingKeys.speechActivity)

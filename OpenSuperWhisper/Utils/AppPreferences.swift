@@ -122,6 +122,11 @@ final class AppPreferences {
     @UserDefault(key: "autoPasteTranscription", defaultValue: true)
     var autoPasteTranscription: Bool
 
+    /// Rereads the box a dictation was pasted into and keeps the person's
+    /// version of it with the dictation. Off until the person turns it on.
+    @UserDefault(key: "keepsRetypedText", defaultValue: false)
+    var keepsRetypedText: Bool
+
     // Bedrock cleanup settings. The API key is stored separately in Keychain.
     @UserDefault(key: "bedrockCleanupEnabled", defaultValue: true)
     var bedrockCleanupEnabled: Bool

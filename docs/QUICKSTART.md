@@ -50,7 +50,7 @@ An agent can handle the terminal steps, but the user should complete Apple-accou
 When WorkFlow opens, allow:
 
 1. **Microphone**: records speech locally.
-2. **Accessibility**: pastes into the app that was focused when recording began, and, under Auto with a Use in rule that names title words, reads that app's window title as recording begins. While secure typing is on, as it is in a password field, a dictation's start also reads what kind of field has focus in that app.
+2. **Accessibility**: pastes into the app that was focused when recording began, and, under Auto with a Use in rule that names title words, reads that app's window title as recording begins. While secure typing is on, as it is in a password field, a dictation's start also reads what kind of field has focus in that app. With **Keep what you change after a paste** on, it also rereads the text box a dictation was pasted into, for up to 10 minutes.
 3. **Input Monitoring**: needed only when you choose `Fn`/globe or another single-modifier shortcut.
 
 While Microphone or Accessibility is off, a notice at the top of the window says so; press **Enable** there, or open System Settings → Privacy & Security. Pressing record or **Start meeting** in the window without Microphone asks for it instead of recording silence. WorkFlow detects a newly granted Input Monitoring permission and activates the selected shortcut automatically.
@@ -60,7 +60,7 @@ While Microphone or Accessibility is off, a notice at the top of the window says
 Settings is one page of the main window. Open it from the sidebar, with ⌘, or from the menu bar. Filters, vocabulary, and learning have pages of their own.
 
 - **Shortcut**: the key that starts dictation, and an optional second key. Hold it to talk; a quick tap keeps listening until the next tap. Pick **Key combination** to use one instead.
-- **Dictation**: the language, whether text is pasted where you're typing and kept on the clipboard, and whether Esc is ignored while recording.
+- **Dictation**: the language, whether text is pasted where you're typing and kept on the clipboard, whether WorkFlow keeps what you change after a paste, and whether Esc is ignored while recording.
 - **Recording capsule**: its color, with a sample.
 - **Startup**: whether WorkFlow launches at login and opens without the main window.
 - **AI**: AI cleanup on or off, the provider that runs cleanup, Draft on the New filter page, and Learn, that provider's own fields, and the monthly estimated-cost stop. A key you typed stays in its field while the window is open, also when you visit another page, and is saved only by **Save & Test**.
@@ -171,6 +171,10 @@ The suggestions come back on Learn under **Suggested for** the filter, each with
 From the matched dictations WorkFlow keeps small style preferences it can check against your edits: spacing, hyphenation, and capitalization, fillers such as "um" or "basically", semicolon joins, digits, and contractions. A saved filter keeps its own list, and its saved instructions never change. Edits that change a value or a negation are left out, and so is a word swapped for another, such as "lunch" → "launch" or a respelled name: you can add one to Words yourself, but it is never learned on its own. These checks can't catch every change of meaning, so look over what was learned.
 
 It can only match dictations that are still in History, and History saved before WorkFlow kept the original transcript is compared by its final text only.
+
+### What you change after a paste
+
+Turn on **Settings → Dictation → Keep what you change after a paste** and WorkFlow keeps your version of each pasted dictation. After a paste it rereads that text box as you change it, and once more when you click away, switch apps or start the next dictation, for up to 10 minutes. It follows the dictation's place in the box as you edit, so a two-word reply you retype completely still counts, and keeps only that passage with what you type inside it: text that was already in the box, and anything you type before or after it, are left out. When you change the dictation's end and keep typing, it keeps only the first sentence or line you type from there, where macOS's sentence splitting says a new sentence starts; it can start one after an abbreviation such as "p.m.". A chat box that empties when you send keeps the message as it was sent; Select All then Delete looks the same as sending, so a message cleared that way keeps what it said before. Pasting over most of the dictation, or an app filling the box in its place, ends the watch with what the box said before. A box left empty, one too long to read (over 100,000 characters), an edit that runs from the dictation into the text around it and adds words, or a message sent or replaced right after a change WorkFlow could not read keeps nothing. The kept text is saved with the dictation in History on your Mac, beside the text WorkFlow pasted and the filter it used, and **Delete Recording** deletes all three. Password fields are never read, and nothing is sent. Mail's message window shows its text to macOS only in parts WorkFlow does not read yet, so a dictation pasted into an email keeps nothing; for documents, bring the finished file to **Learn** instead. To read the boxes of apps built on Electron, such as Slack and the Claude and ChatGPT apps, WorkFlow turns on their Accessibility support, which stays on until that app quits and can make it use more memory.
 
 ### A watched folder
 

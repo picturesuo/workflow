@@ -84,6 +84,7 @@ class IndicatorViewModel: ObservableObject {
     private let windowTitleReader: @Sendable (pid_t) -> String?
     private let passwordFieldHasFocus: (pid_t?) -> Bool
     private let nameLookup: NameLookup
+    private let pasteWatch: PasteWatching
     
     init(
         pasteTarget: PasteTarget? = nil,
@@ -94,7 +95,8 @@ class IndicatorViewModel: ObservableObject {
         delivery: ((String) -> DictationDisposition)? = nil,
         windowTitleReader: @escaping @Sendable (pid_t) -> String? = { WindowTitleReader.focusedWindowTitle(pid: $0) },
         passwordFieldHasFocus: @escaping (pid_t?) -> Bool = { PasswordField.hasFocus(in: $0) },
-        nameLookup: NameLookup? = nil
+        nameLookup: NameLookup? = nil,
+        pasteWatch: PasteWatching? = nil
     ) {
         self.recordingStore = recordingStore ?? .shared
         self.transcriptionService = transcriptionService ?? .shared
@@ -105,6 +107,7 @@ class IndicatorViewModel: ObservableObject {
         self.windowTitleReader = windowTitleReader
         self.passwordFieldHasFocus = passwordFieldHasFocus
         self.nameLookup = nameLookup ?? .shared
+        self.pasteWatch = pasteWatch ?? RetypeWatch.shared
         
         recorder.$isConnecting
             .receive(on: DispatchQueue.main)
@@ -228,6 +231,9 @@ class IndicatorViewModel: ObservableObject {
         // Starting a newer recording immediately retires every older async
         // transcription/cleanup result, even before this recording is stopped.
         recorderSessionID = sessionID
+        // The last reading of the box a paste went into waits until the
+        // microphone is on its way, so a slow app cannot delay it.
+        pasteWatch.finish()
         isCaptureCutShort = false
         isDiskFull = false
         dictationGeneration = latestDictationGate.begin()
@@ -394,7 +400,15 @@ class IndicatorViewModel: ObservableObject {
             } else {
                 finishDecoding()
             }
-        case .finished(_, let disposition, let saved, let insertedText):
+        case .finished(let recordingID, let disposition, let saved, let insertedText):
+            // Only once History holds the row: the kept text needs a row to go
+            // with, and nothing may wait between the paste and the save. A
+            // dictation started meanwhile has its own target and watch.
+            if saved, disposition == .pasteSent, latestDictationGate.isCurrent(generation), let pid = pasteTarget?.pid {
+                pasteWatch.begin(recordingID: recordingID, pasted: insertedText, pid: pid) { [recordingStore] kept, id in
+                    await recordingStore.saveKeptText(kept, for: id)
+                }
+            }
             if disposition == .cancelled || disposition == .staleSkipped {
                 delegate?.didFinishDecoding(self)
             } else if !saved {

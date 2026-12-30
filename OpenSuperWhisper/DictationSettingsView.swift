@@ -68,6 +68,9 @@ struct DictationSettingsSection: View {
             SettingsPageToggle("Paste where you’re typing", isOn: $viewModel.autoPasteTranscription)
             SettingsPageToggle("Keep it on the clipboard", hint: clipboardHint, isOn: $viewModel.autoCopyToClipboard)
             SettingsPageToggle(
+                "Keep what you change after a paste", hint: RetypeWatch.settingHint, isOn: $viewModel.keepsRetypedText
+            )
+            SettingsPageToggle(
                 "Ignore Esc while recording", hint: "Esc can’t delete a dictation in progress.",
                 isOn: $viewModel.ignoreEscWhileRecording
             )

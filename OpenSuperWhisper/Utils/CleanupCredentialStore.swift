@@ -135,6 +135,12 @@ enum CleanupCredentialStore {
         return nil
     }
 
+    /// Only the OpenAI-compatible key has legacy items; see `migratesLegacyIdentities`.
+    static func hasLegacyAPIKey() -> Bool {
+        let account = CleanupCredentialAccount.openAICompatible.rawValue
+        return legacyServices.contains { LegacyCredentialMigration.itemExists(service: $0, account: account) }
+    }
+
     private static func currentServer(for account: CleanupCredentialAccount) -> String {
         CleanupProviderFactory.server(for: account) ?? SavedCleanupKey.unknownServer
     }

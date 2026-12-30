@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The top of the Meetings page: a large Start meeting button beside the
-/// meeting's name, and, while a meeting records, its clock and Stop and save.
+/// The top of the Meetings page: Start meeting beside the meeting's name,
+/// and, while a meeting records, its clock and Stop and save.
 /// One click starts recording; there is no name dialog. A meeting records in
 /// its own lane, so dictation keeps working before, during and after it.
 struct MeetingStartHeader: View {
@@ -31,8 +31,8 @@ struct MeetingStartHeader: View {
     static let stopTitle = "Stop and save"
     static let dictationNote = "Dictation keeps working."
     static let dictatingNote = "You’re dictating. The meeting keeps recording."
-    /// Start meeting, Stop and save and the name field share this height, so
-    /// the row keeps its place as a meeting starts and ends.
+    /// The row is this tall whether it holds Start meeting or the clock and
+    /// Stop and save, so it keeps its place as a meeting starts and ends.
     private static let rowHeight: CGFloat = 36
 
     let status: Status
@@ -110,27 +110,13 @@ struct MeetingStartHeader: View {
     }
 
     private var startButton: some View {
-        Button(action: onStart) {
-            HStack(spacing: WFSpace.sm) {
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: 8, height: 8)
-                    .accessibilityHidden(true)
-                Text(Self.startTitle)
-                    .font(WFType.status)
-                    .lineLimit(1)
-            }
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, WFSpace.lg + WFSpace.xs)
+        Button(Self.startTitle, action: onStart)
+            .buttonStyle(.borderedProminent)
+            .disabled(!isReady)
+            .fixedSize()
             .frame(height: Self.rowHeight)
-            .background(Capsule().fill(ThemePalette.signal(colorScheme)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(MeetingStartButtonStyle())
-        .disabled(!isReady)
-        .fixedSize()
-        .help(Self.startHelp)
-        .accessibilityHint(Self.startHelp)
+            .help(Self.startHelp)
+            .accessibilityHint(Self.startHelp)
     }
 
     private static let startHelp = "Starts recording this meeting under the name beside it"
@@ -208,15 +194,5 @@ private struct MeetingDictatingNote: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-    }
-}
-
-/// Dims the red button while pressed and when it cannot start.
-private struct MeetingStartButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
     }
 }

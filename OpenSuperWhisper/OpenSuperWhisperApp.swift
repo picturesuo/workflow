@@ -244,15 +244,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private func migrateLegacyCredentialsInBackground() {
         Task.detached(priority: .utility) {
             do {
-                _ = try BedrockCredentialStore.loadAPIKey()
+                try LegacyCredentialMigration.run()
             } catch {
-                print("WorkFlow could not migrate a legacy Bedrock credential.")
-            }
-
-            do {
-                _ = try CleanupCredentialStore.loadAPIKey()
-            } catch {
-                print("WorkFlow could not migrate a legacy cleanup credential.")
+                print("WorkFlow could not migrate a legacy credential.")
             }
         }
     }

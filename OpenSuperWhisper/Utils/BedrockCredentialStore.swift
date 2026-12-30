@@ -39,6 +39,10 @@ enum BedrockCredentialStore {
         return nil
     }
 
+    static func hasLegacyAPIKey() -> Bool {
+        legacyServices.contains { LegacyCredentialMigration.itemExists(service: $0, account: account) }
+    }
+
     private static func loadAPIKey(service: String) throws -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

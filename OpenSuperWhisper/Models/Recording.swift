@@ -332,6 +332,8 @@ class RecordingStore: ObservableObject {
     private let temporaryRecordingsDirectory: URL
     private let cancelQueuedRecording: (UUID) -> Void
     private let stopPlayback: ([URL]) -> Void
+    /// Empties learned fixes' example words taken from deleted recordings.
+    var forgetLearnedExamples: @MainActor (Set<String>) -> Void = { LearnedFixes.shared.forgetExamples(from: $0) }
     /// Whether the player is playing this file; its audio is left as it is.
     private let isPlaying: (URL) -> Bool
     /// Runs after a compressed copy is written and checked, before the row
@@ -719,6 +721,16 @@ class RecordingStore: ObservableObject {
             if !(try db.columns(in: DictationSource.databaseTableName).map(\.name).contains("keptText")) {
                 try db.alter(table: DictationSource.databaseTableName) { t in
                     t.add(column: "keptText", .text)
+                }
+            }
+        }
+
+        // The text before the fixes WorkFlow learned from kept text, so it
+        // can learn again from what it would have pasted.
+        migrator.registerMigration("v21_add_text_before_learned_fixes") { db in
+            if !(try db.columns(in: DictationSource.databaseTableName).map(\.name).contains("textBeforeLearnedFixes")) {
+                try db.alter(table: DictationSource.databaseTableName) { t in
+                    t.add(column: "textBeforeLearnedFixes", .text)
                 }
             }
         }
@@ -1249,6 +1261,24 @@ class RecordingStore: ObservableObject {
         }
     }
 
+    /// The newest dictations with a kept passage, oldest first, for learning
+    /// small fixes. Only rows that have one are read.
+    nonisolated func keptDictations(limit: Int) async -> [DictationSource] {
+        do {
+            return try await dbQueue.read { db in
+                try DictationSource
+                    .filter(DictationSource.Columns.keptText != nil)
+                    .order(DictationSource.Columns.capturedAt.desc)
+                    .limit(limit)
+                    .fetchAll(db)
+                    .reversed()
+            }
+        } catch {
+            print("Failed to read kept dictations.")
+            return []
+        }
+    }
+
     nonisolated func dictationSource(for id: UUID) async throws -> DictationSource? {
         try await dbQueue.read { db in
             try DictationSource.fetchOne(db, key: id)
@@ -1619,6 +1649,7 @@ class RecordingStore: ObservableObject {
 
     private func finishDeleting(_ deleted: [Recording]) async {
         guard !deleted.isEmpty else { return }
+        forgetLearnedExamples(Set(deleted.map(\.id.uuidString)))
         for recording in deleted where recording.isPending {
             cancelQueuedRecording(recording.id)
         }

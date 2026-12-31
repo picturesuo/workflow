@@ -581,6 +581,65 @@ final class RetypeWatchWiringTests: XCTestCase {
         }
     }
 
+    /// Intent: a fix learned from kept text is made "by plain replacement to
+    /// the final text after cleanup", with the one switch on; with it off
+    /// nothing is made or learned. Deleting the dictation that taught a fix
+    /// empties its example words and keeps the fix.
+    func testAFixLearnedFromKeptTextIsMadeInTheNextDictationOnlyWithTheSwitchOn() async throws {
+        let store = try BesideQueueFixtures.store(recordingsDirectory: scratch)
+        var on = true
+        let fixes = LearnedFixes(
+            fileURL: scratch.appendingPathComponent("learned-fixes.json"),
+            history: { await store.keptDictations(limit: LearnedFixes.dictationLimit) }, isOn: { on }
+        )
+        let calls = WatchCalls()
+        let gate = LatestDictationGate()
+        func dictate(_ words: String) async throws -> (id: UUID, save: RetypeWatch.Save, source: DictationSource) {
+            let capsule = IndicatorViewModel(
+                pasteTarget: PasteTarget(pid: 4242, bundleID: "com.apple.TextEdit", appName: "TextEdit"),
+                latestDictationGate: gate,
+                transcriptionService: TranscriptionService(engine: SaysEngine(words)),
+                recordingStore: store,
+                cleanupPipeline: BesideQueueFixtures.localPipeline(),
+                delivery: { _ in .pasteSent },
+                passwordFieldHasFocus: { _ in false },
+                pasteWatch: calls,
+                learnedFixes: fixes
+            )
+            defer { capsule.cleanup() }
+            let audio = scratch.appendingPathComponent("dictation-\(UUID()).wav")
+            try writeSilentWAV(to: audio, seconds: 1)
+            await capsule.finishDictation(audioAt: audio, generation: gate.begin(), recordingStartedAt: Date())
+            let call = try XCTUnwrap(calls.begun.last)
+            let source = try await store.dictationSource(for: call.id)
+            return (call.id, call.save, try XCTUnwrap(source))
+        }
+
+        let first = try await dictate("Prya will call you about the lease.")
+        await first.save("Priya will call you about the lease.", first.id)
+        XCTAssertEqual(fixes.state.fixes.map(\.summary), ["“Prya” becomes “Priya”"], "A name fixed once is learned")
+
+        let second = try await dictate("Prya signed it.")
+        XCTAssertEqual(second.source.insertedText?.trimmingCharacters(in: .whitespaces), "Priya signed it.", "The fix is made before the paste")
+        XCTAssertEqual(second.source.emittedText, "Priya signed it.")
+        XCTAssertEqual(second.source.textBeforeLearnedFixes, "Prya signed it.", "History keeps what it would have pasted")
+
+        on = false
+        let third = try await dictate("Prya signed it.")
+        XCTAssertEqual(third.source.insertedText?.trimmingCharacters(in: .whitespaces), "Prya signed it.", "Off makes no fix")
+        XCTAssertNil(third.source.textBeforeLearnedFixes)
+        let fourth = try await dictate("Sammi will bring the keys.")
+        await fourth.save("Sammy will bring the keys.", fourth.id)
+        XCTAssertEqual(fixes.state.fixes.map(\.summary), ["“Prya” becomes “Priya”"], "Off learns nothing")
+
+        store.forgetLearnedExamples = { fixes.forgetExamples(from: $0) }
+        let found = try await store.recording(first.id)
+        let taught = try XCTUnwrap(found)
+        try await store.deleteRecordingSync(taught)
+        XCTAssertEqual(fixes.state.fixes.map(\.summary), ["“Prya” becomes “Priya”"], "The fix stays")
+        XCTAssertEqual(fixes.state.fixes.map(\.before), [""], "Its example words go with the dictation")
+    }
+
     func testADictationHistoryRefusesIsNotWatched() async throws {
         let database = try DatabaseQueue()
         let store = try RecordingStore(

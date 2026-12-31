@@ -94,7 +94,7 @@ final class RetypeWatch: PasteWatching {
     /// kept from it.
     static let maximumBoxLength = 100_000
 
-    static let settingHint = "After a paste, rereads that box for up to 10 minutes and saves your version on this Mac. Skips password fields. Can’t read Mail’s message window."
+    static let settingHint = "After a paste, rereads that box for up to 10 minutes and saves your version on this Mac. Skips password fields. Can’t read Mail’s message window or Google Docs in Loon. Small fixes you repeat are then made, with no AI."
 
     typealias Save = @Sendable (String, UUID) async -> Void
 

@@ -265,7 +265,7 @@ enum CorrectionAligner {
     static let maximumCandidateTokens = 2_500
     static let maximumDocumentLength = 100_000
 
-    private enum Operation: Equatable {
+    enum Operation: Equatable {
         case equal(Int, Int)
         case delete(Int)
         case insert(Int)
@@ -797,7 +797,7 @@ enum CorrectionAligner {
     }
 
     /// Longest-common-subsequence alignment of two token key lists.
-    private static func diff(_ left: [String], _ right: [String]) -> [Operation] {
+    static func diff(_ left: [String], _ right: [String]) -> [Operation] {
         let n = left.count
         let m = right.count
         guard n > 0 || m > 0 else { return [] }

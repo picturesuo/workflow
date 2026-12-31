@@ -4,11 +4,13 @@ import UniformTypeIdentifiers
 struct LearnPage: View {
     @ObservedObject var finishedFolder: FinishedFolderSession
     @ObservedObject var training: FilterTrainingSession
+    @ObservedObject var learnedFixes: LearnedFixes
     var onOpen: (MainWindowPage) -> Void = { _ in }
     var defaults: UserDefaults = .standard
     var chooseDocument: (@escaping (URL?) -> Void) -> Void = FilePicker.chooseDocument
 
     @AppStorage private var learningEnabled: Bool
+    @AppStorage private var learnsFromKeptText: Bool
     @State private var pasted = ""
     @State private var file: DroppedWriting?
     @State private var readingName: String?
@@ -29,10 +31,13 @@ struct LearnPage: View {
         pasted: String = "",
         file: DroppedWriting? = nil,
         onOpen: @escaping (MainWindowPage) -> Void = { _ in },
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        learnedFixes: LearnedFixes? = nil
     ) {
         self.finishedFolder = finishedFolder
         self.training = training
+        self.learnedFixes = learnedFixes ?? .shared
+        _learnsFromKeptText = AppStorage(wrappedValue: false, AppPreferences.keepsRetypedTextKey, store: defaults)
         self.onOpen = onOpen
         self.defaults = defaults
         _learningEnabled = AppStorage(wrappedValue: true, LearnedPreferenceStore.enabledKey, store: defaults)
@@ -72,6 +77,7 @@ struct LearnPage: View {
 
     var body: some View {
         WritingPage(intro: "") {
+            LearnedFixesCard(fixes: learnedFixes, isOn: learnsFromKeptText, openSettings: { onOpen(.settings) })
             HStack {
                 Text("Finished writing")
                     .font(WFType.title)

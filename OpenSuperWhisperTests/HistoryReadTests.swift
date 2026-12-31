@@ -428,15 +428,17 @@ final class HistoryReadTests: XCTestCase {
             try RecordingStore.migrator().migrate(older, upTo: "v18_add_regeneration_request")
             let start = start
             try await older.write { db in
-                // The rows are today's records; the column a later version
-                // adds is there only while they are written.
+                // The rows are today's records; the columns later versions
+                // add are there only while they are written.
                 try db.execute(sql: "ALTER TABLE dictation_sources ADD COLUMN keptText TEXT")
+                try db.execute(sql: "ALTER TABLE dictation_sources ADD COLUMN textBeforeLearnedFixes TEXT")
                 for (index, text) in texts.enumerated() {
                     let row = Self.dictation(text, at: start.addingTimeInterval(-Double(index)))
                     try row.insert(db)
                     if index % 2 == 0 { try Self.evidence(for: row).insert(db) }
                 }
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN keptText")
+                try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN textBeforeLearnedFixes")
             }
             try older.close()
         }

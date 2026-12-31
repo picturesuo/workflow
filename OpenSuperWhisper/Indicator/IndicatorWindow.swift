@@ -85,6 +85,7 @@ class IndicatorViewModel: ObservableObject {
     private let passwordFieldHasFocus: (pid_t?) -> Bool
     private let nameLookup: NameLookup
     private let pasteWatch: PasteWatching
+    private let learnedFixes: LearnedFixes
     
     init(
         pasteTarget: PasteTarget? = nil,
@@ -96,7 +97,8 @@ class IndicatorViewModel: ObservableObject {
         windowTitleReader: @escaping @Sendable (pid_t) -> String? = { WindowTitleReader.focusedWindowTitle(pid: $0) },
         passwordFieldHasFocus: @escaping (pid_t?) -> Bool = { PasswordField.hasFocus(in: $0) },
         nameLookup: NameLookup? = nil,
-        pasteWatch: PasteWatching? = nil
+        pasteWatch: PasteWatching? = nil,
+        learnedFixes: LearnedFixes? = nil
     ) {
         self.recordingStore = recordingStore ?? .shared
         self.transcriptionService = transcriptionService ?? .shared
@@ -108,6 +110,7 @@ class IndicatorViewModel: ObservableObject {
         self.passwordFieldHasFocus = passwordFieldHasFocus
         self.nameLookup = nameLookup ?? .shared
         self.pasteWatch = pasteWatch ?? RetypeWatch.shared
+        self.learnedFixes = learnedFixes ?? .shared
         
         recorder.$isConnecting
             .receive(on: DispatchQueue.main)
@@ -371,7 +374,8 @@ class IndicatorViewModel: ObservableObject {
             cleanupPipeline: cleanupPipeline,
             recordingStore: recordingStore,
             recorder: recorder,
-            nameLookup: nameLookup
+            nameLookup: nameLookup,
+            learnedFixes: learnedFixes
         )
         let outcome = await finish.finish(
             audioAt: tempURL,
@@ -405,8 +409,8 @@ class IndicatorViewModel: ObservableObject {
             // with, and nothing may wait between the paste and the save. A
             // dictation started meanwhile has its own target and watch.
             if saved, disposition == .pasteSent, latestDictationGate.isCurrent(generation), let pid = pasteTarget?.pid {
-                pasteWatch.begin(recordingID: recordingID, pasted: insertedText, pid: pid) { [recordingStore] kept, id in
-                    await recordingStore.saveKeptText(kept, for: id)
+                pasteWatch.begin(recordingID: recordingID, pasted: insertedText, pid: pid) { [recordingStore, learnedFixes] kept, id in
+                    if await recordingStore.saveKeptText(kept, for: id) { await learnedFixes.relearn() }
                 }
             }
             if disposition == .cancelled || disposition == .staleSkipped {

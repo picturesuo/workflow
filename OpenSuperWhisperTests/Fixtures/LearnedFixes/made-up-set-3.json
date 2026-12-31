@@ -1,0 +1,2448 @@
+{
+ "people": [
+  {
+   "name": "Priya Ramanathan",
+   "role": "veterinary nurse",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "The clinic manager is Niamh, which the app writes as Neve.",
+     "kind": "name"
+    },
+    {
+     "id": "h2",
+     "what": "She writes the practice software as VetBase; the app gives \"vet base\".",
+     "kind": "capitals"
+    },
+    {
+     "id": "h3",
+     "what": "She deletes the word \"actually\".",
+     "kind": "filler"
+    },
+    {
+     "id": "h4",
+     "what": "She writes doses in milligrams as digits with \"mg\" (five milligrams becomes 5 mg).",
+     "kind": "number"
+    },
+    {
+     "id": "h5",
+     "what": "In messages she leaves off the final period.",
+     "kind": "punctuation"
+    },
+    {
+     "id": "h6",
+     "what": "She uses the British spelling \"anaesthetic\" instead of \"anesthetic\".",
+     "kind": "spelling"
+    },
+    {
+     "id": "h7",
+     "what": "In messages she shortens \"I am\" to \"I'm\".",
+     "kind": "contraction"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "v1-01",
+     "where": "messages",
+     "pasted": "Neve, can you cover reception at lunch? I am stuck in surgery until two.",
+     "kept": "Niamh, can you cover reception at lunch? I'm stuck in surgery until two",
+     "edits": [
+      {
+       "from": "Neve",
+       "to": "Niamh",
+       "why": "h1",
+       "note": "manager's name"
+      },
+      {
+       "from": "I am",
+       "to": "I'm",
+       "why": "h7",
+       "note": "contracted in message"
+      },
+      {
+       "from": "two.",
+       "to": "two",
+       "why": "h5",
+       "note": "no final period"
+      }
+     ]
+    },
+    {
+     "id": "v1-02",
+     "where": "notes",
+     "pasted": "Bella, spaniel, eight years. Gave five milligrams of meloxicam after the dental. Owner to call tomorrow.",
+     "kept": "Bella, spaniel, eight years. Gave 5 mg of meloxicam after the dental. Owner to call Monday.",
+     "edits": [
+      {
+       "from": "five milligrams",
+       "to": "5 mg",
+       "why": "h4",
+       "note": "dose as digits"
+      },
+      {
+       "from": "tomorrow",
+       "to": "Monday",
+       "why": "once",
+       "note": "changed the day"
+      }
+     ]
+    },
+    {
+     "id": "v1-03",
+     "where": "email",
+     "pasted": "Hi Dr. Patel, the anesthetic records for last week are now in vet base. Let me know if anything is missing.",
+     "kept": "Hi Dr. Patel, the anaesthetic records for last week are now in VetBase. Let me know if anything is missing.",
+     "edits": [
+      {
+       "from": "anesthetic",
+       "to": "anaesthetic",
+       "why": "h6",
+       "note": "British spelling"
+      },
+      {
+       "from": "vet base",
+       "to": "VetBase",
+       "why": "h2",
+       "note": "software name"
+      }
+     ]
+    },
+    {
+     "id": "v1-04",
+     "where": "messages",
+     "pasted": "Running late, there's actually an accident on the bypass.",
+     "kept": "Running late, there's an accident on the bypass",
+     "edits": [
+      {
+       "from": "actually ",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "bypass.",
+       "to": "bypass",
+       "why": "h5",
+       "note": "no final period"
+      }
+     ]
+    },
+    {
+     "id": "v1-05",
+     "where": "notes",
+     "pasted": "Restock gauze, saline and the small catheters before Friday.",
+     "kept": "Restock gauze, saline and the small catheters before Friday.",
+     "edits": []
+    },
+    {
+     "id": "v1-06",
+     "where": "messages",
+     "pasted": "Thanks Neve, I'll grab the keys from you at six.",
+     "kept": "Thanks Niamh, I'll grab the keys from you at seven",
+     "edits": [
+      {
+       "from": "Neve",
+       "to": "Niamh",
+       "why": "h1",
+       "note": "manager's name"
+      },
+      {
+       "from": "at six",
+       "to": "at seven",
+       "why": "once",
+       "note": "changed the time"
+      },
+      {
+       "from": "seven.",
+       "to": "seven",
+       "why": "h5",
+       "note": "no final period"
+      }
+     ]
+    },
+    {
+     "id": "v1-07",
+     "where": "email",
+     "pasted": "Hello, I'm writing to confirm Milo's appointment on Tuesday at ten. Please don't feed him after midnight as he'll need a general anesthetic.",
+     "kept": "Hello, I'm writing to confirm Milo's appointment on Wednesday at ten. Please don't feed him after midnight as he'll need a general anaesthetic.",
+     "edits": [
+      {
+       "from": "Tuesday",
+       "to": "Wednesday",
+       "why": "once",
+       "note": "changed the day"
+      },
+      {
+       "from": "anesthetic",
+       "to": "anaesthetic",
+       "why": "h6",
+       "note": "British spelling"
+      }
+     ]
+    },
+    {
+     "id": "v1-08",
+     "where": "document",
+     "pasted": "Post-operative care for cats. Keep your cat indoors for ten days. Give the pain relief exactly as prescribed, usually one and a half milligrams once a day. Call us if the wound looks red or swollen.",
+     "kept": "Post-operative care for cats. Keep your cat indoors for ten days. Give the pain relief exactly as prescribed, usually 1.5 mg once a day. Call us straight away if the wound looks red, swollen or wet.",
+     "edits": [
+      {
+       "from": "one and a half milligrams",
+       "to": "1.5 mg",
+       "why": "h4",
+       "note": "dose as digits"
+      },
+      {
+       "from": "Call us if the wound looks red or swollen.",
+       "to": "Call us straight away if the wound looks red, swollen or wet.",
+       "why": "once",
+       "note": "reworded the last sentence"
+      }
+     ]
+    },
+    {
+     "id": "v1-09",
+     "where": "messages",
+     "pasted": "Can you check vet base for the Hendersons' phone number",
+     "kept": "Can you check VetBase for the Hendersons' phone number",
+     "edits": [
+      {
+       "from": "vet base",
+       "to": "VetBase",
+       "why": "h2",
+       "note": "software name"
+      }
+     ]
+    },
+    {
+     "id": "v1-10",
+     "where": "notes",
+     "pasted": "Rex actually ate the whole bandage again. Repeat x-ray at four.",
+     "kept": "Rex ate the whole bandage again. Repeat x-ray at three.",
+     "edits": [
+      {
+       "from": "actually ",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "four",
+       "to": "three",
+       "why": "once",
+       "note": "changed the time"
+      }
+     ]
+    },
+    {
+     "id": "v1-11",
+     "where": "messages",
+     "pasted": "On my way now, see you soon",
+     "kept": "On my way now, see you soon",
+     "edits": []
+    },
+    {
+     "id": "v1-12",
+     "where": "email",
+     "pasted": "Hi Niamh, could we actually talk about the rota for January? I am happy to do two weekends but not three.",
+     "kept": "Hi Niamh, could we talk about the rota for January? I am happy to do two weekends but not three.",
+     "edits": [
+      {
+       "from": "actually ",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      }
+     ]
+    },
+    {
+     "id": "v1-13",
+     "where": "notes",
+     "pasted": "Dexter, Labrador. Induction with propofol, then isoflurane. Five milligrams of maropitant before premed.",
+     "kept": "Dexter, Labrador. Induction with propofol, then isoflurane. 5 mg of maropitant before premed.",
+     "edits": [
+      {
+       "from": "Five milligrams",
+       "to": "5 mg",
+       "why": "h4",
+       "note": "dose as digits"
+      }
+     ]
+    },
+    {
+     "id": "v1-14",
+     "where": "messages",
+     "pasted": "I am not sure the new anesthetic machine is working properly.",
+     "kept": "I'm not sure the new anaesthetic machine is working properly",
+     "edits": [
+      {
+       "from": "I am",
+       "to": "I'm",
+       "why": "h7",
+       "note": "contracted in message"
+      },
+      {
+       "from": "anesthetic",
+       "to": "anaesthetic",
+       "why": "h6",
+       "note": "British spelling"
+      },
+      {
+       "from": "properly.",
+       "to": "properly",
+       "why": "h5",
+       "note": "no final period"
+      }
+     ]
+    },
+    {
+     "id": "v1-15",
+     "where": "document",
+     "pasted": "Vaccination reminders go out on the first Monday of every month. Clients who have not replied after two weeks get a phone call from reception.",
+     "kept": "Vaccination reminders go out on the first Monday of every month. Clients who have not replied after two weeks get a phone call from reception.",
+     "edits": []
+    },
+    {
+     "id": "v1-16",
+     "where": "messages",
+     "pasted": "Neve says the vet base update broke the printer again.",
+     "kept": "Niamh says the VetBase update broke the printer again",
+     "edits": [
+      {
+       "from": "Neve",
+       "to": "Niamh",
+       "why": "h1",
+       "note": "manager's name"
+      },
+      {
+       "from": "vet base",
+       "to": "VetBase",
+       "why": "h2",
+       "note": "software name"
+      },
+      {
+       "from": "again.",
+       "to": "again",
+       "why": "h5",
+       "note": "no final period"
+      }
+     ]
+    },
+    {
+     "id": "v1-17",
+     "where": "notes",
+     "pasted": "Weighed Pepper at 4.2 kilos, down from 4.6. Discuss diet with owner.",
+     "kept": "Weighed Pepper at 4.2 kilos, down from 4.6. Discuss senior diet with owner.",
+     "edits": [
+      {
+       "from": "Discuss diet",
+       "to": "Discuss senior diet",
+       "why": "once",
+       "note": "added a word for meaning"
+      }
+     ]
+    },
+    {
+     "id": "v1-18",
+     "where": "email",
+     "pasted": "Dear Mrs. Okafor, Luna is awake and comfortable after her anesthetic. You can actually collect her any time after five.",
+     "kept": "Dear Mrs. Okafor, Luna is awake and comfortable after her anaesthetic. You can collect her any time after half five.",
+     "edits": [
+      {
+       "from": "anesthetic",
+       "to": "anaesthetic",
+       "why": "h6",
+       "note": "British spelling"
+      },
+      {
+       "from": "actually ",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "after five",
+       "to": "after half five",
+       "why": "once",
+       "note": "changed the time"
+      }
+     ]
+    },
+    {
+     "id": "v1-19",
+     "where": "messages",
+     "pasted": "Yes, I can do Saturday morning.",
+     "kept": "Sorry, I can't do Saturday morning",
+     "edits": [
+      {
+       "from": "Yes, I can do",
+       "to": "Sorry, I can't do",
+       "why": "once",
+       "note": "yes changed to no"
+      },
+      {
+       "from": "morning.",
+       "to": "morning",
+       "why": "h5",
+       "note": "no final period"
+      }
+     ]
+    },
+    {
+     "id": "v1-20",
+     "where": "notes",
+     "pasted": "Fluids running at 40 ml per hour, recheck temperature at midnight.",
+     "kept": "Fluids running at 40 ml per hour, recheck temperature at midnight.",
+     "edits": []
+    },
+    {
+     "id": "v1-21",
+     "where": "messages",
+     "pasted": "I am going to be a bit late, can you start the anesthetic checks?",
+     "kept": "I'm going to be a bit late, can you start the anesthetic checks?",
+     "edits": [
+      {
+       "from": "I am",
+       "to": "I'm",
+       "why": "h7",
+       "note": "contracted in message; spelling left this time"
+      }
+     ]
+    },
+    {
+     "id": "v1-22",
+     "where": "email",
+     "pasted": "Hi all, the staff meeting is moved to Thursday at eight in the morning. Coffee and pastries will be in the back room.",
+     "kept": "Hi all, the staff meeting is moved to Thursday at eight in the morning. Coffee and pastries will be in the back room.",
+     "edits": []
+    },
+    {
+     "id": "v1-23",
+     "where": "notes",
+     "pasted": "Give two and a half milligrams of buprenorphine at ten. Owner actually reports vomiting overnight.",
+     "kept": "Give 2.5 mg of buprenorphine at ten. Owner actually reports vomiting twice overnight.",
+     "edits": [
+      {
+       "from": "two and a half milligrams",
+       "to": "2.5 mg",
+       "why": "h4",
+       "note": "dose as digits"
+      },
+      {
+       "from": "overnight",
+       "to": "twice overnight",
+       "why": "once",
+       "note": "added detail; filler left this time"
+      }
+     ]
+    },
+    {
+     "id": "v1-24",
+     "where": "messages",
+     "pasted": "Neve, I am finally done, the last cat is in recovery.",
+     "kept": "Niamh, I'm finally done, the last cat is in recovery",
+     "edits": [
+      {
+       "from": "Neve",
+       "to": "Niamh",
+       "why": "h1",
+       "note": "manager's name"
+      },
+      {
+       "from": "I am",
+       "to": "I'm",
+       "why": "h7",
+       "note": "contracted in message"
+      },
+      {
+       "from": "recovery.",
+       "to": "recovery",
+       "why": "h5",
+       "note": "no final period"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Marcus Feld",
+   "role": "wedding photographer",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "His second shooter is Kiri, which the app writes as Kerry.",
+     "kind": "name"
+    },
+    {
+     "id": "h2",
+     "what": "He writes the gallery service as ShootProof; the app gives \"shoot proof\".",
+     "kind": "capitals"
+    },
+    {
+     "id": "h3",
+     "what": "He deletes the filler \"like\".",
+     "kind": "filler"
+    },
+    {
+     "id": "h4",
+     "what": "He writes times as 4:30pm, with no space and no dots, instead of 4:30 p.m.",
+     "kind": "number"
+    },
+    {
+     "id": "h5",
+     "what": "In emails he opens with \"Hi\" instead of \"Hey\".",
+     "kind": "tone"
+    },
+    {
+     "id": "h6",
+     "what": "He turns a spaced hyphen into an em dash.",
+     "kind": "punctuation"
+    },
+    {
+     "id": "h7",
+     "what": "He writes prices as $2,400 instead of 2400 dollars.",
+     "kind": "number"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "w2-01",
+     "where": "email",
+     "pasted": "Hey Sarah and Tom, thanks for booking! Your gallery will be on shoot proof within three weeks.",
+     "kept": "Hi Sarah and Tom, thanks for booking! Your gallery will be on ShootProof within three weeks.",
+     "edits": [
+      {
+       "from": "Hey",
+       "to": "Hi",
+       "why": "h5",
+       "note": "email greeting"
+      },
+      {
+       "from": "shoot proof",
+       "to": "ShootProof",
+       "why": "h2",
+       "note": "service name"
+      }
+     ]
+    },
+    {
+     "id": "w2-02",
+     "where": "messages",
+     "pasted": "Kerry, can you be at the venue by 1:15 p.m.? Parking is behind the church.",
+     "kept": "Kiri, can you be at the venue by 1:15pm? Parking is behind the church.",
+     "edits": [
+      {
+       "from": "Kerry",
+       "to": "Kiri",
+       "why": "h1",
+       "note": "second shooter's name"
+      },
+      {
+       "from": "1:15 p.m.",
+       "to": "1:15pm",
+       "why": "h4",
+       "note": "time style"
+      }
+     ]
+    },
+    {
+     "id": "w2-03",
+     "where": "notes",
+     "pasted": "Shot list - bride getting ready, first look, family formals, sparkler exit.",
+     "kept": "Shot list — bride getting ready, first look, family formals, confetti, sparkler exit.",
+     "edits": [
+      {
+       "from": " - ",
+       "to": " — ",
+       "why": "h6",
+       "note": "em dash"
+      },
+      {
+       "from": "family formals, sparkler",
+       "to": "family formals, confetti, sparkler",
+       "why": "once",
+       "note": "added a shot"
+      }
+     ]
+    },
+    {
+     "id": "w2-04",
+     "where": "email",
+     "pasted": "Hey Jordan, the full day package is 2400 dollars and includes a second shooter. A deposit of 600 dollars holds the date.",
+     "kept": "Hi Jordan, the full day package is $2,400 and includes a second shooter. A deposit of $600 holds the date.",
+     "edits": [
+      {
+       "from": "Hey",
+       "to": "Hi",
+       "why": "h5",
+       "note": "email greeting"
+      },
+      {
+       "from": "2400 dollars",
+       "to": "$2,400",
+       "why": "h7",
+       "note": "price style"
+      },
+      {
+       "from": "600 dollars",
+       "to": "$600",
+       "why": "h7",
+       "note": "price style"
+      }
+     ]
+    },
+    {
+     "id": "w2-05",
+     "where": "messages",
+     "pasted": "Just landed, heading to the hotel now. Talk tomorrow.",
+     "kept": "Just landed, heading to the hotel now. Talk tomorrow.",
+     "edits": []
+    },
+    {
+     "id": "w2-06",
+     "where": "messages",
+     "pasted": "It was like the best light all year, honestly.",
+     "kept": "It was the best light all year, honestly.",
+     "edits": [
+      {
+       "from": "like ",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      }
+     ]
+    },
+    {
+     "id": "w2-07",
+     "where": "email",
+     "pasted": "Hi Priscilla, your engagement session is booked for Saturday at 5:45 p.m. at the botanical gardens. Golden hour is the plan - bring a second outfit if you like.",
+     "kept": "Hi Priscilla, your engagement session is booked for Sunday at 5:45pm at the botanical gardens. Golden hour is the plan — bring a second outfit if you like.",
+     "edits": [
+      {
+       "from": "Saturday",
+       "to": "Sunday",
+       "why": "once",
+       "note": "changed the day"
+      },
+      {
+       "from": "5:45 p.m.",
+       "to": "5:45pm",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": " - ",
+       "to": " — ",
+       "why": "h6",
+       "note": "em dash"
+      }
+     ]
+    },
+    {
+     "id": "w2-08",
+     "where": "notes",
+     "pasted": "Kerry shoots the ceremony from the balcony, I take the aisle.",
+     "kept": "Kiri shoots the ceremony from the side door, I take the aisle.",
+     "edits": [
+      {
+       "from": "Kerry",
+       "to": "Kiri",
+       "why": "h1",
+       "note": "second shooter's name"
+      },
+      {
+       "from": "balcony",
+       "to": "side door",
+       "why": "once",
+       "note": "changed position"
+      }
+     ]
+    },
+    {
+     "id": "w2-09",
+     "where": "email",
+     "pasted": "Hi Ben, attached is the invoice for the album upgrade. Let me know if you have any questions.",
+     "kept": "Hi Ben, attached is the invoice for the album upgrade. Let me know if you have any questions.",
+     "edits": []
+    },
+    {
+     "id": "w2-10",
+     "where": "messages",
+     "pasted": "Gallery is up on shoot proof, the password is their last name.",
+     "kept": "Gallery is up on ShootProof, the password is their last name.",
+     "edits": [
+      {
+       "from": "shoot proof",
+       "to": "ShootProof",
+       "why": "h2",
+       "note": "service name"
+      }
+     ]
+    },
+    {
+     "id": "w2-11",
+     "where": "email",
+     "pasted": "Hey Alana, I'm so sorry for the delay. Your photos will be ready by Friday.",
+     "kept": "Hi Alana, I'm so sorry for the delay. Your photos will be ready by next Tuesday.",
+     "edits": [
+      {
+       "from": "Hey",
+       "to": "Hi",
+       "why": "h5",
+       "note": "email greeting"
+      },
+      {
+       "from": "Friday",
+       "to": "next Tuesday",
+       "why": "once",
+       "note": "changed the day"
+      }
+     ]
+    },
+    {
+     "id": "w2-12",
+     "where": "notes",
+     "pasted": "Second shooter rate is 450 dollars, plus like travel over 50 miles.",
+     "kept": "Second shooter rate is $450, plus travel over 50 miles.",
+     "edits": [
+      {
+       "from": "450 dollars",
+       "to": "$450",
+       "why": "h7",
+       "note": "price style"
+      },
+      {
+       "from": "like ",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      }
+     ]
+    },
+    {
+     "id": "w2-13",
+     "where": "messages",
+     "pasted": "Can you do 3 p.m. instead of 2 p.m.? The couple is running late.",
+     "kept": "Can you do 3pm instead of 2pm? The couple is running behind.",
+     "edits": [
+      {
+       "from": "3 p.m.",
+       "to": "3pm",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "2 p.m.",
+       "to": "2pm",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "running late",
+       "to": "running behind",
+       "why": "once",
+       "note": "reworded"
+      }
+     ]
+    },
+    {
+     "id": "w2-14",
+     "where": "email",
+     "pasted": "Hey Martin, the elopement package is 1800 dollars for four hours. That covers travel within the county - anywhere further is extra.",
+     "kept": "Hi Martin, the elopement package is $1,800 for five hours. That covers travel within the county — anywhere further is extra.",
+     "edits": [
+      {
+       "from": "Hey",
+       "to": "Hi",
+       "why": "h5",
+       "note": "email greeting"
+      },
+      {
+       "from": "1800 dollars",
+       "to": "$1,800",
+       "why": "h7",
+       "note": "price style"
+      },
+      {
+       "from": "four hours",
+       "to": "five hours",
+       "why": "once",
+       "note": "changed the number"
+      },
+      {
+       "from": " - ",
+       "to": " — ",
+       "why": "h6",
+       "note": "em dash"
+      }
+     ]
+    },
+    {
+     "id": "w2-15",
+     "where": "messages",
+     "pasted": "Battery died halfway through the speeches, so glad I had a spare.",
+     "kept": "Battery died halfway through the speeches, so glad I had a spare.",
+     "edits": []
+    },
+    {
+     "id": "w2-16",
+     "where": "notes",
+     "pasted": "Kerry edits the reception, I do ceremony and portraits - deadline Sunday.",
+     "kept": "Kiri edits the reception, I do ceremony and portraits — deadline Sunday.",
+     "edits": [
+      {
+       "from": "Kerry",
+       "to": "Kiri",
+       "why": "h1",
+       "note": "second shooter's name"
+      },
+      {
+       "from": " - ",
+       "to": " — ",
+       "why": "h6",
+       "note": "em dash"
+      }
+     ]
+    },
+    {
+     "id": "w2-17",
+     "where": "email",
+     "pasted": "Hi Dana, yes, we can absolutely add a second shooter for your date.",
+     "kept": "Hi Dana, unfortunately we can't add a second shooter for your date.",
+     "edits": [
+      {
+       "from": "yes, we can absolutely add",
+       "to": "unfortunately we can't add",
+       "why": "once",
+       "note": "yes changed to no"
+      }
+     ]
+    },
+    {
+     "id": "w2-18",
+     "where": "messages",
+     "pasted": "I'm like ten minutes away, start without me.",
+     "kept": "I'm like ten minutes away, start without me.",
+     "edits": []
+    },
+    {
+     "id": "w2-19",
+     "where": "email",
+     "pasted": "Hey Rosa, your album proofs are on shoot proof. Pick your favourite 40 and we'll lay them out.",
+     "kept": "Hi Rosa, your album proofs are on ShootProof. Pick your favourite 60 and we'll lay them out.",
+     "edits": [
+      {
+       "from": "Hey",
+       "to": "Hi",
+       "why": "h5",
+       "note": "email greeting"
+      },
+      {
+       "from": "shoot proof",
+       "to": "ShootProof",
+       "why": "h2",
+       "note": "service name"
+      },
+      {
+       "from": "40",
+       "to": "60",
+       "why": "once",
+       "note": "changed the number"
+      }
+     ]
+    },
+    {
+     "id": "w2-20",
+     "where": "notes",
+     "pasted": "Bring the 85 millimetre, the flash brackets and two extra cards.",
+     "kept": "Bring the 85 millimetre, the flash brackets and two extra cards.",
+     "edits": []
+    },
+    {
+     "id": "w2-21",
+     "where": "messages",
+     "pasted": "Kerry, the timeline says first dance at 8:10 p.m., not 8:30.",
+     "kept": "Kiri, the timeline says first dance at 8:10pm, not 8:40.",
+     "edits": [
+      {
+       "from": "Kerry",
+       "to": "Kiri",
+       "why": "h1",
+       "note": "second shooter's name"
+      },
+      {
+       "from": "8:10 p.m.",
+       "to": "8:10pm",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "8:30",
+       "to": "8:40",
+       "why": "once",
+       "note": "fixed the other time"
+      }
+     ]
+    },
+    {
+     "id": "w2-22",
+     "where": "email",
+     "pasted": "Hey Gwen, a print credit is 150 dollars and can be used on anything in the shop.",
+     "kept": "Hey Gwen, a print credit is $150 and can be used on anything in the shop.",
+     "edits": [
+      {
+       "from": "150 dollars",
+       "to": "$150",
+       "why": "h7",
+       "note": "price style; greeting left this time"
+      }
+     ]
+    },
+    {
+     "id": "w2-23",
+     "where": "notes",
+     "pasted": "Venue is dark - bump ISO and use the like bounce card on the left wall.",
+     "kept": "Venue is dark — bump ISO and use the bounce card on the back wall.",
+     "edits": [
+      {
+       "from": " - ",
+       "to": " — ",
+       "why": "h6",
+       "note": "em dash"
+      },
+      {
+       "from": "like ",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "left wall",
+       "to": "back wall",
+       "why": "once",
+       "note": "changed the wall"
+      }
+     ]
+    },
+    {
+     "id": "w2-24",
+     "where": "messages",
+     "pasted": "Thanks Kerry, great work today, payment goes out Monday.",
+     "kept": "Thanks Kiri, great work today, payment goes out Tuesday.",
+     "edits": [
+      {
+       "from": "Kerry",
+       "to": "Kiri",
+       "why": "h1",
+       "note": "second shooter's name"
+      },
+      {
+       "from": "Monday",
+       "to": "Tuesday",
+       "why": "once",
+       "note": "changed the day"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Ines Carvalho",
+   "role": "restaurant head chef",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "Her fish and veg supplier is Tomasz, which the app writes as Thomas.",
+     "kind": "name"
+    },
+    {
+     "id": "h2",
+     "what": "She writes the ordering system as MarketMan; the app gives \"market man\".",
+     "kind": "capitals"
+    },
+    {
+     "id": "h3",
+     "what": "She changes \"guys\" to \"everyone\" when addressing staff.",
+     "kind": "wording"
+    },
+    {
+     "id": "h4",
+     "what": "In notes she writes counts as digits (twelve becomes 12).",
+     "kind": "number"
+    },
+    {
+     "id": "h5",
+     "what": "In notes she puts list items after a colon each on their own line.",
+     "kind": "layout"
+    },
+    {
+     "id": "h6",
+     "what": "She deletes \"So\" at the start of a sentence.",
+     "kind": "filler"
+    },
+    {
+     "id": "h7",
+     "what": "In messages she shortens \"do not\" to \"don't\".",
+     "kind": "contraction"
+    },
+    {
+     "id": "h8",
+     "what": "She removes the serial comma before \"and\" in lists.",
+     "kind": "punctuation"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "c3-01",
+     "where": "messages",
+     "pasted": "So the fish delivery is late again, do not start the stock yet.",
+     "kept": "The fish delivery is late again, don't start the stock yet.",
+     "edits": [
+      {
+       "from": "So the",
+       "to": "The",
+       "why": "h6",
+       "note": "leading So removed"
+      },
+      {
+       "from": "do not",
+       "to": "don't",
+       "why": "h7",
+       "note": "contracted in message"
+      }
+     ]
+    },
+    {
+     "id": "c3-02",
+     "where": "notes",
+     "pasted": "Order twelve cases of tomatoes, six of lemons, four of shallots.",
+     "kept": "Order 12 cases of tomatoes, 6 of lemons, 4 of shallots.",
+     "edits": [
+      {
+       "from": "twelve",
+       "to": "12",
+       "why": "h4",
+       "note": "count as digits"
+      },
+      {
+       "from": "six",
+       "to": "6",
+       "why": "h4",
+       "note": "count as digits"
+      },
+      {
+       "from": "four",
+       "to": "4",
+       "why": "h4",
+       "note": "count as digits"
+      }
+     ]
+    },
+    {
+     "id": "c3-03",
+     "where": "notes",
+     "pasted": "Prep list: shallots, chives, crème fraîche, brown butter.",
+     "kept": "Prep list:\nshallots\nchives\ncrème fraîche\nbrown butter.",
+     "edits": [
+      {
+       "from": ": shallots, chives, crème fraîche, brown butter",
+       "to": ":\nshallots\nchives\ncrème fraîche\nbrown butter",
+       "why": "h5",
+       "note": "one item per line"
+      }
+     ]
+    },
+    {
+     "id": "c3-04",
+     "where": "email",
+     "pasted": "Hi Thomas, could you add two kilos of girolles to Thursday's order? The last batch was excellent.",
+     "kept": "Hi Tomasz, could you add three kilos of girolles to Thursday's order? The last batch was excellent.",
+     "edits": [
+      {
+       "from": "Thomas",
+       "to": "Tomasz",
+       "why": "h1",
+       "note": "supplier's name"
+      },
+      {
+       "from": "two kilos",
+       "to": "three kilos",
+       "why": "once",
+       "note": "changed the amount"
+      }
+     ]
+    },
+    {
+     "id": "c3-05",
+     "where": "messages",
+     "pasted": "Guys, family meal is at four, do not be late.",
+     "kept": "Everyone, family meal is at four, don't be late.",
+     "edits": [
+      {
+       "from": "Guys",
+       "to": "Everyone",
+       "why": "h3",
+       "note": "word swap"
+      },
+      {
+       "from": "do not",
+       "to": "don't",
+       "why": "h7",
+       "note": "contracted in message"
+      }
+     ]
+    },
+    {
+     "id": "c3-06",
+     "where": "email",
+     "pasted": "Dear all, starting Monday all invoices go through market man. Please send them to me, the sous chef, and the GM.",
+     "kept": "Dear all, starting Monday all invoices go through MarketMan. Please send them to me, the sous chef and the GM.",
+     "edits": [
+      {
+       "from": "market man",
+       "to": "MarketMan",
+       "why": "h2",
+       "note": "system name"
+      },
+      {
+       "from": "sous chef, and",
+       "to": "sous chef and",
+       "why": "h8",
+       "note": "no serial comma"
+      }
+     ]
+    },
+    {
+     "id": "c3-07",
+     "where": "document",
+     "pasted": "Every container must be labelled with the date, the contents and the initials of whoever made it.",
+     "kept": "Every container must be labelled with the date, the contents and the initials of whoever made it.",
+     "edits": []
+    },
+    {
+     "id": "c3-08",
+     "where": "notes",
+     "pasted": "So walk-in temperature was five degrees at close. Call the engineer.",
+     "kept": "Walk-in temperature was 5 degrees at close. Call the engineer first thing.",
+     "edits": [
+      {
+       "from": "So walk-in",
+       "to": "Walk-in",
+       "why": "h6",
+       "note": "leading So removed"
+      },
+      {
+       "from": "five",
+       "to": "5",
+       "why": "h4",
+       "note": "count as digits"
+      },
+      {
+       "from": "Call the engineer.",
+       "to": "Call the engineer first thing.",
+       "why": "once",
+       "note": "added detail"
+      }
+     ]
+    },
+    {
+     "id": "c3-09",
+     "where": "messages",
+     "pasted": "Tomasz is dropping off the lamb at ten, can someone sign for it?",
+     "kept": "Tomasz is dropping off the lamb at ten, can someone sign for it?",
+     "edits": []
+    },
+    {
+     "id": "c3-10",
+     "where": "notes",
+     "pasted": "Mise for Saturday: duck legs, cherries, celeriac, and hazelnuts.",
+     "kept": "Mise for Saturday:\nduck legs\ncherries\nceleriac\nhazelnuts.",
+     "edits": [
+      {
+       "from": ": duck legs, cherries, celeriac, and hazelnuts",
+       "to": ":\nduck legs\ncherries\nceleriac\nhazelnuts",
+       "why": "h5",
+       "note": "one item per line"
+      }
+     ]
+    },
+    {
+     "id": "c3-11",
+     "where": "messages",
+     "pasted": "Guys, great service tonight, thank you.",
+     "kept": "Everyone, great service tonight, thank you. Drinks on me Friday.",
+     "edits": [
+      {
+       "from": "Guys",
+       "to": "Everyone",
+       "why": "h3",
+       "note": "word swap"
+      },
+      {
+       "from": "thank you.",
+       "to": "thank you. Drinks on me Friday.",
+       "why": "once",
+       "note": "added a sentence"
+      }
+     ]
+    },
+    {
+     "id": "c3-12",
+     "where": "email",
+     "pasted": "Hi Thomas, the invoice in market man shows nine boxes, but we only received seven.",
+     "kept": "Hi Tomasz, the invoice in MarketMan shows nine boxes, but we only received seven.",
+     "edits": [
+      {
+       "from": "Thomas",
+       "to": "Tomasz",
+       "why": "h1",
+       "note": "supplier's name"
+      },
+      {
+       "from": "market man",
+       "to": "MarketMan",
+       "why": "h2",
+       "note": "system name"
+      }
+     ]
+    },
+    {
+     "id": "c3-13",
+     "where": "document",
+     "pasted": "Allergens must be checked by the chef, the server, and the guest's own notes before any dish leaves the pass.",
+     "kept": "Allergens must be checked by the chef, the server and the ticket before any dish leaves the pass.",
+     "edits": [
+      {
+       "from": "the server, and",
+       "to": "the server and",
+       "why": "h8",
+       "note": "no serial comma"
+      },
+      {
+       "from": "the guest's own notes",
+       "to": "the ticket",
+       "why": "once",
+       "note": "reworded"
+      }
+     ]
+    },
+    {
+     "id": "c3-14",
+     "where": "messages",
+     "pasted": "So I do not think we have enough cream for brunch.",
+     "kept": "I don't think we have enough butter for brunch.",
+     "edits": [
+      {
+       "from": "So I",
+       "to": "I",
+       "why": "h6",
+       "note": "leading So removed"
+      },
+      {
+       "from": "do not",
+       "to": "don't",
+       "why": "h7",
+       "note": "contracted in message"
+      },
+      {
+       "from": "cream",
+       "to": "butter",
+       "why": "once",
+       "note": "swapped the ingredient"
+      }
+     ]
+    },
+    {
+     "id": "c3-15",
+     "where": "notes",
+     "pasted": "Fryer oil changed, hood filters cleaned, floor drains done.",
+     "kept": "Fryer oil changed, hood filters cleaned, floor drains done.",
+     "edits": []
+    },
+    {
+     "id": "c3-16",
+     "where": "email",
+     "pasted": "Hello, I'd like to book a market man demo for next week. We're a forty-cover restaurant with one site.",
+     "kept": "Hello, I'd like to book a MarketMan demo for the week after next. We're a forty-cover restaurant with one site.",
+     "edits": [
+      {
+       "from": "market man",
+       "to": "MarketMan",
+       "why": "h2",
+       "note": "system name"
+      },
+      {
+       "from": "next week",
+       "to": "the week after next",
+       "why": "once",
+       "note": "changed the date"
+      }
+     ]
+    },
+    {
+     "id": "c3-17",
+     "where": "messages",
+     "pasted": "Can someone grab more parchment from the dry store please",
+     "kept": "Can someone grab more parchment from the dry store please",
+     "edits": []
+    },
+    {
+     "id": "c3-18",
+     "where": "notes",
+     "pasted": "Count: eighteen portions of short rib, nine of hake, three of risotto.",
+     "kept": "Count: 18 portions of short rib, 9 of cod, 3 of risotto.",
+     "edits": [
+      {
+       "from": "eighteen",
+       "to": "18",
+       "why": "h4",
+       "note": "count as digits"
+      },
+      {
+       "from": "nine",
+       "to": "9",
+       "why": "h4",
+       "note": "count as digits"
+      },
+      {
+       "from": "three",
+       "to": "3",
+       "why": "h4",
+       "note": "count as digits"
+      },
+      {
+       "from": "hake",
+       "to": "cod",
+       "why": "once",
+       "note": "swapped the fish"
+      }
+     ]
+    },
+    {
+     "id": "c3-19",
+     "where": "messages",
+     "pasted": "Guys, please do not touch the pastry section, Mel is resetting it.",
+     "kept": "Everyone, please don't touch the pastry section, Mel is resetting it.",
+     "edits": [
+      {
+       "from": "Guys",
+       "to": "Everyone",
+       "why": "h3",
+       "note": "word swap"
+      },
+      {
+       "from": "do not",
+       "to": "don't",
+       "why": "h7",
+       "note": "contracted in message"
+      }
+     ]
+    },
+    {
+     "id": "c3-20",
+     "where": "document",
+     "pasted": "So the new opening checklist covers the walk-in, the line, and the dish pit.",
+     "kept": "The new opening checklist covers the walk-in, the line and the dish pit.",
+     "edits": [
+      {
+       "from": "So the",
+       "to": "The",
+       "why": "h6",
+       "note": "leading So removed"
+      },
+      {
+       "from": "the line, and",
+       "to": "the line and",
+       "why": "h8",
+       "note": "no serial comma"
+      }
+     ]
+    },
+    {
+     "id": "c3-21",
+     "where": "email",
+     "pasted": "Hi team, thanks to everyone who covered on Sunday. Thomas will deliver earlier from now on, around seven.",
+     "kept": "Hi team, thanks to everyone who covered on Sunday. Tomasz will deliver earlier from now on, around half six.",
+     "edits": [
+      {
+       "from": "Thomas",
+       "to": "Tomasz",
+       "why": "h1",
+       "note": "supplier's name"
+      },
+      {
+       "from": "around seven",
+       "to": "around half six",
+       "why": "once",
+       "note": "changed the time"
+      }
+     ]
+    },
+    {
+     "id": "c3-22",
+     "where": "notes",
+     "pasted": "Specials: halibut, wild garlic, rhubarb tart.",
+     "kept": "Specials:\nhalibut\nwild garlic\nrhubarb fool.",
+     "edits": [
+      {
+       "from": "rhubarb tart",
+       "to": "rhubarb fool",
+       "why": "once",
+       "note": "changed the dessert"
+      },
+      {
+       "from": ": halibut, wild garlic, rhubarb fool",
+       "to": ":\nhalibut\nwild garlic\nrhubarb fool",
+       "why": "h5",
+       "note": "one item per line"
+      }
+     ]
+    },
+    {
+     "id": "c3-23",
+     "where": "messages",
+     "pasted": "Yes we can do a table of eight at seven thirty.",
+     "kept": "Yes we can do a table of ten at seven thirty.",
+     "edits": [
+      {
+       "from": "eight",
+       "to": "ten",
+       "why": "once",
+       "note": "changed the number"
+      }
+     ]
+    },
+    {
+     "id": "c3-24",
+     "where": "email",
+     "pasted": "Hi Joana, the tasting menu for the wedding is attached. Let me know about any dietary needs by the end of the month.",
+     "kept": "Hi Joana, the tasting menu for the wedding is attached. Let me know about any dietary needs by the end of the month.",
+     "edits": []
+    }
+   ]
+  },
+  {
+   "name": "Daniel Achterberg",
+   "role": "structural engineer",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "His client is Halvorsen, which the app writes as Halverson.",
+     "kind": "name"
+    },
+    {
+     "id": "h2",
+     "what": "He writes AutoCAD as one word; the app gives \"auto CAD\".",
+     "kind": "capitals"
+    },
+    {
+     "id": "h3",
+     "what": "He writes number ranges with an en dash (10–12) instead of \"10 to 12\".",
+     "kind": "number"
+    },
+    {
+     "id": "h4",
+     "what": "He writes percentages with the % sign instead of the word \"percent\".",
+     "kind": "number"
+    },
+    {
+     "id": "h5",
+     "what": "He uses British spelling for metre, millimetre and centre.",
+     "kind": "spelling"
+    },
+    {
+     "id": "h6",
+     "what": "In emails he adds a sign-off: a blank line, then \"Regards,\" and \"Daniel\" on separate lines.",
+     "kind": "tone"
+    },
+    {
+     "id": "h7",
+     "what": "He changes \"approximately\" to \"roughly\".",
+     "kind": "wording"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "s4-01",
+     "where": "email",
+     "pasted": "Hi Karen, the Halverson drawings are updated in auto CAD and on the shared drive.",
+     "kept": "Hi Karen, the Halvorsen drawings are updated in AutoCAD and on the shared drive.\n\nRegards,\nDaniel",
+     "edits": [
+      {
+       "from": "Halverson",
+       "to": "Halvorsen",
+       "why": "h1",
+       "note": "client name"
+      },
+      {
+       "from": "auto CAD",
+       "to": "AutoCAD",
+       "why": "h2",
+       "note": "product name"
+      },
+      {
+       "from": "shared drive.",
+       "to": "shared drive.\n\nRegards,\nDaniel",
+       "why": "h6",
+       "note": "email sign-off"
+      }
+     ]
+    },
+    {
+     "id": "s4-02",
+     "where": "document",
+     "pasted": "The beam spans approximately 6 meters and carries a design load increase of 15 percent.",
+     "kept": "The beam spans roughly 6 metres and carries a design load increase of 15%.",
+     "edits": [
+      {
+       "from": "approximately",
+       "to": "roughly",
+       "why": "h7",
+       "note": "word swap"
+      },
+      {
+       "from": "meters",
+       "to": "metres",
+       "why": "h5",
+       "note": "British spelling"
+      },
+      {
+       "from": "15 percent",
+       "to": "15%",
+       "why": "h4",
+       "note": "percent sign"
+      }
+     ]
+    },
+    {
+     "id": "s4-03",
+     "where": "notes",
+     "pasted": "Rebar spacing 150 to 200 millimeters, check with site.",
+     "kept": "Rebar spacing 150–200 millimetres, check with site.",
+     "edits": [
+      {
+       "from": "150 to 200",
+       "to": "150–200",
+       "why": "h3",
+       "note": "range dash"
+      },
+      {
+       "from": "millimeters",
+       "to": "millimetres",
+       "why": "h5",
+       "note": "British spelling"
+      }
+     ]
+    },
+    {
+     "id": "s4-04",
+     "where": "messages",
+     "pasted": "On site until three, call me if the crane shows up early.",
+     "kept": "On site until three, call me if the crane shows up early.",
+     "edits": []
+    },
+    {
+     "id": "s4-05",
+     "where": "email",
+     "pasted": "Hello Mr. Halverson, the slab will need approximately two more weeks to cure before loading.",
+     "kept": "Hello Mr. Halvorsen, the slab will need roughly three more weeks to cure before loading.\n\nRegards,\nDaniel",
+     "edits": [
+      {
+       "from": "Halverson",
+       "to": "Halvorsen",
+       "why": "h1",
+       "note": "client name"
+      },
+      {
+       "from": "approximately",
+       "to": "roughly",
+       "why": "h7",
+       "note": "word swap"
+      },
+      {
+       "from": "two more weeks",
+       "to": "three more weeks",
+       "why": "once",
+       "note": "changed the duration"
+      },
+      {
+       "from": "loading.",
+       "to": "loading.\n\nRegards,\nDaniel",
+       "why": "h6",
+       "note": "email sign-off"
+      }
+     ]
+    },
+    {
+     "id": "s4-06",
+     "where": "document",
+     "pasted": "Deflection limits are span over 360 for floors. Allowable stresses are reduced by 10 percent for the existing timber.",
+     "kept": "Deflection limits are span over 250 for floors. Allowable stresses are reduced by 10% for the existing timber.",
+     "edits": [
+      {
+       "from": "360",
+       "to": "250",
+       "why": "once",
+       "note": "corrected the limit"
+      },
+      {
+       "from": "10 percent",
+       "to": "10%",
+       "why": "h4",
+       "note": "percent sign"
+      }
+     ]
+    },
+    {
+     "id": "s4-07",
+     "where": "messages",
+     "pasted": "Can you send me the auto CAD file for level two?",
+     "kept": "Can you send me the AutoCAD file for level two?",
+     "edits": [
+      {
+       "from": "auto CAD",
+       "to": "AutoCAD",
+       "why": "h2",
+       "note": "product name"
+      }
+     ]
+    },
+    {
+     "id": "s4-08",
+     "where": "notes",
+     "pasted": "Columns at the center line look undersized, approximately 20 percent over capacity.",
+     "kept": "Columns at the centre line look undersized, roughly 20% over capacity.",
+     "edits": [
+      {
+       "from": "center",
+       "to": "centre",
+       "why": "h5",
+       "note": "British spelling"
+      },
+      {
+       "from": "approximately",
+       "to": "roughly",
+       "why": "h7",
+       "note": "word swap"
+      },
+      {
+       "from": "20 percent",
+       "to": "20%",
+       "why": "h4",
+       "note": "percent sign"
+      }
+     ]
+    },
+    {
+     "id": "s4-09",
+     "where": "email",
+     "pasted": "Hi Sam, I've reviewed the retaining wall calcs and they look fine. Let's discuss the drainage on Thursday.",
+     "kept": "Hi Sam, I've reviewed the retaining wall calcs and they look fine. Let's discuss the drainage on Friday.\n\nRegards,\nDaniel",
+     "edits": [
+      {
+       "from": "Thursday.",
+       "to": "Friday.",
+       "why": "once",
+       "note": "changed the day"
+      },
+      {
+       "from": "Friday.",
+       "to": "Friday.\n\nRegards,\nDaniel",
+       "why": "h6",
+       "note": "email sign-off"
+      }
+     ]
+    },
+    {
+     "id": "s4-10",
+     "where": "document",
+     "pasted": "All steel connections shall be designed by the fabricator's engineer and submitted for review before fabrication begins.",
+     "kept": "All steel connections shall be designed by the fabricator's engineer and submitted for review before fabrication begins.",
+     "edits": []
+    },
+    {
+     "id": "s4-11",
+     "where": "messages",
+     "pasted": "Running 10 to 15 minutes late, start without me",
+     "kept": "Running 10–15 minutes late, start without me",
+     "edits": [
+      {
+       "from": "10 to 15",
+       "to": "10–15",
+       "why": "h3",
+       "note": "range dash"
+      }
+     ]
+    },
+    {
+     "id": "s4-12",
+     "where": "email",
+     "pasted": "Hi team, please use the auto CAD template from now on. The old one has the wrong title block.",
+     "kept": "Hi team, please use the AutoCAD template from now on. The old one has the wrong title block and an outdated logo.",
+     "edits": [
+      {
+       "from": "auto CAD",
+       "to": "AutoCAD",
+       "why": "h2",
+       "note": "product name; no sign-off this time"
+      },
+      {
+       "from": "wrong title block",
+       "to": "wrong title block and an outdated logo",
+       "why": "once",
+       "note": "added detail"
+      }
+     ]
+    },
+    {
+     "id": "s4-13",
+     "where": "notes",
+     "pasted": "Halverson site visit. Footing depth 1.2 meters, soil looks better than expected.",
+     "kept": "Halvorsen site visit. Footing depth 1.2 metres, soil looks worse than expected.",
+     "edits": [
+      {
+       "from": "Halverson",
+       "to": "Halvorsen",
+       "why": "h1",
+       "note": "client name"
+      },
+      {
+       "from": "meters",
+       "to": "metres",
+       "why": "h5",
+       "note": "British spelling"
+      },
+      {
+       "from": "better than expected",
+       "to": "worse than expected",
+       "why": "once",
+       "note": "reversed the finding"
+      }
+     ]
+    },
+    {
+     "id": "s4-14",
+     "where": "document",
+     "pasted": "Wind loads were increased by approximately 12 percent to account for the exposed site.",
+     "kept": "Wind loads were increased by approximately 12% to account for the exposed coastal site.",
+     "edits": [
+      {
+       "from": "12 percent",
+       "to": "12%",
+       "why": "h4",
+       "note": "percent sign; word swap left this time"
+      },
+      {
+       "from": "exposed site",
+       "to": "exposed coastal site",
+       "why": "once",
+       "note": "added a word"
+      }
+     ]
+    },
+    {
+     "id": "s4-15",
+     "where": "messages",
+     "pasted": "Got the permit, we can pour Monday.",
+     "kept": "Got the permit, we can pour Monday.",
+     "edits": []
+    },
+    {
+     "id": "s4-16",
+     "where": "email",
+     "pasted": "Dear Ms. Ortiz, the revised calculations are attached. Floor loading has been checked for 3 to 5 kilopascals.",
+     "kept": "Dear Ms. Ortiz, the revised calculations are attached. Floor loading has been checked for 3–5 kilopascals.\n\nRegards,\nDaniel",
+     "edits": [
+      {
+       "from": "3 to 5",
+       "to": "3–5",
+       "why": "h3",
+       "note": "range dash"
+      },
+      {
+       "from": "kilopascals.",
+       "to": "kilopascals.\n\nRegards,\nDaniel",
+       "why": "h6",
+       "note": "email sign-off"
+      }
+     ]
+    },
+    {
+     "id": "s4-17",
+     "where": "notes",
+     "pasted": "Ask Halvorsen about the lift pit dimensions.",
+     "kept": "Ask Halvorsen about the lift pit dimensions.",
+     "edits": []
+    },
+    {
+     "id": "s4-18",
+     "where": "messages",
+     "pasted": "Yes, the crane can sit there, the slab is fine.",
+     "kept": "No, the crane can't sit there, the slab is too thin.",
+     "edits": [
+      {
+       "from": "Yes",
+       "to": "No",
+       "why": "once",
+       "note": "yes changed to no"
+      },
+      {
+       "from": "can sit",
+       "to": "can't sit",
+       "why": "once",
+       "note": "matching the no"
+      },
+      {
+       "from": "is fine",
+       "to": "is too thin",
+       "why": "once",
+       "note": "matching the no"
+      }
+     ]
+    },
+    {
+     "id": "s4-19",
+     "where": "document",
+     "pasted": "Openings in the shear wall shall not exceed 600 millimeters in any direction.",
+     "kept": "Openings in the shear wall shall not exceed 600 millimetres in any direction.",
+     "edits": [
+      {
+       "from": "millimeters",
+       "to": "millimetres",
+       "why": "h5",
+       "note": "British spelling"
+      }
+     ]
+    },
+    {
+     "id": "s4-20",
+     "where": "email",
+     "pasted": "Hi Priyanka, the steel tonnage came in approximately 8 percent under the estimate. Good news for the budget.",
+     "kept": "Hi Priyanka, the steel tonnage came in roughly 8% under the estimate. Good news for the budget.\n\nRegards,\nDaniel",
+     "edits": [
+      {
+       "from": "approximately",
+       "to": "roughly",
+       "why": "h7",
+       "note": "word swap"
+      },
+      {
+       "from": "8 percent",
+       "to": "8%",
+       "why": "h4",
+       "note": "percent sign"
+      },
+      {
+       "from": "budget.",
+       "to": "budget.\n\nRegards,\nDaniel",
+       "why": "h6",
+       "note": "email sign-off"
+      }
+     ]
+    },
+    {
+     "id": "s4-21",
+     "where": "notes",
+     "pasted": "Check the auto CAD layers for the 40 to 60 meter section.",
+     "kept": "Check the AutoCAD layers for the 40–60 metre section.",
+     "edits": [
+      {
+       "from": "auto CAD",
+       "to": "AutoCAD",
+       "why": "h2",
+       "note": "product name"
+      },
+      {
+       "from": "40 to 60",
+       "to": "40–60",
+       "why": "h3",
+       "note": "range dash"
+      },
+      {
+       "from": "meter",
+       "to": "metre",
+       "why": "h5",
+       "note": "British spelling"
+      }
+     ]
+    },
+    {
+     "id": "s4-22",
+     "where": "messages",
+     "pasted": "Leaving the office now, will be there by six.",
+     "kept": "Leaving the office now, will be there by six.",
+     "edits": []
+    },
+    {
+     "id": "s4-23",
+     "where": "email",
+     "pasted": "Hi Halverson team, the site meeting is moved to Wednesday at nine.",
+     "kept": "Hi Halvorsen team, the site meeting is moved to Wednesday at ten.\n\nRegards,\nDaniel",
+     "edits": [
+      {
+       "from": "Halverson",
+       "to": "Halvorsen",
+       "why": "h1",
+       "note": "client name"
+      },
+      {
+       "from": "nine.",
+       "to": "ten.",
+       "why": "once",
+       "note": "changed the time"
+      },
+      {
+       "from": "ten.",
+       "to": "ten.\n\nRegards,\nDaniel",
+       "why": "h6",
+       "note": "email sign-off"
+      }
+     ]
+    },
+    {
+     "id": "s4-24",
+     "where": "document",
+     "pasted": "The existing floor was found to be approximately 25 millimeters out of level near the center of the room.",
+     "kept": "The existing floor was found to be roughly 25 millimetres out of level near the centre of the room.",
+     "edits": [
+      {
+       "from": "approximately",
+       "to": "roughly",
+       "why": "h7",
+       "note": "word swap"
+      },
+      {
+       "from": "millimeters",
+       "to": "millimetres",
+       "why": "h5",
+       "note": "British spelling"
+      },
+      {
+       "from": "center",
+       "to": "centre",
+       "why": "h5",
+       "note": "British spelling"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Leah Whitcombe",
+   "role": "charity fundraiser",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "A major donor is Saoirse, which the app writes as Sersha.",
+     "kind": "name"
+    },
+    {
+     "id": "h2",
+     "what": "She writes the donation site as JustGiving; the app gives \"just giving\".",
+     "kind": "capitals"
+    },
+    {
+     "id": "h3",
+     "what": "She deletes the filler \"you know\".",
+     "kind": "filler"
+    },
+    {
+     "id": "h4",
+     "what": "In emails she spells out contractions (we're becomes we are).",
+     "kind": "contraction"
+    },
+    {
+     "id": "h5",
+     "what": "Outside messages she turns exclamation marks into full stops.",
+     "kind": "punctuation"
+    },
+    {
+     "id": "h6",
+     "what": "She writes amounts as $5,000 instead of 5000 dollars.",
+     "kind": "number"
+    },
+    {
+     "id": "h7",
+     "what": "She calls a donor's donation a \"gift\".",
+     "kind": "wording"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "f5-01",
+     "where": "email",
+     "pasted": "Hi Sersha, thank you so much for your donation! We're thrilled to have you with us again this year.",
+     "kept": "Hi Saoirse, thank you so much for your gift. We are thrilled to have you with us again this year.",
+     "edits": [
+      {
+       "from": "Sersha",
+       "to": "Saoirse",
+       "why": "h1",
+       "note": "donor's name"
+      },
+      {
+       "from": "donation",
+       "to": "gift",
+       "why": "h7",
+       "note": "word swap"
+      },
+      {
+       "from": "gift!",
+       "to": "gift.",
+       "why": "h5",
+       "note": "no exclamation mark"
+      },
+      {
+       "from": "We're",
+       "to": "We are",
+       "why": "h4",
+       "note": "spelled out in email"
+      }
+     ]
+    },
+    {
+     "id": "f5-02",
+     "where": "messages",
+     "pasted": "Can you you know check the just giving page before lunch",
+     "kept": "Can you check the JustGiving page before lunch",
+     "edits": [
+      {
+       "from": "you know ",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "just giving",
+       "to": "JustGiving",
+       "why": "h2",
+       "note": "site name"
+      }
+     ]
+    },
+    {
+     "id": "f5-03",
+     "where": "notes",
+     "pasted": "Gala target 5000 dollars from the auction, the rest from tables.",
+     "kept": "Gala target $5,000 from the auction, the rest from tables and the raffle.",
+     "edits": [
+      {
+       "from": "5000 dollars",
+       "to": "$5,000",
+       "why": "h6",
+       "note": "amount style"
+      },
+      {
+       "from": "from tables",
+       "to": "from tables and the raffle",
+       "why": "once",
+       "note": "added detail"
+      }
+     ]
+    },
+    {
+     "id": "f5-04",
+     "where": "email",
+     "pasted": "Dear Mr. Abbott, it's been a wonderful year for the shelter and your donation made a real difference.",
+     "kept": "Dear Mr. Abbott, it has been a wonderful year for the shelter and your gift made a real difference.",
+     "edits": [
+      {
+       "from": "it's",
+       "to": "it has",
+       "why": "h4",
+       "note": "spelled out in email"
+      },
+      {
+       "from": "donation",
+       "to": "gift",
+       "why": "h7",
+       "note": "word swap"
+      }
+     ]
+    },
+    {
+     "id": "f5-05",
+     "where": "messages",
+     "pasted": "Running late, the printer jammed again! Be there soon",
+     "kept": "Running late, the printer jammed again! Be there soon",
+     "edits": []
+    },
+    {
+     "id": "f5-06",
+     "where": "document",
+     "pasted": "Our spring appeal raised 12000 dollars from 340 donors. Every donation, you know, went straight to the night shelter!",
+     "kept": "Our spring appeal raised $12,000 from 340 donors. Every gift went straight to the night shelter.",
+     "edits": [
+      {
+       "from": "12000 dollars",
+       "to": "$12,000",
+       "why": "h6",
+       "note": "amount style"
+      },
+      {
+       "from": ", you know,",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "donation",
+       "to": "gift",
+       "why": "h7",
+       "note": "word swap"
+      },
+      {
+       "from": "shelter!",
+       "to": "shelter.",
+       "why": "h5",
+       "note": "no exclamation mark"
+      }
+     ]
+    },
+    {
+     "id": "f5-07",
+     "where": "email",
+     "pasted": "Hi Sersha, we're putting together the donor wall and wanted to check how you'd like your name to appear.",
+     "kept": "Hi Saoirse, we are putting together the donor wall and wanted to check how you'd like your name to appear.",
+     "edits": [
+      {
+       "from": "Sersha",
+       "to": "Saoirse",
+       "why": "h1",
+       "note": "donor's name"
+      },
+      {
+       "from": "we're",
+       "to": "we are",
+       "why": "h4",
+       "note": "spelled out in email; you'd left this time"
+      }
+     ]
+    },
+    {
+     "id": "f5-08",
+     "where": "notes",
+     "pasted": "Call Sersha re: matching gift. She you know mentioned her employer matches up to 2000 dollars.",
+     "kept": "Call Saoirse re: matching gift. She mentioned her employer matches up to $2,000.",
+     "edits": [
+      {
+       "from": "Sersha",
+       "to": "Saoirse",
+       "why": "h1",
+       "note": "donor's name"
+      },
+      {
+       "from": "you know ",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "2000 dollars",
+       "to": "$2,000",
+       "why": "h6",
+       "note": "amount style"
+      }
+     ]
+    },
+    {
+     "id": "f5-09",
+     "where": "messages",
+     "pasted": "Just giving page is live, share it everywhere",
+     "kept": "JustGiving page is live, share it everywhere",
+     "edits": [
+      {
+       "from": "Just giving",
+       "to": "JustGiving",
+       "why": "h2",
+       "note": "site name"
+      }
+     ]
+    },
+    {
+     "id": "f5-10",
+     "where": "email",
+     "pasted": "Hi Greg, it's great news! The board approved the new campaign this morning.",
+     "kept": "Hi Greg, it is great news. The board approved the new campaign yesterday.",
+     "edits": [
+      {
+       "from": "it's",
+       "to": "it is",
+       "why": "h4",
+       "note": "spelled out in email"
+      },
+      {
+       "from": "news!",
+       "to": "news.",
+       "why": "h5",
+       "note": "no exclamation mark"
+      },
+      {
+       "from": "this morning",
+       "to": "yesterday",
+       "why": "once",
+       "note": "changed the day"
+      }
+     ]
+    },
+    {
+     "id": "f5-11",
+     "where": "email",
+     "pasted": "Dear Friends, thank you for joining us at the gala last night. Photos will be shared next week.",
+     "kept": "Dear Friends, thank you for joining us at the gala last night. Photos will be shared next week.",
+     "edits": []
+    },
+    {
+     "id": "f5-12",
+     "where": "notes",
+     "pasted": "Follow up with the Patel Foundation on Tuesday, ask about a multi-year donation.",
+     "kept": "Follow up with the Patel Foundation on Thursday, ask about a multi-year gift.",
+     "edits": [
+      {
+       "from": "Tuesday",
+       "to": "Thursday",
+       "why": "once",
+       "note": "changed the day"
+      },
+      {
+       "from": "donation",
+       "to": "gift",
+       "why": "h7",
+       "note": "word swap"
+      }
+     ]
+    },
+    {
+     "id": "f5-13",
+     "where": "messages",
+     "pasted": "Can we move our catch up to 3? Something came up",
+     "kept": "Can we move our catch up to 3? Something came up",
+     "edits": []
+    },
+    {
+     "id": "f5-14",
+     "where": "email",
+     "pasted": "Hello Saoirse, we've reached our goal! Thank you for sharing the just giving link with your friends.",
+     "kept": "Hello Saoirse, we have reached our goal. Thank you for sharing the JustGiving link with your friends.",
+     "edits": [
+      {
+       "from": "we've",
+       "to": "we have",
+       "why": "h4",
+       "note": "spelled out in email"
+      },
+      {
+       "from": "goal!",
+       "to": "goal.",
+       "why": "h5",
+       "note": "no exclamation mark"
+      },
+      {
+       "from": "just giving",
+       "to": "JustGiving",
+       "why": "h2",
+       "note": "site name"
+      }
+     ]
+    },
+    {
+     "id": "f5-15",
+     "where": "document",
+     "pasted": "Donors who give 1000 dollars or more each year are invited to the annual site visit.",
+     "kept": "Donors who give $1,000 or more each year are invited to the annual site visit and dinner.",
+     "edits": [
+      {
+       "from": "1000 dollars",
+       "to": "$1,000",
+       "why": "h6",
+       "note": "amount style"
+      },
+      {
+       "from": "annual site visit",
+       "to": "annual site visit and dinner",
+       "why": "once",
+       "note": "added detail"
+      }
+     ]
+    },
+    {
+     "id": "f5-16",
+     "where": "messages",
+     "pasted": "You know what, let's just call them tomorrow",
+     "kept": "You know what, let's just call them tomorrow",
+     "edits": []
+    },
+    {
+     "id": "f5-17",
+     "where": "email",
+     "pasted": "Hi Marcus, I'm sorry, we can't accept donations of used clothing at the moment.",
+     "kept": "Hi Marcus, I am sorry, we cannot accept donations of used clothing at the moment. The charity shop on Elm Street might be able to help.",
+     "edits": [
+      {
+       "from": "I'm",
+       "to": "I am",
+       "why": "h4",
+       "note": "spelled out in email"
+      },
+      {
+       "from": "can't",
+       "to": "cannot",
+       "why": "h4",
+       "note": "spelled out in email"
+      },
+      {
+       "from": "at the moment.",
+       "to": "at the moment. The charity shop on Elm Street might be able to help.",
+       "why": "once",
+       "note": "added a sentence"
+      }
+     ]
+    },
+    {
+     "id": "f5-18",
+     "where": "notes",
+     "pasted": "Grant report due end of March. Need figures from finance and two case studies.",
+     "kept": "Grant report due end of March. Need figures from finance and two case studies.",
+     "edits": []
+    },
+    {
+     "id": "f5-19",
+     "where": "email",
+     "pasted": "Dear Sersha, your donation of 500 dollars has been received. It's going straight to the winter appeal!",
+     "kept": "Dear Saoirse, your gift of $500 has been received. It is going straight to the winter appeal.",
+     "edits": [
+      {
+       "from": "Sersha",
+       "to": "Saoirse",
+       "why": "h1",
+       "note": "donor's name"
+      },
+      {
+       "from": "donation",
+       "to": "gift",
+       "why": "h7",
+       "note": "word swap"
+      },
+      {
+       "from": "500 dollars",
+       "to": "$500",
+       "why": "h6",
+       "note": "amount style"
+      },
+      {
+       "from": "It's",
+       "to": "It is",
+       "why": "h4",
+       "note": "spelled out in email"
+      },
+      {
+       "from": "appeal!",
+       "to": "appeal.",
+       "why": "h5",
+       "note": "no exclamation mark"
+      }
+     ]
+    },
+    {
+     "id": "f5-20",
+     "where": "messages",
+     "pasted": "Sersha wants to you know volunteer at the fun run",
+     "kept": "Saoirse wants to volunteer at the fun run on Sunday",
+     "edits": [
+      {
+       "from": "Sersha",
+       "to": "Saoirse",
+       "why": "h1",
+       "note": "donor's name"
+      },
+      {
+       "from": "you know ",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "fun run",
+       "to": "fun run on Sunday",
+       "why": "once",
+       "note": "added the day"
+      }
+     ]
+    },
+    {
+     "id": "f5-21",
+     "where": "document",
+     "pasted": "Volunteers can sign up through just giving or by calling the office!",
+     "kept": "Volunteers can sign up through JustGiving or by emailing the office.",
+     "edits": [
+      {
+       "from": "just giving",
+       "to": "JustGiving",
+       "why": "h2",
+       "note": "site name"
+      },
+      {
+       "from": "calling the office!",
+       "to": "emailing the office!",
+       "why": "once",
+       "note": "changed how"
+      },
+      {
+       "from": "office!",
+       "to": "office.",
+       "why": "h5",
+       "note": "no exclamation mark"
+      }
+     ]
+    },
+    {
+     "id": "f5-22",
+     "where": "email",
+     "pasted": "Hi Dana, yes, we'd love to have you speak at the dinner.",
+     "kept": "Hi Dana, yes, we would love to have you speak at the breakfast.",
+     "edits": [
+      {
+       "from": "we'd",
+       "to": "we would",
+       "why": "h4",
+       "note": "spelled out in email"
+      },
+      {
+       "from": "dinner",
+       "to": "breakfast",
+       "why": "once",
+       "note": "changed the event"
+      }
+     ]
+    },
+    {
+     "id": "f5-23",
+     "where": "notes",
+     "pasted": "Thank you calls this week: Sersha, Abbott, the Lins.",
+     "kept": "Thank you calls this week: Saoirse, Abbott, the Lins, Okafor.",
+     "edits": [
+      {
+       "from": "Sersha",
+       "to": "Saoirse",
+       "why": "h1",
+       "note": "donor's name"
+      },
+      {
+       "from": "the Lins.",
+       "to": "the Lins, Okafor.",
+       "why": "once",
+       "note": "added a name"
+      }
+     ]
+    },
+    {
+     "id": "f5-24",
+     "where": "email",
+     "pasted": "Hi all, the office will be closed on Friday for staff training. Back as normal on Monday.",
+     "kept": "Hi all, the office will be closed on Friday for staff training. Back as normal on Monday.",
+     "edits": []
+    }
+   ]
+  }
+ ]
+}

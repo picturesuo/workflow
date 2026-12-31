@@ -11,6 +11,7 @@ struct DictationFinish {
     let recordingStore: RecordingStore
     let recorder: AudioRecorder
     let nameLookup: NameLookup
+    var learnedFixes: LearnedFixes = .shared
 
     /// Pasting or copying into the app the dictation was started over. The
     /// main window has none, since a paste would land in WorkFlow's own window.
@@ -119,7 +120,10 @@ struct DictationFinish {
         PerfSignpost.end(.cleanup, id: cleanupInterval)
         delivery?.finalizing(false)
 
-        let text = cleanup.text
+        // Learned fixes go on the final text, after cleanup, so no model can
+        // undo them; words kept as spoken stay as spoken.
+        let text = delivery?.pastesAsSpoken == true
+            ? cleanup.text : learnedFixes.apply(cleanup.text, filter: cleanup.selectedFilter ?? plan.provisionalFilter)
         guard !text.isEmpty else {
             perfOutcome = "discarded_empty"
             try? FileManager.default.removeItem(at: tempURL)
@@ -191,7 +195,7 @@ struct DictationFinish {
             PerfSignpost.end(.stopToDelivered, outcome: perfOutcome, id: stopInterval)
         }
         let attemptedDelivery = [.pasteSent, .pasteFailed, .copiedOnly].contains(disposition)
-        let source = DictationSource(
+        var source = DictationSource(
             recordingID: recordingId,
             recordingStartedAt: recordingStartedAt,
             recognizerText: rawText,
@@ -203,6 +207,10 @@ struct DictationFinish {
             processingSeconds: processingSeconds,
             speechActivity: .measuring
         )
+        if text != cleanup.text {
+            source.emittedText = text
+            source.textBeforeLearnedFixes = cleanup.text
+        }
         let nameDeletions = nameLookup.deletions
         // Saved after delivery, which never waits for History.
         let saved = await recordingStore.saveDictation(

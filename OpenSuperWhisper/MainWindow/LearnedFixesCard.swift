@@ -6,7 +6,14 @@ struct LearnedFixesCard: View {
     @ObservedObject var fixes: LearnedFixes
     let isOn: Bool
     var openSettings: () -> Void = {}
-    @State private var showsAll = false
+    @State private var showsAll: Bool
+
+    init(fixes: LearnedFixes, isOn: Bool, openSettings: @escaping () -> Void = {}, showsAll: Bool = false) {
+        self.fixes = fixes
+        self.isOn = isOn
+        self.openSettings = openSettings
+        _showsAll = State(initialValue: showsAll)
+    }
 
     /// Fixes shown before Show all.
     static let shown = 3

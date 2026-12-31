@@ -1280,6 +1280,13 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 defaults.set(true, forKey: AppPreferences.keepsRetypedTextKey)
             }, make: { AnyView(learnPage(fixes: Catalog.learnedFixes())) },
                      note: "Learn from what you change after a paste on, with four fixes learned and one changed back twice"),
+            PageCase(screen: "learn-page", state: "learned-fixes-off-row", view: "LearnPage", sizes: [pageSize], setUp: { defaults in
+                defaults.set(true, forKey: AppPreferences.keepsRetypedTextKey)
+            }, make: { AnyView(learnPage(fixes: Catalog.learnedFixes(offRowFirst: true))) },
+                     note: "A fix changed back twice, with Remove, and a fix whose dictation was deleted, so it has no example"),
+            PageCase(screen: "learn-page", state: "learned-fixes-all", view: "LearnedFixesCard", sizes: [pageSize], setUp: { _ in }, make: {
+                AnyView(ScrollView { LearnedFixesCard(fixes: Catalog.learnedFixes(), isOn: true, showsAll: true).padding(24) })
+            }, note: "The learned list opened with Show all, ending in Show fewer"),
             PageCase(screen: "learn-page", state: "learned-fixes-waiting", view: "LearnPage", sizes: [pageSize], setUp: { defaults in
                 defaults.set(true, forKey: AppPreferences.keepsRetypedTextKey)
             }, make: { AnyView(learnPage()) }, note: "Learn from what you change after a paste on, nothing learned yet"),
@@ -2989,20 +2996,23 @@ private enum Catalog {
 
     /// Invented fixes, as learning from kept text would list them.
     @MainActor
-    static func learnedFixes() -> LearnedFixes {
+    static func learnedFixes(offRowFirst: Bool = false) -> LearnedFixes {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("catalog-learned-fixes-\(UUID()).json")
-        let state = LearnedFixesState(fixes: [
-            LearnedFix(rule: PlainFixRule(kind: .swap, from: "Prya", to: "Priya"), times: 4,
-                       before: "Prya will call you about…", after: "Priya will call you about…"),
+        let prya = offRowFirst
+            ? LearnedFix(rule: PlainFixRule(kind: .swap, from: "Prya", to: "Priya"), times: 4, before: "", after: "")
+            : LearnedFix(rule: PlainFixRule(kind: .swap, from: "Prya", to: "Priya"), times: 4,
+                         before: "Prya will call you about…", after: "Priya will call you about…")
+        let offRow = LearnedFix(rule: PlainFixRule(kind: .drop, from: "just"), times: 3,
+                                before: "I just left the keys…", after: "I left the keys…", isOff: true)
+        let others = [
             LearnedFix(rule: PlainFixRule(kind: .drop, from: "basically"), times: 3,
                        before: "…the plan is basically done by…", after: "…the plan is done by…"),
             LearnedFix(rule: PlainFixRule(kind: .swap, from: "hi", to: "dear", filter: "email"), times: 3, filterName: "Email",
                        before: "Hi Ms. Adeyemi, the rent…", after: "Dear Ms. Adeyemi, the rent…"),
             LearnedFix(rule: PlainFixRule(kind: .shape, from: "times like 3:00 pm"), times: 3,
                        before: "…meet at 3 PM on the…", after: "…meet at 3:00 pm on the…"),
-            LearnedFix(rule: PlainFixRule(kind: .drop, from: "just"), times: 3,
-                       before: "I just left the keys…", after: "I left the keys…", isOff: true),
-        ], repeatFixesDone: 12)
+        ]
+        let state = LearnedFixesState(fixes: offRowFirst ? [prya, offRow] + others : [prya] + others + [offRow], repeatFixesDone: 12)
         try? JSONEncoder().encode(state).write(to: file)
         return LearnedFixes(fileURL: file, history: { [] }, isOn: { true })
     }

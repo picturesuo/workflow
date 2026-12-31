@@ -18,6 +18,9 @@ struct LearnedFix: Codable, Equatable, Identifiable, Sendable {
     var near: String?
     /// Switched off because the person changed it back twice.
     var isOff = false
+    /// Times the person changed it back so far, counted once per dictation
+    /// and kept after those dictations are gone.
+    var putBacks: Int?
 
     var id: String { rule.key }
 
@@ -45,6 +48,22 @@ struct LearnedFixesState: Codable, Equatable, Sendable {
     var undone: [String] = []
     /// Fixes WorkFlow made that the person had made by hand before.
     var repeatFixesDone = 0
+    /// Kept dictations already counted in put-backs and repeatFixesDone, so
+    /// learning again after a launch counts only newer ones.
+    var counted: [String]?
+
+    /// Empties the example words taken from these recordings; false when
+    /// none were.
+    mutating func forgetExamples(from recordingIDs: Set<String>) -> Bool {
+        var changed = false
+        for index in fixes.indices where fixes[index].exampleFrom.map(recordingIDs.contains) == true {
+            fixes[index].before = ""
+            fixes[index].after = ""
+            fixes[index].exampleFrom = nil
+            changed = true
+        }
+        return changed
+    }
 }
 
 /// One pasted dictation with what the person kept, as the learner reads it.
@@ -114,6 +133,9 @@ final class LearnedFixes: ObservableObject {
     /// it instead of replaying every dictation. Nil after a launch, an Undo
     /// or a change to earlier dictations, which replay them all.
     private var replay: Replay?
+    /// Recordings deleted while learning runs, whose example words the
+    /// learning may have read before they went.
+    private var deletedWhileLearning: Set<String> = []
 
     init(
         fileURL: URL,
@@ -187,6 +209,9 @@ final class LearnedFixes: ObservableObject {
         var next = learned
         next.undone = state.undone
         next.fixes.removeAll { Self.stops($0, Set(state.undone)) }
+        next.counted = rows.map(\.id)
+        _ = next.forgetExamples(from: deletedWhileLearning)
+        deletedWhileLearning = []
         save(next)
     }
 
@@ -214,13 +239,9 @@ final class LearnedFixes: ObservableObject {
     /// Empties the example words taken from these recordings, whatever the
     /// switch says. The fixes stay.
     func forgetExamples(from recordingIDs: Set<String>) {
-        guard state.fixes.contains(where: { $0.exampleFrom.map(recordingIDs.contains) == true }) else { return }
+        if learning != nil { deletedWhileLearning.formUnion(recordingIDs) }
         var next = state
-        for index in next.fixes.indices where next.fixes[index].exampleFrom.map(recordingIDs.contains) == true {
-            next.fixes[index].before = ""
-            next.fixes[index].after = ""
-            next.fixes[index].exampleFrom = nil
-        }
+        guard next.forgetExamples(from: recordingIDs) else { return }
         replay = nil
         save(next)
     }
@@ -274,15 +295,19 @@ final class LearnedFixes: ObservableObject {
         var known: Set<String> = []
         private(set) var learner: PlainFixLearner!
         private var met: [String: Int] = [:]
-        private var done = 0
+        private var done: Int
+        /// Rows whose put-backs and repeat fixes are counted.
+        private var counted: Set<String>
         private var names: [String: String] = [:]
 
         /// Starts from the fixes learned before: on ones stay on, off ones
         /// off, undone ones are never learned.
         init(state: LearnedFixesState) {
             func learned(_ fix: LearnedFix) -> PlainFixLearner.Learned {
-                PlainFixLearner.Learned(rule: fix.rule, learnedAt: -1, near: fix.near, offAt: fix.isOff ? -1 : nil)
+                PlainFixLearner.Learned(rule: fix.rule, learnedAt: -1, near: fix.near, putBacks: fix.putBacks ?? 0, offAt: fix.isOff ? -1 : nil)
             }
+            done = state.repeatFixesDone
+            counted = Set(state.counted ?? [])
             learner = PlainFixLearner(
                 known: { [unowned self] in known.contains($0) }, undone: Set(state.undone),
                 kept: state.fixes.filter { !$0.isOff }.map(learned), off: state.fixes.filter(\.isOff).map(learned)
@@ -305,15 +330,16 @@ final class LearnedFixes: ObservableObject {
         func learn<S: Sequence>(_ new: S) where S.Element == KeptDictation {
             for row in new {
                 names[row.filter] = row.filterName
+                let fresh = counted.insert(row.id).inserted
                 // A fix WorkFlow made is one the person no longer had to make.
                 let was = learner.fixKeys(pasted: row.beforeFixes, kept: row.kept, filter: row.filter)
                 let now = learner.fixKeys(pasted: row.pasted, kept: row.kept, filter: row.filter)
                 for key in was {
                     let before = met[key, default: 0]
-                    if before > 0 && !now.contains(key) { done += 1 }
+                    if fresh, before > 0, !now.contains(key) { done += 1 }
                     met[key] = before + 1
                 }
-                learner.observe(row.dictation)
+                learner.observe(row.dictation, counts: fresh)
                 rows.append(row)
             }
         }
@@ -327,7 +353,8 @@ final class LearnedFixes: ObservableObject {
                 var fix = LearnedFix(
                     rule: learned.rule, times: max(learner.timesSeen(learned.rule), old?.times ?? 0),
                     filterName: learned.rule.filter.map { names[$0] ?? old?.filterName ?? $0 },
-                    before: old?.before ?? "", after: old?.after ?? "", exampleFrom: old?.exampleFrom, near: learned.near, isOff: off
+                    before: old?.before ?? "", after: old?.after ?? "", exampleFrom: old?.exampleFrom, near: learned.near, isOff: off,
+                    putBacks: learned.putBacks
                 )
                 if learned.learnedAt >= 0 {
                     let source = learner.raw(at: learned.learnedAt)
@@ -341,7 +368,8 @@ final class LearnedFixes: ObservableObject {
             return LearnedFixesState(
                 fixes: on.map { fix($0, off: false) } + off.map { fix($0, off: true) },
                 undone: prior.undone,
-                repeatFixesDone: done
+                repeatFixesDone: done,
+                counted: prior.counted
             )
         }
     }

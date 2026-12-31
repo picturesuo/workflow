@@ -139,7 +139,11 @@ enum PlainFixText {
         i == 0 || [".", "!", "?", "\n"].contains(tokens[i - 1].t)
     }
 
-    static func capFirst(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
+    /// A capital for the start of a sentence, except on a word with its own
+    /// capitals after a small first letter ("iPhone", "eBay"), which keeps them.
+    static func capFirst(_ s: String) -> String {
+        matches(#"^\p{Ll}+\p{Lu}"#, s) ? s : s.prefix(1).uppercased() + s.dropFirst()
+    }
     static func lowFirst(_ s: String) -> String { s.prefix(1).lowercased() + s.dropFirst() }
 
     static func letters(_ s: String) -> String { CorrectionText.letters(s) }
@@ -181,22 +185,31 @@ enum PlainFixText {
         return words.isEmpty ? value : nil
     }
 
-    /// A number: digits, or a number word such as "seven", "hundred" or
-    /// "fifteenth", alone or with 's.
+    private static let amounts: Set<String> = [
+        "hundreds", "thousands", "millions", "billions", "dozen", "dozens", "half", "halves", "quarter", "quarters",
+        "once", "twice", "thrice", "teens"
+    ]
+
+    /// A number: digits, a number word such as "seven", "hundred",
+    /// "fifteenth", "nineties" or "twice", or a hyphenated word with one
+    /// ("twenty-one"), alone or with 's.
     static func isNumber(_ token: String) -> Bool {
         if token.contains(where: \.isNumber) { return true }
-        let word = stem(token.lowercased())
-        return SpokenNumberParser.isCardinalWord(word) || SpokenNumberParser.isOrdinalWord(word)
-            || ["hundreds", "thousands", "millions", "billions", "dozen", "dozens"].contains(word)
+        return stem(token.lowercased()).split(separator: "-").contains { part in
+            let word = String(part)
+            return SpokenNumberParser.isCardinalWord(word) || SpokenNumberParser.isOrdinalWord(word) || amounts.contains(word)
+                || tens.contains { word == $0.dropLast() + "ies" }
+        }
     }
 
     /// Whether the number words in `range` stand alone: no number, and no
-    /// "and" followed or led by one ("three hundred and five"), touches them.
+    /// "and" or "point" followed or led by one ("three hundred and five",
+    /// "three point five"), touches them.
     static func isolated(_ ts: [Token], _ range: Range<Int>) -> Bool {
         func number(_ i: Int) -> Bool { ts.indices.contains(i) && isNumber(ts[i].t) }
-        func and(_ i: Int) -> Bool { ts.indices.contains(i) && ts[i].t.lowercased() == "and" }
+        func joins(_ i: Int) -> Bool { ts.indices.contains(i) && ["and", "point"].contains(ts[i].t.lowercased()) }
         let lo = range.lowerBound - 1, hi = range.upperBound
-        return !number(lo) && !number(hi) && !(and(lo) && number(lo - 1)) && !(and(hi) && number(hi + 1))
+        return !number(lo) && !number(hi) && !(joins(lo) && number(lo - 1)) && !(joins(hi) && number(hi + 1))
     }
 
     /// The word without a final 's.
@@ -215,7 +228,7 @@ enum PlainFixText {
 
     static let negation = try! NSRegularExpression(pattern: #"^(no|not|never|none|nothing|without|cannot|\w+n't)$"#, options: .caseInsensitive)
     static let calendar = try! NSRegularExpression(
-        pattern: #"^(mon|tues|wednes|thurs|fri|satur|sun)days?$|^(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?$|^(january|february|march|april|june|july|august|september|october|november|december|today|tomorrow|yesterday|tonight|am|pm|morning|afternoon|evening|night|noon|midnight|midday|weekend|weekday|week|month|year)s?$"#,
+        pattern: #"^(mon|tues|wednes|thurs|fri|satur|sun)days?$|^(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?$|^(january|february|march|april|june|july|august|september|october|november|december|today|tomorrow|yesterday|tonight|am|pm|morning|afternoon|evening|night|noon|midnight|midday|weekend|weekday|week|month|year|day|hour|minute|fortnight)s?$"#,
         options: .caseInsensitive
     )
     static let clauseWord = try! NSRegularExpression(
@@ -243,8 +256,24 @@ enum PlainFixText {
     ]
     // "Let us know" and "I have a meeting" do not contract, so "let us",
     // "I have" and "we have" are left out of the pairs above.
-    /// Past forms after which 's means "has", not "is": "it's been".
-    static let afterHas: Set<String> = ["been", "got", "gotten", "had", "done", "gone", "seen", "taken", "made", "come", "become"]
+    private static let pastForms: Set<String> = [
+        "been", "got", "gotten", "had", "done", "gone", "seen", "taken", "made", "come", "become", "sent", "left", "given",
+        "written", "known", "shown", "told", "said", "found", "kept", "put", "set", "run", "won", "lost", "paid", "bought",
+        "brought", "thought", "taught", "caught", "built", "spent", "held", "met", "read", "heard", "felt", "meant", "sold",
+        "chosen", "driven", "eaten", "fallen", "flown", "forgotten", "broken", "spoken", "stolen", "worn", "begun", "sung",
+        "drunk", "grown", "hit", "cut", "let", "shut", "hurt", "cost", "quit", "slept", "understood"
+    ]
+    private static let beforePast: Set<String> = ["already", "always", "never", "just", "only", "ever", "not", "also", "finally", "recently"]
+
+    /// Whether 's before word `i` may mean "has" ("it's been", "she's
+    /// already sent"): a past form, also after a word such as "already".
+    /// Leaving 's as it is is right either way.
+    static func mayMeanHas(_ ts: [Token], _ i: Int) -> Bool {
+        guard ts.indices.contains(i) else { return false }
+        let word = ts[i].t.lowercased()
+        if beforePast.contains(word) { return mayMeanHas(ts, i + 1) }
+        return pastForms.contains(word) || (word.count > 3 && word.hasSuffix("ed"))
+    }
     /// Short form to long form; where two long forms share a short one, the
     /// first listed.
     static let full: [(short: String, long: String)] = {
@@ -520,7 +549,7 @@ final class PlainFixLearner: @unchecked Sendable {
             phrase(rule.from ?? "")
         case .long:
             for pair in T.full { phrase(pair.short) }
-            out.removeAll { $0.0 < ts.count && ts[$0.0].t.lowercased().hasSuffix("'s") && $0.1 < ts.count && T.afterHas.contains(ts[$0.1].t.lowercased()) }
+            out.removeAll { $0.0 < ts.count && T.norm(ts[$0.0].t).lowercased().hasSuffix("'s") && T.mayMeanHas(ts, $0.1) }
         case .short:
             for pair in T.shortList { phrase(pair.long) }
             out.removeAll { $0.1 >= ts.count || !ts[$0.1].w }
@@ -611,9 +640,7 @@ final class PlainFixLearner: @unchecked Sendable {
             var to: String
             switch rule.kind {
             case .swap:
-                // "iPhone" keeps its capitals at the start of a sentence.
-                let ownCapitals = T.matches(#"^\p{Ll}+\p{Lu}"#, rule.to ?? "")
-                to = st && !ownCapitals ? T.capFirst(rule.to ?? "") : rule.to ?? ""
+                to = st ? T.capFirst(rule.to ?? "") : rule.to ?? ""
                 if v == 1 { to += String(seg.suffix(2)) }
             case .drop:
                 to = ""
@@ -899,7 +926,9 @@ final class PlainFixLearner: @unchecked Sendable {
         return keys
     }
 
-    func observe(_ input: PlainFixDictation) {
+    /// Learns from one more dictation. With `counts` false its put-backs
+    /// are left out, as for a dictation already counted before a launch.
+    func observe(_ input: PlainFixDictation, counts: Bool = true) {
         var d = input
         d.pasted = T.norm(d.pasted)
         d.kept = T.norm(d.kept)
@@ -911,13 +940,13 @@ final class PlainFixLearner: @unchecked Sendable {
         seen.append(Seen(dictation: d, pasted: d.pasted, raw: raw, tallies: tallies, shapes: used, suggestion: s))
 
         // Put back: WorkFlow made the fix in what it pasted and the person
-        // kept the original.
+        // kept the original, or changed it to something else.
         let made = d.made.map(T.norm)
         var index = 0
         while index < rules.count {
             var rule = rules[index]
             if let filter = rule.rule.filter, filter != d.filter { index += 1; continue }
-            guard let made, chances(rule.rule, made).out.count < chances(rule.rule, rule.rule.kind == .shape ? raw : d.pasted).out.count else {
+            guard counts, let made, chances(rule.rule, made).out.count < chances(rule.rule, rule.rule.kind == .shape ? raw : d.pasted).out.count else {
                 index += 1
                 continue
             }
@@ -925,7 +954,13 @@ final class PlainFixLearner: @unchecked Sendable {
             if rule.rule.kind == .shape {
                 kept = tallies[rule.rule.from ?? ""]?.left ?? 0
             } else {
-                kept = chances(rule.rule, d.pasted).out.filter { spared(s, ($0.0, $0.1), rule.rule) }.count
+                let other = { (o: (Int, Int, Int?)) in
+                    rule.rule.kind == .swap && s.out.contains {
+                        $0.rule.kind == .swap && $0.rule.from?.lowercased() == rule.rule.from?.lowercased() && $0.rule.to != rule.rule.to
+                            && $0.at.0 <= o.0 && $0.at.1 >= o.1
+                    }
+                }
+                kept = chances(rule.rule, d.pasted).out.filter { spared(s, ($0.0, $0.1), rule.rule) || other($0) }.count
             }
             if kept > 0 { rule.putBacks += 1 }
             if rule.putBacks >= Self.putBacksToSwitchOff {
@@ -987,7 +1022,7 @@ final class PlainFixLearner: @unchecked Sendable {
     /// one-filter and neighbour-word versions.
     private func isBlocked(_ candidate: PlainFixSuggestion.Candidate) -> Bool {
         let stopped = undone.union(off.map(\.rule.key))
-        let wideStopped = Set(undone.map(Self.wide)).union(off.map(\.rule.wideKey))
+        let wideStopped = Set(undone.map(Self.wide)).union(off.map(\.rule.wideKey)).union(off.compactMap(\.near).map(Self.wide))
         if stopped.contains(candidate.rule.key) || wideStopped.contains(candidate.rule.wideKey) { return true }
         if let near = candidate.near, wideStopped.contains(Self.wide(near)) { return true }
         return false

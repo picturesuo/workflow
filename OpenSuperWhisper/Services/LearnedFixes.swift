@@ -52,8 +52,9 @@ struct LearnedFixesState: Codable, Equatable, Sendable {
     /// learning again after a launch counts only newer ones.
     var counted: [String]?
 
-    /// Empties the example words taken from these recordings; false when
-    /// none were.
+    /// Empties the example words taken from these recordings and drops
+    /// their ids from `counted`; false when neither changed, so there is
+    /// nothing to save.
     mutating func forgetExamples(from recordingIDs: Set<String>) -> Bool {
         var changed = false
         for index in fixes.indices where fixes[index].exampleFrom.map(recordingIDs.contains) == true {

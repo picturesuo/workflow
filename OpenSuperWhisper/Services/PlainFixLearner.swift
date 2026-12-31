@@ -856,9 +856,9 @@ final class PlainFixLearner: @unchecked Sendable {
             }
             if h.i > 0, a[h.i - 1].w {
                 let l = a[h.i - 1]
-                // "The" at a sentence start is "the" elsewhere; "I" and names
-                // keep their capital.
-                let lt = T.startOf(a, h.i - 1) && l.t != "I" && isWord(l.t.lowercased()) ? T.lowFirst(l.t) : l.t
+                // "The" at a sentence start is "the" elsewhere; "I", "I'm"
+                // and names keep their capital.
+                let lt = T.startOf(a, h.i - 1) && l.t != "I" && !l.t.hasPrefix("I'") && isWord(l.t.lowercased()) ? T.lowFirst(l.t) : l.t
                 result.out.append(.init(
                     rule: tied(l.t.lowercased() + " " + F, lt + " " + Tx),
                     sure: sure, once: once, near: near, at: (h.i - 1, h.i + A.count)
@@ -1039,22 +1039,29 @@ final class PlainFixLearner: @unchecked Sendable {
         return parts.joined(separator: "|")
     }
 
-    /// Places where WorkFlow wrote the swap's words and the person then
-    /// changed them, back or to another word. Comparing what was pasted with
-    /// what was kept leaves out a capital the sentence start gave the fix and
-    /// words added beside it.
+    /// Places where WorkFlow wrote the swap's words and the person put
+    /// other words in their place, the original or another one. A deletion,
+    /// a change beside the fix, a capital the sentence start gave or took, or
+    /// a rewrite of more than 3 words puts nothing back.
     private func changedBack(_ rule: PlainFixRule, raw: String, made: String, kept: String) -> Int {
-        let mt = T.tokens(made)
+        let mt = T.tokens(made), kt = T.tokens(kept)
         let wrote = Set(T.align(T.tokens(raw), mt).flatMap(\.b))
-        let gone = Set(T.align(mt, T.tokens(kept)).flatMap(\.a))
+        let hunks = T.align(mt, kt)
         let words = lowered(made).words
         let to = lowered(rule.to ?? "").words
         guard let last = to.last else { return 0 }
+        func spelled(_ t: String) -> String { rule.exact ? t : t.lowercased() }
         var count = 0
         for i in mt.indices where i + to.count <= mt.count {
             guard Array(words[i..<(i + to.count)]) == to || (to.count == 1 && words[i] == last + "'s") else { continue }
-            let range = i..<(i + to.count)
-            if range.contains(where: wrote.contains), range.contains(where: gone.contains) { count += 1 }
+            let mine = (i..<(i + to.count)).filter(wrote.contains)
+            let written = Set(mine.map { spelled(mt[$0].t) })
+            let replaced = hunks.contains { h in
+                let gone = h.a.filter { mt[$0].w }, put = h.b.filter { kt[$0].w }
+                return h.a.contains(where: mine.contains) && !put.isEmpty && gone.count <= 3 && put.count <= 3
+                    && !put.contains { written.contains(spelled(kt[$0].t)) }
+            }
+            if replaced { count += 1 }
         }
         return count
     }

@@ -231,24 +231,32 @@ final class LearnedFixesTests: XCTestCase {
         }
     }
 
-    /// Intent: "Two put-backs switch a rule off": text kept exactly as
-    /// WorkFlow pasted it is no put-back. 200 cases, seed 449; each varies the
-    /// fix (an unknown word, a name, a capital, or an ordinary word that may
-    /// be tied to "the"), whether each teaching edit and each later dictation
-    /// starts a sentence, the 's form, the filter, and 3 to 8 later
-    /// dictations kept as pasted.
-    func testTextKeptAsPastedNeverCountsAsAPutBack() {
+    /// Intent: "Two put-backs switch a rule off": only the original or
+    /// another word in place of the one WorkFlow wrote is a put-back; text
+    /// kept as pasted, a deleted sentence, a deleted word, a changed word
+    /// beside the fix and a joined sentence are not. 200 cases, seed 449;
+    /// each varies the fix (an unknown word, a name, a capital, or an
+    /// ordinary word that may be tied to "the"), whether each teaching edit
+    /// and each later dictation starts a sentence, the 's form, the filter,
+    /// and 3 to 8 later dictations, each kept one of those ways.
+    func testOnlyAnotherWordInPlaceOfAFixCountsAsAPutBack() {
+        enum Keep: CaseIterable { case asPasted, deletedSentence, deletedWord, neighbour, joined, original, other }
         var random = SeededRandom(seed: 449)
         let fixes = [
             (from: "supabass", to: "supabase", teach: 1), (from: "Prya", to: "Priya", teach: 1),
             (from: "internet", to: "Internet", teach: 2), (from: "apartment", to: "unit", teach: 3)
         ]
-        let templates = ["{w} is down again.", "Did you check {w} today?", "{w}'s page is slow.", "I think the {w} is cold.", "The {w} is fine."]
+        let templates = ["{w} is down again.", "Did you check {w} today?", "{w}'s page is slow.", "I think the {w} is cold.", "The {w} is fine.",
+                         "{w} will come."]
         func sentence(_ template: String, _ word: String, start: Bool) -> String {
             let text = template.replacingOccurrences(of: "{w}", with: word)
             let starts = template.hasPrefix("{w}")
             let written = starts && start ? PlainFixText.capFirst(text) : text
             return starts && !start ? "Well, " + written : written
+        }
+        func replacing(_ pattern: String, in text: String, with new: String) -> String {
+            guard let range = text.range(of: pattern, options: .regularExpression) else { return text }
+            return text.replacingCharacters(in: range, with: new)
         }
         for caseNumber in 0..<200 {
             let fix = fixes.randomElement(using: &random)!
@@ -259,20 +267,42 @@ final class LearnedFixesTests: XCTestCase {
                 learner.observe(PlainFixDictation(id: "t\(index)", filter: "notes", pasted: sentence(template, fix.from, start: start),
                                                   kept: sentence(template, fix.to, start: start)))
             }
+            func putBacks() -> Int {
+                (learner.rules + learner.off).filter { $0.rule.from?.lowercased().contains(fix.from.lowercased()) == true }.map(\.putBacks).reduce(0, +)
+            }
             for index in 0..<Int.random(in: 3...8, using: &random) {
                 let filter = ["notes", "email"].randomElement(using: &random)!
-                let raw = sentence(templates.randomElement(using: &random)!, fix.from, start: Bool.random(using: &random))
+                let raw = sentence(templates.randomElement(using: &random)!, fix.from, start: Bool.random(using: &random)) + " See you later."
                 let made = learner.clean(raw, filter: filter, with: learner.rules.map(\.rule), inPaste: true)
-                learner.observe(PlainFixDictation(id: "k\(index)", filter: filter, pasted: raw, kept: made, made: made == raw ? nil : made))
-                let counted = learner.rules.filter { $0.putBacks > 0 } + learner.off
-                XCTAssertEqual(counted.map(\.rule), [], "case \(caseNumber): \(raw) pasted and kept as \(made)")
-                if !counted.isEmpty { break }
+                let how = Keep.allCases.randomElement(using: &random)!
+                guard made != raw,
+                      let written = [fix.to, PlainFixText.capFirst(fix.to)].first(where: { made.range(of: "\\b\($0)\\b", options: .regularExpression) != nil })
+                else {
+                    learner.observe(PlainFixDictation(id: "k\(index)", filter: filter, pasted: raw, kept: raw))
+                    continue
+                }
+                let word = "\\b\(written)\\b"
+                let kept = switch how {
+                case .asPasted: made
+                case .deletedSentence: "See you later."
+                case .deletedWord: replacing(word + "('s)? ", in: made, with: "")
+                case .neighbour: replacing("\\bthe (?=\(written)\\b)", in: replacing("\\bThe (?=\(written)\\b)", in: made, with: "Our "), with: "my ")
+                case .joined: made.hasPrefix(written) ? "Well, but " + PlainFixText.lowFirst(made) : made
+                case .original: replacing(word, in: made, with: written == fix.to ? fix.from : PlainFixText.capFirst(fix.from))
+                case .other: replacing(word, in: made, with: "Zed")
+                }
+                let before = putBacks()
+                learner.observe(PlainFixDictation(id: "k\(index)", filter: filter, pasted: raw, kept: kept, made: made))
+                let added = putBacks() - before
+                let message = "case \(caseNumber), \(how): \(raw) pasted as \(made), kept as \(kept)"
+                if how == .original || how == .other { XCTAssertGreaterThanOrEqual(added, 1, message) } else { XCTAssertEqual(added, 0, message) }
+                if putBacks() >= 2 { break }
             }
         }
     }
 
     /// Intent: a fix tied to "the" that was first made at the start of a
-    /// sentence writes "the" in lower case elsewhere.
+    /// sentence writes "the" in lower case elsewhere; "I'm" keeps its capital.
     func testANeighbourWordFixFirstMadeAtASentenceStartKeepsItsWordInLowerCase() {
         let learner = learner()
         let edited = ["The apartment is cold.", "I like the apartment a lot.", "We saw the apartment today."]
@@ -281,6 +311,12 @@ final class LearnedFixesTests: XCTestCase {
         XCTAssertEqual(learner.rules.map(\.rule.to), ["the unit"])
         XCTAssertEqual(learner.clean("I like the apartment. The apartment is big.", filter: "notes", with: learner.rules.map(\.rule), inPaste: true),
                        "I like the unit. The unit is big.")
+        let tiedToIm = self.learner()
+        observe(tiedToIm, ["The weather is fine for the trip home today.", "That plan is fine by me and the team.", "It was a fine day for a long walk outside."]
+            .map { ($0, $0) }
+            + ["I'm fine today after the long trip home.", "Honestly I'm fine now that the trip is over.", "We all know I'm fine most of the time anyway."]
+            .map { ($0, $0.replacingOccurrences(of: "fine", with: "good")) })
+        XCTAssertEqual(tiedToIm.rules.map(\.rule.to), ["I'm good"])
     }
 
     func testTwoPutBacksSwitchARuleOff() {

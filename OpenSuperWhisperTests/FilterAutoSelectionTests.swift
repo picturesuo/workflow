@@ -1430,15 +1430,21 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     /// A real Chrome title form with private words the rule does not name.
     private static let privateTitle = "Bio HW 4 grades for Sam - Google Docs - Google Chrome"
 
+    /// Title words are kept lowercased, so the check ignores case; "sam"
+    /// and "grades" are in the title and in no dictation these tests make.
     private func assertTitleKeptOut(of row: Recording, file: StaticString = #filePath, line: UInt = #line) async throws {
+        func holdsTitle(_ text: String) -> Bool {
+            let words = Set(FilterTriggers.words(text))
+            return words.contains("sam") || words.contains("grades")
+        }
         let saved = String(decoding: try JSONEncoder().encode(row), as: UTF8.self)
-        XCTAssertFalse(saved.contains("Sam"), "The saved History row holds no title words", file: file, line: line)
+        XCTAssertFalse(holdsTitle(saved), "The saved History row holds no title words: \(saved)", file: file, line: line)
         let evidence = try await store.dictationSource(for: row.id)
         let source = String(decoding: try JSONEncoder().encode(evidence), as: UTF8.self)
-        XCTAssertFalse(source.contains("Sam"), "The saved evidence holds no title words", file: file, line: line)
-        XCTAssertFalse(requests.contains { $0.system.contains("Sam") || $0.user.contains("Sam") }, "Nothing sends the title", file: file, line: line)
-        let preferences = UserDefaults.standard.dictionaryRepresentation().description
-        XCTAssertFalse(preferences.contains("grades for Sam"), "Preferences hold no title", file: file, line: line)
+        XCTAssertFalse(holdsTitle(source), "The saved evidence holds no title words: \(source)", file: file, line: line)
+        XCTAssertFalse(requests.contains { holdsTitle($0.system) || holdsTitle($0.user) }, "Nothing sends the title", file: file, line: line)
+        let preferences = UserDefaults.standard.dictionaryRepresentation().description.lowercased()
+        XCTAssertFalse(preferences.contains("grades for sam"), "Preferences hold no title", file: file, line: line)
     }
 
     func testQueuedDictationIntoAUseInWindowKeepsTheRuleNeverTheTitle() async throws {
@@ -1591,6 +1597,51 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertEqual(taught("technical"), [], "The switch replaces what the pick taught")
         XCTAssertEqual(taught("writing").map(\.kind), [.switched])
         XCTAssertEqual(taught("writing").first?.bag.titles["sam"], 1, "Remembered from the dictation, not from History")
+        try await assertTitleKeptOut(of: row)
+    }
+
+    /// Review finding: the cues saved with an Auto choice named the title
+    /// words that led it. A dictation Auto picks itself saves no title word;
+    /// the reason says only that the window title helped.
+    func testATitleThatHelpsAutoChooseIsNamedOnlyAsTheWindowTitle() async throws {
+        FilterAutoSettings.setEnabled(true)
+        let auto = AutoLearnedStore.shared
+        let title = AutoContext(DictationContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: Self.privateTitle))
+        let taught = (0..<6).map { _ in UUID() }
+        for id in taught {
+            auto.add(.dictation(.picked, label: "homework", text: "answer the next question in full sentences", context: title, recordingID: id))
+        }
+        defer { auto.removeDictations(Set(taught)) }
+        let gate = LatestDictationGate()
+        let engine = GatedSpeech()
+        engine.words = "the second part asks about the reading from monday"
+        let reads = TitleReads(title: Self.privateTitle)
+        let indicator = IndicatorViewModel(
+            pasteTarget: PasteTarget(pid: 4242, bundleID: "com.google.Chrome", appName: "Google Chrome"),
+            latestDictationGate: gate, transcriptionService: TranscriptionService(engine: engine),
+            recordingStore: store, cleanupPipeline: pipeline,
+            delivery: { _ in .pasteSent },
+            windowTitleReader: { reads.read($0) }
+        )
+        defer { indicator.cleanup() }
+        await indicator.readWindowTitle(for: UUID())?.value
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("AutoTitle-\(UUID().uuidString).wav")
+        try Data("synthetic audio".utf8).write(to: url)
+        await indicator.finishDictation(audioAt: url, generation: gate.begin(), recordingStartedAt: Date())
+        var rows: [Recording] = []
+        for _ in 0..<300 {
+            rows = try await store.fetchRecordings(limit: 1, offset: 0)
+            if !rows.isEmpty { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let row = try XCTUnwrap(rows.first)
+        cleanup.append(row.url)
+
+        XCTAssertEqual(row.cleanupMode, .homework)
+        guard case .learned(_, _, let cues) = row.cleanupFilterReason else { return XCTFail("\(String(describing: row.cleanupFilterReason))") }
+        XCTAssertTrue(cues.contains("window title"), "\(cues)")
+        XCTAssertEqual(cues.filter { $0 == "window title" }.count, 1, "Shown once, however many title words led")
+        XCTAssertEqual(auto.sources(for: "homework").filter { $0.recordingID == row.id }, [], "Auto's own choice teaches nothing")
         try await assertTitleKeptOut(of: row)
     }
 

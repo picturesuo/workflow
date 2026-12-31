@@ -117,6 +117,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private let now: () -> Date
     private let confirmsEndingMeeting: @MainActor (_ title: String) -> Bool
     private let finishQuitting: @MainActor () -> Void
+    private let autoStore: AutoLearnedStore
 
     override convenience init() {
         self.init(meeting: .shared)
@@ -126,9 +127,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         meeting: MeetingSessionController,
         now: @escaping () -> Date = Date.init,
         confirmsEndingMeeting: @escaping @MainActor (_ title: String) -> Bool = AppDelegate.askToEndMeeting,
-        finishQuitting: @escaping @MainActor () -> Void = { NSApplication.shared.reply(toApplicationShouldTerminate: true) }
+        finishQuitting: @escaping @MainActor () -> Void = { NSApplication.shared.reply(toApplicationShouldTerminate: true) },
+        autoStore: AutoLearnedStore = .shared
     ) {
         self.meeting = meeting
+        self.autoStore = autoStore
         self.now = now
         self.confirmsEndingMeeting = confirmsEndingMeeting
         self.finishQuitting = finishQuitting
@@ -146,6 +149,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             finishQuitting()
         }
         return .terminateLater
+    }
+
+    /// What Auto learned is saved off the main thread; a dictation deleted
+    /// just before quitting must not come back at the next launch.
+    func applicationWillTerminate(_ notification: Notification) {
+        autoStore.saveBeforeQuitting()
     }
 
     private static func askToEndMeeting(_ title: String) -> Bool {

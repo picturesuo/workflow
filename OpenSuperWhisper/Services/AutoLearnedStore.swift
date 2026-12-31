@@ -59,26 +59,38 @@ final class AutoLearnedStore: @unchecked Sendable {
     private var cachedLearner: AutoLearner?
     /// Each dictation's window-title words, by History ID, until WorkFlow quits.
     private var titleWordsByDictation: [UUID: [String]] = [:]
-    /// Writes in the order of the changes, off the main thread.
-    private let writer = DispatchQueue(label: "WorkFlow.AutoLearnedStore.write", qos: .utility)
+    /// Saves off the main thread. Each write saves the sources as they are
+    /// when it runs, so a late write never puts back an older state.
+    private let writer: DispatchQueue
+    /// The file as it was when this version could not read all of it, kept
+    /// until the first save would replace it.
+    private var unreadable: Data?
 
     /// A nil URL keeps everything in memory, as tests do.
-    init(url: URL?, starter: [String: AutoCountBag]) {
+    init(
+        url: URL?, starter: [String: AutoCountBag],
+        writer: DispatchQueue = DispatchQueue(label: "WorkFlow.AutoLearnedStore.write", qos: .utility)
+    ) {
         self.url = url
         self.starter = starter
+        self.writer = writer
         let data = url.flatMap { try? Data(contentsOf: $0) }
         let (list, isWhole) = SavedList.read(ReadableEntries<AutoLearnedSource>.self, from: data)
         sources = list?.values ?? []
-        // Entries this version cannot read, or a damaged file, would be lost
-        // at the next save, so the file is copied aside first as it was.
-        if let url, let data, !isWhole {
-            try? data.write(to: Self.setAsideURL(for: url), options: .withoutOverwriting)
-        }
+        if !isWhole { unreadable = data }
     }
 
     static func setAsideURL(for url: URL) -> URL {
         let stamp = Int(Date().timeIntervalSince1970)
         return url.deletingPathExtension().appendingPathExtension("unreadable-\(stamp).json")
+    }
+
+    /// Copies kept aside of files this version could not wholly read.
+    private func setAsideCopies() -> [URL] {
+        guard let url else { return [] }
+        let prefix = url.deletingPathExtension().lastPathComponent + ".unreadable-"
+        return ((try? FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix(prefix) }
     }
 
     static var defaultURL: URL? {
@@ -150,12 +162,15 @@ final class AutoLearnedStore: @unchecked Sendable {
     }
 
     /// Delete All in History also deletes what Auto learned from Histories
-    /// set aside earlier, so every dictation's source goes.
+    /// set aside earlier, so every dictation's source goes. Copies set aside
+    /// of an unreadable file may hold dictations too, so they go as well.
     func removeAllDictations() {
         lock.lock()
         titleWordsByDictation = [:]
+        unreadable = nil
         lock.unlock()
         change { $0.removeAll { $0.recordingID != nil } }
+        for copy in setAsideCopies() { try? FileManager.default.removeItem(at: copy) }
     }
 
     func rememberTitleWords(_ words: [String], for recordingID: UUID) {
@@ -193,17 +208,34 @@ final class AutoLearnedStore: @unchecked Sendable {
     }
 
     private func save() {
+        guard url != nil else { return }
+        writer.async { [self] in writeNow() }
+    }
+
+    private func writeNow() {
         guard let url else { return }
+        lock.lock()
         let sources = sources
-        writer.async {
-            do {
-                let data = try JSONEncoder().encode(sources)
-                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try data.write(to: url, options: .atomic)
-            } catch {
-                print("Could not save what Auto learned: \(error.localizedDescription)")
+        let unreadable = unreadable
+        self.unreadable = nil
+        lock.unlock()
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // The entries this version cannot read are kept beside the file
+            // that replaces them.
+            if let unreadable {
+                try unreadable.write(to: Self.setAsideURL(for: url), options: .withoutOverwriting)
             }
+            try JSONEncoder().encode(sources).write(to: url, options: .atomic)
+        } catch {
+            print("Could not save what Auto learned: \(error.localizedDescription)")
         }
+    }
+
+    /// Saves now, on the caller's thread, so a delete just before WorkFlow
+    /// quits is in the file before the process ends.
+    func saveBeforeQuitting() {
+        writeNow()
     }
 
     /// Waits for the writes so far; for tests that read the file back.
@@ -214,7 +246,8 @@ final class AutoLearnedStore: @unchecked Sendable {
 
 /// What Auto learned a filter from, in a few words.
 enum AutoLearnedSummary {
-    static func line(for label: String, store: AutoLearnedStore = .shared) -> String {
+    /// `hasRules`: the filter has Use in apps or Auto words of its own.
+    static func line(for label: String, hasRules: Bool = false, store: AutoLearnedStore = .shared) -> String {
         let sources = store.sources(for: label)
         let files = sources.filter { $0.kind == .file }.count
         let dictations = sources.count - files
@@ -223,7 +256,9 @@ enum AutoLearnedSummary {
             count(files, "file"),
             count(dictations, "dictation"),
         ].compactMap { $0 }
-        guard !parts.isEmpty else { return "Nothing yet. Teach it one file, or give it Use in apps or Auto words." }
+        guard !parts.isEmpty else {
+            return hasRules ? "Nothing yet. Teach it one file." : "Nothing yet. Teach it one file, or give it Use in apps or Auto words."
+        }
         return ListFormatter.localizedString(byJoining: parts)
     }
 

@@ -631,7 +631,7 @@ struct FilterPage: View {
             rulesCard(listing)
                 .disabled(isEditing)
             FilterTrainingCard(target: trainingTarget(listing), session: training, onLearn: onLearn)
-            AutoLearnedCard(label: selection.tag)
+            AutoLearnedCard(label: selection.tag, hasRules: filter.map { !$0.useIn.isEmpty || !$0.triggers.isEmpty } ?? false)
             if let filter {
                 autoPicksCard(filter)
                     .disabled(isEditing)
@@ -1537,13 +1537,15 @@ struct AutoTryCard: View {
 /// counts only, so removing one takes exactly its counts back out.
 struct AutoLearnedCard: View {
     let label: String
+    let hasRules: Bool
     let store: AutoLearnedStore
     @State private var isExpanded: Bool
     @State private var sources: [AutoLearnedSource] = []
     @State private var starter = 0
 
-    init(label: String, store: AutoLearnedStore = .shared, isExpanded: Bool = false) {
+    init(label: String, hasRules: Bool = false, store: AutoLearnedStore = .shared, isExpanded: Bool = false) {
         self.label = label
+        self.hasRules = hasRules
         self.store = store
         _isExpanded = State(initialValue: isExpanded)
     }
@@ -1595,7 +1597,7 @@ struct AutoLearnedCard: View {
     private var summary: some View {
         VStack(alignment: .leading, spacing: 2) {
             FilterPanelTitle("Auto learned from")
-            Text(AutoLearnedSummary.line(for: label, store: store))
+            Text(AutoLearnedSummary.line(for: label, hasRules: hasRules, store: store))
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

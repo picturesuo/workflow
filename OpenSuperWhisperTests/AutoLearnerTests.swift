@@ -113,7 +113,8 @@ final class AutoHeldOutTests: XCTestCase {
     /// Review finding: a long file, or many files, taught to one filter
     /// could outweigh every other filter's examples. Taught this
     /// repository's own documents as Writing, once as one file and once as
-    /// one file each, the held-out bar still holds.
+    /// one file each, and then to a saved filter of the person's own, the
+    /// held-out bar still holds.
     func testTheBarHoldsAfterLongFilesTeachOneFilter() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let folders = [root, root.appendingPathComponent("docs")]
@@ -125,12 +126,22 @@ final class AutoHeldOutTests: XCTestCase {
         }
         XCTAssertGreaterThan(documents.joined().count, 100_000, "Long enough to outweigh the starter's 40 examples")
         let writing = CleanupFilterSelection.builtIn(.writing).tag
-        for (shape, files) in [("one long file", [documents.joined(separator: "\n\n")]), ("many files", documents)] {
+        // A saved filter has no starter examples, so nothing it learns is
+        // weighed against a starter of its own.
+        let notes = CustomCleanupFilter(name: "Project notes", baseMode: .writing, instructions: "Keep my headings.")
+        CustomCleanupFilterStore.save([CustomCleanupFilterStore.mathStarter, notes], to: defaults)
+        let saved = CleanupFilterSelection.custom(notes.id).tag
+        let shapes = [
+            ("one long file", writing, [documents.joined(separator: "\n\n")]),
+            ("many files", writing, documents),
+            ("many files to a saved filter", saved, documents),
+        ]
+        for (shape, label, files) in shapes {
             let store = AutoLearnedStore(url: nil, starter: AutoStarterExamples.load())
             for (index, text) in files.enumerated() {
-                store.add(AutoLearnedSource(label: writing, kind: .file, name: "doc-\(index).md", date: Date(), bag: AutoCountBag(finishedText: text)))
+                store.add(AutoLearnedSource(label: label, kind: .file, name: "doc-\(index).md", date: Date(), bag: AutoCountBag(finishedText: text)))
             }
-            XCTAssertGreaterThan(store.learner().bags[writing]?.examples ?? 0, 1_000, shape)
+            XCTAssertGreaterThan(store.learner().bags[label]?.examples ?? 0, 1_000, shape)
             learner = store.learner()
             let (right, wrong, unsure) = try bar()
             print("Auto held-out after \(shape): \(right) right, \(wrong.count) wrong, \(unsure) unsure")
@@ -361,6 +372,45 @@ final class AutoLearningTests: XCTestCase {
             bag: AutoCountBag(finishedText: "Dear Ms. Patel, thank you for your kind letter of reference.")
         ))
         XCTAssertNotNil(store.learner().bags[CleanupFilterSelection.custom(empty.id).tag], "One file is enough to be guessed")
+    }
+
+    /// Review finding: a saved filter that already has Use in apps or Auto
+    /// words was asked for them again.
+    func testASavedFilterWithRulesIsAskedOnlyForAFile() {
+        let label = CleanupFilterSelection.custom(UUID()).tag
+        XCTAssertEqual(AutoLearnedSummary.line(for: label, hasRules: true, store: store), "Nothing yet. Teach it one file.")
+        XCTAssertEqual(AutoLearnedSummary.line(for: label, hasRules: false, store: store),
+                       "Nothing yet. Teach it one file, or give it Use in apps or Auto words.")
+    }
+
+    /// Rule: no title word is saved unless the dictation was switched or
+    /// picked. Bounded check: every held-out row, with Auto taught each
+    /// row's title, so title words lead its choices. What History saves of
+    /// each choice, its reason and where it went, holds no title word the
+    /// words dictated, the app's name or the filter's name do not.
+    func testWhatHistorySavesOfAnAutoChoiceHoldsNoTitleWord() throws {
+        let rows = try AutoFixtures.heldOut()
+        for row in rows {
+            guard let context = AutoFixtures.context(row) else { continue }
+            store.add(.dictation(.picked, label: AutoFixtures.tag(row.label), text: row.text, context: AutoContext(context), recordingID: UUID()))
+        }
+        var titled = 0, ledByTitle = 0
+        for row in rows {
+            guard let context = AutoFixtures.context(row) else { continue }
+            let auto = AutoContext(context)
+            let choice = try pick(row.text, context)
+            let saved = String(decoding: try JSONEncoder().encode(choice.reason), as: UTF8.self)
+                + String(decoding: try JSONEncoder().encode(auto), as: UTF8.self)
+            let names = [row.text, context.bundleID ?? "", context.appName ?? "", choice.filter.customName ?? choice.filter.mode.displayName, "window title"]
+            let allowed = Set(FilterTriggers.words(names.joined(separator: " ")))
+            let leaked = Set(FilterTriggers.words(saved)).intersection(auto.titleWords).subtracting(allowed)
+            XCTAssertEqual(leaked, [], "\(row.id): \(saved)")
+            if !auto.titleWords.isEmpty { titled += 1 }
+            if case .learned(_, _, let cues) = choice.reason, cues.contains("window title") { ledByTitle += 1 }
+        }
+        XCTAssertGreaterThan(titled, 100)
+        XCTAssertGreaterThan(ledByTitle, 10, "Enough choices led by the title to see a leak")
+        print("Auto title check: \(titled) rows with a title, \(ledByTitle) led by it")
     }
 
     /// Rule: removing something Auto learned from gives back exactly the

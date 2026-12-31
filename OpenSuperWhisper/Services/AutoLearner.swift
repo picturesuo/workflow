@@ -7,8 +7,8 @@ import Foundation
 //
 // Its settings were chosen on separate tuning rows, never on the
 // held-out set `AutoHeldOutTests` scores: smoothing 0.5, the app worth three
-// words, each window-title word worth one and a half, and a switch only at
-// 60% sure or more. The one exception is `learnedWordLimit` below.
+// words, each window-title word worth one and a half, a switch only at 60%
+// sure or more, and `learnedWordLimit` below.
 
 /// Where a dictation goes, as the learner reads it.
 struct AutoContext: Codable, Equatable, Hashable, Sendable {
@@ -126,11 +126,11 @@ struct AutoLearner: Sendable {
 
     /// What a filter learned counts for at most this many times the words
     /// of its starter examples, so a long file adds to what the starter
-    /// taught instead of drowning it out. Chosen with
-    /// `testTheBarHoldsAfterLongFilesTeachOneFilter`: without a limit this
-    /// repository's documents taught as Writing left 116 of the 150 right
-    /// and 20 wrong; at 5, 134 right and 3 wrong.
-    static let learnedWordLimit = 5.0
+    /// taught instead of drowning it out. Chosen on the 50 tuning rows with
+    /// this repository's documents taught as Writing: fewest wrong, then
+    /// most right, of 0.5, 1, 2, 3, 5, 8, 13 and no limit. No limit left 35
+    /// of the 50 right and 6 wrong; 0.5, 40 right and 1 wrong.
+    static let learnedWordLimit = 0.5
 
     /// The starter and what was learned, summed.
     let bags: [String: AutoCountBag]
@@ -229,6 +229,8 @@ struct AutoLearner: Sendable {
                     let lead = part.value - other
                     return lead > 0 ? (name, lead) : nil
                 }
+                .reduce(into: [String: Double]()) { $0[$1.name] = max($0[$1.name] ?? 0, $1.lead) }
+                .map { (name: $0.key, lead: $0.value) }
                 .sorted { $0.lead != $1.lead ? $0.lead > $1.lead : $0.name < $1.name }
                 .prefix(Self.shownCues)
                 .map(\.name)
@@ -237,12 +239,16 @@ struct AutoLearner: Sendable {
     }
 
     private enum Feature: Hashable {
+        static let windowTitleCue = "window title"
+
         case term(String)
         case app
         case title(String)
 
         /// What the person reads; word pairs and everyday words are left
-        /// out, since they explain nothing on their own.
+        /// out, since they explain nothing on their own. Title words show as
+        /// "window title", never the words: the cues are saved in History,
+        /// and title words are saved only when the person switches or picks.
         func cue(_ context: AutoContext) -> String? {
             switch self {
             case .term(let term):
@@ -251,7 +257,7 @@ struct AutoLearner: Sendable {
             case .app:
                 return context.appName ?? context.app
             case .title(let word):
-                return FilterTriggers.commonWords.contains(word) ? nil : word
+                return FilterTriggers.commonWords.contains(word) ? nil : Self.windowTitleCue
             }
         }
     }

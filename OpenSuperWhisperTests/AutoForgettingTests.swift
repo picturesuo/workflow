@@ -63,12 +63,11 @@ final class AutoForgettingTests: XCTestCase {
 
         let auto = AutoLearnedStore(url: url, starter: [:])
         XCTAssertEqual(auto.sources(for: "technical"), [readable])
+        XCTAssertEqual(try setAside(), [], "Only a save that replaces the file copies it aside")
         auto.add(AutoLearnedSource(label: "writing", kind: .file, name: "essay.txt", date: Date(), bag: AutoCountBag(finishedText: "The essay argues for shorter sentences.")))
         auto.waitForWrites()
 
-        let aside = try FileManager.default.contentsOfDirectory(at: scratch, includingPropertiesForKeys: nil)
-            .filter { $0.lastPathComponent.hasPrefix("auto-learned.unreadable-") }
-        XCTAssertEqual(try aside.map { try Data(contentsOf: $0) }, [written], "The file as it was is kept beside the new one")
+        XCTAssertEqual(try setAside().map { try Data(contentsOf: $0) }, [written], "The file as it was is kept beside the new one")
         let reread = AutoLearnedStore(url: url, starter: [:])
         XCTAssertEqual(reread.sources(for: "technical"), [readable])
         XCTAssertEqual(reread.sources(for: "writing").map(\.name), ["essay.txt"])
@@ -83,9 +82,36 @@ final class AutoForgettingTests: XCTestCase {
         auto.add(AutoLearnedSource(label: "writing", kind: .file, name: "essay.txt", date: Date(), bag: AutoCountBag(finishedText: "The essay argues for shorter sentences.")))
         auto.waitForWrites()
 
-        let aside = try FileManager.default.contentsOfDirectory(at: scratch, includingPropertiesForKeys: nil)
-            .filter { $0.lastPathComponent.hasPrefix("auto-learned.unreadable-") }
-        XCTAssertEqual(try aside.map { try Data(contentsOf: $0) }, [written])
+        XCTAssertEqual(try setAside().map { try Data(contentsOf: $0) }, [written])
+
+        auto.add(AutoLearnedSource(label: "writing", kind: .file, name: "notes.txt", date: Date(), bag: AutoCountBag(finishedText: "Notes on the second draft.")))
+        auto.waitForWrites()
+        XCTAssertEqual(try setAside().count, 1, "Copied once, not at every save")
+
+        auto.removeAllDictations()
+        auto.waitForWrites()
+        XCTAssertEqual(try setAside(), [], "Delete All takes the copies too, which may hold dictations")
+    }
+
+    /// Saves run off the main thread; quitting saves at once, so a delete
+    /// just before the quit is not undone at the next launch.
+    func testQuittingSavesADeleteStillWaitingToBeWritten() throws {
+        let url = scratch.appendingPathComponent("auto-learned.json")
+        let first = AutoLearnedStore(url: url, starter: [:])
+        let id = UUID()
+        first.add(.dictation(.picked, label: "writing", text: "Thanks for the notes on the draft", context: nil, recordingID: id))
+        first.waitForWrites()
+
+        let writer = DispatchQueue(label: "held writer")
+        let auto = AutoLearnedStore(url: url, starter: [:], writer: writer)
+        writer.suspend()
+        auto.removeDictations([id])
+        let app = AppDelegate(meeting: .shared, autoStore: auto)
+        app.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+
+        XCTAssertEqual(learnedFrom(AutoLearnedStore(url: url, starter: [:])), [], "The next launch reads the delete")
+        writer.resume()
+        auto.waitForWrites()
     }
 
     /// History from before Auto has no place for where a dictation went.
@@ -135,6 +161,11 @@ final class AutoForgettingTests: XCTestCase {
     }
 
     /// The History dictations Auto learned from, nil for a file, in a fixed order.
+    private func setAside() throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: scratch, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("auto-learned.unreadable-") }
+    }
+
     private func learnedFrom(_ auto: AutoLearnedStore) -> [UUID?] {
         (auto.sources(for: "technical") + auto.sources(for: "writing"))
             .sorted { ($0.recordingID == nil ? 1 : 0, $0.date) < ($1.recordingID == nil ? 1 : 0, $1.date) }

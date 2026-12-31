@@ -308,6 +308,7 @@ class ProviderPressureCase: XCTestCase {
             if let value = UserDefaults.standard.object(forKey: key) { savedPreferences[key] = value }
             UserDefaults.standard.removeObject(forKey: key)
         }
+        turnAutoOff()
         PressureProviderProtocol.reset()
         session = PressureProviderProtocol.session()
         failures = []
@@ -727,7 +728,8 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
             }
             let store = try makeStore(detector: FixedSpeechDetector(intervals: [SpeechInterval(start: 0, end: 0.5)]))
             let engine = ScriptedSpeech()
-            let queue = TranscriptionQueue(transcriptionService: TranscriptionService(engine: engine), recordingStore: store, cleanupPipeline: makePipeline())
+            let queue = TranscriptionQueue(transcriptionService: TranscriptionService(engine: engine), recordingStore: store, cleanupPipeline: makePipeline(),
+                                           autoStore: AutoLearnedStore(url: nil, starter: [:]))
             let url = try audio()
             engine.say(spoken, in: url)
 

@@ -187,18 +187,14 @@ final class TranscriptCleanupPipeline {
         bedrockBudgetProvider: @escaping () async -> BedrockBudgetStatus? = {
             await BedrockBudgetStatus.current()
         },
-        filterProvider: @escaping () -> CleanupFilterSnapshot = {
-            CustomCleanupFilterStore.currentSnapshot()
-        },
+        filterProvider: (() -> CleanupFilterSnapshot)? = nil,
         trainedRulesProvider: @escaping (CleanupFilterSnapshot) -> [CleanupTrainedRule] = {
             FilterTrainingStore.activeRules(for: $0)
         },
         typedRulesProvider: @escaping (CleanupFilterSnapshot) -> [String] = {
             TypedRuleStore.rules(for: $0)
         },
-        autoConfigProvider: @escaping () -> FilterAutoConfig? = {
-            FilterAutoSettings.currentConfig()
-        },
+        autoConfigProvider: (() -> FilterAutoConfig?)? = nil,
         nextPickTaker: @escaping () -> CleanupFilterSelection? = { FilterAutoSettings.takeNextPick() },
         languageProvider: @escaping () -> String = { AppPreferences.shared.whisperLanguage },
         failureRecorder: @escaping (String?) -> Void = { message in
@@ -215,10 +211,13 @@ final class TranscriptCleanupPipeline {
         self.providerResolver = providerResolver
         self.vocabularyProvider = vocabularyProvider
         self.bedrockBudgetProvider = bedrockBudgetProvider
-        self.filterProvider = filterProvider
+        self.filterProvider = filterProvider ?? { CustomCleanupFilterStore.currentSnapshot() }
         self.trainedRulesProvider = trainedRulesProvider
         self.typedRulesProvider = typedRulesProvider
+        // A caller that names its own filter and says nothing of Auto wants
+        // that filter, so Auto stays out unless it is asked for.
         self.autoConfigProvider = autoConfigProvider
+            ?? (filterProvider == nil ? { FilterAutoSettings.currentConfig() } : { nil })
         self.nextPickTaker = nextPickTaker
         self.languageProvider = languageProvider
         self.failureRecorder = failureRecorder

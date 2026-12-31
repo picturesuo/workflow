@@ -86,7 +86,8 @@ struct WritingFilterPreferences: DynamicProperty {
     var selectionDescription: String {
         if autoEnabled {
             if let nextPick { return "Next dictation: \(name(of: nextPick)), then Auto again." }
-            return "Auto: your rules first, then what Auto learned; otherwise \(name(of: autoFallback))."
+            let whenUnsure = name(of: autoFallback)
+            return "Auto: your rules first, then what Auto learned; otherwise \(whenUnsure)."
         }
         switch selection {
         case .builtIn(let mode):

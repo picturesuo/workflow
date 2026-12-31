@@ -89,7 +89,7 @@ final class FilterWorkKeptTests: XCTestCase {
                 let chip = try XCTUnwrap(self.host.filterChip)
                 chip.fillSwiftUIItems()
                 chip.menu?.performActionForItem(at: chip.indexOfItem(withTitle: "Manage Filters…"))
-            }, { self.shows("Auto settings") }),
+            }, { self.shows("Choose a filter automatically") }),
             ("the menu bar", { MainWindowRequest.open(.learn) }, { self.shows("Learn from finished writing") }),
             ("the Settings shortcut", { SettingsRequest.open() }, { self.shows("AI cleanup") }),
         ]

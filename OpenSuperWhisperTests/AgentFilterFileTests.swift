@@ -149,8 +149,15 @@ final class AgentFilterFileTests: XCTestCase {
                       "Save filter may send the listed files, and the page says so: \(shown)")
         XCTAssertEqual(defaults.persistentDomain(forName: suiteName) as NSDictionary?, before, "Opening saves nothing")
 
+        XCTAssertTrue(press("Save filter", in: host))
+        let refused = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
+        XCTAssertTrue(refused.contains("Another filter already uses this name."), refused.description)
+        XCTAssertEqual(defaults.persistentDomain(forName: suiteName) as NSDictionary?, before, "A refused Save saves nothing")
+
+        XCTAssertTrue(type("Bio HW answers 2", intoFieldWithPlaceholder: "Filter name", in: host))
         // Opening a file brings WorkFlow to the front, so a stray Return
-        // meant for another app must not save the proposal.
+        // meant for another app must not save the proposal, even one that
+        // Save filter would accept.
         let returnKey = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: host.window.windowNumber,
             context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
@@ -159,13 +166,6 @@ final class AgentFilterFileTests: XCTestCase {
         settle(host)
         XCTAssertTrue(saved.isEmpty, "Return doesn't press Save filter")
         XCTAssertEqual(defaults.persistentDomain(forName: suiteName) as NSDictionary?, before, "Return saves nothing")
-
-        XCTAssertTrue(press("Save filter", in: host))
-        let refused = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
-        XCTAssertTrue(refused.contains("Another filter already uses this name."), refused.description)
-        XCTAssertEqual(defaults.persistentDomain(forName: suiteName) as NSDictionary?, before, "A refused Save saves nothing")
-
-        XCTAssertTrue(type("Bio HW answers 2", intoFieldWithPlaceholder: "Filter name", in: host))
         XCTAssertTrue(press("Save filter", in: host))
 
         let filters = CustomCleanupFilterStore.load(from: defaults)

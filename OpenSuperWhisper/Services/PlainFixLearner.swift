@@ -805,10 +805,17 @@ final class PlainFixLearner: @unchecked Sendable {
             }
             if A.contains(where: { !$0.w }) || !okB { continue }
             var F = f, Tx = t
-            // "Prya's" → "Priya's" is the name's fix.
-            if A.count == 1, B.count == 1, f.hasSuffix("'s"), t.hasSuffix("'s"), T.matches(#"^\p{Lu}"#, t) {
-                F = T.stem(f)
-                Tx = T.stem(t)
+            // Whether a word takes 's depends on the sentence, not its
+            // spelling: adding or dropping it alone teaches nothing, and
+            // "Prya" → "Priya's" is the name's fix. "Macys" → "Macy's" has
+            // the same letters and stays a spelling fix.
+            if A.count == 1, B.count == 1 {
+                let (lf, lt) = (f.lowercased(), t.lowercased())
+                if lf + "'s" == lt || lt + "'s" == lf { continue }
+                if f.hasSuffix("'s") || t.hasSuffix("'s"), T.matches(#"^\p{Lu}"#, t), T.letters(f) != T.letters(t) {
+                    F = T.stem(f)
+                    Tx = T.stem(t)
+                }
             }
             if st, T.matches(#"^\p{Lu}"#, F), T.matches(#"^\p{Lu}"#, Tx), isWord(aw[0].t.lowercased()), !bw.isEmpty, isWord(bw[0].t.lowercased()) {
                 F = T.lowFirst(F)

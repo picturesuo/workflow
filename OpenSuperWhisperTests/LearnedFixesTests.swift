@@ -51,7 +51,7 @@ final class LearnedFixesTests: XCTestCase {
     /// One edit of a kind that is never learned, made the same way in every
     /// dictation it appears in.
     private enum Forbidden: CaseIterable {
-        case number, day, month, time, negation, addedWords, typingSlip, signOff, tooManyWords, rewritten
+        case number, day, month, time, negation, addedWords, typingSlip, signOff, tooManyWords, rewritten, possessiveOnly
     }
 
     private func forbiddenEdit(_ kind: Forbidden, _ sentence: String, _ random: inout SeededRandom) -> (String, String) {
@@ -114,6 +114,12 @@ final class LearnedFixesTests: XCTestCase {
         case .tooManyWords:
             let base = "The doctor said the knee will heal if you rest it."
             return (base, base.replacingOccurrences(of: "said the knee will heal", with: "thinks your sore leg gets better"))
+        case .possessiveOnly:
+            return pick([
+                ("Zorina will drive the Zorina car home.", "the Zorina car", "the Zorina's car"),
+                ("Zorina's keys are on the kitchen table.", "Zorina's", "Zorina"),
+                ("The firm keeps the client files in the cabinet.", "the client files", "the client's files")
+            ])
         case .rewritten:
             // 5 of its 8 words change: over 40%, and over 3.
             let base = "Dinner is at seven and everyone is welcome."
@@ -144,6 +150,28 @@ final class LearnedFixesTests: XCTestCase {
             }
             XCTAssertEqual(learner.rules.map(\.rule), [], "case \(caseNumber), \(kind): \(fed)")
         }
+    }
+
+    /// Intent: never learn an added or dropped 's alone, and learn a name
+    /// respelled with 's as the name.
+    func testAnAddedOrDroppedSIsNotANewSpelling() {
+        let zorina = learner()
+        observe(zorina, [("Zorina will drive the Zorina car home.", "Zorina will drive the Zorina's car home.")])
+        XCTAssertEqual(zorina.rules.map(\.rule), [])
+        let dropped = learner()
+        observe(dropped, [("Zorina's keys are on the kitchen table.", "Zorina keys are on the kitchen table.")])
+        XCTAssertEqual(dropped.rules.map(\.rule), [])
+        let priya = learner()
+        observe(priya, [("We will drive the Prya car home.", "We will drive the Priya's car home.")])
+        XCTAssertEqual(priya.rules.map { [$0.rule.from, $0.rule.to] }, [["Prya", "Priya"]])
+        XCTAssertEqual(priya.clean("Prya called. Prya's car is here.", filter: "notes", with: priya.rules.map(\.rule), inPaste: true),
+                       "Priya called. Priya's car is here.")
+        let macy = learner()
+        observe(macy, (0..<2).map { _ in ("I went to Macys for a new coat today.", "I went to Macy's for a new coat today.") })
+        XCTAssertEqual(macy.rules.map(\.rule.to), ["Macy's"])
+        let its = learner()
+        observe(its, (0..<3).map { _ in ("I think its going to rain later today.", "I think it's going to rain later today.") })
+        XCTAssertEqual(its.rules.map(\.rule.to), ["it's"])
     }
 
     /// Found by the property test above: number words were taken for

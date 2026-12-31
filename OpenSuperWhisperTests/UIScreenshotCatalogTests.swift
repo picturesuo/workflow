@@ -1151,9 +1151,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
                            app: app, windowTitle: windowTitle, onOpen: { _ in })
         }
         let withUseIn = three + [Catalog.bioHomework]
-        func learnPage(file: DroppedWriting? = nil, remote: Bool = false) -> LearnPage {
+        func learnPage(file: DroppedWriting? = nil, remote: Bool = false, fixes: LearnedFixes? = nil) -> LearnPage {
             LearnPage(finishedFolder: finished(), training: Catalog.trainingSession(defaults, remote: remote),
-                      teaches: .builtIn(.writing), file: file, defaults: defaults)
+                      teaches: .builtIn(.writing), file: file, defaults: defaults,
+                      learnedFixes: fixes ?? LearnedFixes(fileURL: Catalog.noFixes, history: { [] }))
         }
         func filterPage(_ selection: CleanupFilterSelection) -> FilterPage {
             FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
@@ -1275,6 +1276,13 @@ final class UIScreenshotCatalogTests: XCTestCase {
             PageCase(screen: "learn-page", state: "file-added", view: "LearnPage", sizes: [pageSize, minimum], setUp: { _ in },
                      make: { AnyView(learnPage(file: DroppedWriting(name: "Essay final.docx", text: Catalog.learningDocument))) },
                      note: "A Word file read on this Mac, Writing picked, before Learn"),
+            PageCase(screen: "learn-page", state: "learned-fixes", view: "LearnPage", sizes: [pageSize, minimum], setUp: { defaults in
+                defaults.set(true, forKey: AppPreferences.keepsRetypedTextKey)
+            }, make: { AnyView(learnPage(fixes: Catalog.learnedFixes())) },
+                     note: "Learn from what you change after a paste on, with four fixes learned and one changed back twice"),
+            PageCase(screen: "learn-page", state: "learned-fixes-waiting", view: "LearnPage", sizes: [pageSize], setUp: { defaults in
+                defaults.set(true, forKey: AppPreferences.keepsRetypedTextKey)
+            }, make: { AnyView(learnPage()) }, note: "Learn from what you change after a paste on, nothing learned yet"),
             PageCase(screen: "learn-page", state: "suggestions", view: "LearnPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
                 _ = try? FilterTrainingStore.add(Catalog.suggestedFile, in: defaults)
             }, make: { AnyView(learnPage()) }, note: "Three suggested rules for Writing, each to Keep or Skip"),
@@ -2977,6 +2985,28 @@ private func spin(timeout: TimeInterval, until condition: () -> Bool) {
 
 /// Invented data only: no row, name, or value comes from a real History.
 private enum Catalog {
+    static let noFixes = FileManager.default.temporaryDirectory.appendingPathComponent("catalog-no-learned-fixes-\(UUID()).json")
+
+    /// Invented fixes, as learning from kept text would list them.
+    @MainActor
+    static func learnedFixes() -> LearnedFixes {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("catalog-learned-fixes-\(UUID()).json")
+        let state = LearnedFixesState(fixes: [
+            LearnedFix(rule: PlainFixRule(kind: .swap, from: "Prya", to: "Priya"), times: 4,
+                       before: "Prya will call you about…", after: "Priya will call you about…"),
+            LearnedFix(rule: PlainFixRule(kind: .drop, from: "basically"), times: 3,
+                       before: "…the plan is basically done by…", after: "…the plan is done by…"),
+            LearnedFix(rule: PlainFixRule(kind: .swap, from: "hi", to: "dear", filter: "email"), times: 3, filterName: "Email",
+                       before: "Hi Ms. Adeyemi, the rent…", after: "Dear Ms. Adeyemi, the rent…"),
+            LearnedFix(rule: PlainFixRule(kind: .shape, from: "times like 3:00 pm"), times: 3,
+                       before: "…meet at 3 PM on the…", after: "…meet at 3:00 pm on the…"),
+            LearnedFix(rule: PlainFixRule(kind: .drop, from: "just"), times: 3,
+                       before: "I just left the keys…", after: "I left the keys…", isOff: true),
+        ], repeatFixesDone: 12)
+        try? JSONEncoder().encode(state).write(to: file)
+        return LearnedFixes(fileURL: file, history: { [] }, isOn: { true })
+    }
+
     static let meetingName = "Meeting Dec 10, 2026 at 3:15 PM"
     static let microphone = MicrophoneService.AudioDevice(id: "catalog-built-in", name: "MacBook Pro Microphone", manufacturer: nil, isBuiltIn: true)
     static let headset = MicrophoneService.AudioDevice(id: "catalog-usb", name: "USB Headset", manufacturer: "Fixture Audio", isBuiltIn: false)

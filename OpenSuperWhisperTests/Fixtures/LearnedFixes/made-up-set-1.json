@@ -1,0 +1,2860 @@
+{
+ "people": [
+  {
+   "name": "Maren Oduya",
+   "role": "third-year biology student",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "She corrects her supervisor's surname, which the app hears as Halvorson, to Halvorsen.",
+     "kind": "name"
+    },
+    {
+     "id": "h2",
+     "what": "She fixes every mishearing of the worm's name to C. elegans.",
+     "kind": "spelling"
+    },
+    {
+     "id": "h3",
+     "what": "She writes qPCR with a small q where the app writes QPCR.",
+     "kind": "capitals"
+    },
+    {
+     "id": "h4",
+     "what": "She shortens spoken volume units after a number to µL and mL.",
+     "kind": "numbers"
+    },
+    {
+     "id": "h5",
+     "what": "She deletes the word basically.",
+     "kind": "filler"
+    },
+    {
+     "id": "h6",
+     "what": "In documents, but not in messages, she replaces a lot of with many or much.",
+     "kind": "wording"
+    },
+    {
+     "id": "h7",
+     "what": "In messages she removes the full stop at the very end.",
+     "kind": "punctuation"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "p1-01",
+     "where": "messages",
+     "pasted": "Running five minutes late, please save me a seat.",
+     "kept": "Running five minutes late, please save me a seat",
+     "edits": [
+      {
+       "from": ".",
+       "to": "",
+       "why": "h7",
+       "note": "no final stop"
+      }
+     ]
+    },
+    {
+     "id": "p1-02",
+     "where": "notes",
+     "pasted": "Sea elegans strains arrived this morning from the stock center. Keep the plates at 20 degrees and check them for contamination before Friday. Dr. Halvorson wants photos of any plate that looks cloudy.",
+     "kept": "C. elegans strains arrived this morning from the stock center. Keep the plates at 20 degrees and check them for contamination before Friday. Dr. Halvorsen wants photos of any plate that looks cloudy.",
+     "edits": [
+      {
+       "from": "Sea elegans",
+       "to": "C. elegans",
+       "why": "h2",
+       "note": "worm name"
+      },
+      {
+       "from": "Halvorson",
+       "to": "Halvorsen",
+       "why": "h1",
+       "note": "surname"
+      }
+     ]
+    },
+    {
+     "id": "p1-03",
+     "where": "document",
+     "pasted": "The nematode see elegans is widely used in ageing research because it lives for only a few weeks and its cells can be followed under a simple microscope. A lot of studies have linked reduced food intake to longer life in this animal. In this project, we ask whether the timing of feeding matters as well as the amount. We compared worms that were fed all day with worms that were fed for only eight hours, and we measured lifespan, movement and the activity of three stress genes.",
+     "kept": "The nematode C. elegans is widely used in ageing research because it lives for only a few weeks and its cells can be followed under a simple microscope. Many studies have linked reduced food intake to longer life in this animal. In this project, we ask whether the timing of feeding matters as well as the amount. We compared worms that were fed all day with worms that were fed for only eight hours, and we measured lifespan, movement and the activity of four stress genes.",
+     "edits": [
+      {
+       "from": "see elegans",
+       "to": "C. elegans",
+       "why": "h2",
+       "note": "worm name"
+      },
+      {
+       "from": "A lot of",
+       "to": "Many",
+       "why": "h6",
+       "note": "document wording"
+      },
+      {
+       "from": "three",
+       "to": "four",
+       "why": "once",
+       "note": "changed fact"
+      }
+     ]
+    },
+    {
+     "id": "p1-04",
+     "where": "messages",
+     "pasted": "Did you get the reading for tomorrow?",
+     "kept": "Did you get the reading for tomorrow?",
+     "edits": []
+    },
+    {
+     "id": "p1-05",
+     "where": "notes",
+     "pasted": "For the QPCR plate, add 9 microliters of master mix to each well and then 1 microliter of cDNA. Keep the plate on ice and cover it with foil. Run three replicates per sample.",
+     "kept": "For the qPCR plate, add 9 µL of master mix to each well and then 1 µL of cDNA. Keep the plate on ice and cover it with foil. Run three replicates per sample.",
+     "edits": [
+      {
+       "from": "QPCR",
+       "to": "qPCR",
+       "why": "h3",
+       "note": "small q"
+      },
+      {
+       "from": "microliters",
+       "to": "µL",
+       "why": "h4",
+       "note": "unit"
+      },
+      {
+       "from": "microliter",
+       "to": "µL",
+       "why": "h4",
+       "note": "unit"
+      }
+     ]
+    },
+    {
+     "id": "p1-06",
+     "where": "email",
+     "pasted": "Dear Dr. Halvorson, I have finished the first round of counts and would like to go through them with you. Are you free on Tuesday after the seminar? I can bring the plates or just the photos, whichever is easier. Best wishes, Maren",
+     "kept": "Dear Dr. Halvorsen, I have finished the first round of counts and would like to go through them with you. Are you free on Thursday after the seminar? I can bring the plates or just the photos, whichever is easier. Best wishes, Maren",
+     "edits": [
+      {
+       "from": "Halvorson",
+       "to": "Halvorsen",
+       "why": "h1",
+       "note": "surname"
+      },
+      {
+       "from": "Tuesday",
+       "to": "Thursday",
+       "why": "once",
+       "note": "changed day"
+      }
+     ]
+    },
+    {
+     "id": "p1-07",
+     "where": "messages",
+     "pasted": "It's basically the same quiz as last year, so don't stress.",
+     "kept": "It's the same quiz as last year, so don't stress",
+     "edits": [
+      {
+       "from": "It's basically",
+       "to": "It's",
+       "why": "h5",
+       "note": "filler"
+      },
+      {
+       "from": ".",
+       "to": "",
+       "why": "h7",
+       "note": "no final stop"
+      }
+     ]
+    },
+    {
+     "id": "p1-08",
+     "where": "document",
+     "pasted": "Worms were washed off the plates with 2 milliliters of buffer and left to settle for ten minutes. The liquid was removed, and the pellet was washed twice more. We then added 500 microliters of extraction reagent and froze the samples overnight. We lost a lot of worms at this step in the pilot, so the tubes were kept upright.",
+     "kept": "Worms were washed off the plates with 2 mL of buffer and left to settle for ten minutes. The liquid was removed, and the pellet was washed three times more. We then added 500 µL of extraction reagent and froze the samples overnight. We lost many worms at this step in the pilot, so the tubes were kept upright.",
+     "edits": [
+      {
+       "from": "milliliters",
+       "to": "mL",
+       "why": "h4",
+       "note": "unit"
+      },
+      {
+       "from": "twice",
+       "to": "three times",
+       "why": "once",
+       "note": "changed fact"
+      },
+      {
+       "from": "microliters",
+       "to": "µL",
+       "why": "h4",
+       "note": "unit"
+      },
+      {
+       "from": "a lot of",
+       "to": "many",
+       "why": "h6",
+       "note": "document wording"
+      }
+     ]
+    },
+    {
+     "id": "p1-09",
+     "where": "notes",
+     "pasted": "Things to ask at lab meeting. Why did the control plates dry out so quickly, and should we seal them with film? Who is ordering more agar? Is the small incubator free next week?",
+     "kept": "Things to ask at lab meeting. Why did the control plates dry out so quickly, and should we seal them with film? Who is ordering more agar? Is the small incubator free next week?",
+     "edits": []
+    },
+    {
+     "id": "p1-10",
+     "where": "messages",
+     "pasted": "There were a lot of people at the talk, I had to stand at the back the whole time.",
+     "kept": "There were a lot of people at the talk, I had to stand at the back the whole time",
+     "edits": [
+      {
+       "from": ".",
+       "to": "",
+       "why": "h7",
+       "note": "no final stop"
+      }
+     ]
+    },
+    {
+     "id": "p1-11",
+     "where": "document",
+     "pasted": "Basically, the gene is switched on when the worm is short of food. A lot of its targets are involved in repairing proteins, which may explain why hungry worms cope better with heat. This is a really interesting idea that we would like to look at more in the future.",
+     "kept": "The gene is switched on when the worm is short of food. Many its targets are involved in repairing proteins, which may explain why hungry worms cope better with heat. We return to this idea in the discussion.",
+     "edits": [
+      {
+       "from": "Basically, the",
+       "to": "The",
+       "why": "h5",
+       "note": "filler"
+      },
+      {
+       "from": "A lot of",
+       "to": "Many",
+       "why": "h6",
+       "note": "document wording"
+      },
+      {
+       "from": "This is a really interesting idea that we would like to look at more in the future.",
+       "to": "We return to this idea in the discussion.",
+       "why": "once",
+       "note": "rewritten sentence"
+      }
+     ]
+    },
+    {
+     "id": "p1-12",
+     "where": "messages",
+     "pasted": "Halvorson moved the meeting to Tuesday at ten, same room.",
+     "kept": "Halvorson moved the meeting to Tuesday at ten, same room",
+     "edits": [
+      {
+       "from": ".",
+       "to": "",
+       "why": "h7",
+       "note": "no final stop"
+      }
+     ]
+    },
+    {
+     "id": "p1-13",
+     "where": "email",
+     "pasted": "Hi Priyanka, thanks for lending me your notes on membrane transport. I copied the two diagrams and left the folder in your pigeonhole. If you need help with the statistics homework, I am in the library most evenings until nine.",
+     "kept": "Hi Priyanka, thanks for lending me your notes on membrane transport. I copied the two diagrams and left the folder in your pigeonhole. If you need help with the statistics homework, I am in the library most evenings until nine.",
+     "edits": []
+    },
+    {
+     "id": "p1-14",
+     "where": "document",
+     "pasted": "Expression was measured by QPCR using two reference genes. Each reaction had a final volume of 10 microliters. The results were exported as a spreadsheet and checked by hand for wells that had failed. We removed five wells out of 96, all from the edge of the plate, where evaporation was highest.",
+     "kept": "Expression was measured by qPCR using two reference genes. Each reaction had a final volume of 10 µL. The data were exported as a spreadsheet and checked by hand for wells that had failed. We removed six wells out of 96, all from the edge of the plate, where evaporation was highest.",
+     "edits": [
+      {
+       "from": "QPCR",
+       "to": "qPCR",
+       "why": "h3",
+       "note": "small q"
+      },
+      {
+       "from": "microliters",
+       "to": "µL",
+       "why": "h4",
+       "note": "unit"
+      },
+      {
+       "from": "results",
+       "to": "data",
+       "why": "once",
+       "note": "meaning, raw values"
+      },
+      {
+       "from": "five",
+       "to": "six",
+       "why": "once",
+       "note": "changed number"
+      }
+     ]
+    },
+    {
+     "id": "p1-15",
+     "where": "notes",
+     "pasted": "Movement assay went well today. The C elegans on the restricted diet were basically twice as active as the controls by day nine. Repeat with a fresh batch, and ask Dr. Halvorson whether we should film them.",
+     "kept": "Movement assay went well today. The C. elegans on the restricted diet were twice as active as the controls by day nine. Repeat with a fresh batch, and ask Dr. Halvorsen whether we should film them. Charge the camera first.",
+     "edits": [
+      {
+       "from": "C elegans",
+       "to": "C. elegans",
+       "why": "h2",
+       "note": "worm name"
+      },
+      {
+       "from": "basically",
+       "to": "",
+       "why": "h5",
+       "note": "filler"
+      },
+      {
+       "from": "Halvorson",
+       "to": "Halvorsen",
+       "why": "h1",
+       "note": "surname"
+      },
+      {
+       "from": "",
+       "to": "Charge the camera first.",
+       "why": "once",
+       "note": "added sentence"
+      }
+     ]
+    },
+    {
+     "id": "p1-16",
+     "where": "messages",
+     "pasted": "Lunch at one today?",
+     "kept": "Lunch at one today?",
+     "edits": []
+    },
+    {
+     "id": "p1-17",
+     "where": "email",
+     "pasted": "Dear Dr. Halvorson, I am sorry to say that the second QPCR run did not work. The negative controls showed a signal, so I think one of the primers was contaminated. I have ordered new primers, which should arrive on Wednesday, and I have cleaned the bench and the pipettes. I plan to repeat the run on Friday morning with fresh water and new tips. The first set of results still looks sound, and I have saved a copy in the shared folder. I am sorry for the delay and I hope that it does not cause any trouble for you. Best wishes, Maren",
+     "kept": "Dear Dr. Halvorsen, I am sorry to say that the second qPCR run did not work. The negative controls showed a signal, so I think one of the primers was contaminated. I have ordered new primers, which should arrive on Wednesday, and I have cleaned the bench and the pipettes. I plan to repeat the run on Friday morning with fresh water and new tips. The first set of results still looks sound, and I have saved a copy in the shared folder. Best wishes, Maren",
+     "edits": [
+      {
+       "from": "Halvorson",
+       "to": "Halvorsen",
+       "why": "h1",
+       "note": "surname"
+      },
+      {
+       "from": "QPCR",
+       "to": "qPCR",
+       "why": "h3",
+       "note": "small q"
+      },
+      {
+       "from": "I am sorry for the delay and I hope that it does not cause any trouble for you.",
+       "to": "",
+       "why": "once",
+       "note": "removed sentence"
+      }
+     ]
+    },
+    {
+     "id": "p1-18",
+     "where": "document",
+     "pasted": "There is a lot of evidence that diet affects lifespan in sea elegans, but a lot of the early studies used only one strain. This makes it hard to know how general the effect is. Our design uses three strains that differ in how quickly they develop.",
+     "kept": "There is much evidence that diet affects lifespan in C. elegans, but many the early studies used only one strain. This makes it hard to know how general the efect is. Our design uses three strains that differ in how quickly they develop.",
+     "edits": [
+      {
+       "from": "a lot of",
+       "to": "much",
+       "why": "h6",
+       "note": "document wording"
+      },
+      {
+       "from": "sea elegans",
+       "to": "C. elegans",
+       "why": "h2",
+       "note": "worm name"
+      },
+      {
+       "from": "a lot of",
+       "to": "many",
+       "why": "h6",
+       "note": "document wording"
+      },
+      {
+       "from": "effect",
+       "to": "efect",
+       "why": "once",
+       "note": "typo by the person"
+      }
+     ]
+    },
+    {
+     "id": "p1-19",
+     "where": "messages",
+     "pasted": "Can you water my plants on Tuesday? Key is with Joss downstairs.",
+     "kept": "Can you water my plants on Tuesday? Key is with Joss downstairs",
+     "edits": [
+      {
+       "from": ".",
+       "to": "",
+       "why": "h7",
+       "note": "no final stop"
+      }
+     ]
+    },
+    {
+     "id": "p1-20",
+     "where": "notes",
+     "pasted": "Make 250 milliliters of buffer for next week. Label it with the date and my initials, and leave it on the second shelf of the cold room. The old bottle can be thrown away.",
+     "kept": "Make 250 milliliters of buffer for next week. Label it with the date and my initials, and leave it on the second shelf of the cold room. The old bottle can be thrown away.",
+     "edits": []
+    },
+    {
+     "id": "p1-21",
+     "where": "document",
+     "pasted": "In summary, limiting the hours of feeding extended the average lifespan of the worms by four days, even when the total amount of food was the same. The QPCR results suggest that two stress genes stay active for longer in these animals. A lot of questions remain. We do not know whether the effect depends on the time of day, and we did not test males. Future work should repeat the experiment in larger groups and in see elegans strains that lack the main food sensor. If the effect disappears in those strains, that would be strong evidence that the sensor is needed.",
+     "kept": "In summary, limiting the hours of feeding extended the average lifespan of the worms by three days, even when the total amount of food was the same. The qPCR data suggest that two stress genes stay active for longer in these animals. A lot of questions remain. We do not know whether the effect depends on the time of day, and we did not test males. Future work should repeat the experiment in larger groups and in C. elegans strains that lack the main food sensor. If the effect disappears in those strains, that would be strong evidence that the sensor is needed.",
+     "edits": [
+      {
+       "from": "four",
+       "to": "three",
+       "why": "once",
+       "note": "changed fact"
+      },
+      {
+       "from": "QPCR",
+       "to": "qPCR",
+       "why": "h3",
+       "note": "small q"
+      },
+      {
+       "from": "results",
+       "to": "data",
+       "why": "once",
+       "note": "meaning, raw values"
+      },
+      {
+       "from": "see elegans",
+       "to": "C. elegans",
+       "why": "h2",
+       "note": "worm name"
+      }
+     ]
+    },
+    {
+     "id": "p1-22",
+     "where": "messages",
+     "pasted": "Exam results are up, I passed genetics and I'm so relieved.",
+     "kept": "Exam results are up, I passed genetics and I'm so relieved",
+     "edits": [
+      {
+       "from": ".",
+       "to": "",
+       "why": "h7",
+       "note": "no final stop"
+      }
+     ]
+    },
+    {
+     "id": "p1-23",
+     "where": "email",
+     "pasted": "Hi Tobias, could you check the QPCR machine is free on Tuesday? I basically need it for two hours. I will bring my own plates, and I only need 5 milliliters of the clean water from your bench. Thanks, Maren",
+     "kept": "Hi Tobias, could you check the qPCR machine is free on Thursday? I need it for two hours. I will bring my own plates, and I only need 5 mL of the clean water from your bench. Thanks, Maren",
+     "edits": [
+      {
+       "from": "QPCR",
+       "to": "qPCR",
+       "why": "h3",
+       "note": "small q"
+      },
+      {
+       "from": "Tuesday",
+       "to": "Thursday",
+       "why": "once",
+       "note": "changed day"
+      },
+      {
+       "from": "basically",
+       "to": "",
+       "why": "h5",
+       "note": "filler"
+      },
+      {
+       "from": "milliliters",
+       "to": "mL",
+       "why": "h4",
+       "note": "unit"
+      }
+     ]
+    },
+    {
+     "id": "p1-24",
+     "where": "messages",
+     "pasted": "I'm basically done with the poster, just waiting for Halvorson to look at it.",
+     "kept": "I'm done with the poster, just waiting for Halvorsen to look at it",
+     "edits": [
+      {
+       "from": "I'm basically",
+       "to": "I'm",
+       "why": "h5",
+       "note": "filler"
+      },
+      {
+       "from": "Halvorson",
+       "to": "Halvorsen",
+       "why": "h1",
+       "note": "surname"
+      },
+      {
+       "from": ".",
+       "to": "",
+       "why": "h7",
+       "note": "no final stop"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Rosalind Pike",
+   "role": "owner of a small bakery and gift shop",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "She writes her shop's name with an ampersand, Thistle & Crumb, where the app writes and.",
+     "kind": "name"
+    },
+    {
+     "id": "h2",
+     "what": "She corrects her flour supplier, which the app hears as Quimby Mills, to Quenby Mills.",
+     "kind": "name"
+    },
+    {
+     "id": "h3",
+     "what": "She writes whole-dollar prices with two zeros, such as $14.00.",
+     "kind": "numbers"
+    },
+    {
+     "id": "h4",
+     "what": "She writes clock times on the hour or not without spaces and in small letters, such as 3pm or 7:30am.",
+     "kind": "numbers"
+    },
+    {
+     "id": "h5",
+     "what": "In emails she adds a short warm line right after the greeting.",
+     "kind": "tone"
+    },
+    {
+     "id": "h6",
+     "what": "She replaces the sign-off Thanks, Rosalind in emails with Warmly and her name on its own line.",
+     "kind": "tone"
+    },
+    {
+     "id": "h7",
+     "what": "She ends a sentence that starts with Thank you with an exclamation mark instead of a full stop.",
+     "kind": "punctuation"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "p2-01",
+     "where": "messages",
+     "pasted": "Can you open up tomorrow at 7:30 AM?",
+     "kept": "Can you open up tomorrow at 7:30am?",
+     "edits": [
+      {
+       "from": "7:30 AM",
+       "to": "7:30am",
+       "why": "h4",
+       "note": "time style"
+      }
+     ]
+    },
+    {
+     "id": "p2-02",
+     "where": "email",
+     "pasted": "Hi Dana, I'd like to order twelve bags of the strong white flour from Quimby Mills for next week. Could you deliver on Monday before 9:00 AM? Thanks, Rosalind.",
+     "kept": "Hi Dana, hope you're doing well! I'd like to order twelve bags of the strong white flour from Quenby Mills for next week. Could you deliver on Monday before 9am? Warmly,\nRosalind",
+     "edits": [
+      {
+       "from": "",
+       "to": "hope you're doing well!",
+       "why": "h5",
+       "note": "warm line"
+      },
+      {
+       "from": "Quimby Mills",
+       "to": "Quenby Mills",
+       "why": "h2",
+       "note": "supplier"
+      },
+      {
+       "from": "9:00 AM",
+       "to": "9am",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "Thanks, Rosalind.",
+       "to": "Warmly,\nRosalind",
+       "why": "h6",
+       "note": "sign-off"
+      }
+     ]
+    },
+    {
+     "id": "p2-03",
+     "where": "document",
+     "pasted": "Welcome to Thistle and Crumb. We bake everything on site each morning, and we sell cards, candles and pottery from makers who live nearby. Our cinnamon knots are $4 each, and a box of six is $21. We are closed on Mondays.",
+     "kept": "Welcome to Thistle & Crumb. We bake everything on site each morning, and we sell cards, candles and pottery from makers who live nearby. Our cinnamon knots are $4.00 each, and a box of six is $21.00. We are closed on Mondays.",
+     "edits": [
+      {
+       "from": "Thistle and Crumb",
+       "to": "Thistle & Crumb",
+       "why": "h1",
+       "note": "shop name"
+      },
+      {
+       "from": "$4",
+       "to": "$4.00",
+       "why": "h3",
+       "note": "price style"
+      },
+      {
+       "from": "$21",
+       "to": "$21.00",
+       "why": "h3",
+       "note": "price style"
+      }
+     ]
+    },
+    {
+     "id": "p2-04",
+     "where": "messages",
+     "pasted": "We're out of oat milk again.",
+     "kept": "We're out of oat milk again.",
+     "edits": []
+    },
+    {
+     "id": "p2-05",
+     "where": "messages",
+     "pasted": "Thank you for covering on Saturday. I owe you one.",
+     "kept": "Thank you for covering on Saturday! I owe you one.",
+     "edits": [
+      {
+       "from": ".",
+       "to": "!",
+       "why": "h7",
+       "note": "thank-you"
+      }
+     ]
+    },
+    {
+     "id": "p2-06",
+     "where": "notes",
+     "pasted": "Stock count for the gift shelves. Nine blue mugs, four small bowls, two teapots and about thirty cards. The lavender candles are nearly gone. Move the wooden spoons closer to the till, because nobody sees them at the back.",
+     "kept": "Stock count for the gift shelves. Nine green mugs, four small bowls, two teapots and about thirty cards. The lavender candles are nearly gone. Move the wooden spoons closer to the till, because nobody sees them at the back.",
+     "edits": [
+      {
+       "from": "blue",
+       "to": "green",
+       "why": "once",
+       "note": "changed fact"
+      }
+     ]
+    },
+    {
+     "id": "p2-07",
+     "where": "email",
+     "pasted": "Hi Mr. Castellan, the cake for your daughter's party is booked for Saturday the ninth. It will be a lemon sponge in two layers, with white icing and blue flowers around the edge, and it will feed about thirty people. The total is $85, and I have your deposit of $25. You can collect it any time after 10:00 AM, and we close at 4:00 PM that day. Please bring a flat box or a tray for the car, because the top layer is soft. Thank you for choosing us. Thanks, Rosalind.",
+     "kept": "Hi Mr. Castellan, I hope your week is going well. The cake for your daughter's party is booked for Saturday the ninth. It will be a lemon sponge in two layers, with white icing and green flowers around the edge, and it will feed about thirty people. The total is $85.00, and I have your deposit of $25.00. You can collect it any time after 10am, and we close at 4pm that day. Please bring a flat box or a tray for the car, because the top layer is soft. Thank you for choosing us! Warmly,\nRosalind",
+     "edits": [
+      {
+       "from": "the",
+       "to": "I hope your week is going well. The",
+       "why": "h5",
+       "note": "warm line"
+      },
+      {
+       "from": "blue",
+       "to": "green",
+       "why": "once",
+       "note": "changed fact"
+      },
+      {
+       "from": "$85",
+       "to": "$85.00",
+       "why": "h3",
+       "note": "price style"
+      },
+      {
+       "from": "$25",
+       "to": "$25.00",
+       "why": "h3",
+       "note": "price style"
+      },
+      {
+       "from": "10:00 AM",
+       "to": "10am",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "4:00 PM",
+       "to": "4pm",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "Thank you for choosing us.",
+       "to": "Thank you for choosing us!",
+       "why": "h7",
+       "note": "thank-you"
+      },
+      {
+       "from": "Thanks, Rosalind.",
+       "to": "Warmly,\nRosalind",
+       "why": "h6",
+       "note": "sign-off"
+      }
+     ]
+    },
+    {
+     "id": "p2-08",
+     "where": "messages",
+     "pasted": "The oven man is coming at 2:00 PM, can you let him in?",
+     "kept": "The oven man is coming at 2pm, can you let him in?",
+     "edits": [
+      {
+       "from": "2:00 PM",
+       "to": "2pm",
+       "why": "h4",
+       "note": "time style"
+      }
+     ]
+    },
+    {
+     "id": "p2-09",
+     "where": "document",
+     "pasted": "New at Thistle and Crumb this month: a rye loaf made with grain from Quimby Mills. It has a dark crust and a soft middle, and it keeps for four days. One loaf is $9. It is good with cheese, and it is also good with soup, and we like it toasted too.",
+     "kept": "New at Thistle & Crumb this month: a rye loaf made with grain from Quenby Mills. It has a dark crust and a soft middle, and it keeps for five days. One loaf is $9.00. We like it best toasted, with a sharp cheese.",
+     "edits": [
+      {
+       "from": "Thistle and Crumb",
+       "to": "Thistle & Crumb",
+       "why": "h1",
+       "note": "shop name"
+      },
+      {
+       "from": "Quimby Mills",
+       "to": "Quenby Mills",
+       "why": "h2",
+       "note": "supplier"
+      },
+      {
+       "from": "four",
+       "to": "five",
+       "why": "once",
+       "note": "changed fact"
+      },
+      {
+       "from": "$9",
+       "to": "$9.00",
+       "why": "h3",
+       "note": "price style"
+      },
+      {
+       "from": "It is good with cheese, and it is also good with soup, and we like it toasted too.",
+       "to": "We like it best toasted, with a sharp cheese.",
+       "why": "once",
+       "note": "rewritten sentence"
+      }
+     ]
+    },
+    {
+     "id": "p2-10",
+     "where": "messages",
+     "pasted": "Can you bring the blue tablecloth from the back room when you come over?",
+     "kept": "Can you bring the blue tablecloth from the back room when you come over?",
+     "edits": []
+    },
+    {
+     "id": "p2-11",
+     "where": "email",
+     "pasted": "Hi Yolanda, thanks for sending the photos of the new plates. I love the speckled ones and could take twenty to start with. Would you be able to do them in a small size as well? Thanks, Rosalind.",
+     "kept": "Hi Yolanda, thanks for sending the photos of the new plates. I love the speckled ones and could take twenty to start with. Would you be able to do them in a large size as well? Warmly,\nRosalind",
+     "edits": [
+      {
+       "from": "small",
+       "to": "large",
+       "why": "once",
+       "note": "changed mind"
+      },
+      {
+       "from": "Thanks, Rosalind.",
+       "to": "Warmly,\nRosalind",
+       "why": "h6",
+       "note": "sign-off"
+      }
+     ]
+    },
+    {
+     "id": "p2-12",
+     "where": "notes",
+     "pasted": "Ideas for the winter window. Paper stars, a string of warm lights, and the old sled from the garage if it still stands up. Put the bread baskets low so that children can see them. Ask Femi if he can paint the sign again.",
+     "kept": "Ideas for the winter window. Paper stars, a string of warm lights, and the old sled from the garage if it still stands up. Put the bread baskets low so that children can see them. Ask Femi if he can paint the sign again.",
+     "edits": []
+    },
+    {
+     "id": "p2-13",
+     "where": "messages",
+     "pasted": "Quimby Mills just called, the truck broke down so there's no flour until tomorrow.",
+     "kept": "Quimby Mills just called, the truck broke down so there's no flour until tomorrow.",
+     "edits": []
+    },
+    {
+     "id": "p2-14",
+     "where": "document",
+     "pasted": "Notice for the door. Thistle and Crumb will close at 1:00 PM on Friday so that we can fix the front step. We will open as normal on Saturday at 8:00 AM. Thank you for your patience.",
+     "kept": "Notice for the door. Thistle & Crumb will close at 1pm on Friday so that we can fix the front step. We will open as normal on Saturday at 8am. Thank you for your patience!",
+     "edits": [
+      {
+       "from": "Thistle and Crumb",
+       "to": "Thistle & Crumb",
+       "why": "h1",
+       "note": "shop name"
+      },
+      {
+       "from": "1:00 PM",
+       "to": "1pm",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "8:00 AM",
+       "to": "8am",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "Thank you for your patience.",
+       "to": "Thank you for your patience!",
+       "why": "h7",
+       "note": "thank-you"
+      }
+     ]
+    },
+    {
+     "id": "p2-15",
+     "where": "email",
+     "pasted": "Hi Dana, the last delivery from Quimby Mills was two bags short, and one of the others had a tear along the seam. We had to throw that one away. Could you credit us $38 for the three bags, or send replacements with the next order? I've kept the delivery slip and can send you a photo if that helps. I know it was a busy week for everyone. Thanks, Rosalind.",
+     "kept": "Hi Dana, hope you had a lovely weekend! The last delivery from Quenby Mills was two bags short, and one of the others had a tear along the seam. We had to throw that one away. Could you credit us $38.00 for the three bags, or send replacements with the next order? I've kept the delivery slip and can send you a photo if that helps. Warmly,\nRosalind",
+     "edits": [
+      {
+       "from": "the",
+       "to": "hope you had a lovely weekend! The",
+       "why": "h5",
+       "note": "warm line"
+      },
+      {
+       "from": "Quimby Mills",
+       "to": "Quenby Mills",
+       "why": "h2",
+       "note": "supplier"
+      },
+      {
+       "from": "$38",
+       "to": "$38.00",
+       "why": "h3",
+       "note": "price style"
+      },
+      {
+       "from": "I know it was a busy week for everyone.",
+       "to": "",
+       "why": "once",
+       "note": "removed sentence"
+      },
+      {
+       "from": "Thanks, Rosalind.",
+       "to": "Warmly,\nRosalind",
+       "why": "h6",
+       "note": "sign-off"
+      }
+     ]
+    },
+    {
+     "id": "p2-16",
+     "where": "messages",
+     "pasted": "Please put the scones in at 6:45 AM and not before.",
+     "kept": "Please put the scones in at 6:45am and not before.",
+     "edits": [
+      {
+       "from": "6:45 AM",
+       "to": "6:45am",
+       "why": "h4",
+       "note": "time style"
+      }
+     ]
+    },
+    {
+     "id": "p2-17",
+     "where": "document",
+     "pasted": "Staff guide, page one. When a customer comes in, look up and say hello, even if you are busy with someone else. Ask before you put a loaf in the slicer, because not everybody wants it cut. If you are not sure about an allergy, say so and check the red folder. Never guess. At the end of the day, wipe the shelves, count the till with another person, and write the total in the book. Leftover bread goes to the shelter on Alder Street, and the driver comes at 5:15 PM. Leftover cakes can go home with you. If anything goes wrong, call Rosalind.",
+     "kept": "Staff guide, page one. When a customer comes in, look up and say hello, even if you are busy with someone else. Ask before you put a loaf in the slicer, because not everybody wants it cut. If you are not sure about an allergy, say so and check the red folder. Never guess. At the end of the day, wipe the shelves, count the till with another person, and write the total in the book. Leftover bread goes to the shelter on Alder Street, and the driver comes at 5:15pm. If anything goes wrong, call Rosalind.",
+     "edits": [
+      {
+       "from": "5:15 PM",
+       "to": "5:15pm",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "Leftover cakes can go home with you.",
+       "to": "",
+       "why": "once",
+       "note": "removed sentence"
+      }
+     ]
+    },
+    {
+     "id": "p2-18",
+     "where": "messages",
+     "pasted": "Thank you so much for the flowers. They made my day.",
+     "kept": "Thank you so much for the flowers! They made my day.",
+     "edits": [
+      {
+       "from": ".",
+       "to": "!",
+       "why": "h7",
+       "note": "thank-you"
+      }
+     ]
+    },
+    {
+     "id": "p2-19",
+     "where": "email",
+     "pasted": "Hi Mrs. Abara, we do still have the small hamper you asked about. It comes with jam, shortbread and a candle, and it costs $46. I can hold it for you until Thursday. Thank you for thinking of us. Thanks, Rosalind.",
+     "kept": "Hi Mrs. Abara, I hope you're keeping well. We do still have the large hamper you asked about. It comes with jam, shortbread and a candle, and it costs $46.00. I can hold it for you until Thursday. Thank you for thinking of us! Thanks, Rosalind.",
+     "edits": [
+      {
+       "from": "we",
+       "to": "I hope you're keeping well. We",
+       "why": "h5",
+       "note": "warm line"
+      },
+      {
+       "from": "small",
+       "to": "large",
+       "why": "once",
+       "note": "changed fact"
+      },
+      {
+       "from": "$46",
+       "to": "$46.00",
+       "why": "h3",
+       "note": "price style"
+      },
+      {
+       "from": "Thank you for thinking of us.",
+       "to": "Thank you for thinking of us!",
+       "why": "h7",
+       "note": "thank-you"
+      }
+     ]
+    },
+    {
+     "id": "p2-20",
+     "where": "notes",
+     "pasted": "Prices to change on the board. Flat white $4.25, hot chocolate $5, small tea $3, slice of seed cake $6. Check whether the chalk pens still work, and buy a white one if not.",
+     "kept": "Prices to change on the board. Flat white $4.50, hot chocolate $5.00, small tea $3.00, slice of seed cake $6. Check whether the chalk pens still work, and buy a white one if not.",
+     "edits": [
+      {
+       "from": "$4.25",
+       "to": "$4.50",
+       "why": "once",
+       "note": "changed price"
+      },
+      {
+       "from": "$5",
+       "to": "$5.00",
+       "why": "h3",
+       "note": "price style"
+      },
+      {
+       "from": "$3",
+       "to": "$3.00",
+       "why": "h3",
+       "note": "price style"
+      }
+     ]
+    },
+    {
+     "id": "p2-21",
+     "where": "messages",
+     "pasted": "I'll be there by 11:00 AM, start without me.",
+     "kept": "I'll be there by 11:00 AM, start without me.",
+     "edits": []
+    },
+    {
+     "id": "p2-22",
+     "where": "email",
+     "pasted": "Hi Femi, would you be free to paint the new sign for Thistle and Crumb in March? The board is about two meters long. I'd like cream letters on dark green, and a small thistle at one end. I can pay $150 and all the buns you can eat. Thanks, Rosalind.",
+     "kept": "Hi Femi, hope all is well with you! Would you be free to paint the new sign for Thistle & Crumb in April? The board is about two meters long. I'd like cream letters on dark green, and a small thistle at one end. I can pay $150.00 and all the buns you can eat. Warmly,\nRosalind",
+     "edits": [
+      {
+       "from": "would",
+       "to": "hope all is well with you! Would",
+       "why": "h5",
+       "note": "warm line"
+      },
+      {
+       "from": "Thistle and Crumb",
+       "to": "Thistle & Crumb",
+       "why": "h1",
+       "note": "shop name"
+      },
+      {
+       "from": "March",
+       "to": "April",
+       "why": "once",
+       "note": "changed date"
+      },
+      {
+       "from": "$150",
+       "to": "$150.00",
+       "why": "h3",
+       "note": "price style"
+      },
+      {
+       "from": "Thanks, Rosalind.",
+       "to": "Warmly,\nRosalind",
+       "why": "h6",
+       "note": "sign-off"
+      }
+     ]
+    },
+    {
+     "id": "p2-23",
+     "where": "document",
+     "pasted": "Thistle and Crumb is looking for a baker to join us three mornings a week. You will start at 5:00 AM and finish by 11:00 AM. We will teach you our recipes, so a steady pair of hands matters more than a certificate. Pay is $19 an hour.",
+     "kept": "Thistle and Crumb is looking for a bakker to join us three mornings a week. You will start at 5am and finish by 11am. We will teach you our recipes, so a steady pair of hands matters more than a certificate. Pay is $19.00 an hour.",
+     "edits": [
+      {
+       "from": "baker",
+       "to": "bakker",
+       "why": "once",
+       "note": "typo by the person"
+      },
+      {
+       "from": "5:00 AM",
+       "to": "5am",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "11:00 AM",
+       "to": "11am",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "$19",
+       "to": "$19.00",
+       "why": "h3",
+       "note": "price style"
+      }
+     ]
+    },
+    {
+     "id": "p2-24",
+     "where": "email",
+     "pasted": "Hi Dana, please could you add two sacks of rye to our usual Quimby Mills order? Thank you for sorting out the credit so quickly. Thanks, Rosalind.",
+     "kept": "Hi Dana, hope you're having a good week! Please could you add two sacks of rye to our usual Quenby Mills order? Thank you for sorting out the credit so quickly! Warmly,\nRosalind",
+     "edits": [
+      {
+       "from": "please",
+       "to": "hope you're having a good week! Please",
+       "why": "h5",
+       "note": "warm line"
+      },
+      {
+       "from": "Quimby Mills",
+       "to": "Quenby Mills",
+       "why": "h2",
+       "note": "supplier"
+      },
+      {
+       "from": "Thank you for sorting out the credit so quickly.",
+       "to": "Thank you for sorting out the credit so quickly!",
+       "why": "h7",
+       "note": "thank-you"
+      },
+      {
+       "from": "Thanks, Rosalind.",
+       "to": "Warmly,\nRosalind",
+       "why": "h6",
+       "note": "sign-off"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Idris Kowalczyk",
+   "role": "software engineer at a parcel-tracking company",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "He joins the in-house database name, which the app writes as Fern DB, into FernDB.",
+     "kind": "capitals"
+    },
+    {
+     "id": "h2",
+     "what": "He corrects his colleague's name, which the app hears as Siomara or Shamara, to Xiomara.",
+     "kind": "name"
+    },
+    {
+     "id": "h3",
+     "what": "He deletes just when it is only a softener, and keeps it where it carries meaning.",
+     "kind": "filler"
+    },
+    {
+     "id": "h4",
+     "what": "He turns full forms such as do not and it is into contractions.",
+     "kind": "contraction"
+    },
+    {
+     "id": "h5",
+     "what": "He turns a list of steps or items after a colon into dashed lines.",
+     "kind": "structure"
+    },
+    {
+     "id": "h6",
+     "what": "He removes the comma before and in a list of three or more.",
+     "kind": "punctuation"
+    },
+    {
+     "id": "h7",
+     "what": "He shortens pull request to PR.",
+     "kind": "wording"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "p3-01",
+     "where": "messages",
+     "pasted": "Siomara, can you look at my pull request when you get a minute?",
+     "kept": "Xiomara, can you look at my PR when you get a minute?",
+     "edits": [
+      {
+       "from": "Siomara",
+       "to": "Xiomara",
+       "why": "h2",
+       "note": "colleague's name"
+      },
+      {
+       "from": "pull request",
+       "to": "PR",
+       "why": "h7",
+       "note": "short form"
+      }
+     ]
+    },
+    {
+     "id": "p3-02",
+     "where": "notes",
+     "pasted": "The import job failed twice last night. Both times it stopped at the same parcel record, which has an empty postcode. I am going to skip bad records, write them to a separate file, and send a count to the channel each morning.",
+     "kept": "The import job failed twice last night. Both times it stopped at the same parcel record, which has an empty postcode. I'm going to skip bad records, write them to a separate file and send a count to the channel each morning.",
+     "edits": [
+      {
+       "from": "I am",
+       "to": "I'm",
+       "why": "h4",
+       "note": "contraction"
+      },
+      {
+       "from": ", and",
+       "to": "and",
+       "why": "h6",
+       "note": "list comma"
+      }
+     ]
+    },
+    {
+     "id": "p3-03",
+     "where": "document",
+     "pasted": "To move a service to Fern DB, follow these steps: create the schema, copy the old rows, switch the reads, and switch the writes. Do not switch the writes first, because the old table has no way to catch up.",
+     "kept": "To move a service to FernDB, follow these steps:\n- create the schema\n- copy the old rows\n- switch the reads\n- switch the writes\nDon't switch the writes first, because the old table has no way to catch up.",
+     "edits": [
+      {
+       "from": "Fern DB",
+       "to": "FernDB",
+       "why": "h1",
+       "note": "joined name"
+      },
+      {
+       "from": ": create the schema, copy the old rows, switch the reads, and switch the writes. ",
+       "to": ":\n- create the schema\n- copy the old rows\n- switch the reads\n- switch the writes\n",
+       "why": "h5",
+       "note": "dashed lines"
+      },
+      {
+       "from": "Do not",
+       "to": "Don't",
+       "why": "h4",
+       "note": "contraction"
+      }
+     ]
+    },
+    {
+     "id": "p3-04",
+     "where": "messages",
+     "pasted": "Standup is moving to ten fifteen from Monday.",
+     "kept": "Standup is moving to ten fifteen from Monday.",
+     "edits": []
+    },
+    {
+     "id": "p3-05",
+     "where": "messages",
+     "pasted": "I just pushed a fix, try it again now.",
+     "kept": "I pushed a fix, try it again now.",
+     "edits": [
+      {
+       "from": "I just",
+       "to": "I",
+       "why": "h3",
+       "note": "softener"
+      }
+     ]
+    },
+    {
+     "id": "p3-06",
+     "where": "email",
+     "pasted": "Hi Wendell, the slow page you reported comes from one query in Fern DB that reads the whole parcel table. I have added an index on staging and the page now loads in under a second. It is a small change, so I would like to ship it today. Please tell me if you still see the problem after lunch. Idris",
+     "kept": "Hi Wendell, the slow page you reported comes from one query in FernDB that reads the whole parcel table. I have added an index on production and the page now loads in under a second. It's a small change, so I would like to ship it today. Please tell me if you still see the problem after lunch. Idris",
+     "edits": [
+      {
+       "from": "Fern DB",
+       "to": "FernDB",
+       "why": "h1",
+       "note": "joined name"
+      },
+      {
+       "from": "staging",
+       "to": "production",
+       "why": "once",
+       "note": "changed fact"
+      },
+      {
+       "from": "It is",
+       "to": "It's",
+       "why": "h4",
+       "note": "contraction"
+      }
+     ]
+    },
+    {
+     "id": "p3-07",
+     "where": "messages",
+     "pasted": "Do not merge yet, the tests are still running.",
+     "kept": "Don't merge yet, the tests are still running.",
+     "edits": [
+      {
+       "from": "Do not",
+       "to": "Don't",
+       "why": "h4",
+       "note": "contraction"
+      }
+     ]
+    },
+    {
+     "id": "p3-08",
+     "where": "document",
+     "pasted": "This change does three things: it removes the old retry code, adds a timeout, and logs the parcel number on every failure. The retry code was hiding real errors. With it gone, we will see each failure once, with enough detail to act on.",
+     "kept": "This change does three things:\n- removes the old retry code\n- adds a timeout\n- logs the parcel number on every failure\nThe retry code was hiding real errors. With it gone, we'll see each failure once, with enough detail to act on.",
+     "edits": [
+      {
+       "from": ": it removes the old retry code, adds a timeout, and logs the parcel number on every failure. ",
+       "to": ":\n- removes the old retry code\n- adds a timeout\n- logs the parcel number on every failure\n",
+       "why": "h5",
+       "note": "dashed lines"
+      },
+      {
+       "from": "we will",
+       "to": "we'll",
+       "why": "h4",
+       "note": "contraction"
+      }
+     ]
+    },
+    {
+     "id": "p3-09",
+     "where": "notes",
+     "pasted": "Questions for the design review. Who owns the label printer service now? Can we drop the old address format this year? What happens to a parcel when two depots scan it in the same second?",
+     "kept": "Questions for the design review. Who owns the label printer service now? Can we drop the old address format this year? What happens to a parcel when two depots scan it in the same second?",
+     "edits": []
+    },
+    {
+     "id": "p3-10",
+     "where": "messages",
+     "pasted": "Nice work on the release, that was the smoothest one yet.",
+     "kept": "Nice work on the release, that was the smoothest one yet.",
+     "edits": []
+    },
+    {
+     "id": "p3-11",
+     "where": "email",
+     "pasted": "Hi all, I just wanted to share where we are with the depot scanner. The new version is running in Leeds, Bristol, and Derby, and error rates have dropped by half. We are still seeing scans arrive late from Derby. Siomara is testing a change that stores scans on the device and sends them in small batches. If that works, we will roll it out to the other nine depots. The old scanner app will stay installed until the end of the month, just in case we need to go back. Please reply to this email if your depot has a busy day that we should avoid. Idris",
+     "kept": "Hi all, I wanted to share where we are with the depot scanner. The new version is running in Leeds, Bristol and Derby, and error rates have dropped by a third. We're still seeing scans arrive late from Derby. Xiomara is testing a change that stores scans on the device and sends them in small batches. If that works, we'll roll it out to the other nine depots. The old scanner app will stay installed until the end of the month, just in case we need to go back. Tell me which days to avoid at your depot. Idris",
+     "edits": [
+      {
+       "from": "I just wanted",
+       "to": "I wanted",
+       "why": "h3",
+       "note": "softener"
+      },
+      {
+       "from": ", and",
+       "to": "and",
+       "why": "h6",
+       "note": "list comma"
+      },
+      {
+       "from": "half",
+       "to": "a third",
+       "why": "once",
+       "note": "changed fact"
+      },
+      {
+       "from": "We are",
+       "to": "We're",
+       "why": "h4",
+       "note": "contraction"
+      },
+      {
+       "from": "Siomara",
+       "to": "Xiomara",
+       "why": "h2",
+       "note": "colleague's name"
+      },
+      {
+       "from": "we will",
+       "to": "we'll",
+       "why": "h4",
+       "note": "contraction"
+      },
+      {
+       "from": "Please reply to this email if your depot has a busy day that we should avoid.",
+       "to": "Tell me which days to avoid at your depot.",
+       "why": "once",
+       "note": "rewritten sentence"
+      }
+     ]
+    },
+    {
+     "id": "p3-12",
+     "where": "messages",
+     "pasted": "Is Fern DB down for you as well?",
+     "kept": "Is FernDB down for you as well?",
+     "edits": [
+      {
+       "from": "Fern DB",
+       "to": "FernDB",
+       "why": "h1",
+       "note": "joined name"
+      }
+     ]
+    },
+    {
+     "id": "p3-13",
+     "where": "document",
+     "pasted": "The cache keeps each address for ten minutes. That is long enough to cover a normal delivery scan and short enough that a corrected address shows up quickly. We tried thirty minutes, but drivers complained that they were seeing old addresses.",
+     "kept": "The cache keeps each address for ten minutes. That's long enough to cover a normal delivery scan and short enough that a corrected address shows up quickly. We tried thirty minutes, but drivers complained that corrections did not reach them.",
+     "edits": [
+      {
+       "from": "That is",
+       "to": "That's",
+       "why": "h4",
+       "note": "contraction"
+      },
+      {
+       "from": "they were seeing old addresses",
+       "to": "corrections did not reach them",
+       "why": "once",
+       "note": "rewritten phrase"
+      }
+     ]
+    },
+    {
+     "id": "p3-14",
+     "where": "messages",
+     "pasted": "Shamara approved the pull request, so I am shipping it to staging.",
+     "kept": "Xiomara approved the PR, so I'm shipping it to production.",
+     "edits": [
+      {
+       "from": "Shamara",
+       "to": "Xiomara",
+       "why": "h2",
+       "note": "colleague's name"
+      },
+      {
+       "from": "pull request",
+       "to": "PR",
+       "why": "h7",
+       "note": "short form"
+      },
+      {
+       "from": "I am",
+       "to": "I'm",
+       "why": "h4",
+       "note": "contraction"
+      },
+      {
+       "from": "staging",
+       "to": "production",
+       "why": "once",
+       "note": "changed mind"
+      }
+     ]
+    },
+    {
+     "id": "p3-15",
+     "where": "notes",
+     "pasted": "The page took just under four seconds to load on the depot tablet. Most of that was spent on images. Compress them, load the map last, and test again on the oldest tablet we have.",
+     "kept": "The page took just under four seconds to load on the depot tablet. Most of that was spent on images. Compress them, load the map last, and test again on the oldest tablet we have.",
+     "edits": []
+    },
+    {
+     "id": "p3-16",
+     "where": "document",
+     "pasted": "Before you open a pull request, check the following: the tests pass, the change has a short description, and the screenshots are up to date. Small changes are reviewed faster. If yours touches more than ten files, split it. A reviewer should not need more than twenty minutes. Ask in the team channel if nobody has replied after a day, and tag Siomara for anything that changes a Fern DB table. She keeps a list of the tables that other teams read from, and she can tell you quickly whether a change is safe.",
+     "kept": "Before you open a PR, check the following:\n- the tests pass\n- the change has a short description\n- the screenshots are up to date\nSmall changes are reviewed faster. If yours touches more than ten files, split it. A reviewer shouldn't need more than thirty minutes. Ask in the team channel if nobody has replied after a day, and tag Xiomara for anything that changes a FernDB table. She keeps a list of the tables that other teams read from, and she can tell you quickly whether a change is safe.",
+     "edits": [
+      {
+       "from": "pull request",
+       "to": "PR",
+       "why": "h7",
+       "note": "short form"
+      },
+      {
+       "from": ": the tests pass, the change has a short description, and the screenshots are up to date. ",
+       "to": ":\n- the tests pass\n- the change has a short description\n- the screenshots are up to date\n",
+       "why": "h5",
+       "note": "dashed lines"
+      },
+      {
+       "from": "should not",
+       "to": "shouldn't",
+       "why": "h4",
+       "note": "contraction"
+      },
+      {
+       "from": "twenty",
+       "to": "thirty",
+       "why": "once",
+       "note": "changed number"
+      },
+      {
+       "from": "Siomara",
+       "to": "Xiomara",
+       "why": "h2",
+       "note": "colleague's name"
+      },
+      {
+       "from": "Fern DB",
+       "to": "FernDB",
+       "why": "h1",
+       "note": "joined name"
+      }
+     ]
+    },
+    {
+     "id": "p3-17",
+     "where": "messages",
+     "pasted": "Can we just delete the old config?",
+     "kept": "Can we delete the old config?",
+     "edits": [
+      {
+       "from": "just",
+       "to": "",
+       "why": "h3",
+       "note": "softener"
+      }
+     ]
+    },
+    {
+     "id": "p3-18",
+     "where": "email",
+     "pasted": "Hi Beatrix, thank you for the invoice. The hosting cost went up in October because we ran two copies of the tracking service during the move. The second copy was switched off on the third, so next month should be back to normal. Idris",
+     "kept": "Hi Beatrix, thank you for the invoice. The hosting cost went up in October because we ran two copies of the tracking service during the move. The second copy was switched off on the third, so next month should be back to normal. Idris",
+     "edits": []
+    },
+    {
+     "id": "p3-19",
+     "where": "notes",
+     "pasted": "Retro notes. We shipped on time, the handover was clear, and nobody worked late. The alerts were too noisy, though. We should just turn off the ones that nobody has acted on since summer. Shamara will make a list.",
+     "kept": "Retro notes. We shipped on time, the handover was clear and nobody worked late. The alerts were too nosiy, though. We should turn off the ones that nobody has acted on since June. Xiomara will make a list.",
+     "edits": [
+      {
+       "from": ", and",
+       "to": "and",
+       "why": "h6",
+       "note": "list comma"
+      },
+      {
+       "from": "noisy",
+       "to": "nosiy",
+       "why": "once",
+       "note": "typo by the person"
+      },
+      {
+       "from": "We should just",
+       "to": "We should",
+       "why": "h3",
+       "note": "softener"
+      },
+      {
+       "from": "summer",
+       "to": "June",
+       "why": "once",
+       "note": "more exact"
+      },
+      {
+       "from": "Shamara",
+       "to": "Xiomara",
+       "why": "h2",
+       "note": "colleague's name"
+      }
+     ]
+    },
+    {
+     "id": "p3-20",
+     "where": "messages",
+     "pasted": "The staging server is back, and I do not think you lost anything.",
+     "kept": "The staging server is back, and I do not think you lost anything.",
+     "edits": []
+    },
+    {
+     "id": "p3-21",
+     "where": "document",
+     "pasted": "The outage began at noon and lasted forty minutes. A Fern DB upgrade changed how dates are sorted, and the tracking service could not read the newest rows. Customers saw old locations for their parcels, but no data was lost. We are going to do three things: test upgrades on a copy of real data, add an alert for stale locations, and write down how to roll back. The first two are already under way. Siomara wrote the fix, and her pull request has the full timeline. We are sorry for the trouble this caused to the support team, who had a hard afternoon.",
+     "kept": "The outage began at noon and lasted forty-five minutes. A FernDB upgrade changed how dates are sorted, and the tracking service couldn't read the newest rows. Customers saw old locations for their parcels, but no data was lost. We're going to do three things: test upgrades on a copy of real data, add an alert for stale locations, and write down how to roll back. The first two are already under way. Xiomara wrote the fix, and her PR has the full timeline.",
+     "edits": [
+      {
+       "from": "forty",
+       "to": "forty-five",
+       "why": "once",
+       "note": "changed number"
+      },
+      {
+       "from": "Fern DB",
+       "to": "FernDB",
+       "why": "h1",
+       "note": "joined name"
+      },
+      {
+       "from": "could not",
+       "to": "couldn't",
+       "why": "h4",
+       "note": "contraction"
+      },
+      {
+       "from": "We are",
+       "to": "We're",
+       "why": "h4",
+       "note": "contraction"
+      },
+      {
+       "from": "Siomara",
+       "to": "Xiomara",
+       "why": "h2",
+       "note": "colleague's name"
+      },
+      {
+       "from": "pull request",
+       "to": "PR",
+       "why": "h7",
+       "note": "short form"
+      },
+      {
+       "from": "We are sorry for the trouble this caused to the support team, who had a hard afternoon.",
+       "to": "",
+       "why": "once",
+       "note": "removed sentence"
+      }
+     ]
+    },
+    {
+     "id": "p3-22",
+     "where": "messages",
+     "pasted": "I'll pick up snacks, fruit, and coffee for the meeting.",
+     "kept": "I'll pick up snacks, fruit and coffee for the demo.",
+     "edits": [
+      {
+       "from": ", and",
+       "to": "and",
+       "why": "h6",
+       "note": "list comma"
+      },
+      {
+       "from": "meeting",
+       "to": "demo",
+       "why": "once",
+       "note": "picked a clearer word"
+      }
+     ]
+    },
+    {
+     "id": "p3-23",
+     "where": "email",
+     "pasted": "Hi Wendell, the export you asked for is ready. It has the parcel number, the depot, and the time of the last scan. It does not include customer names, because we are not allowed to share those. Just let me know if you need another column. Idris",
+     "kept": "Hi Wendell, the export you asked for is ready. It has the parcel number, the depot and the time of the last scan. It doesn't include customer names, because we're not allowed to share those. Let me know if you need another column. The link works until Friday. Idris",
+     "edits": [
+      {
+       "from": ", and",
+       "to": "and",
+       "why": "h6",
+       "note": "list comma"
+      },
+      {
+       "from": "It does not",
+       "to": "It doesn't",
+       "why": "h4",
+       "note": "contraction"
+      },
+      {
+       "from": "we are",
+       "to": "we're",
+       "why": "h4",
+       "note": "contraction"
+      },
+      {
+       "from": "Just let",
+       "to": "Let",
+       "why": "h3",
+       "note": "softener"
+      },
+      {
+       "from": "",
+       "to": "The link works until Friday.",
+       "why": "once",
+       "note": "added sentence"
+      }
+     ]
+    },
+    {
+     "id": "p3-24",
+     "where": "notes",
+     "pasted": "Plan for next week: finish the billing export, review the pull request from the mobile team, and book the depot visit. It is a short week, so I will not start the billing work until Tuesday.",
+     "kept": "Plan for next week:\n- finish the billing export\n- review the PR from the mobile team\n- book the depot visit\nIt's a short week, so I won't start the billing work until Wednesday.",
+     "edits": [
+      {
+       "from": ": finish the billing export, review the pull request from the mobile team, and book the depot visit. ",
+       "to": ":\n- finish the billing export\n- review the PR from the mobile team\n- book the depot visit\n",
+       "why": "h5",
+       "note": "dashed lines, also short form"
+      },
+      {
+       "from": "It is",
+       "to": "It's",
+       "why": "h4",
+       "note": "contraction"
+      },
+      {
+       "from": "I will not",
+       "to": "I won't",
+       "why": "h4",
+       "note": "contraction"
+      },
+      {
+       "from": "Tuesday",
+       "to": "Wednesday",
+       "why": "once",
+       "note": "changed day"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Philippa Strand",
+   "role": "nurse in a care home who writes shift reports and texts",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "She corrects the medicine that the app hears as Selvorin or Zel Warren to Zelvorin.",
+     "kind": "spelling"
+    },
+    {
+     "id": "h2",
+     "what": "In reports and notes, but not in texts, she writes times on the 24-hour clock.",
+     "kind": "numbers"
+    },
+    {
+     "id": "h3",
+     "what": "She writes resident instead of patient for people who live in the home, and keeps patient for the hospital's patients and for the adjective.",
+     "kind": "wording"
+    },
+    {
+     "id": "h4",
+     "what": "In reports and notes, but not in texts, she writes contractions out in full.",
+     "kind": "contraction"
+    },
+    {
+     "id": "h5",
+     "what": "She rewrites sentences of the kind done by someone so that the person who acted comes first.",
+     "kind": "tone"
+    },
+    {
+     "id": "h6",
+     "what": "She writes blood pressure with a slash instead of over.",
+     "kind": "numbers"
+    },
+    {
+     "id": "h7",
+     "what": "She corrects the head nurse's surname, which the app hears as Abernathy, to Abernethy.",
+     "kind": "name"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "p4-01",
+     "where": "document",
+     "pasted": "The patient in room four slept well and ate a full breakfast. Blood pressure at 8:15 AM was 124 over 78. The dressing on her left heel was changed by me. The skin is dry and there is no redness.",
+     "kept": "The resident in room four slept well and ate a full breakfast. Blood pressure at 08:15 was 124/78. I changed the dressing on her left heel. The skin is dry and there is no redness.",
+     "edits": [
+      {
+       "from": "patient",
+       "to": "resident",
+       "why": "h3",
+       "note": "home wording"
+      },
+      {
+       "from": "8:15 AM",
+       "to": "08:15",
+       "why": "h2",
+       "note": "24-hour clock"
+      },
+      {
+       "from": "124 over 78",
+       "to": "124/78",
+       "why": "h6",
+       "note": "slash"
+      },
+      {
+       "from": "The dressing on her left heel was changed by me.",
+       "to": "I changed the dressing on her left heel.",
+       "why": "h5",
+       "note": "active voice"
+      }
+     ]
+    },
+    {
+     "id": "p4-02",
+     "where": "messages",
+     "pasted": "Can you swap Sunday with me? I'll do your Wednesday.",
+     "kept": "Can you swap Sunday with me? I'll do your Wednesday.",
+     "edits": []
+    },
+    {
+     "id": "p4-03",
+     "where": "notes",
+     "pasted": "Ask Sister Abernathy about the new Selvorin dose for Mr. Dunmore. The pharmacy label says 10 milligrams, but the chart doesn't match. Hold the evening dose until she has checked it.",
+     "kept": "Ask Sister Abernethy about the new Zelvorin dose for Mr. Dunmore. The pharmacy label says 10 milligrams, but the chart does not match. Hold the evening dose until she has checked it.",
+     "edits": [
+      {
+       "from": "Abernathy",
+       "to": "Abernethy",
+       "why": "h7",
+       "note": "surname"
+      },
+      {
+       "from": "Selvorin",
+       "to": "Zelvorin",
+       "why": "h1",
+       "note": "medicine"
+      },
+      {
+       "from": "doesn't",
+       "to": "does not",
+       "why": "h4",
+       "note": "written out"
+      }
+     ]
+    },
+    {
+     "id": "p4-04",
+     "where": "messages",
+     "pasted": "I'm on my way, the bus didn't come until 3:30 PM.",
+     "kept": "I'm on my way, the bus was late again.",
+     "edits": [
+      {
+       "from": "didn't come until 3:30 PM",
+       "to": "was late again",
+       "why": "once",
+       "note": "rewritten phrase"
+      }
+     ]
+    },
+    {
+     "id": "p4-05",
+     "where": "document",
+     "pasted": "Mrs. Okonedo was found sitting on the floor beside her bed at 2:40 AM. The fall was not seen by anyone. She said that she had slipped while reaching for her glasses. She wasn't in pain and could move both arms and legs. There was a small graze on her left elbow, which was cleaned by me. Blood pressure was 138 over 84 and her pulse was 76. Her son was phoned by the night manager at 3:05 AM. We have moved her glasses to a hook within reach and put a sensor mat by the bed. Please check on her every hour until the doctor has visited.",
+     "kept": "Mrs. Okonedo was found sitting on the floor beside her bed at 02:40. No one saw the fall. She said that she had slipped while reaching for her glasses. She was not in pain and could move both arms and legs. There was a small graze on her right elbow, which I cleaned. Blood pressure was 138/84 and her pulse was 76. The night manager phoned her son at 03:05. We have moved her glasses to a hook within reach and put a sensor mat by the bed. Please check on her every hour until the doctor has visited.",
+     "edits": [
+      {
+       "from": "2:40 AM",
+       "to": "02:40",
+       "why": "h2",
+       "note": "24-hour clock"
+      },
+      {
+       "from": "The fall was not seen by anyone.",
+       "to": "No one saw the fall.",
+       "why": "h5",
+       "note": "active voice"
+      },
+      {
+       "from": "wasn't",
+       "to": "was not",
+       "why": "h4",
+       "note": "written out"
+      },
+      {
+       "from": "left",
+       "to": "right",
+       "why": "once",
+       "note": "changed fact"
+      },
+      {
+       "from": "was cleaned by me",
+       "to": "I cleaned",
+       "why": "h5",
+       "note": "active voice"
+      },
+      {
+       "from": "138 over 84",
+       "to": "138/84",
+       "why": "h6",
+       "note": "slash"
+      },
+      {
+       "from": "Her son was phoned by the night manager at",
+       "to": "The night manager phoned her son at",
+       "why": "h5",
+       "note": "active voice"
+      },
+      {
+       "from": "3:05 AM",
+       "to": "03:05",
+       "why": "h2",
+       "note": "24-hour clock"
+      }
+     ]
+    },
+    {
+     "id": "p4-06",
+     "where": "messages",
+     "pasted": "Happy birthday! Hope you get cake and a proper sit down.",
+     "kept": "Happy birthday! Hope you get cake and a proper sit down.",
+     "edits": []
+    },
+    {
+     "id": "p4-07",
+     "where": "notes",
+     "pasted": "Handover for the day team. Two patients have a cough, in rooms six and eleven. Both had a normal temperature at 6:30 AM. Offer extra drinks and tell the doctor if either gets worse.",
+     "kept": "Handover for the day team. Two residents have a cough, in rooms six and eleven. Both had a normal temperature at 06:30. Offer extra drinks and tell the doctor if either gets worse.",
+     "edits": [
+      {
+       "from": "patients",
+       "to": "residents",
+       "why": "h3",
+       "note": "home wording"
+      },
+      {
+       "from": "6:30 AM",
+       "to": "06:30",
+       "why": "h2",
+       "note": "24-hour clock"
+      }
+     ]
+    },
+    {
+     "id": "p4-08",
+     "where": "messages",
+     "pasted": "Did Sister Abernathy say who's on tonight?",
+     "kept": "Did Sister Abernethy say who's on tonight?",
+     "edits": [
+      {
+       "from": "Abernathy",
+       "to": "Abernethy",
+       "why": "h7",
+       "note": "surname"
+      }
+     ]
+    },
+    {
+     "id": "p4-09",
+     "where": "document",
+     "pasted": "Medicine round, second floor. All tablets were given by Tamsin and checked by me. Mr. Dunmore refused his Zel Warren at 1:00 PM because it upsets his stomach. He took it later with toast. He didn't have any nausea afterwards.",
+     "kept": "Medicine round, second floor. Tamsin gave all tablets and I checked them. Mr. Dunmore refused his Zelvorin at 13:00 because it upsets his stomach. He took it later with yoghurt. He did not have any nausea afterwards.",
+     "edits": [
+      {
+       "from": "All tablets were given by Tamsin and checked by me.",
+       "to": "Tamsin gave all tablets and I checked them.",
+       "why": "h5",
+       "note": "active voice"
+      },
+      {
+       "from": "Zel Warren",
+       "to": "Zelvorin",
+       "why": "h1",
+       "note": "medicine"
+      },
+      {
+       "from": "1:00 PM",
+       "to": "13:00",
+       "why": "h2",
+       "note": "24-hour clock"
+      },
+      {
+       "from": "toast",
+       "to": "yoghurt",
+       "why": "once",
+       "note": "changed fact"
+      },
+      {
+       "from": "He didn't",
+       "to": "He did not",
+       "why": "h4",
+       "note": "written out"
+      }
+     ]
+    },
+    {
+     "id": "p4-10",
+     "where": "email",
+     "pasted": "Dear Mrs. Laurent, thank you for your kind letter about your mother's care. I read it out to the team at our morning meeting, and it meant a great deal to them. Your mother has settled in well and has joined the singing group. You are welcome to visit at any time.",
+     "kept": "Dear Mrs. Laurent, thank you for your kind letter about your mother's care. I read it out to the team at our morning meeting, and it meant a great deal to them. Your mother has settled in well and has joined the singing group. You are welcome to visit at any time.",
+     "edits": []
+    },
+    {
+     "id": "p4-11",
+     "where": "messages",
+     "pasted": "Finishing at 9:00 PM, keep me some lunch!",
+     "kept": "Finishing at 9:00 PM, keep me some dinner!",
+     "edits": [
+      {
+       "from": "lunch",
+       "to": "dinner",
+       "why": "once",
+       "note": "wrong meal"
+      }
+     ]
+    },
+    {
+     "id": "p4-12",
+     "where": "document",
+     "pasted": "Weekly summary. We had twenty-six patients this week and one empty room. There were two falls, neither with a serious injury. The number of people taking Selvorin rose from seven to nine. One person went to hospital with chest pain and came home the next day. The ward there was full, and patients were waiting in the corridor, so we're grateful to the crew who stayed with her. The lift was mended by the engineer on Thursday. Staff training on safe lifting is planned for the twelfth. The garden door still sticks, and I have asked for it to be looked at again.",
+     "kept": "Weekly summary. We had twenty-six residents this week and one empty room. There were two falls, neither with a serious injury. The number of people taking Zelvorin rose from eight to nine. One person went to hospital with chest pain and came home the next day. The ward there was full, and patients were waiting in the corridor, so we are grateful to the crew who stayed with her. The engineer mended the lift on Thursday. Staff training on safe lifting is planned for the nineteenth. The garden door still sticks, and I have asked for it to be looked at again.",
+     "edits": [
+      {
+       "from": "patients",
+       "to": "residents",
+       "why": "h3",
+       "note": "home wording"
+      },
+      {
+       "from": "Selvorin",
+       "to": "Zelvorin",
+       "why": "h1",
+       "note": "medicine"
+      },
+      {
+       "from": "seven",
+       "to": "eight",
+       "why": "once",
+       "note": "changed number"
+      },
+      {
+       "from": "we're",
+       "to": "we are",
+       "why": "h4",
+       "note": "written out"
+      },
+      {
+       "from": "The lift was mended by the engineer on Thursday.",
+       "to": "The engineer mended the lift on Thursday.",
+       "why": "h5",
+       "note": "active voice"
+      },
+      {
+       "from": "twelfth",
+       "to": "nineteenth",
+       "why": "once",
+       "note": "changed date"
+      }
+     ]
+    },
+    {
+     "id": "p4-13",
+     "where": "messages",
+     "pasted": "The new girl is so patient with Mr. Dunmore, I'm really impressed.",
+     "kept": "The new girl is so patient with Mr. Dunmore, I'm really impressed.",
+     "edits": []
+    },
+    {
+     "id": "p4-14",
+     "where": "notes",
+     "pasted": "Mr. Aldous complained of a sore left shoulder after his bath. No swelling or bruising. He couldn't lift his arm above his head at 11:20 AM, but this had eased by the afternoon. Warm pads were applied by Tamsin.",
+     "kept": "Mr. Aldous complained of a sore right shoulder after his bath. No swelling or bruising. He could not lift his arm above his head at 11:20, but this had eased by the afternoon. Tamsin applied warm pads.",
+     "edits": [
+      {
+       "from": "left",
+       "to": "right",
+       "why": "once",
+       "note": "changed fact"
+      },
+      {
+       "from": "He couldn't",
+       "to": "He could not",
+       "why": "h4",
+       "note": "written out"
+      },
+      {
+       "from": "11:20 AM",
+       "to": "11:20",
+       "why": "h2",
+       "note": "24-hour clock"
+      },
+      {
+       "from": "Warm pads were applied by Tamsin.",
+       "to": "Tamsin applied warm pads.",
+       "why": "h5",
+       "note": "active voice"
+      }
+     ]
+    },
+    {
+     "id": "p4-15",
+     "where": "messages",
+     "pasted": "BP was 150 over 92 again, should I ring the doctor?",
+     "kept": "BP was 150/92 again, should I ring the doctor?",
+     "edits": [
+      {
+       "from": "150 over 92",
+       "to": "150/92",
+       "why": "h6",
+       "note": "slash"
+      }
+     ]
+    },
+    {
+     "id": "p4-16",
+     "where": "email",
+     "pasted": "Dear Sister Abernathy, I would like to take the week of the sixth as holiday if the rota allows it. I have spoken to Tamsin, who is happy to cover my two night shifts. Mr. Dunmore's review falls in that week, so I will leave full notes for whoever sees him. Philippa",
+     "kept": "Dear Sister Abernethy, I would like to take the week of the sixth as holiday if the rota allows it. I have spoken to Tamsin, who is happy to cover my three night shifts. Mr. Dunmore's review falls in that week, so I will leave full notes for whoever sees him. Philippa",
+     "edits": [
+      {
+       "from": "Abernathy",
+       "to": "Abernethy",
+       "why": "h7",
+       "note": "surname"
+      },
+      {
+       "from": "two",
+       "to": "three",
+       "why": "once",
+       "note": "changed number"
+      }
+     ]
+    },
+    {
+     "id": "p4-17",
+     "where": "document",
+     "pasted": "The patient in room nine has a new pressure area at the base of her spine, about two centimeters across. It was measured and photographed by me at 10:10 AM. The skin is red but isn't broken. She should be turned every two hours, and her left side is the more comfortable one.",
+     "kept": "The patient in room nine has a new pressure area at the base of her spine, about two centimeters across. I measured and photographed it at 10:10. The skin is red but is not broken. She should be turned every two hours, and her left side is the more comfortable one.",
+     "edits": [
+      {
+       "from": "It was measured and photographed by me at",
+       "to": "I measured and photographed it at",
+       "why": "h5",
+       "note": "active voice"
+      },
+      {
+       "from": "10:10 AM",
+       "to": "10:10",
+       "why": "h2",
+       "note": "24-hour clock"
+      },
+      {
+       "from": "isn't",
+       "to": "is not",
+       "why": "h4",
+       "note": "written out"
+      }
+     ]
+    },
+    {
+     "id": "p4-18",
+     "where": "messages",
+     "pasted": "Left my badge in the staff room, can you pop it in my locker?",
+     "kept": "Left my badge in the staff room, can you pop it in my locker?",
+     "edits": []
+    },
+    {
+     "id": "p4-19",
+     "where": "notes",
+     "pasted": "Doctor's visit at 4:45 PM. Selvorin is to be cut to 5 milligrams for Mr. Dunmore and stopped after two weeks if he is steady. Blood pressure today was 116 over 70 sitting and 104 over 66 standing.",
+     "kept": "Doctor's visit at 16:45. Zelvorin is to be cut to 5 milligrams for Mr. Dunmore and stopped after two weeks if he is steady. Blood pressure today was 116/70 sitting and 104 over 66 standing. Repeat both on Monday.",
+     "edits": [
+      {
+       "from": "4:45 PM",
+       "to": "16:45",
+       "why": "h2",
+       "note": "24-hour clock"
+      },
+      {
+       "from": "Selvorin",
+       "to": "Zelvorin",
+       "why": "h1",
+       "note": "medicine"
+      },
+      {
+       "from": "116 over 70",
+       "to": "116/70",
+       "why": "h6",
+       "note": "slash"
+      },
+      {
+       "from": "",
+       "to": "Repeat both on Monday.",
+       "why": "once",
+       "note": "added sentence"
+      }
+     ]
+    },
+    {
+     "id": "p4-20",
+     "where": "messages",
+     "pasted": "Patient in twelve is asking for you, no rush.",
+     "kept": "Resident in twelve is asking for you, when you can.",
+     "edits": [
+      {
+       "from": "Patient",
+       "to": "Resident",
+       "why": "h3",
+       "note": "home wording"
+      },
+      {
+       "from": "no rush",
+       "to": "when you can",
+       "why": "once",
+       "note": "softer phrase"
+      }
+     ]
+    },
+    {
+     "id": "p4-21",
+     "where": "document",
+     "pasted": "Activity report. Fourteen patients came to the music afternoon. Lunch was served in the garden room, and several people danced. A song in Italian was sung by Mrs. Okonedo. We don't have a pianist for next month yet, so please ask your families and friends.",
+     "kept": "Activity report. Fourteen residents came to the music afternoon. Tea was served in the garden room, and several people danced. Mrs. Okonedo sang a song in Italian. We do not have a pianist for next month yet, so please ask your famlies and friends.",
+     "edits": [
+      {
+       "from": "patients",
+       "to": "residents",
+       "why": "h3",
+       "note": "home wording"
+      },
+      {
+       "from": "Lunch",
+       "to": "Tea",
+       "why": "once",
+       "note": "wrong meal"
+      },
+      {
+       "from": "A song in Italian was sung by Mrs. Okonedo.",
+       "to": "Mrs. Okonedo sang a song in Italian.",
+       "why": "h5",
+       "note": "active voice"
+      },
+      {
+       "from": "don't",
+       "to": "do not",
+       "why": "h4",
+       "note": "written out"
+      },
+      {
+       "from": "families",
+       "to": "famlies",
+       "why": "once",
+       "note": "typo by the person"
+      }
+     ]
+    },
+    {
+     "id": "p4-22",
+     "where": "messages",
+     "pasted": "Sister Abernathy said yes to the holiday, I'm so happy!",
+     "kept": "Sister Abernathy said yes to the holiday, I'm so happy!",
+     "edits": []
+    },
+    {
+     "id": "p4-23",
+     "where": "document",
+     "pasted": "Night report. It was a quiet shift overall. The patient in room two rang at 11:50 PM and again at 1:15 AM because she was cold. An extra blanket was given by me, and she slept until morning. Mr. Aldous had his Zel Warren late, at 10:30 PM, since he had been asleep. His blood pressure was 122 over 76. The sensor mat in room seven hasn't been working since Tuesday. I tried a new battery and it made no difference, so I think the mat itself is broken and it probably needs to be replaced. Sister Abernathy has been told.",
+     "kept": "Night report. It was a quiet shift overall. The resident in room two rang at 23:50 and again at 01:15 because she was cold. An extra blanket was given by me, and she slept until morning. Mr. Aldous had his Zelvorin late, at 22:30, since he had been asleep. His blood pressure was 122/76. The sensor mat in room seven has not been working since Tuesday. A new battery made no difference, so it needs replacing. Sister Abernethy has been told.",
+     "edits": [
+      {
+       "from": "patient",
+       "to": "resident",
+       "why": "h3",
+       "note": "home wording"
+      },
+      {
+       "from": "11:50 PM",
+       "to": "23:50",
+       "why": "h2",
+       "note": "24-hour clock"
+      },
+      {
+       "from": "1:15 AM",
+       "to": "01:15",
+       "why": "h2",
+       "note": "24-hour clock"
+      },
+      {
+       "from": "Zel Warren",
+       "to": "Zelvorin",
+       "why": "h1",
+       "note": "medicine"
+      },
+      {
+       "from": "10:30 PM",
+       "to": "22:30",
+       "why": "h2",
+       "note": "24-hour clock"
+      },
+      {
+       "from": "122 over 76",
+       "to": "122/76",
+       "why": "h6",
+       "note": "slash"
+      },
+      {
+       "from": "hasn't",
+       "to": "has not",
+       "why": "h4",
+       "note": "written out"
+      },
+      {
+       "from": "I tried a new battery and it made no difference, so I think the mat itself is broken and it probably needs to be replaced.",
+       "to": "A new battery made no difference, so it needs replacing.",
+       "why": "once",
+       "note": "rewritten sentence"
+      },
+      {
+       "from": "Abernathy",
+       "to": "Abernethy",
+       "why": "h7",
+       "note": "surname"
+      }
+     ]
+    },
+    {
+     "id": "p4-24",
+     "where": "notes",
+     "pasted": "Order more gloves in small and medium, two boxes of saline, and a new thermometer for the second floor. The old one reads half a degree low. Lunch trolley wheel needs oil.",
+     "kept": "Order more gloves in small and medium, two boxes of saline, and a new thermometer for the second floor. The old one reads half a degree low. Lunch trolley wheel needs oil.",
+     "edits": []
+    }
+   ]
+  },
+  {
+   "name": "Lucian Ferreira-Boyd",
+   "role": "grant writer for a food charity",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "He corrects the funder's name, which the app hears as Austrander or Ostrand Her, to Ostrander.",
+     "kind": "name"
+    },
+    {
+     "id": "h2",
+     "what": "He capitalises the charity's program name, Open Table, where the app writes open table.",
+     "kind": "capitals"
+    },
+    {
+     "id": "h3",
+     "what": "He writes percent as a word after the number instead of the % sign.",
+     "kind": "numbers"
+    },
+    {
+     "id": "h4",
+     "what": "He splits a long sentence joined by and, so, but or a semicolon into two sentences.",
+     "kind": "structure"
+    },
+    {
+     "id": "h5",
+     "what": "In documents and emails, but not in messages, he writes children instead of kids.",
+     "kind": "wording"
+    },
+    {
+     "id": "h6",
+     "what": "He deletes very and really when they only add emphasis.",
+     "kind": "filler"
+    },
+    {
+     "id": "h7",
+     "what": "He replaces the sign-off Best, Lucian in emails with With gratitude and his name on its own line.",
+     "kind": "tone"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "p5-01",
+     "where": "messages",
+     "pasted": "The Austrander Fund moved their deadline to the tenth.",
+     "kept": "The Ostrander Fund moved their deadline to the tenth.",
+     "edits": [
+      {
+       "from": "Austrander",
+       "to": "Ostrander",
+       "why": "h1",
+       "note": "funder name"
+      }
+     ]
+    },
+    {
+     "id": "p5-02",
+     "where": "document",
+     "pasted": "Last year, open table served hot meals to 412 kids in six neighborhoods, and more than 60% of them came at least twice a week. Every meal is free, and no one is asked to prove that they need it.",
+     "kept": "Last year, Open Table served hot meals to 412 children in six neighborhoods. More than 60 percent of them came at least twice a week. Every meal is free, and no one is asked to prove that they need it.",
+     "edits": [
+      {
+       "from": "open table",
+       "to": "Open Table",
+       "why": "h2",
+       "note": "program name"
+      },
+      {
+       "from": "kids",
+       "to": "children",
+       "why": "h5",
+       "note": "formal word"
+      },
+      {
+       "from": "neighborhoods, and more",
+       "to": "neighborhoods. More",
+       "why": "h4",
+       "note": "split sentence"
+      },
+      {
+       "from": "60%",
+       "to": "60 percent",
+       "why": "h3",
+       "note": "word for sign"
+      }
+     ]
+    },
+    {
+     "id": "p5-03",
+     "where": "email",
+     "pasted": "Dear Ms. Whitcombe, thank you for speaking with me on Monday. It was very helpful to hear what the Austrander Fund is looking for this year. I will send you a first draft by the end of the week. Best, Lucian",
+     "kept": "Dear Ms. Whitcombe, thank you for speaking with me on Monday. It was helpful to hear what the Ostrander Fund is looking for this year. I will send you a first draft by the end of the month. With gratitude,\nLucian",
+     "edits": [
+      {
+       "from": "very",
+       "to": "",
+       "why": "h6",
+       "note": "emphasis"
+      },
+      {
+       "from": "Austrander",
+       "to": "Ostrander",
+       "why": "h1",
+       "note": "funder name"
+      },
+      {
+       "from": "week",
+       "to": "month",
+       "why": "once",
+       "note": "changed date"
+      },
+      {
+       "from": "Best, Lucian",
+       "to": "With gratitude,\nLucian",
+       "why": "h7",
+       "note": "sign-off"
+      }
+     ]
+    },
+    {
+     "id": "p5-04",
+     "where": "messages",
+     "pasted": "Can you send me the photos from the garden day?",
+     "kept": "Can you send me the photos from the garden day?",
+     "edits": []
+    },
+    {
+     "id": "p5-05",
+     "where": "notes",
+     "pasted": "Budget questions for Noor. Does the van count as equipment or transport? Are volunteer hours worth anything to this funder? Is the kitchen rent paid until spring?",
+     "kept": "Budget questions for Noor. Does the van count as equipment or transport? Are volunteer hours worth anything to this funder? Is the kitchen rent paid until fall?",
+     "edits": [
+      {
+       "from": "spring",
+       "to": "fall",
+       "why": "once",
+       "note": "changed fact"
+      }
+     ]
+    },
+    {
+     "id": "p5-06",
+     "where": "document",
+     "pasted": "Hunger is easy to miss; a child who has skipped breakfast may only look tired or cross. Teachers at our partner schools told us that kids who eat with us in the morning settle faster and stay in class longer. In a short survey, 74% of teachers saw a change within a month. We do not claim that a meal fixes everything. It gives a child a fair start to the day, and it gives a parent one less thing to worry about.",
+     "kept": "Hunger is easy to miss. A child who has skipped breakfast may only look tired or cross. Teachers at our partner schools told us that children who eat with us in the morning settle faster and stay in class longer. In a short survey, 74 percent of teachers saw a change within six weeks. We do not claim that a meal fixes everything. It gives a child a fair start to the day, and it gives a parent one less thing to worry about.",
+     "edits": [
+      {
+       "from": "miss; a",
+       "to": "miss. A",
+       "why": "h4",
+       "note": "split sentence"
+      },
+      {
+       "from": "kids",
+       "to": "children",
+       "why": "h5",
+       "note": "formal word"
+      },
+      {
+       "from": "74%",
+       "to": "74 percent",
+       "why": "h3",
+       "note": "word for sign"
+      },
+      {
+       "from": "a month",
+       "to": "six weeks",
+       "why": "once",
+       "note": "changed fact"
+      }
+     ]
+    },
+    {
+     "id": "p5-07",
+     "where": "messages",
+     "pasted": "My kids have the flu, so I'm working from home today.",
+     "kept": "My kids have the flu, so I'm working from home today.",
+     "edits": []
+    },
+    {
+     "id": "p5-08",
+     "where": "email",
+     "pasted": "Hi Noor, could you check the figures on page three? I have the open table food cost at 38% of the total, but last year's report says something different. I need the final number by Thursday. Best, Lucian",
+     "kept": "Hi Noor, could you check the figures on page three? I have the Open Table food cost at 38 percent of the total, but last year's proposal says something different. I need the final number by Thursday. With gratitude,\nLucian",
+     "edits": [
+      {
+       "from": "open table",
+       "to": "Open Table",
+       "why": "h2",
+       "note": "program name"
+      },
+      {
+       "from": "38%",
+       "to": "38 percent",
+       "why": "h3",
+       "note": "word for sign"
+      },
+      {
+       "from": "report",
+       "to": "proposal",
+       "why": "once",
+       "note": "wrong document"
+      },
+      {
+       "from": "Best, Lucian",
+       "to": "With gratitude,\nLucian",
+       "why": "h7",
+       "note": "sign-off"
+      }
+     ]
+    },
+    {
+     "id": "p5-09",
+     "where": "messages",
+     "pasted": "Really good news, the Ostrand Her people want a site visit!",
+     "kept": "Good news, the Ostrander people want a site visit!",
+     "edits": [
+      {
+       "from": "Really good",
+       "to": "Good",
+       "why": "h6",
+       "note": "emphasis"
+      },
+      {
+       "from": "Ostrand Her",
+       "to": "Ostrander",
+       "why": "h1",
+       "note": "funder name"
+      }
+     ]
+    },
+    {
+     "id": "p5-10",
+     "where": "document",
+     "pasted": "We are asking for a grant of $48,000 over two years. The money will pay for a part-time cook, fresh fruit and vegetables, and repairs to the oven at the Marrow Lane kitchen. Our own supporters will cover the rest.",
+     "kept": "We are asking for a grant of $48,000 over two years. The money will pay for a part-time cook, fresh fruit and vegetables, and repairs to the oven at the Marrow Lane kitchen. Our own supporters will cover the rest.",
+     "edits": []
+    },
+    {
+     "id": "p5-11",
+     "where": "document",
+     "pasted": "The need is very real. Rents in the district have risen by 22% in three years, and wages have hardly moved. Families told us that they pay for housing first and heating second, and that food is what gets cut. Many of them had never asked for help before, and it was hard for them to do it. At open table, they sit down with their neighbors instead of standing in a line. In the spring we opened a second room for parents with babies, which has been full ever since, so we now need another set of tables and chairs.",
+     "kept": "The need is real. Rents in the district have risen by 22 percent in three years. Wages have hardly moved. Families told us that they pay for housing first and heating second, and that food is what gets cut. Many had never asked for help before. At Open Table, they sit down with their neighbors instead of standing in a line. In the fall we opened a second room for parents with babies, which has been full ever since. We now need another set of tables and chairs.",
+     "edits": [
+      {
+       "from": "very",
+       "to": "",
+       "why": "h6",
+       "note": "emphasis"
+      },
+      {
+       "from": "22%",
+       "to": "22 percent",
+       "why": "h3",
+       "note": "word for sign"
+      },
+      {
+       "from": "years, and wages",
+       "to": "years. Wages",
+       "why": "h4",
+       "note": "split sentence"
+      },
+      {
+       "from": "Many of them had never asked for help before, and it was hard for them to do it.",
+       "to": "Many had never asked for help before.",
+       "why": "once",
+       "note": "rewritten sentence"
+      },
+      {
+       "from": "open table",
+       "to": "Open Table",
+       "why": "h2",
+       "note": "program name"
+      },
+      {
+       "from": "spring",
+       "to": "fall",
+       "why": "once",
+       "note": "changed fact"
+      },
+      {
+       "from": "ever since, so we",
+       "to": "ever since. We",
+       "why": "h4",
+       "note": "split sentence"
+      }
+     ]
+    },
+    {
+     "id": "p5-12",
+     "where": "messages",
+     "pasted": "Lunch was lovely, thank you for having us.",
+     "kept": "Lunch was lovely, thank you for having us.",
+     "edits": []
+    },
+    {
+     "id": "p5-13",
+     "where": "email",
+     "pasted": "Dear Mr. Okafor, thank you for letting us use the school hall this summer. We served ninety kids each day, and the hall was really perfect for it. I would like to talk about doing the same next year. Best, Lucian",
+     "kept": "Dear Mr. Okafor, thank you for letting us use the school hall this summer. We served eighty-five children each day. The hall was perfect for it. I would like to talk about doing the same next year. We can pay for the cleaning. With gratitude,\nLucian",
+     "edits": [
+      {
+       "from": "ninety",
+       "to": "eighty-five",
+       "why": "once",
+       "note": "changed number"
+      },
+      {
+       "from": "kids",
+       "to": "children",
+       "why": "h5",
+       "note": "formal word"
+      },
+      {
+       "from": "day, and the",
+       "to": "day. The",
+       "why": "h4",
+       "note": "split sentence"
+      },
+      {
+       "from": "really",
+       "to": "",
+       "why": "h6",
+       "note": "emphasis"
+      },
+      {
+       "from": "",
+       "to": "We can pay for the cleaning.",
+       "why": "once",
+       "note": "added sentence"
+      },
+      {
+       "from": "Best, Lucian",
+       "to": "With gratitude,\nLucian",
+       "why": "h7",
+       "note": "sign-off"
+      }
+     ]
+    },
+    {
+     "id": "p5-14",
+     "where": "notes",
+     "pasted": "Site visit plan. Meet at the front gate at noon, eat with the families, then show the kitchen and the store room. Keep the talk to ten minutes. Ask Bettina to bring the guest book, and make sure somebody watches the door.",
+     "kept": "Site visit plan. Meet at the front gate at noon, eat with the families, then show the kitchen and the store room. Keep the talk to ten minutes. Ask Bettina to bring the guest book, and make sure somebody watches the door.",
+     "edits": []
+    },
+    {
+     "id": "p5-15",
+     "where": "messages",
+     "pasted": "The report looks great, send it.",
+     "kept": "The report looks great, send it.",
+     "edits": []
+    },
+    {
+     "id": "p5-16",
+     "where": "document",
+     "pasted": "By the end of the second year, we expect open table to reach 600 kids, up from 412. We will count meals every day and ask families twice a year how they are doing. If fewer than 80% of them say that they feel welcome, we will change how we greet people, but we will not collect names.",
+     "kept": "By the end of the second year, we expect Open Table to reach 600 children, up from 412. We will count meals every day and ask families twice a year how they are doing. If fewer than 80% of them say that they feel welcom, we will change how we greet people. We will not collect names.",
+     "edits": [
+      {
+       "from": "open table",
+       "to": "Open Table",
+       "why": "h2",
+       "note": "program name"
+      },
+      {
+       "from": "kids",
+       "to": "children",
+       "why": "h5",
+       "note": "formal word"
+      },
+      {
+       "from": "welcome",
+       "to": "welcom",
+       "why": "once",
+       "note": "typo by the person"
+      },
+      {
+       "from": "people, but we",
+       "to": "people. We",
+       "why": "h4",
+       "note": "split sentence"
+      }
+     ]
+    },
+    {
+     "id": "p5-17",
+     "where": "messages",
+     "pasted": "Does the Austrander form need a signature?",
+     "kept": "Does the Ostrander form need a signature?",
+     "edits": [
+      {
+       "from": "Austrander",
+       "to": "Ostrander",
+       "why": "h1",
+       "note": "funder name"
+      }
+     ]
+    },
+    {
+     "id": "p5-18",
+     "where": "email",
+     "pasted": "Dear Ms. Whitcombe, thank you for visiting us last week. The families enjoyed meeting you, and two of the kids have asked when you are coming back. You asked how we choose where to open a new table. We look at three things: how many families are on the school meals list, whether there is a kitchen we can borrow, and whether local people have asked us to come. The last one matters most; we have learned that a table only works when neighbors help to run it. Staff costs are now 41% of the total, and the Ostrand Her Fund would pay for about half of that. Best, Lucian",
+     "kept": "Dear Ms. Whitcombe, thank you for visiting us last week. The families enjoyed meeting you, and two of the children have asked when you are coming back. You asked how we choose where to open a new table. We look at three things: how many families are on the school meals list, whether there is a kitchen we can borrow, and whether local people have asked us to come. The last one matters most. We have learned that a table only works when neighbors help to run it. Staff costs are now 41 percent of the total, and the Ostrander Fund would pay for one post. With gratitude,\nLucian",
+     "edits": [
+      {
+       "from": "kids",
+       "to": "children",
+       "why": "h5",
+       "note": "formal word"
+      },
+      {
+       "from": "most; we",
+       "to": "most. We",
+       "why": "h4",
+       "note": "split sentence"
+      },
+      {
+       "from": "41%",
+       "to": "41 percent",
+       "why": "h3",
+       "note": "word for sign"
+      },
+      {
+       "from": "Ostrand Her",
+       "to": "Ostrander",
+       "why": "h1",
+       "note": "funder name"
+      },
+      {
+       "from": "about half of that",
+       "to": "one post",
+       "why": "once",
+       "note": "changed fact"
+      },
+      {
+       "from": "Best, Lucian",
+       "to": "With gratitude,\nLucian",
+       "why": "h7",
+       "note": "sign-off"
+      }
+     ]
+    },
+    {
+     "id": "p5-19",
+     "where": "notes",
+     "pasted": "Open table stories to collect. The grandmother who brings her own spice jar. The boy who learned to make soup. The two families who met at our table and now share a car to work. Ask each of them for permission first.",
+     "kept": "Open Table stories to collect. The grandmother who brings her own spice jar. The boy who learned to make soup. The two families who met at our table and now share a car to work. Ask each of them for permission first.",
+     "edits": [
+      {
+       "from": "Open table",
+       "to": "Open Table",
+       "why": "h2",
+       "note": "program name"
+      }
+     ]
+    },
+    {
+     "id": "p5-20",
+     "where": "messages",
+     "pasted": "Can we talk about the report on Friday? I'm very behind.",
+     "kept": "Can we talk about the proposal on Friday? I'm very behind.",
+     "edits": [
+      {
+       "from": "report",
+       "to": "proposal",
+       "why": "once",
+       "note": "wrong document"
+      }
+     ]
+    },
+    {
+     "id": "p5-21",
+     "where": "email",
+     "pasted": "Hi Bettina, we need three more volunteers for open table on Saturday. It is a really easy job, mostly pouring juice and clearing plates. Could you ask your walking group? Best, Lucian",
+     "kept": "Hi Bettina, we need three more volunteers for Open Table on Saturday. It is a easy job, mostly pouring juice and clearing plates. Could you ask your walking group? Best, Lucian",
+     "edits": [
+      {
+       "from": "open table",
+       "to": "Open Table",
+       "why": "h2",
+       "note": "program name"
+      },
+      {
+       "from": "really",
+       "to": "",
+       "why": "h6",
+       "note": "emphasis"
+      }
+     ]
+    },
+    {
+     "id": "p5-22",
+     "where": "document",
+     "pasted": "Our staff and volunteers are the heart of this work. Seven people are paid, and more than fifty give their time. Volunteers wash up, drive the van, read to the kids and sit with anyone who has come alone. Turnover is very low. Last year 90% of our volunteers stayed with us, and several of them first came as guests. We train each person in food safety and in how to keep kids safe. Training takes one day, and we repeat it every spring.",
+     "kept": "Our staff and volunteers are the heart of this work. Seven people are paid, and more than fifty give their time. Volunteers wash up, drive the van, read to the kids and sit with anyone who has come alone. Few of them leave. Last year 90 percent of our volunteers stayed with us. Several of them first came as guests. We train each person in food safety and in how to keep children safe. Training takes one day, and we repeat it every spring.",
+     "edits": [
+      {
+       "from": "Turnover is very low.",
+       "to": "Few of them leave.",
+       "why": "once",
+       "note": "rewritten sentence"
+      },
+      {
+       "from": "90%",
+       "to": "90 percent",
+       "why": "h3",
+       "note": "word for sign"
+      },
+      {
+       "from": "us, and several",
+       "to": "us. Several",
+       "why": "h4",
+       "note": "split sentence"
+      },
+      {
+       "from": "kids",
+       "to": "children",
+       "why": "h5",
+       "note": "formal word"
+      }
+     ]
+    },
+    {
+     "id": "p5-23",
+     "where": "messages",
+     "pasted": "Please print six copies before the meeting.",
+     "kept": "Please print eight copies before the meeting.",
+     "edits": [
+      {
+       "from": "six",
+       "to": "eight",
+       "why": "once",
+       "note": "changed number"
+      }
+     ]
+    },
+    {
+     "id": "p5-24",
+     "where": "email",
+     "pasted": "Dear Ms. Whitcombe, I am very pleased to send you our final application to the Austrander Fund. The one change since the draft is on page five, and it explains how we will keep the kitchen open if food prices rise by more than 10%. Best, Lucian",
+     "kept": "Dear Ms. Whitcombe, I am pleased to send you our final application to the Austrander Fund. The one change since the draft is on page five. It explains how we will keep the kitchen open if food prices rise by more than 10 percent. With gratitude,\nLucian",
+     "edits": [
+      {
+       "from": "very",
+       "to": "",
+       "why": "h6",
+       "note": "emphasis"
+      },
+      {
+       "from": "five, and it",
+       "to": "five. It",
+       "why": "h4",
+       "note": "split sentence"
+      },
+      {
+       "from": "10%",
+       "to": "10 percent",
+       "why": "h3",
+       "note": "word for sign"
+      },
+      {
+       "from": "Best, Lucian",
+       "to": "With gratitude,\nLucian",
+       "why": "h7",
+       "note": "sign-off"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,3049 @@
+{
+ "people": [
+  {
+   "name": "Tamsin Okorie",
+   "role": "high-school student",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "Her English teacher is Ms. Kestler, which the app hears as Ms. Kessler.",
+     "kind": "name"
+    },
+    {
+     "id": "h2",
+     "what": "She leaves off the final period in text messages.",
+     "kind": "punctuation"
+    },
+    {
+     "id": "h3",
+     "what": "She deletes the word \"basically\".",
+     "kind": "filler"
+    },
+    {
+     "id": "h4",
+     "what": "She capitalises the novel title The Salt Orchard.",
+     "kind": "capitals"
+    },
+    {
+     "id": "h5",
+     "what": "She spells out contractions in essays, but not in messages or emails.",
+     "kind": "contraction"
+    },
+    {
+     "id": "h6",
+     "what": "In essays she changes \"a lot of\" to \"many\".",
+     "kind": "wording"
+    },
+    {
+     "id": "h7",
+     "what": "Her friend is Zofia, which the app hears as Sophia (her cousin really is Sophia).",
+     "kind": "name"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "q1-01",
+     "where": "messages",
+     "pasted": "Running five minutes late, save me a seat.",
+     "kept": "Running five minutes late, save me a seat",
+     "edits": [
+      {
+       "from": "seat.",
+       "to": "seat",
+       "why": "h2",
+       "note": "no final period"
+      }
+     ]
+    },
+    {
+     "id": "q1-02",
+     "where": "messages",
+     "pasted": "Did Sophia finish the chem lab yet?",
+     "kept": "Did Zofia finish the chem lab yet?",
+     "edits": [
+      {
+       "from": "Sophia",
+       "to": "Zofia",
+       "why": "h7",
+       "note": "friend's name"
+      }
+     ]
+    },
+    {
+     "id": "q1-03",
+     "where": "document",
+     "pasted": "The salt orchard is a novel about a family that doesn't know how to talk about loss. Wren keeps watering the dead trees because she can't admit that her brother isn't coming back.",
+     "kept": "The Salt Orchard is a novel about a family that does not know how to talk about loss. Wren keeps watering the dead trees because she cannot admit that her brother isn't coming back.",
+     "edits": [
+      {
+       "from": "The salt orchard",
+       "to": "The Salt Orchard",
+       "why": "h4",
+       "note": "book title"
+      },
+      {
+       "from": "doesn't",
+       "to": "does not",
+       "why": "h5",
+       "note": "spelled out in essay"
+      },
+      {
+       "from": "can't",
+       "to": "cannot",
+       "why": "h5",
+       "note": "spelled out in essay"
+      }
+     ]
+    },
+    {
+     "id": "q1-04",
+     "where": "email",
+     "pasted": "Hi Ms. Kessler, I was out sick on Monday and missed the vocabulary quiz. Could I make it up during lunch on Wednesday? I have the notes from a friend already. Thank you, Tamsin",
+     "kept": "Hi Ms. Kestler, I was out sick on Monday and missed the vocabulary quiz. Could I make it up during lunch on Thursday? I have the notes from a friend already. Thank you, Tamsin",
+     "edits": [
+      {
+       "from": "Ms. Kessler",
+       "to": "Ms. Kestler",
+       "why": "h1",
+       "note": "teacher's name"
+      },
+      {
+       "from": "Wednesday",
+       "to": "Thursday",
+       "why": "once",
+       "note": "changed day"
+      }
+     ]
+    },
+    {
+     "id": "q1-05",
+     "where": "messages",
+     "pasted": "Can you bring the poster board tomorrow?",
+     "kept": "Can you bring the poster board tomorrow?",
+     "edits": []
+    },
+    {
+     "id": "q1-06",
+     "where": "document",
+     "pasted": "In the first half of the salt orchard, the orchard stands for everything the family refuses to say out loud. A lot of readers see the salt as a punishment, but I think it's closer to a memory. When Wren tastes it on her fingers, she doesn't wash it off. She is sad, and she chooses to carry it with her into the house. Her father notices and says nothing, which tells us more than a lot of speeches would.",
+     "kept": "In the first half of The Salt Orchard, the orchard stands for everything the family refuses to say out loud. Many readers see the salt as a punishment, but I think it is closer to a memory. When Wren tastes it on her fingers, she does not wash it off. She feels the weight of it, and she chooses to carry it with her into the house. Her father notices and says nothing, which tells us more than a lot of speeches would.",
+     "edits": [
+      {
+       "from": "the salt orchard",
+       "to": "The Salt Orchard",
+       "why": "h4",
+       "note": "book title"
+      },
+      {
+       "from": "A lot of",
+       "to": "Many",
+       "why": "h6",
+       "note": "essay wording"
+      },
+      {
+       "from": "it's",
+       "to": "it is",
+       "why": "h5",
+       "note": "spelled out in essay"
+      },
+      {
+       "from": "doesn't",
+       "to": "does not",
+       "why": "h5",
+       "note": "spelled out in essay"
+      },
+      {
+       "from": "is sad",
+       "to": "feels the weight of it",
+       "why": "once",
+       "note": "reworded phrase"
+      }
+     ]
+    },
+    {
+     "id": "q1-07",
+     "where": "messages",
+     "pasted": "Mom said I can come over after practice but I have to be home by nine. I basically finished the math already so we can just watch something. Is Sophia coming too?",
+     "kept": "Mom said I can come over after practice but I have to be home by nine thirty. I finished the math already so we can just watch something. Is Zofia coming too?",
+     "edits": [
+      {
+       "from": "nine",
+       "to": "nine thirty",
+       "why": "once",
+       "note": "changed time"
+      },
+      {
+       "from": "basically",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "Sophia",
+       "to": "Zofia",
+       "why": "h7",
+       "note": "friend's name"
+      }
+     ]
+    },
+    {
+     "id": "q1-08",
+     "where": "notes",
+     "pasted": "Things to ask Ms. Kessler about: whether the essay needs a works cited page, if I can use the interview with my grandmother, and how long the introduction should be.",
+     "kept": "Things to ask Ms. Kestler about: whether the essay needs a works cited page, if I can use the interview with my grandmother, and how long the introduction should be.",
+     "edits": [
+      {
+       "from": "Ms. Kessler",
+       "to": "Ms. Kestler",
+       "why": "h1",
+       "note": "teacher's name"
+      }
+     ]
+    },
+    {
+     "id": "q1-09",
+     "where": "messages",
+     "pasted": "My cousin Sophia is visiting this weekend!",
+     "kept": "My cousin Sophia is visiting this weekend!",
+     "edits": []
+    },
+    {
+     "id": "q1-10",
+     "where": "document",
+     "pasted": "A lot of farmers left the valley after the dam was built because they couldn't afford to move their wells. The town council promised payments, but the first checks arrived two years late.",
+     "kept": "Many farmers left the valley after the dam was built because they could not afford to move their wells. The town council promised payments, but the first checks arrived three years late.",
+     "edits": [
+      {
+       "from": "A lot of",
+       "to": "Many",
+       "why": "h6",
+       "note": "essay wording"
+      },
+      {
+       "from": "couldn't",
+       "to": "could not",
+       "why": "h5",
+       "note": "spelled out in essay"
+      },
+      {
+       "from": "two",
+       "to": "three",
+       "why": "once",
+       "note": "fixed a fact"
+      }
+     ]
+    },
+    {
+     "id": "q1-11",
+     "where": "messages",
+     "pasted": "There are a lot of people here, come find me by the stairs!",
+     "kept": "There are a lot of people here, come find me by the stairs!",
+     "edits": []
+    },
+    {
+     "id": "q1-12",
+     "where": "email",
+     "pasted": "Hi Mr. Abara, thank you for writing my recommendation letter for the summer program. The form closes on the 14th, and they will email you a link. Please let me know if you need anything from me. Best, Tamsin",
+     "kept": "Hi Mr. Abara, thank you for writing my recommendation letter for the summer program. The form closes on the 14th, and they will email you a link. Please let me know if you need anything from me. Best, Tamsin",
+     "edits": []
+    },
+    {
+     "id": "q1-13",
+     "where": "document",
+     "pasted": "Wren's grandmother is the only person who speaks plainly in the salt orchard. She basically says that trees don't die of salt alone. They die because nobody pulls the weeds, and nobody pulls the weeds because nobody is talking.",
+     "kept": "Wren's grandmother is the only character who speaks plainly in The Salt Orchard. She says that trees do not die of salt alone. They die because nobody pulls the weeds, and nobody pulls the weeds because nobody is talking.",
+     "edits": [
+      {
+       "from": "person",
+       "to": "character",
+       "why": "once",
+       "note": "synonym"
+      },
+      {
+       "from": "the salt orchard",
+       "to": "The Salt Orchard",
+       "why": "h4",
+       "note": "book title"
+      },
+      {
+       "from": "basically",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "don't",
+       "to": "do not",
+       "why": "h5",
+       "note": "spelled out in essay"
+      }
+     ]
+    },
+    {
+     "id": "q1-14",
+     "where": "messages",
+     "pasted": "I basically fell asleep during the whole movie. Jonah said the ending was good but I'm not going to rewatch three hours for it. The part with the lighthouse made no sense to me and I kept waking up when people yelled. I also need to borrow your calculator on Friday because mine died in the middle of the quiz and I had to do everything by hand. Tell Sophia she was right about the dog.",
+     "kept": "I fell asleep during the whole movie. Jonah said the ending was great but I'm not going to rewatch three hours for it. The part with the lighthouse made no sense to me and I kept waking up when people yelled. I also need to borrow your calculator on Friday because mine died in the middle of the quiz and I had to do everything by hand. Tell Zofia she was right about the dog",
+     "edits": [
+      {
+       "from": "basically",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "good",
+       "to": "great",
+       "why": "once",
+       "note": "stronger word"
+      },
+      {
+       "from": "Sophia",
+       "to": "Zofia",
+       "why": "h7",
+       "note": "friend's name"
+      },
+      {
+       "from": "dog.",
+       "to": "dog",
+       "why": "h2",
+       "note": "no final period"
+      }
+     ]
+    },
+    {
+     "id": "q1-15",
+     "where": "messages",
+     "pasted": "Thanks, that really helped.",
+     "kept": "Thanks, that really helped.",
+     "edits": []
+    },
+    {
+     "id": "q1-16",
+     "where": "document",
+     "pasted": "Our school should start later in the morning. A lot of students wake up before six to catch the bus, and they aren't ready to learn when the first bell rings. Opponents say that a later start would basically ruin after-school sports, but that's a scheduling problem and not a health problem. The district already moved practice times once, when the gym roof was being repaired, and nobody lost a season. A good schedule would put sleep first.",
+     "kept": "Our school should start later in the morning. Many students wake up before six to catch the bus, and they are not ready to learn when the first bell rings. Opponents say that a later start would ruin after-school sports, but that is a scheduling problem and not a health problem. The district already moved practice times once, when the gym roof was being repaired, and nobody lost a season. If we could do it for a roof, we can do it for sleep. A great schedule would put sleep first.",
+     "edits": [
+      {
+       "from": "A lot of",
+       "to": "Many",
+       "why": "h6",
+       "note": "essay wording"
+      },
+      {
+       "from": "aren't",
+       "to": "are not",
+       "why": "h5",
+       "note": "spelled out in essay"
+      },
+      {
+       "from": "basically",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "that's",
+       "to": "that is",
+       "why": "h5",
+       "note": "spelled out in essay"
+      },
+      {
+       "from": "",
+       "to": "If we could do it for a roof, we can do it for sleep.",
+       "why": "once",
+       "note": "added sentence"
+      },
+      {
+       "from": "good",
+       "to": "great",
+       "why": "once",
+       "note": "stronger word"
+      }
+     ]
+    },
+    {
+     "id": "q1-17",
+     "where": "messages",
+     "pasted": "Good luck on your driving test tomorrow!",
+     "kept": "Good luck on your driving test tomorrow!",
+     "edits": []
+    },
+    {
+     "id": "q1-18",
+     "where": "email",
+     "pasted": "Hi Ms. Kessler, I attached my second draft of the essay on the salt orchard. I changed the thesis like you suggested and cut the paragraph about the weather. I'm still not sure about the ending. Thank you, Tamsin",
+     "kept": "Hi Ms. Kestler, I attached my second draft of the essay on The Salt Orchard. I changed the thesis like you suggested and cut the paragraph about the weather. The ending still feels rushed to me. Thank you, Tamsin",
+     "edits": [
+      {
+       "from": "Ms. Kessler",
+       "to": "Ms. Kestler",
+       "why": "h1",
+       "note": "teacher's name"
+      },
+      {
+       "from": "the salt orchard",
+       "to": "The Salt Orchard",
+       "why": "h4",
+       "note": "book title"
+      },
+      {
+       "from": "I'm still not sure about the ending.",
+       "to": "The ending still feels rushed to me.",
+       "why": "once",
+       "note": "rewritten sentence"
+      }
+     ]
+    },
+    {
+     "id": "q1-19",
+     "where": "messages",
+     "pasted": "Meet at the library at four, I have the snacks.",
+     "kept": "Meet at the library at 4:15, I have the snacks",
+     "edits": [
+      {
+       "from": "at four",
+       "to": "at 4:15",
+       "why": "once",
+       "note": "changed time"
+      },
+      {
+       "from": "snacks.",
+       "to": "snacks",
+       "why": "h2",
+       "note": "no final period"
+      }
+     ]
+    },
+    {
+     "id": "q1-20",
+     "where": "notes",
+     "pasted": "Study plan for finals: chemistry on Saturday, history on Sunday, and math every night for half an hour. Make flash cards for the last two units. Ask Sophia if she still has the good review packet.",
+     "kept": "Study plan for finals: chemistry on Saturday, history on Sunday, and math every night for half an hour. Make flash cards for the last three units. Ask Zofia if she still has the good review packet.",
+     "edits": [
+      {
+       "from": "two",
+       "to": "three",
+       "why": "once",
+       "note": "changed number"
+      },
+      {
+       "from": "Sophia",
+       "to": "Zofia",
+       "why": "h7",
+       "note": "friend's name"
+      }
+     ]
+    },
+    {
+     "id": "q1-21",
+     "where": "document",
+     "pasted": "Some critics say the ending of the salt orchard is too hopeful. I disagree. The new tree is small, and there's no promise that it will live. A lot of hopeful endings aren't earned, but this one is, because Wren finally asks for help.",
+     "kept": "Some critics say the ending of The Salt Orchard is too hopeful. I disagree. The new tree is small, and there is no promise that it will live. Many hopeful endings are not earned, but this one is, because Wren finally aks for help.",
+     "edits": [
+      {
+       "from": "the salt orchard",
+       "to": "The Salt Orchard",
+       "why": "h4",
+       "note": "book title"
+      },
+      {
+       "from": "there's",
+       "to": "there is",
+       "why": "h5",
+       "note": "spelled out in essay"
+      },
+      {
+       "from": "A lot of",
+       "to": "Many",
+       "why": "h6",
+       "note": "essay wording"
+      },
+      {
+       "from": "aren't",
+       "to": "are not",
+       "why": "h5",
+       "note": "spelled out in essay"
+      },
+      {
+       "from": "asks",
+       "to": "aks",
+       "why": "once",
+       "note": "typo in kept"
+      }
+     ]
+    },
+    {
+     "id": "q1-22",
+     "where": "messages",
+     "pasted": "So my brother basically broke the printer and now I have to print two essays for Ms. Kessler at your house. Is that okay with your parents? I can bring paper and I'll be gone before dinner.",
+     "kept": "So my brother broke the printer and now I have to print two essays for Ms. Kestler at your house. Is that okay with your parents? I can bring paper and I'll be gone before dinner",
+     "edits": [
+      {
+       "from": "basically",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      },
+      {
+       "from": "Ms. Kessler",
+       "to": "Ms. Kestler",
+       "why": "h1",
+       "note": "teacher's name"
+      },
+      {
+       "from": "dinner.",
+       "to": "dinner",
+       "why": "h2",
+       "note": "no final period"
+      }
+     ]
+    },
+    {
+     "id": "q1-23",
+     "where": "messages",
+     "pasted": "Sophia got a perfect score on the history final.",
+     "kept": "Zofia got a perfect score on the history final",
+     "edits": [
+      {
+       "from": "Sophia",
+       "to": "Zofia",
+       "why": "h7",
+       "note": "friend's name"
+      },
+      {
+       "from": "final.",
+       "to": "final",
+       "why": "h2",
+       "note": "no final period"
+      }
+     ]
+    },
+    {
+     "id": "q1-24",
+     "where": "email",
+     "pasted": "Hi Ms. Kessler, thank you for a great year. I learned a lot of things in your class that I didn't expect to like, especially the salt orchard. Before this year I thought that essays were just a way to prove you had read the book. Now I basically use them to find out what I think. I hope you have a restful summer, and I hope next year's class argues about the ending as much as we did. Sincerely, Tamsin",
+     "kept": "Hi Ms. Kessler, thank you for a great year. I learned a lot of things in your class that I didn't expect to like, especially The Salt Orchard. Before this year I used to think that essays were just a way to prove you had read the book. Now I use them to find out what I think. I hope you have a restful summer, and I hope next year's class argues about the ending as much as we did. Sincerely, Tamsin",
+     "edits": [
+      {
+       "from": "the salt orchard",
+       "to": "The Salt Orchard",
+       "why": "h4",
+       "note": "book title"
+      },
+      {
+       "from": "thought",
+       "to": "used to think",
+       "why": "once",
+       "note": "reworded phrase"
+      },
+      {
+       "from": "basically",
+       "to": "",
+       "why": "h3",
+       "note": "filler removed"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Walter Prendiville",
+   "role": "landlord",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "His building is Wexcombe Court, which the app writes as Wex Comb Court.",
+     "kind": "name"
+    },
+    {
+     "id": "h2",
+     "what": "He writes whole-dollar amounts with two decimals, so $45 becomes $45.00.",
+     "kind": "numbers"
+    },
+    {
+     "id": "h3",
+     "what": "He calls a rental a \"unit\", not an \"apartment\".",
+     "kind": "wording"
+    },
+    {
+     "id": "h4",
+     "what": "He deletes \"just\" when it only softens the sentence.",
+     "kind": "filler"
+    },
+    {
+     "id": "h5",
+     "what": "He opens emails with \"Dear\", not \"Hi\", but keeps \"Hi\" in messages.",
+     "kind": "tone"
+    },
+    {
+     "id": "h6",
+     "what": "He puts the email sign-off on its own lines, with his name below it.",
+     "kind": "structure"
+    },
+    {
+     "id": "h7",
+     "what": "He writes clock times as 3:00 p.m., not 3 PM.",
+     "kind": "numbers"
+    },
+    {
+     "id": "h8",
+     "what": "His plumber is Tillotson, which the app hears as Tillerson.",
+     "kind": "name"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "q2-01",
+     "where": "email",
+     "pasted": "Hi Ms. Adeyemi, I just wanted to confirm that your rent of $1,250 arrived this morning. Your receipt is attached. Regards, Walter",
+     "kept": "Dear Ms. Adeyemi, I wanted to confirm that your rent of $1,250.00 arrived this morning. Your receipt is attached.\n\nRegards,\nWalter",
+     "edits": [
+      {
+       "from": "Hi",
+       "to": "Dear",
+       "why": "h5",
+       "note": "email greeting"
+      },
+      {
+       "from": "just",
+       "to": "",
+       "why": "h4",
+       "note": "softener removed"
+      },
+      {
+       "from": "$1,250",
+       "to": "$1,250.00",
+       "why": "h2",
+       "note": "two decimals"
+      },
+      {
+       "from": "attached. Regards, Walter",
+       "to": "attached.\n\nRegards,\nWalter",
+       "why": "h6",
+       "note": "sign-off on own lines"
+      }
+     ]
+    },
+    {
+     "id": "q2-02",
+     "where": "messages",
+     "pasted": "The plumber is on his way up now.",
+     "kept": "The plumber is on his way up now.",
+     "edits": []
+    },
+    {
+     "id": "q2-03",
+     "where": "messages",
+     "pasted": "Can you meet me at Wex Comb Court at 3 PM?",
+     "kept": "Can you meet me at Wexcombe Court at 3:00 p.m.?",
+     "edits": [
+      {
+       "from": "Wex Comb Court",
+       "to": "Wexcombe Court",
+       "why": "h1",
+       "note": "building name"
+      },
+      {
+       "from": "3 PM",
+       "to": "3:00 p.m.",
+       "why": "h7",
+       "note": "time style"
+      }
+     ]
+    },
+    {
+     "id": "q2-04",
+     "where": "email",
+     "pasted": "Hi Mr. Lindqvist, I am sorry about the cold radiators this week. Tillerson Plumbing will replace the boiler valve on Friday, and they expect to arrive at 9 AM. They will need about an hour in your apartment to bleed the radiators. You do not have to be home, because I can let them in. I left a small electric heater with the front desk in case you want one before then. Please keep it away from the curtains. Regards, Walter",
+     "kept": "Dear Mr. Lindqvist, I am sorry about the cold radiators this week. Tillotson Plumbing will replace the boiler valve on Friday, and they expect to arrive at 9:00 a.m.. They will need about two hours in your unit to bleed the radiators. You do not have to be home, because I can let them in. I left a small electric heater with the front desk in case you want one before then. Please keep it away from the curtains.\n\nRegards,\nWalter",
+     "edits": [
+      {
+       "from": "Hi",
+       "to": "Dear",
+       "why": "h5",
+       "note": "email greeting"
+      },
+      {
+       "from": "Tillerson Plumbing",
+       "to": "Tillotson Plumbing",
+       "why": "h8",
+       "note": "plumber's name"
+      },
+      {
+       "from": "9 AM",
+       "to": "9:00 a.m.",
+       "why": "h7",
+       "note": "time style"
+      },
+      {
+       "from": "an hour",
+       "to": "two hours",
+       "why": "once",
+       "note": "changed estimate"
+      },
+      {
+       "from": "apartment",
+       "to": "unit",
+       "why": "h3",
+       "note": "preferred word"
+      },
+      {
+       "from": "curtains. Regards, Walter",
+       "to": "curtains.\n\nRegards,\nWalter",
+       "why": "h6",
+       "note": "sign-off on own lines"
+      }
+     ]
+    },
+    {
+     "id": "q2-05",
+     "where": "notes",
+     "pasted": "Apartment 4B at Wex Comb Court needs a new smoke alarm, two window locks, and a coat of paint in the hallway. Estimate is $340 in parts.",
+     "kept": "Unit 4B at Wexcombe Court needs a new smoke alarm, two window locks, and a coat of paint in the hallway. Estimate is $340.00 in parts. Ask Nils about the paint.",
+     "edits": [
+      {
+       "from": "Apartment",
+       "to": "Unit",
+       "why": "h3",
+       "note": "preferred word"
+      },
+      {
+       "from": "Wex Comb Court",
+       "to": "Wexcombe Court",
+       "why": "h1",
+       "note": "building name"
+      },
+      {
+       "from": "$340",
+       "to": "$340.00",
+       "why": "h2",
+       "note": "two decimals"
+      },
+      {
+       "from": "",
+       "to": "Ask Nils about the paint.",
+       "why": "once",
+       "note": "added sentence"
+      }
+     ]
+    },
+    {
+     "id": "q2-06",
+     "where": "messages",
+     "pasted": "I just left the keys in the lockbox.",
+     "kept": "I left the keys in the lockbox.",
+     "edits": [
+      {
+       "from": "just",
+       "to": "",
+       "why": "h4",
+       "note": "softener removed"
+      }
+     ]
+    },
+    {
+     "id": "q2-07",
+     "where": "document",
+     "pasted": "Notice to all residents of Wex Comb Court: the water will be shut off on Tuesday from 10 AM until 2 PM while the main valve is replaced. Please fill a jug the night before if you need water during that time.",
+     "kept": "Notice to all residents of Wexcombe Court: the water will be shut off on Thursday from 10:00 a.m. until 2:00 p.m. while the main valve is replaced. Please fill a jug the night before if you need water during that time.",
+     "edits": [
+      {
+       "from": "Wex Comb Court",
+       "to": "Wexcombe Court",
+       "why": "h1",
+       "note": "building name"
+      },
+      {
+       "from": "Tuesday",
+       "to": "Thursday",
+       "why": "once",
+       "note": "changed day"
+      },
+      {
+       "from": "10 AM",
+       "to": "10:00 a.m.",
+       "why": "h7",
+       "note": "time style"
+      },
+      {
+       "from": "2 PM",
+       "to": "2:00 p.m.",
+       "why": "h7",
+       "note": "time style"
+      }
+     ]
+    },
+    {
+     "id": "q2-08",
+     "where": "email",
+     "pasted": "Hi Mrs. Castellano, your request for a second parking space is approved. The fee is $45 a month, and the space is the one next to the bike rack. Please do not block the gate. Regards, Walter",
+     "kept": "Dear Mrs. Castellano, your request for a second parking space is approved. The fee is $45.00 a month, and the space is the one next to the bike rack. Please do not block the gate.\n\nRegards,\nWalter",
+     "edits": [
+      {
+       "from": "Hi",
+       "to": "Dear",
+       "why": "h5",
+       "note": "email greeting"
+      },
+      {
+       "from": "$45",
+       "to": "$45.00",
+       "why": "h2",
+       "note": "two decimals"
+      },
+      {
+       "from": "gate. Regards, Walter",
+       "to": "gate.\n\nRegards,\nWalter",
+       "why": "h6",
+       "note": "sign-off on own lines"
+      }
+     ]
+    },
+    {
+     "id": "q2-09",
+     "where": "messages",
+     "pasted": "Thank you, I got the signed lease.",
+     "kept": "Thank you, I got the signed lease.",
+     "edits": []
+    },
+    {
+     "id": "q2-10",
+     "where": "email",
+     "pasted": "Hi Greta, could someone from Tillerson come look at the drain in the laundry room? It backed up again on Sunday. I can be there any day after 1 PM. Regards, Walter",
+     "kept": "Dear Greta, could someone from Tillotson come look at the drain in the laundry room? It backed up again on Saturday. I can be there any day after 1:00 p.m..\n\nRegards,\nWalter",
+     "edits": [
+      {
+       "from": "Hi",
+       "to": "Dear",
+       "why": "h5",
+       "note": "email greeting"
+      },
+      {
+       "from": "Tillerson",
+       "to": "Tillotson",
+       "why": "h8",
+       "note": "plumber's name"
+      },
+      {
+       "from": "Sunday",
+       "to": "Saturday",
+       "why": "once",
+       "note": "fixed a fact"
+      },
+      {
+       "from": "1 PM",
+       "to": "1:00 p.m.",
+       "why": "h7",
+       "note": "time style"
+      },
+      {
+       "from": "Regards, Walter",
+       "to": "\n\nRegards,\nWalter",
+       "why": "h6",
+       "note": "sign-off on own lines"
+      }
+     ]
+    },
+    {
+     "id": "q2-11",
+     "where": "notes",
+     "pasted": "Things to pick up at the hardware store: furnace filters, a box of deck screws, weatherstripping for the back door, and a new hose. Check whether the blue paint is back in stock.",
+     "kept": "Things to pick up at the hardware store: furnace filters, a box of deck screws, weatherstripping for the back door, and a new hose. Check whether the blue paint is back in stock.",
+     "edits": []
+    },
+    {
+     "id": "q2-12",
+     "where": "messages",
+     "pasted": "Hi Nils, the tenant in apartment 2A says the heat is out again. Could you stop by before 5 PM and check the thermostat first? I think the batteries are just dead.",
+     "kept": "Hi Nils, the tenant in unit 2A says the heat is out again. Could you stop by before 5:00 p.m. and check the thermostat first? I think the batteries are dead.",
+     "edits": [
+      {
+       "from": "apartment",
+       "to": "unit",
+       "why": "h3",
+       "note": "preferred word"
+      },
+      {
+       "from": "5 PM",
+       "to": "5:00 p.m.",
+       "why": "h7",
+       "note": "time style"
+      },
+      {
+       "from": "just",
+       "to": "",
+       "why": "h4",
+       "note": "softener removed"
+      }
+     ]
+    },
+    {
+     "id": "q2-13",
+     "where": "email",
+     "pasted": "Hi Mr. Lindqvist, your lease for apartment 3C ends on March 31, and I would be glad to renew it for another year. The new rent would be $1,420 a month, which is $35 more than you pay now. The increase covers the new roof and the higher cost of trash pickup. Everything else in the lease stays the same, including your parking space. If you want to go month to month instead, we can talk about that. Please let me know by February 15 so I have time to prepare the papers. Regards, Walter",
+     "kept": "Dear Mr. Lindqvist, your lease for unit 3C ends on March 31, and I would be glad to renew it for another year. The new rent would be $1,420.00 a month, which is $35.00 more than you pay now. The increase covers the new roof and the higher cost of trash pickup. Everything else in the lease stays the same, including your parking space. Please let me know by February 15 so I have time to prepare the papers.\n\nRegards,\nWalter",
+     "edits": [
+      {
+       "from": "Hi",
+       "to": "Dear",
+       "why": "h5",
+       "note": "email greeting"
+      },
+      {
+       "from": "apartment",
+       "to": "unit",
+       "why": "h3",
+       "note": "preferred word"
+      },
+      {
+       "from": "$1,420",
+       "to": "$1,420.00",
+       "why": "h2",
+       "note": "two decimals"
+      },
+      {
+       "from": "$35",
+       "to": "$35.00",
+       "why": "h2",
+       "note": "two decimals"
+      },
+      {
+       "from": "If you want to go month to month instead, we can talk about that.",
+       "to": "",
+       "why": "once",
+       "note": "removed sentence"
+      },
+      {
+       "from": "papers. Regards, Walter",
+       "to": "papers.\n\nRegards,\nWalter",
+       "why": "h6",
+       "note": "sign-off on own lines"
+      }
+     ]
+    },
+    {
+     "id": "q2-14",
+     "where": "messages",
+     "pasted": "There is just one key for the storage room.",
+     "kept": "There is just one key for the storage room.",
+     "edits": []
+    },
+    {
+     "id": "q2-15",
+     "where": "email",
+     "pasted": "Hi Ms. Adeyemi, I spoke with Karen next door about the noise, and she has agreed to keep the music off after 10 PM. If it happens again, just send me a message with the time and I will follow up. Regards, Walter",
+     "kept": "Dear Ms. Adeyemi, I spoke with Carol next door about the noise, and she has agreed to keep the music off after 10:00 p.m.. If it happens again, send me a message with the time and I will follow up.\n\nRegards,\nWalter",
+     "edits": [
+      {
+       "from": "Hi",
+       "to": "Dear",
+       "why": "h5",
+       "note": "email greeting"
+      },
+      {
+       "from": "Karen",
+       "to": "Carol",
+       "why": "once",
+       "note": "a different neighbour"
+      },
+      {
+       "from": "10 PM",
+       "to": "10:00 p.m.",
+       "why": "h7",
+       "note": "time style"
+      },
+      {
+       "from": "just",
+       "to": "",
+       "why": "h4",
+       "note": "softener removed"
+      },
+      {
+       "from": "up. Regards, Walter",
+       "to": "up.\n\nRegards,\nWalter",
+       "why": "h6",
+       "note": "sign-off on own lines"
+      }
+     ]
+    },
+    {
+     "id": "q2-16",
+     "where": "messages",
+     "pasted": "Karen dropped off the spare remote this morning.",
+     "kept": "Karen dropped off the spare remote this morning.",
+     "edits": []
+    },
+    {
+     "id": "q2-17",
+     "where": "notes",
+     "pasted": "Invoice from Tillerson Plumbing came to $612 for the boiler valve and labor. I paid it by check on the ninth. Ask them why the second visit was billed when the first repair did not hold.",
+     "kept": "Invoice from Tillotson Plumbing came to $612.00 for the boiler valve and labor. I paid it by check on the tenth. Ask them why the second visit was billed when the first repair did not hold.",
+     "edits": [
+      {
+       "from": "Tillerson Plumbing",
+       "to": "Tillotson Plumbing",
+       "why": "h8",
+       "note": "plumber's name"
+      },
+      {
+       "from": "$612",
+       "to": "$612.00",
+       "why": "h2",
+       "note": "two decimals"
+      },
+      {
+       "from": "ninth",
+       "to": "tenth",
+       "why": "once",
+       "note": "fixed a date"
+      }
+     ]
+    },
+    {
+     "id": "q2-18",
+     "where": "document",
+     "pasted": "Bright two-bedroom apartment on the third floor of Wex Comb Court, available May 1. Rent is $1,380 and includes water and trash. The kitchen was updated last year, and there is a shared garden behind the building. Small pets are welcome with a $200 deposit.",
+     "kept": "Bright two-bedroom unit on the third floor of Wexcombe Court, available May 1. Rent is $1,380.00 and includes water and trash. The kitchen was renovated last year, and there is a shared garden behind the building. Small pets are welcome with a $200 deposit.",
+     "edits": [
+      {
+       "from": "apartment",
+       "to": "unit",
+       "why": "h3",
+       "note": "preferred word"
+      },
+      {
+       "from": "Wex Comb Court",
+       "to": "Wexcombe Court",
+       "why": "h1",
+       "note": "building name"
+      },
+      {
+       "from": "$1,380",
+       "to": "$1,380.00",
+       "why": "h2",
+       "note": "two decimals"
+      },
+      {
+       "from": "updated",
+       "to": "renovated",
+       "why": "once",
+       "note": "synonym"
+      }
+     ]
+    },
+    {
+     "id": "q2-19",
+     "where": "messages",
+     "pasted": "Showing moved to Tuesday at 4 PM, same place.",
+     "kept": "Showing moved to Thursday at 4:00 p.m., same place.",
+     "edits": [
+      {
+       "from": "Tuesday",
+       "to": "Thursday",
+       "why": "once",
+       "note": "changed day"
+      },
+      {
+       "from": "4 PM",
+       "to": "4:00 p.m.",
+       "why": "h7",
+       "note": "time style"
+      }
+     ]
+    },
+    {
+     "id": "q2-20",
+     "where": "email",
+     "pasted": "Hi Mrs. Castellano, the painters will be in the hallway outside your apartment on Tuesday and Wednesday. They start at 8 AM and should be gone by the middle of the afternoon. The paint has very little smell, but you may want to keep your door closed. Regards, Walter",
+     "kept": "Hi Mrs. Castellano, the painters will be in the hallway outside your unit on Tuesday and Wednesday. They start at 8:00 a.m. and should be gone by the middle of the afternoon. The paint has very little smell, but you may want to keep your door closed. Regards, Walter",
+     "edits": [
+      {
+       "from": "apartment",
+       "to": "unit",
+       "why": "h3",
+       "note": "preferred word"
+      },
+      {
+       "from": "8 AM",
+       "to": "8:00 a.m.",
+       "why": "h7",
+       "note": "time style"
+      }
+     ]
+    },
+    {
+     "id": "q2-21",
+     "where": "email",
+     "pasted": "Hi Mr. Pell, thank you for leaving the apartment in such good shape. I am returning your deposit of $1,100 minus $60 for the broken blind in the bedroom. The check went out this morning to the address you gave me. If it has not arrived in ten days, just call me and I will stop it and send another. I also found a box of records in the hall closet. I can hold it until the end of the month. You were a good tenant, and I am glad to write you a reference. Regards, Walter",
+     "kept": "Dear Mr. Pell, thank you for leaving the apartment in such good shape. I am returning your deposit of $1,100.00 minus $60.00 for the broken blind in the bedroom. The check went out this morning to the address you gave me. If it has not arrived in ten days, call me and I will stop it and send another. I also found a box of records in the hall closet. I will keep it in my office until June. You were a good tenant, and I am glad to write you a reference.\n\nRegards,\nWalter",
+     "edits": [
+      {
+       "from": "Hi",
+       "to": "Dear",
+       "why": "h5",
+       "note": "email greeting"
+      },
+      {
+       "from": "$1,100",
+       "to": "$1,100.00",
+       "why": "h2",
+       "note": "two decimals"
+      },
+      {
+       "from": "$60",
+       "to": "$60.00",
+       "why": "h2",
+       "note": "two decimals"
+      },
+      {
+       "from": "just",
+       "to": "",
+       "why": "h4",
+       "note": "softener removed"
+      },
+      {
+       "from": "I can hold it until the end of the month.",
+       "to": "I will keep it in my office until June.",
+       "why": "once",
+       "note": "rewritten sentence"
+      },
+      {
+       "from": "reference. Regards, Walter",
+       "to": "reference.\n\nRegards,\nWalter",
+       "why": "h6",
+       "note": "sign-off on own lines"
+      }
+     ]
+    },
+    {
+     "id": "q2-22",
+     "where": "messages",
+     "pasted": "The snow crew will clear the lot tonight, so please move your cars to the street before dinner. You can bring them back in the morning once the salt is down. Thank you for helping.",
+     "kept": "The snow crew will clear the lot tonight, so please move your cars to the street before dinner. You can bring them back in the morning once the salt is down. Thank you for helping.",
+     "edits": []
+    },
+    {
+     "id": "q2-23",
+     "where": "notes",
+     "pasted": "Walked through Wex Comb Court with the inspector this afternoon. He passed the stairs, the alarms, and the fire doors. He wants a handrail on the back steps and a cover on the panel in the basement, and he will come back in two weeks to look at both. Apartment 1D has a slow leak under the sink, so I called Tillerson from the lobby. They can just tighten the fitting for now. The inspector was nice about it and said the building is in better shape than most on the street.",
+     "kept": "Walked through Wexcombe Court with the inspector this afternoon. He passed the stairs, the alarms, and the fire doors. He wants a handrail on the back steps and a cover on the panel in the basement, and he will come back in three weeks to look at both. Unit 1D has a slow leak under the sink, so I called Tillotson from the lobby. They can tighten the fitting for now. The inspector was fair and quick and said the building is in better shape than most on the street.",
+     "edits": [
+      {
+       "from": "Wex Comb Court",
+       "to": "Wexcombe Court",
+       "why": "h1",
+       "note": "building name"
+      },
+      {
+       "from": "two",
+       "to": "three",
+       "why": "once",
+       "note": "changed number"
+      },
+      {
+       "from": "Apartment",
+       "to": "Unit",
+       "why": "h3",
+       "note": "preferred word"
+      },
+      {
+       "from": "Tillerson",
+       "to": "Tillotson",
+       "why": "h8",
+       "note": "plumber's name"
+      },
+      {
+       "from": "just",
+       "to": "",
+       "why": "h4",
+       "note": "softener removed"
+      },
+      {
+       "from": "was nice about it",
+       "to": "was fair and quick",
+       "why": "once",
+       "note": "reworded phrase"
+      }
+     ]
+    },
+    {
+     "id": "q2-24",
+     "where": "messages",
+     "pasted": "I will just tape the receipt to your door.",
+     "kept": "I will tape the reciept to your door.",
+     "edits": [
+      {
+       "from": "just",
+       "to": "",
+       "why": "h4",
+       "note": "softener removed"
+      },
+      {
+       "from": "receipt",
+       "to": "reciept",
+       "why": "once",
+       "note": "typo in kept"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Marisol Quince",
+   "role": "podcast producer",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "Her show is Hollowgram, which the app writes as Hologram.",
+     "kind": "name"
+    },
+    {
+     "id": "h2",
+     "what": "The host's surname is Dhesi, which the app hears as Daisy.",
+     "kind": "name"
+    },
+    {
+     "id": "h3",
+     "what": "She writes preroll and midroll as one word, without a hyphen.",
+     "kind": "spelling"
+    },
+    {
+     "id": "h4",
+     "what": "She removes the comma before \"and\" in a list.",
+     "kind": "punctuation"
+    },
+    {
+     "id": "h5",
+     "what": "In notes she breaks a list after a colon into lines that start with a dash.",
+     "kind": "structure"
+    },
+    {
+     "id": "h6",
+     "what": "She writes minutes and seconds as a timecode, such as 3:12.",
+     "kind": "numbers"
+    },
+    {
+     "id": "h7",
+     "what": "She contracts phrases such as \"it is\" and \"do not\".",
+     "kind": "contraction"
+    },
+    {
+     "id": "h8",
+     "what": "She shortens \"episode\" to \"ep\" before a number.",
+     "kind": "wording"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "q3-01",
+     "where": "messages",
+     "pasted": "Episode 41 is up, go listen!",
+     "kept": "Ep 41 is up, go listen!",
+     "edits": [
+      {
+       "from": "Episode 41",
+       "to": "Ep 41",
+       "why": "h8",
+       "note": "short form"
+      }
+     ]
+    },
+    {
+     "id": "q3-02",
+     "where": "notes",
+     "pasted": "To do before the next Hologram taping: book the studio, charge the field recorder, and send Priyanka the guest notes.",
+     "kept": "To do before the next Hollowgram taping:\n- book the studio\n- charge the field recorder\n- send Priyanka the guest notes",
+     "edits": [
+      {
+       "from": "Hologram",
+       "to": "Hollowgram",
+       "why": "h1",
+       "note": "show name"
+      },
+      {
+       "from": "taping: book the studio, charge the field recorder, and send Priyanka the guest notes.",
+       "to": "taping:\n- book the studio\n- charge the field recorder\n- send Priyanka the guest notes",
+       "why": "h5",
+       "note": "list into lines"
+      }
+     ]
+    },
+    {
+     "id": "q3-03",
+     "where": "email",
+     "pasted": "Hi Tobias, thanks for agreeing to be on Hologram. We are recording on the 12th, and the whole thing takes about an hour. Priyanka Daisy will host, and I will be in the booth. Wear something that does not rustle. Best, Marisol",
+     "kept": "Hi Tobias, thanks for agreeing to be on Hollowgram. We're recording on the 12th, and the whole thing takes about an hour. Priyanka Dhesi will host, and I will be in the booth. Wear something that doesn't rustle. Best, Marisol",
+     "edits": [
+      {
+       "from": "Hologram",
+       "to": "Hollowgram",
+       "why": "h1",
+       "note": "show name"
+      },
+      {
+       "from": "We are",
+       "to": "We're",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "Daisy",
+       "to": "Dhesi",
+       "why": "h2",
+       "note": "host's surname"
+      },
+      {
+       "from": "does not",
+       "to": "doesn't",
+       "why": "h7",
+       "note": "contracted"
+      }
+     ]
+    },
+    {
+     "id": "q3-04",
+     "where": "messages",
+     "pasted": "Can you cut the cough at 3 minutes and 12 seconds?",
+     "kept": "Can you cut the cough at 3:12?",
+     "edits": [
+      {
+       "from": "3 minutes and 12 seconds",
+       "to": "3:12",
+       "why": "h6",
+       "note": "timecode"
+      }
+     ]
+    },
+    {
+     "id": "q3-05",
+     "where": "messages",
+     "pasted": "The studio is freezing, bring a sweater.",
+     "kept": "The studio is freezing, bring a sweater.",
+     "edits": []
+    },
+    {
+     "id": "q3-06",
+     "where": "document",
+     "pasted": "Hologram is a weekly show about things that everyone believed until somebody checked. Host Priyanka Daisy talks with inventors, archivists, and ordinary people who changed their minds in public. Past guests include a mapmaker who drew an island that was not there and a chef who lost the recipe that made him famous. Every story is reported, scored, and fact-checked by a team of four. New shows arrive on Mondays, and it is free wherever you listen.",
+     "kept": "Hollowgram is a weekly show about things that everyone believed until somebody checked. Host Priyanka Dhesi talks with inventors, archivists and ordinary people who changed their minds in public. Past guests include a mapmaker who drew an island that wasn't there and a chef who sold the recipe that made him famous. Every story is reported, scored, and fact-checked by a team of four. New shows arrive on Mondays, and it's free wherever you listen.",
+     "edits": [
+      {
+       "from": "Hologram",
+       "to": "Hollowgram",
+       "why": "h1",
+       "note": "show name"
+      },
+      {
+       "from": "Daisy",
+       "to": "Dhesi",
+       "why": "h2",
+       "note": "host's surname"
+      },
+      {
+       "from": "archivists, and",
+       "to": "archivists and",
+       "why": "h4",
+       "note": "no comma before and"
+      },
+      {
+       "from": "was not",
+       "to": "wasn't",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "lost",
+       "to": "sold",
+       "why": "once",
+       "note": "fixed a fact"
+      },
+      {
+       "from": "it is",
+       "to": "it's",
+       "why": "h7",
+       "note": "contracted"
+      }
+     ]
+    },
+    {
+     "id": "q3-07",
+     "where": "notes",
+     "pasted": "The mid-roll lands too early in episode 42. Move it to 18 minutes and 40 seconds, right after the lighthouse story. The pre-roll is fine where it is.",
+     "kept": "The midroll lands too early in ep 42. Move it to 18:40, right after the lighthouse story. The preroll is fine where it is.",
+     "edits": [
+      {
+       "from": "mid-roll",
+       "to": "midroll",
+       "why": "h3",
+       "note": "one word"
+      },
+      {
+       "from": "episode 42",
+       "to": "ep 42",
+       "why": "h8",
+       "note": "short form"
+      },
+      {
+       "from": "18 minutes and 40 seconds",
+       "to": "18:40",
+       "why": "h6",
+       "note": "timecode"
+      },
+      {
+       "from": "pre-roll",
+       "to": "preroll",
+       "why": "h3",
+       "note": "one word"
+      }
+     ]
+    },
+    {
+     "id": "q3-08",
+     "where": "email",
+     "pasted": "Hi Renske, your pre-roll spot runs on the third and the mid-roll runs a week later. Please send copy, a pronunciation guide, and a link by Friday. I will send you the reads before they air. Best, Marisol",
+     "kept": "Hi Renske, your preroll spot runs on the tenth and the midroll runs a week later. Please send copy, a pronunciation guide and a link by Friday. I'll send you the reads before they air. Best, Marisol",
+     "edits": [
+      {
+       "from": "pre-roll",
+       "to": "preroll",
+       "why": "h3",
+       "note": "one word"
+      },
+      {
+       "from": "third",
+       "to": "tenth",
+       "why": "once",
+       "note": "changed date"
+      },
+      {
+       "from": "mid-roll",
+       "to": "midroll",
+       "why": "h3",
+       "note": "one word"
+      },
+      {
+       "from": "guide, and",
+       "to": "guide and",
+       "why": "h4",
+       "note": "no comma before and"
+      },
+      {
+       "from": "I will",
+       "to": "I'll",
+       "why": "h7",
+       "note": "contracted"
+      }
+     ]
+    },
+    {
+     "id": "q3-09",
+     "where": "messages",
+     "pasted": "The museum has a real hologram of a whale!",
+     "kept": "The museum has a real hologram of a whale!",
+     "edits": []
+    },
+    {
+     "id": "q3-10",
+     "where": "messages",
+     "pasted": "I am stuck on the train, so start the sound check without me. Mic two was buzzing yesterday, so swap the cable before you touch the gain. It is in the gray bin.",
+     "kept": "I'm stuck on the train, so start the sound check without me. Mic two was buzzing last week, so swap the cable before you touch the gain. It's in the gray bin.",
+     "edits": [
+      {
+       "from": "I am",
+       "to": "I'm",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "yesterday",
+       "to": "last week",
+       "why": "once",
+       "note": "fixed a fact"
+      },
+      {
+       "from": "It is",
+       "to": "It's",
+       "why": "h7",
+       "note": "contracted"
+      }
+     ]
+    },
+    {
+     "id": "q3-11",
+     "where": "notes",
+     "pasted": "Gear for the ferry shoot: two lavs, the short shotgun, spare batteries, wind covers, and the good headphones. Call the harbor office the day before, because they lock the gate when it rains.",
+     "kept": "Gear for the ferry shoot:\n- two lavs\n- the short shotgun\n- spare batteries\n- wind covers\n- the good headphones Call the harbor office the day before, because they lock the gate when it rains.",
+     "edits": [
+      {
+       "from": "shoot: two lavs, the short shotgun, spare batteries, wind covers, and the good headphones.",
+       "to": "shoot:\n- two lavs\n- the short shotgun\n- spare batteries\n- wind covers\n- the good headphones",
+       "why": "h5",
+       "note": "list into lines"
+      }
+     ]
+    },
+    {
+     "id": "q3-12",
+     "where": "messages",
+     "pasted": "Thursday works better for the edit review, sorry.",
+     "kept": "Friday works better for the edit review, sorry.",
+     "edits": [
+      {
+       "from": "Thursday",
+       "to": "Friday",
+       "why": "once",
+       "note": "changed day"
+      }
+     ]
+    },
+    {
+     "id": "q3-13",
+     "where": "email",
+     "pasted": "Hi Lorcan, here are the numbers you asked for. Hologram averaged 21,000 downloads per episode in the spring, and the archive brings in another 4,000 a week. Our best performer was episode 37, the one about the forged weather maps. Listeners are mostly in Canada, Ireland, and the upper Midwest. We are planning a live taping in October if the budget holds. I think it would do well. Priyanka Daisy has done live shows before. Can we talk on Thursday? Best, Marisol",
+     "kept": "Hi Lorcan, here are the numbers you asked for. Hollowgram averaged 21,000 downloads per episode in the spring, and the archive brings in another 6,000 a week. Our best performer was ep 37, the one about the forged weather maps. Listeners are mostly in Canada, Ireland and the upper Midwest. We're planning a live taping in October if the budget holds. I'd love your read on whether it would sell. Priyanka Dhesi has done live shows before. Can we talk on Thursday? Best, Marisol",
+     "edits": [
+      {
+       "from": "Hologram",
+       "to": "Hollowgram",
+       "why": "h1",
+       "note": "show name"
+      },
+      {
+       "from": "4,000",
+       "to": "6,000",
+       "why": "once",
+       "note": "fixed a number"
+      },
+      {
+       "from": "episode 37",
+       "to": "ep 37",
+       "why": "h8",
+       "note": "short form"
+      },
+      {
+       "from": "Ireland, and",
+       "to": "Ireland and",
+       "why": "h4",
+       "note": "no comma before and"
+      },
+      {
+       "from": "We are",
+       "to": "We're",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "I think it would do well.",
+       "to": "I'd love your read on whether it would sell.",
+       "why": "once",
+       "note": "rewritten sentence"
+      },
+      {
+       "from": "Daisy",
+       "to": "Dhesi",
+       "why": "h2",
+       "note": "host's surname"
+      }
+     ]
+    },
+    {
+     "id": "q3-14",
+     "where": "messages",
+     "pasted": "Love the new theme music, no notes.",
+     "kept": "Love the new theme music, no notes.",
+     "edits": []
+    },
+    {
+     "id": "q3-15",
+     "where": "notes",
+     "pasted": "Episode 43 rough cut runs 52 minutes and 5 seconds, and the target is 45 minutes. Things to trim: the opening banter, the second phone call, and the long pause before the break.",
+     "kept": "Ep 43 rough cut runs 52:05, and the target is 45 minutes. Things to trim:\n- the opening banter\n- the second phone call\n- the long pause before the break",
+     "edits": [
+      {
+       "from": "Episode 43",
+       "to": "Ep 43",
+       "why": "h8",
+       "note": "short form"
+      },
+      {
+       "from": "52 minutes and 5 seconds",
+       "to": "52:05",
+       "why": "h6",
+       "note": "timecode"
+      },
+      {
+       "from": "trim: the opening banter, the second phone call, and the long pause before the break.",
+       "to": "trim:\n- the opening banter\n- the second phone call\n- the long pause before the break",
+       "why": "h5",
+       "note": "list into lines"
+      }
+     ]
+    },
+    {
+     "id": "q3-16",
+     "where": "email",
+     "pasted": "Hi Tobias, the conversation came out beautifully. It is going out as episode 44 on Monday. We will send you the link, a short clip, and some artwork to share. Thank you again for your time. Best, Marisol",
+     "kept": "Hi Tobias, the interview came out beautifully. It's going out as ep 44 on Monday. We'll send you the link, a short clip, and some artwork to share. Thank you again for your time. Best, Marisol",
+     "edits": [
+      {
+       "from": "conversation",
+       "to": "interview",
+       "why": "once",
+       "note": "synonym"
+      },
+      {
+       "from": "It is",
+       "to": "It's",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "episode 44",
+       "to": "ep 44",
+       "why": "h8",
+       "note": "short form"
+      },
+      {
+       "from": "We will",
+       "to": "We'll",
+       "why": "h7",
+       "note": "contracted"
+      }
+     ]
+    },
+    {
+     "id": "q3-17",
+     "where": "messages",
+     "pasted": "Priyanka Daisy is here, let her up please.",
+     "kept": "Priyanka Dhesi is hear, let her up please.",
+     "edits": [
+      {
+       "from": "Daisy",
+       "to": "Dhesi",
+       "why": "h2",
+       "note": "host's surname"
+      },
+      {
+       "from": "here",
+       "to": "hear",
+       "why": "once",
+       "note": "typo in kept"
+      }
+     ]
+    },
+    {
+     "id": "q3-18",
+     "where": "document",
+     "pasted": "This week on Hologram, a town that voted to move its own river. We meet the engineer who said no, the mayor who said yes, and the fisherman who moved it anyway. I'm Priyanka Daisy. Stay with us.",
+     "kept": "This week on Hollowgram, a town that voted to move its own river. We meet the engineer who said no, the mayor who said yes and the fisherman who moved it anyway. I'm Priyanka Dhesi. Stay with us.",
+     "edits": [
+      {
+       "from": "Hologram",
+       "to": "Hollowgram",
+       "why": "h1",
+       "note": "show name"
+      },
+      {
+       "from": "yes, and",
+       "to": "yes and",
+       "why": "h4",
+       "note": "no comma before and"
+      },
+      {
+       "from": "Daisy",
+       "to": "Dhesi",
+       "why": "h2",
+       "note": "host's surname"
+      }
+     ]
+    },
+    {
+     "id": "q3-19",
+     "where": "notes",
+     "pasted": "Notes from the listening session on episode 45. The first story drags until 6 minutes and 50 seconds, and the guest says the same thing about the bridge three times. Keep the second one. The mid-roll needs a cleaner fade, because the music steps on the last word. I do not love the ending, but Priyanka does, and it is her story to tell. The credits should name the archive, the translator, and the ferry company.",
+     "kept": "Notes from the listening session on ep 45. The first story drags until 6:50, and the guest says the same thing about the bridge three times. Keep the second one. The midroll needs a cleaner fade, because the music steps on the last word. I don't love the ending, but Priyanka does, and it's her story to tell. Give her the last call. The credits should name the archive, the translator and the ferry company.",
+     "edits": [
+      {
+       "from": "episode 45",
+       "to": "ep 45",
+       "why": "h8",
+       "note": "short form"
+      },
+      {
+       "from": "6 minutes and 50 seconds",
+       "to": "6:50",
+       "why": "h6",
+       "note": "timecode"
+      },
+      {
+       "from": "mid-roll",
+       "to": "midroll",
+       "why": "h3",
+       "note": "one word"
+      },
+      {
+       "from": "do not",
+       "to": "don't",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "it is",
+       "to": "it's",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "",
+       "to": "Give her the last call.",
+       "why": "once",
+       "note": "added sentence"
+      },
+      {
+       "from": "translator, and",
+       "to": "translator and",
+       "why": "h4",
+       "note": "no comma before and"
+      }
+     ]
+    },
+    {
+     "id": "q3-20",
+     "where": "messages",
+     "pasted": "The guest cancelled because her flight got moved. No panic, we can run the beekeeper interview and record her next month. Can you check whether the beekeeper signed the release?",
+     "kept": "The guest cancelled because her flight got moved. No panic, we can run the beekeeper interview and record her next month. Can you check whether the beekeeper signed the release?",
+     "edits": []
+    },
+    {
+     "id": "q3-21",
+     "where": "notes",
+     "pasted": "Episode 46 is still missing: a signed release, cover art, show notes, and the sponsor copy. Chase the release first, since legal takes a week.",
+     "kept": "Ep 46 is still missing:\n- a signed release\n- cover art\n- show notes\n- the sponsor copy Chase the release first, since legal takes a week.",
+     "edits": [
+      {
+       "from": "Episode 46",
+       "to": "Ep 46",
+       "why": "h8",
+       "note": "short form"
+      },
+      {
+       "from": "missing: a signed release, cover art, show notes, and the sponsor copy.",
+       "to": "missing:\n- a signed release\n- cover art\n- show notes\n- the sponsor copy",
+       "why": "h5",
+       "note": "list into lines"
+      }
+     ]
+    },
+    {
+     "id": "q3-22",
+     "where": "email",
+     "pasted": "Hi Renske, quick update on your campaign. The pre-roll in episode 45 got strong clicks, and the code was used 212 times. If you want another round, Thursday is the deadline for June slots. Best, Marisol",
+     "kept": "Hi Renske, quick update on your campaign. The preroll in episode 45 got strong clicks, and the code was used 221 times. If you want another round, Friday is the deadline for June slots. Best, Marisol",
+     "edits": [
+      {
+       "from": "pre-roll",
+       "to": "preroll",
+       "why": "h3",
+       "note": "one word"
+      },
+      {
+       "from": "212",
+       "to": "221",
+       "why": "once",
+       "note": "fixed a number"
+      },
+      {
+       "from": "Thursday",
+       "to": "Friday",
+       "why": "once",
+       "note": "changed deadline"
+      }
+     ]
+    },
+    {
+     "id": "q3-23",
+     "where": "messages",
+     "pasted": "See you Thursday at the studio!",
+     "kept": "See you Thursday at the studio!",
+     "edits": []
+    },
+    {
+     "id": "q3-24",
+     "where": "messages",
+     "pasted": "I am sending the final mix of the live Hologram show tonight. The applause was way too hot, so I pulled it down and rode the room mics instead. There is a weird click at 31 minutes and 9 seconds that I could not kill. Please listen on headphones, in the car, and on a bad phone speaker before you say yes. If it holds up, we ship in the morning and I sleep for a week.",
+     "kept": "I'm sending the final mix of the live Hollowgram show tonight. The applause was way too hot, so I pulled it down and rode the room mics instead. There is a weird click at 31:09 that I couldn't kill. Please listen on headphones, in the car and on a bad phone speaker before you say yes. If it holds up, we ship in the morning and I sleep for a week.",
+     "edits": [
+      {
+       "from": "I am",
+       "to": "I'm",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "Hologram",
+       "to": "Hollowgram",
+       "why": "h1",
+       "note": "show name"
+      },
+      {
+       "from": "31 minutes and 9 seconds",
+       "to": "31:09",
+       "why": "h6",
+       "note": "timecode"
+      },
+      {
+       "from": "could not",
+       "to": "couldn't",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "car, and",
+       "to": "car and",
+       "why": "h4",
+       "note": "no comma before and"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Linnea Oyelaran",
+   "role": "physiotherapist",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "She writes the exercise band brand as FlexiLoop, one word with two capitals.",
+     "kind": "capitals"
+    },
+    {
+     "id": "h2",
+     "what": "She writes sets and reps as 3 x 10, not 3 sets of 10.",
+     "kind": "numbers"
+    },
+    {
+     "id": "h3",
+     "what": "In clinical notes she shortens \"patient\" to \"pt\", but not in emails or messages.",
+     "kind": "wording"
+    },
+    {
+     "id": "h4",
+     "what": "She uses British spelling, such as programme and centre.",
+     "kind": "spelling"
+    },
+    {
+     "id": "h5",
+     "what": "She deletes \"very\".",
+     "kind": "filler"
+    },
+    {
+     "id": "h6",
+     "what": "She softens \"you need to\" to \"try to\" when advising patients.",
+     "kind": "tone"
+    },
+    {
+     "id": "h7",
+     "what": "She writes number ranges with a hyphen, so 2 to 3 becomes 2-3.",
+     "kind": "numbers"
+    },
+    {
+     "id": "h8",
+     "what": "The referring doctor is Dr. Achterberg, which the app hears as Dr. Octoberg.",
+     "kind": "name"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "q4-01",
+     "where": "notes",
+     "pasted": "Patient reports left knee pain on stairs, worse in the evening, 4 to 5 out of 10. Swelling is mild. Started quad sets, 3 sets of 10, twice a day.",
+     "kept": "Pt reports right knee pain on stairs, worse in the evening, 4-5 out of 10. Swelling is mild. Started quad sets, 3 x 10, twice a day.",
+     "edits": [
+      {
+       "from": "Patient",
+       "to": "Pt",
+       "why": "h3",
+       "note": "short form in notes"
+      },
+      {
+       "from": "left",
+       "to": "right",
+       "why": "once",
+       "note": "wrong side"
+      },
+      {
+       "from": "4 to 5",
+       "to": "4-5",
+       "why": "h7",
+       "note": "hyphen range"
+      },
+      {
+       "from": "3 sets of 10",
+       "to": "3 x 10",
+       "why": "h2",
+       "note": "sets and reps"
+      }
+     ]
+    },
+    {
+     "id": "q4-02",
+     "where": "messages",
+     "pasted": "Your appointment is confirmed for Monday morning.",
+     "kept": "Your appointment is confirmed for Monday morning.",
+     "edits": []
+    },
+    {
+     "id": "q4-03",
+     "where": "email",
+     "pasted": "Hi Bettina, here is your home exercise program. You need to do the bridges every day and the balance work every other day. Some soreness is very normal in the first week. Warm regards, Linnea",
+     "kept": "Hi Bettina, here is your home exercise programme. Try to do the bridges every day and the balance work every other day. Some soreness is normal in the first week. Warm regards, Linnea",
+     "edits": [
+      {
+       "from": "program",
+       "to": "programme",
+       "why": "h4",
+       "note": "British spelling"
+      },
+      {
+       "from": "You need to",
+       "to": "Try to",
+       "why": "h6",
+       "note": "softer advice"
+      },
+      {
+       "from": "very",
+       "to": "",
+       "why": "h5",
+       "note": "very removed"
+      }
+     ]
+    },
+    {
+     "id": "q4-04",
+     "where": "messages",
+     "pasted": "Please bring your flexi loop and loose shorts.",
+     "kept": "Please bring your FlexiLoop and loose shorts.",
+     "edits": [
+      {
+       "from": "flexi loop",
+       "to": "FlexiLoop",
+       "why": "h1",
+       "note": "brand name"
+      }
+     ]
+    },
+    {
+     "id": "q4-05",
+     "where": "notes",
+     "pasted": "Shoulder follow-up. Patient can reach overhead without pain and sleeps through the night. Progress to the green flexi loop, 2 sets of 15, and add wall slides. Review in 3 to 4 weeks.",
+     "kept": "Shoulder follow-up. Pt can reach overhead without pain and sleeps through the night. Progress to the green FlexiLoop, 2 x 15, and add wall slides. Review in 3-4 weeks.",
+     "edits": [
+      {
+       "from": "Patient",
+       "to": "Pt",
+       "why": "h3",
+       "note": "short form in notes"
+      },
+      {
+       "from": "flexi loop",
+       "to": "FlexiLoop",
+       "why": "h1",
+       "note": "brand name"
+      },
+      {
+       "from": "2 sets of 15",
+       "to": "2 x 15",
+       "why": "h2",
+       "note": "sets and reps"
+      },
+      {
+       "from": "3 to 4",
+       "to": "3-4",
+       "why": "h7",
+       "note": "hyphen range"
+      }
+     ]
+    },
+    {
+     "id": "q4-06",
+     "where": "email",
+     "pasted": "Dear Dr. Octoberg, thank you for referring Mr. Halvard Tinsley, whom I saw for the first time on Friday. He is a very motivated patient with stiffness in the left hip after a fall from a ladder. His strength is good, but he turns the foot out when he walks, and he avoids kneeling. I have started him on a gentle program of stretching and step work. I expect him to be back in his garden in 6 to 8 weeks. I will write again when he finishes. Kind regards, Linnea Oyelaran",
+     "kept": "Dear Dr. Achterberg, thank you for referring Mr. Halvard Tinsley, whom I saw for the first time on Friday. He is a motivated patient with stiffness in the right hip after a fall from a ladder. His strength is good, but he turns the foot out when he walks, and he avoids kneeling. I have started him on a gentle programme of stretching and step work. I expect him to be back in his garden in 6-8 weeks. I will send you a short update in a month. Kind regards, Linnea Oyelaran",
+     "edits": [
+      {
+       "from": "Dr. Octoberg",
+       "to": "Dr. Achterberg",
+       "why": "h8",
+       "note": "doctor's name"
+      },
+      {
+       "from": "very",
+       "to": "",
+       "why": "h5",
+       "note": "very removed"
+      },
+      {
+       "from": "left",
+       "to": "right",
+       "why": "once",
+       "note": "wrong side"
+      },
+      {
+       "from": "program",
+       "to": "programme",
+       "why": "h4",
+       "note": "British spelling"
+      },
+      {
+       "from": "6 to 8",
+       "to": "6-8",
+       "why": "h7",
+       "note": "hyphen range"
+      },
+      {
+       "from": "I will write again when he finishes.",
+       "to": "I will send you a short update in a month.",
+       "why": "once",
+       "note": "rewritten sentence"
+      }
+     ]
+    },
+    {
+     "id": "q4-07",
+     "where": "messages",
+     "pasted": "The gym is closed today because of the storm.",
+     "kept": "The gym is closed today because of the storm.",
+     "edits": []
+    },
+    {
+     "id": "q4-08",
+     "where": "notes",
+     "pasted": "Patient cancelled, rebook for Tuesday.",
+     "kept": "Pt cancelled, rebook for Monday.",
+     "edits": [
+      {
+       "from": "Patient",
+       "to": "Pt",
+       "why": "h3",
+       "note": "short form in notes"
+      },
+      {
+       "from": "Tuesday",
+       "to": "Monday",
+       "why": "once",
+       "note": "changed day"
+      }
+     ]
+    },
+    {
+     "id": "q4-09",
+     "where": "email",
+     "pasted": "Hi Corwin, the swelling you describe is common after a long walk. Ice it for 10 to 15 minutes and keep the leg up. You need to rest tomorrow, then go back to the exercises. Call the center if it gets worse. Warm regards, Linnea",
+     "kept": "Hi Corwin, the swelling you describe is common after a long walk. Ice it for 10-15 minutes and keep the leg up. Try to rest tomorrow, then go back to the exercises. Call the centre if it gets worse. Warm regards, Linnea",
+     "edits": [
+      {
+       "from": "10 to 15",
+       "to": "10-15",
+       "why": "h7",
+       "note": "hyphen range"
+      },
+      {
+       "from": "You need to",
+       "to": "Try to",
+       "why": "h6",
+       "note": "softer advice"
+      },
+      {
+       "from": "center",
+       "to": "centre",
+       "why": "h4",
+       "note": "British spelling"
+      }
+     ]
+    },
+    {
+     "id": "q4-10",
+     "where": "messages",
+     "pasted": "How did the left ankle feel after your run?",
+     "kept": "How did the left ankle feel after your run?",
+     "edits": []
+    },
+    {
+     "id": "q4-11",
+     "where": "document",
+     "pasted": "Sit tall at the front of the chair with the flexi loop around your thighs. Press your knees out slowly, hold for 3 to 5 seconds, and let go. Do 3 sets of 12. You should feel it in the side of your hips, not in your back.",
+     "kept": "Sit tall at the front of the chair with the FlexiLoop around your thighs. Press your knees out slowly, hold for 3-5 seconds, and let go. Do 3 x 12. You should feel this in the side of your hips, not in your back.",
+     "edits": [
+      {
+       "from": "flexi loop",
+       "to": "FlexiLoop",
+       "why": "h1",
+       "note": "brand name"
+      },
+      {
+       "from": "3 to 5",
+       "to": "3-5",
+       "why": "h7",
+       "note": "hyphen range"
+      },
+      {
+       "from": "3 sets of 12",
+       "to": "3 x 12",
+       "why": "h2",
+       "note": "sets and reps"
+      },
+      {
+       "from": "it",
+       "to": "this",
+       "why": "once",
+       "note": "word choice"
+      }
+     ]
+    },
+    {
+     "id": "q4-12",
+     "where": "notes",
+     "pasted": "First visit. Patient is a baker who stands for ten hours a day and has had heel pain since spring. Pain is worst with the first steps in the morning and eases after 5 to 10 minutes. Calf is very tight on both sides. Taught a towel stretch and heel raises off a step, 3 sets of 8. Patient will try softer shoes at work and keep a short pain diary. Plan is weekly visits for a month, then review.",
+     "kept": "First visit. Pt is a baker who stands for ten hours a day and has had heel pain since spring. Pain is worst with the first steps in the morning and eases after 5-10 minutes. Calf is tight on both sides. Taught a towel stretch and heel raises off a step, 3 x 8. Patient will try softer shoes at work and write down pain scores each night. Plan is weekly visits for a month, then review.",
+     "edits": [
+      {
+       "from": "Patient",
+       "to": "Pt",
+       "why": "h3",
+       "note": "short form in notes"
+      },
+      {
+       "from": "5 to 10",
+       "to": "5-10",
+       "why": "h7",
+       "note": "hyphen range"
+      },
+      {
+       "from": "very",
+       "to": "",
+       "why": "h5",
+       "note": "very removed"
+      },
+      {
+       "from": "3 sets of 8",
+       "to": "3 x 8",
+       "why": "h2",
+       "note": "sets and reps"
+      },
+      {
+       "from": "keep a short pain diary",
+       "to": "write down pain scores each night",
+       "why": "once",
+       "note": "reworded phrase"
+      }
+     ]
+    },
+    {
+     "id": "q4-13",
+     "where": "messages",
+     "pasted": "Hi Bettina, I am running about ten minutes behind because the first visit went long. There is tea in the waiting room, and the heater by the window works if you are cold. Sorry about this.",
+     "kept": "Hi Bettina, I am running about twenty minutes behind because the first visit went long. There is tea in the waiting room, and the heater by the window works if you are cold. Sorry about this.",
+     "edits": [
+      {
+       "from": "ten",
+       "to": "twenty",
+       "why": "once",
+       "note": "changed number"
+      }
+     ]
+    },
+    {
+     "id": "q4-14",
+     "where": "email",
+     "pasted": "Hi team, the new treatment tables arrive on Wednesday, so the back room will be closed until noon. Please move your bags and coats to the staff room before you leave on Tuesday. Thank you, Linnea",
+     "kept": "Hi team, the new treatment tables arrive on Wednesday, so the back room will be closed until noon. Please move your bags and coats to the staff room before you leave on Tuesday. Thank you, Linnea",
+     "edits": []
+    },
+    {
+     "id": "q4-15",
+     "where": "messages",
+     "pasted": "Dr. Octoberg sent the scan, and it looks very good.",
+     "kept": "Dr. Achterberg sent the scan, and it looks good.",
+     "edits": [
+      {
+       "from": "Dr. Octoberg",
+       "to": "Dr. Achterberg",
+       "why": "h8",
+       "note": "doctor's name"
+      },
+      {
+       "from": "very",
+       "to": "",
+       "why": "h5",
+       "note": "very removed"
+      }
+     ]
+    },
+    {
+     "id": "q4-16",
+     "where": "notes",
+     "pasted": "Phone call with Dr. Octoberg about the left wrist. Fracture has healed and the splint can come off. He wants grip work to wait 1 to 2 more weeks. Tell the patient and update the program.",
+     "kept": "Phone call with Dr. Achterberg about the right wrist. Fracture has healed and the splint can come off. He wants grip work to wait 1-2 more weeks. Tell the pt and update the programme.",
+     "edits": [
+      {
+       "from": "Dr. Octoberg",
+       "to": "Dr. Achterberg",
+       "why": "h8",
+       "note": "doctor's name"
+      },
+      {
+       "from": "left",
+       "to": "right",
+       "why": "once",
+       "note": "wrong side"
+      },
+      {
+       "from": "1 to 2",
+       "to": "1-2",
+       "why": "h7",
+       "note": "hyphen range"
+      },
+      {
+       "from": "patient",
+       "to": "pt",
+       "why": "h3",
+       "note": "short form in notes"
+      },
+      {
+       "from": "program",
+       "to": "programme",
+       "why": "h4",
+       "note": "British spelling"
+      }
+     ]
+    },
+    {
+     "id": "q4-17",
+     "where": "document",
+     "pasted": "Community balance class. This free program runs for eight weeks at the Larkhaven Community Center. It is for adults over 65 who have had a fall or worry about having one. Wear flat shoes and bring water.",
+     "kept": "Community balance class. This free programme runs for eight weeks at the Larkhaven Community Centre. It is for adults over 65 who have had a fall or worry about having one. Wear flat shoes and bring water. Chairs are provided.",
+     "edits": [
+      {
+       "from": "program",
+       "to": "programme",
+       "why": "h4",
+       "note": "British spelling"
+      },
+      {
+       "from": "Center",
+       "to": "Centre",
+       "why": "h4",
+       "note": "British spelling"
+      },
+      {
+       "from": "",
+       "to": "Chairs are provided.",
+       "why": "once",
+       "note": "added sentence"
+      }
+     ]
+    },
+    {
+     "id": "q4-18",
+     "where": "messages",
+     "pasted": "That sounds like normal muscle soreness, nothing to worry about.",
+     "kept": "That sounds like normal muscle soreness, nothing to worry about.",
+     "edits": []
+    },
+    {
+     "id": "q4-19",
+     "where": "email",
+     "pasted": "Hi Corwin, well done on finishing six weeks of rehab. You can start jogging again, but you need to build up slowly. Begin with 1 to 2 minutes of easy running, then walk until your breathing settles. Repeat that five times. Keep using the flexi loop for your hips on the days between runs. A little stiffness is fine, but sharp pain is not. If your left knee swells, stop and send me a message. You have been very patient with this, and it shows. Warm regards, Linnea",
+     "kept": "Hi Corwin, well done on finishing six weeks of rehab. You can start jogging again, but try to build up slowly. Begin with 1-2 minutes of easy running, then walk until your breathing settles. Repeat that six times. Keep using the FlexiLoop for your hips on the days between runs. A little stiffness is fine, but sharp pain is not. If your left knee swells, stop and send me a message. You have been patient with this, and it shows. Warm regards, Linnea",
+     "edits": [
+      {
+       "from": "you need to",
+       "to": "try to",
+       "why": "h6",
+       "note": "softer advice"
+      },
+      {
+       "from": "1 to 2",
+       "to": "1-2",
+       "why": "h7",
+       "note": "hyphen range"
+      },
+      {
+       "from": "five",
+       "to": "six",
+       "why": "once",
+       "note": "changed number"
+      },
+      {
+       "from": "flexi loop",
+       "to": "FlexiLoop",
+       "why": "h1",
+       "note": "brand name"
+      },
+      {
+       "from": "very",
+       "to": "",
+       "why": "h5",
+       "note": "very removed"
+      }
+     ]
+    },
+    {
+     "id": "q4-20",
+     "where": "notes",
+     "pasted": "Stock order: two rolls of tape, massage lotion, a box of gloves, and six of the red flexi loop bands. Ask whether the supplier still does free shipping.",
+     "kept": "Stock order: two rolls of tape, massage lotion, a box of gloves, and four of the red FlexiLoop bands. Ask whether the supplier still does free shipping.",
+     "edits": [
+      {
+       "from": "six",
+       "to": "four",
+       "why": "once",
+       "note": "changed number"
+      },
+      {
+       "from": "flexi loop",
+       "to": "FlexiLoop",
+       "why": "h1",
+       "note": "brand name"
+      }
+     ]
+    },
+    {
+     "id": "q4-21",
+     "where": "email",
+     "pasted": "Dear Dr. Octoberg, Ms. Renaud has regained full movement in her shoulder and is back at work. I have given her a short maintenance program and do not plan to see her again unless something changes. Thank you for the referral. Kind regards, Linnea Oyelaran",
+     "kept": "Dear Dr. Octoberg, Ms. Renaud has regained full movement in her shoulder and is back at work. I have given her a short maintenance programme and do not plan to see her again unless something changes. Thank you for the referral. Kind regards, Linnea Oyelaran",
+     "edits": [
+      {
+       "from": "program",
+       "to": "programme",
+       "why": "h4",
+       "note": "British spelling"
+      }
+     ]
+    },
+    {
+     "id": "q4-22",
+     "where": "messages",
+     "pasted": "Good question. You need to do 2 sets of 10 on the sore side and one set on the other. Stop if it pinches. It should feel very easy by the end of the week.",
+     "kept": "Good question. Try to do 2 x 10 on the injured side and one set on the other. Stop if it pinches. It should feel very easy by the end of the week.",
+     "edits": [
+      {
+       "from": "You need to",
+       "to": "Try to",
+       "why": "h6",
+       "note": "softer advice"
+      },
+      {
+       "from": "2 sets of 10",
+       "to": "2 x 10",
+       "why": "h2",
+       "note": "sets and reps"
+      },
+      {
+       "from": "sore",
+       "to": "injured",
+       "why": "once",
+       "note": "word choice"
+      }
+     ]
+    },
+    {
+     "id": "q4-23",
+     "where": "notes",
+     "pasted": "Final visit after knee surgery. Patient walks without a limp, manages stairs with no rail, and has full extension. Left leg is still weaker than the right, about 80 percent on the step test. Continue single-leg squats, 3 sets of 6, and band walks with the black flexi loop. Can return to hiking in 4 to 6 weeks. Dr. Octoberg has been told. Discharged with a written program and an open invitation to call.",
+     "kept": "Final visit after knee surgery. Pt walks without a limp, manages stairs with no rail, and has full extension. Left leg is still weaker than the right, about 85 percent on the step test. Continue single-leg squats, 3 x 6, and band walks with the black FlexiLoop. Can return to hiking in 4 to 6 weeks. Dr. Achterberg has been told. Discharged with a written programme and an open invitation to call.",
+     "edits": [
+      {
+       "from": "Patient",
+       "to": "Pt",
+       "why": "h3",
+       "note": "short form in notes"
+      },
+      {
+       "from": "80",
+       "to": "85",
+       "why": "once",
+       "note": "fixed a number"
+      },
+      {
+       "from": "3 sets of 6",
+       "to": "3 x 6",
+       "why": "h2",
+       "note": "sets and reps"
+      },
+      {
+       "from": "flexi loop",
+       "to": "FlexiLoop",
+       "why": "h1",
+       "note": "brand name"
+      },
+      {
+       "from": "Dr. Octoberg",
+       "to": "Dr. Achterberg",
+       "why": "h8",
+       "note": "doctor's name"
+      },
+      {
+       "from": "program",
+       "to": "programme",
+       "why": "h4",
+       "note": "British spelling"
+      }
+     ]
+    },
+    {
+     "id": "q4-24",
+     "where": "messages",
+     "pasted": "You need to eat something before the morning session.",
+     "kept": "Try to eat something before the morning sesion.",
+     "edits": [
+      {
+       "from": "You need to",
+       "to": "Try to",
+       "why": "h6",
+       "note": "softer advice"
+      },
+      {
+       "from": "session",
+       "to": "sesion",
+       "why": "once",
+       "note": "typo in kept"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Gideon Marsh",
+   "role": "volunteer sports coach",
+   "habits": [
+    {
+     "id": "h1",
+     "what": "His goalkeeper is Saoirse, which the app hears as Sersha.",
+     "kind": "name"
+    },
+    {
+     "id": "h2",
+     "what": "He puts the greeting \"Hi everyone,\" on its own line, followed by a blank line.",
+     "kind": "structure"
+    },
+    {
+     "id": "h3",
+     "what": "He ends praise, thanks and send-offs with an exclamation mark instead of a period.",
+     "kind": "punctuation"
+    },
+    {
+     "id": "h4",
+     "what": "He writes times as 5:30pm, lower case with no space.",
+     "kind": "numbers"
+    },
+    {
+     "id": "h5",
+     "what": "He writes the age group as U12s, not under twelves.",
+     "kind": "spelling"
+    },
+    {
+     "id": "h6",
+     "what": "He calls the team \"players\", not \"kids\".",
+     "kind": "wording"
+    },
+    {
+     "id": "h7",
+     "what": "He contracts \"cannot\" and \"do not\".",
+     "kind": "contraction"
+    },
+    {
+     "id": "h8",
+     "what": "The home ground is Burrowfield, one word, which the app writes as Burrow Field.",
+     "kind": "name"
+    }
+   ],
+   "dictations": [
+    {
+     "id": "q5-01",
+     "where": "email",
+     "pasted": "Hi everyone. Practice is on Wednesday at 5:30 PM at Burrow Field Park. Please make sure all the kids have shin guards, a ball, and a full water bottle. See you there. Gideon",
+     "kept": "Hi everyone,\n\nPractice is on Wednesday at 5:30pm at Burrowfield Park. Please make sure all the players have shin guards, a ball, and a full water bottle. See you there! Gideon",
+     "edits": [
+      {
+       "from": "Hi everyone. Practice",
+       "to": "Hi everyone,\n\nPractice",
+       "why": "h2",
+       "note": "greeting on own line"
+      },
+      {
+       "from": "5:30 PM",
+       "to": "5:30pm",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "Burrow Field Park",
+       "to": "Burrowfield Park",
+       "why": "h8",
+       "note": "ground name"
+      },
+      {
+       "from": "kids",
+       "to": "players",
+       "why": "h6",
+       "note": "preferred word"
+      },
+      {
+       "from": "See you there.",
+       "to": "See you there!",
+       "why": "h3",
+       "note": "exclamation mark"
+      }
+     ]
+    },
+    {
+     "id": "q5-02",
+     "where": "messages",
+     "pasted": "Sersha played so well in goal today.",
+     "kept": "Saoirse played so well in goal today!",
+     "edits": [
+      {
+       "from": "Sersha",
+       "to": "Saoirse",
+       "why": "h1",
+       "note": "player's name"
+      },
+      {
+       "from": "today.",
+       "to": "today!",
+       "why": "h3",
+       "note": "exclamation mark"
+      }
+     ]
+    },
+    {
+     "id": "q5-03",
+     "where": "messages",
+     "pasted": "Is anyone able to bring oranges on Saturday?",
+     "kept": "Is anyone able to bring oranges on Saturday?",
+     "edits": []
+    },
+    {
+     "id": "q5-04",
+     "where": "notes",
+     "pasted": "Lineup for Saturday: Sersha in goal, Maren and Odalys at the back, Bex in the middle, and Tilly up front. Rotate every ten minutes so all the kids get equal time.",
+     "kept": "Lineup for Sunday: Saoirse in goal, Maren and Odalys at the back, Bex in the middle, and Tilly up front. Rotate every ten minutes so all the players get equal time.",
+     "edits": [
+      {
+       "from": "Saturday",
+       "to": "Sunday",
+       "why": "once",
+       "note": "changed day"
+      },
+      {
+       "from": "Sersha",
+       "to": "Saoirse",
+       "why": "h1",
+       "note": "player's name"
+      },
+      {
+       "from": "kids",
+       "to": "players",
+       "why": "h6",
+       "note": "preferred word"
+      }
+     ]
+    },
+    {
+     "id": "q5-05",
+     "where": "email",
+     "pasted": "Hi everyone. Welcome to a new season with the Otters under twelves. We have fourteen girls this year, and nine of them have never played before, so the first month is about having fun with the ball. We practice on Wednesdays at 5:30 PM and play most Saturdays. I do not care about the score, but I do care that everyone gets a turn in every position. If your daughter cannot come, a quick text is enough. I could also use one more adult to help with the goals and cones. Thank you for signing up. Gideon",
+     "kept": "Hi everyone,\n\nWelcome to a new season with the Otters U12s. We have fifteen girls this year, and nine of them have never played before, so the first month is about having fun with the ball. We practice on Wednesdays at 5:30pm and play most Saturdays. I don't care about the score, but I do care that everyone gets a turn in every position. If your daughter can't come, a quick text is enough. I could also use one more adult to help with the goals and cones. Thank you for signing up! Gideon",
+     "edits": [
+      {
+       "from": "Hi everyone. Welcome",
+       "to": "Hi everyone,\n\nWelcome",
+       "why": "h2",
+       "note": "greeting on own line"
+      },
+      {
+       "from": "under twelves",
+       "to": "U12s",
+       "why": "h5",
+       "note": "age group"
+      },
+      {
+       "from": "fourteen",
+       "to": "fifteen",
+       "why": "once",
+       "note": "changed number"
+      },
+      {
+       "from": "5:30 PM",
+       "to": "5:30pm",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "do not",
+       "to": "don't",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "cannot",
+       "to": "can't",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "Thank you for signing up.",
+       "to": "Thank you for signing up!",
+       "why": "h3",
+       "note": "exclamation mark"
+      }
+     ]
+    },
+    {
+     "id": "q5-06",
+     "where": "messages",
+     "pasted": "Game is cancelled, the field is flooded.",
+     "kept": "Game is cancelled, the field is flooded.",
+     "edits": []
+    },
+    {
+     "id": "q5-07",
+     "where": "messages",
+     "pasted": "We cannot use the main field tonight because of the school concert. Meet at the small one behind the tennis courts at 6 PM instead. Thanks for being flexible.",
+     "kept": "We can't use the main field tonight because of the school concert. Meet at the small one behind the tennis courts at 6pm instead. Thanks for being flexible!",
+     "edits": [
+      {
+       "from": "cannot",
+       "to": "can't",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "6 PM",
+       "to": "6pm",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "Thanks for being flexible.",
+       "to": "Thanks for being flexible!",
+       "why": "h3",
+       "note": "exclamation mark"
+      }
+     ]
+    },
+    {
+     "id": "q5-08",
+     "where": "email",
+     "pasted": "Hi Fennimore, could you add Sersha Doyle to the under twelves roster? Her mother sent the form on Monday and paid the $40 fee. I do not have her shirt size yet. Thank you, Gideon",
+     "kept": "Hi Fennimore, could you add Saoirse Doyle to the U12s roster? Her mother sent the form on Monday and paid the $60 fee. I don't have her shirt size yet. Thank you, Gideon",
+     "edits": [
+      {
+       "from": "Sersha",
+       "to": "Saoirse",
+       "why": "h1",
+       "note": "player's name"
+      },
+      {
+       "from": "under twelves",
+       "to": "U12s",
+       "why": "h5",
+       "note": "age group"
+      },
+      {
+       "from": "$40",
+       "to": "$60",
+       "why": "once",
+       "note": "fixed a price"
+      },
+      {
+       "from": "do not",
+       "to": "don't",
+       "why": "h7",
+       "note": "contracted"
+      }
+     ]
+    },
+    {
+     "id": "q5-09",
+     "where": "messages",
+     "pasted": "My own kids have the flu, so I'm staying home.",
+     "kept": "My own kids have the flu, so I'm staying home.",
+     "edits": []
+    },
+    {
+     "id": "q5-10",
+     "where": "notes",
+     "pasted": "Warm up with a slow lap and some tag. Then passing in pairs, then three against two near the goal. Finish with a short scrimmage and let them pick the teams.",
+     "kept": "Warm up with a slow lap and some tag. Then passing in pairs, then three against two near the goal. Finish with a short scrimmage and let them pick the teams.",
+     "edits": []
+    },
+    {
+     "id": "q5-11",
+     "where": "messages",
+     "pasted": "Great work tonight, Otters.",
+     "kept": "Great work tonight, Otters!",
+     "edits": [
+      {
+       "from": "Otters.",
+       "to": "Otters!",
+       "why": "h3",
+       "note": "exclamation mark"
+      }
+     ]
+    },
+    {
+     "id": "q5-12",
+     "where": "email",
+     "pasted": "Hi everyone. Our game against the Pinebrook Comets has moved to Burrow Field. Kickoff is at 10:15 AM, so please arrive by 9:45 AM. Parking is tight, and you cannot use the church lot. Go Otters. Gideon",
+     "kept": "Hi everyone,\n\nOur game against the Pinebrook Comets has moved to Burrowfield. Kickoff is at 10:15am, so please arrive by 9:45am. Parking is limited, and you can't use the church lot. Go Otters! Gideon",
+     "edits": [
+      {
+       "from": "Hi everyone. Our",
+       "to": "Hi everyone,\n\nOur",
+       "why": "h2",
+       "note": "greeting on own line"
+      },
+      {
+       "from": "Burrow Field",
+       "to": "Burrowfield",
+       "why": "h8",
+       "note": "ground name"
+      },
+      {
+       "from": "10:15 AM",
+       "to": "10:15am",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "9:45 AM",
+       "to": "9:45am",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "tight",
+       "to": "limited",
+       "why": "once",
+       "note": "synonym"
+      },
+      {
+       "from": "cannot",
+       "to": "can't",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "Go Otters.",
+       "to": "Go Otters!",
+       "why": "h3",
+       "note": "exclamation mark"
+      }
+     ]
+    },
+    {
+     "id": "q5-13",
+     "where": "messages",
+     "pasted": "Maren needs a ride home, can anyone help?",
+     "kept": "Merrin needs a ride home, can anyone help?",
+     "edits": [
+      {
+       "from": "Maren",
+       "to": "Merrin",
+       "why": "once",
+       "note": "a different player"
+      }
+     ]
+    },
+    {
+     "id": "q5-14",
+     "where": "document",
+     "pasted": "The under twelves tied 2 to 2 with Pinebrook in heavy rain. Sersha saved a penalty in the last minute, and Maren scored her first goal of the season. The kids sang all the way back to the parking lot.",
+     "kept": "The U12s tied 2 to 2 with Pinebrook in heavy rain. Saoirse saved a penalty in the last minute, and Maren scored her second goal of the season. The kids sang all the way back to the parking lot.",
+     "edits": [
+      {
+       "from": "under twelves",
+       "to": "U12s",
+       "why": "h5",
+       "note": "age group"
+      },
+      {
+       "from": "Sersha",
+       "to": "Saoirse",
+       "why": "h1",
+       "note": "player's name"
+      },
+      {
+       "from": "first",
+       "to": "second",
+       "why": "once",
+       "note": "fixed a fact"
+      }
+     ]
+    },
+    {
+     "id": "q5-15",
+     "where": "messages",
+     "pasted": "Hi Dorothea, thanks for running the snack table. We had too many chips and not enough fruit, so next time could you bring apples? The kids do not eat much before a game anyway.",
+     "kept": "Hi Dorothea, thanks for running the snack table. We had too many chips and not enough fruit, so next time could you bring bananas? The players don't eat much before a game anyway.",
+     "edits": [
+      {
+       "from": "apples",
+       "to": "bananas",
+       "why": "once",
+       "note": "changed mind"
+      },
+      {
+       "from": "kids",
+       "to": "players",
+       "why": "h6",
+       "note": "preferred word"
+      },
+      {
+       "from": "do not",
+       "to": "don't",
+       "why": "h7",
+       "note": "contracted"
+      }
+     ]
+    },
+    {
+     "id": "q5-16",
+     "where": "email",
+     "pasted": "Hi everyone. I want to say a word about the sidelines. On Saturday a few of us got loud, and I include myself. Please do not shout instructions during the game, because the kids hear six voices and follow none of them. Cheer as much as you like. Clap for the other team too. The referee is fifteen and doing her best. If something worries you, call me after 7 PM and I will listen. We have a good group of families, and I would like Burrow Field to be a place where visitors enjoy playing. Thanks for understanding. Gideon",
+     "kept": "Hi everyone,\n\nI want to say a word about the sidelines. On Saturday a few of us got loud, and I include myself. Please don't shout instructions during the game, because the players hear six voices and follow none of them. Cheer as much as you like. Clap for the other team too. If something worries you, call me after 7pm and I will listen. We have a good group of families, and I would like Burrow Field to be a place where visitors enjoy playing. Thanks for understanding! Gideon",
+     "edits": [
+      {
+       "from": "Hi everyone. I",
+       "to": "Hi everyone,\n\nI",
+       "why": "h2",
+       "note": "greeting on own line"
+      },
+      {
+       "from": "do not",
+       "to": "don't",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "kids",
+       "to": "players",
+       "why": "h6",
+       "note": "preferred word"
+      },
+      {
+       "from": "The referee is fifteen and doing her best.",
+       "to": "",
+       "why": "once",
+       "note": "removed sentence"
+      },
+      {
+       "from": "7 PM",
+       "to": "7pm",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "Thanks for understanding.",
+       "to": "Thanks for understanding!",
+       "why": "h3",
+       "note": "exclamation mark"
+      }
+     ]
+    },
+    {
+     "id": "q5-17",
+     "where": "messages",
+     "pasted": "Practice starts at 5 PM today, as usual.",
+     "kept": "Practice starts at 5pm tomorrow, as usual.",
+     "edits": [
+      {
+       "from": "5 PM",
+       "to": "5pm",
+       "why": "h4",
+       "note": "time style"
+      },
+      {
+       "from": "today",
+       "to": "tomorrow",
+       "why": "once",
+       "note": "changed day"
+      }
+     ]
+    },
+    {
+     "id": "q5-18",
+     "where": "messages",
+     "pasted": "Thank you for the card, it made my day!",
+     "kept": "Thank you for the card, it made my day!",
+     "edits": []
+    },
+    {
+     "id": "q5-19",
+     "where": "notes",
+     "pasted": "Ask the club about new nets, a second goalkeeper shirt for Sersha, and whether we can book Burrow Field for the summer. The under twelves need a bag of smaller balls too.",
+     "kept": "Ask the club about new nets, a second goalkeeper shirt for Saoirse, and whether we can book Burrowfield for the fall. The U12s need a bag of smaller balls too.",
+     "edits": [
+      {
+       "from": "Sersha",
+       "to": "Saoirse",
+       "why": "h1",
+       "note": "player's name"
+      },
+      {
+       "from": "Burrow Field",
+       "to": "Burrowfield",
+       "why": "h8",
+       "note": "ground name"
+      },
+      {
+       "from": "summer",
+       "to": "fall",
+       "why": "once",
+       "note": "changed season"
+      },
+      {
+       "from": "under twelves",
+       "to": "U12s",
+       "why": "h5",
+       "note": "age group"
+      }
+     ]
+    },
+    {
+     "id": "q5-20",
+     "where": "email",
+     "pasted": "Hi everyone. Team photos are on Saturday right after the game. Please have the kids wear the blue shirt, and do not forget the order form. If you cannot make it, tell me by Thursday. Gideon",
+     "kept": "Hi everyone,\n\nTeam photos are on Sunday right after the game. Please have the players wear the blue shirt, and don't forget the order form. If you can't make it, tell me by Thursday. Gideon",
+     "edits": [
+      {
+       "from": "Hi everyone. Team",
+       "to": "Hi everyone,\n\nTeam",
+       "why": "h2",
+       "note": "greeting on own line"
+      },
+      {
+       "from": "Saturday",
+       "to": "Sunday",
+       "why": "once",
+       "note": "changed day"
+      },
+      {
+       "from": "kids",
+       "to": "players",
+       "why": "h6",
+       "note": "preferred word"
+      },
+      {
+       "from": "do not",
+       "to": "don't",
+       "why": "h7",
+       "note": "contracted"
+      },
+      {
+       "from": "cannot",
+       "to": "can't",
+       "why": "h7",
+       "note": "contracted"
+      }
+     ]
+    },
+    {
+     "id": "q5-21",
+     "where": "messages",
+     "pasted": "The referee called in sick, so I need a volunteer for Saturday morning. You do not need experience, only a whistle and some patience. I can lend you the whistle.",
+     "kept": "The referee called in sick, so I need a volunteer for Saturday morning. You do not need experience, only a whistle and some patience. I can lend you the whistle.",
+     "edits": []
+    },
+    {
+     "id": "q5-22",
+     "where": "document",
+     "pasted": "Remarks for the awards night. When we started in March, half of this team was afraid of the ball. By June they were diving for it. Sersha stopped nine shots in one game at Burrow Field and then asked if she could play up front. Bex learned to pass, which was harder for her than scoring. I am proud of all of them. The under twelves won four games, lost five, and never once left a teammate sitting alone. Well done, all of you.",
+     "kept": "Remarks for the awards night. When we started in March, half of this team was afraid of the ball. By June they were diving for it. Saoirse stopped nine shots in one game at Burrowfield and then asked if she could play up front. Bex learned to pass, which was harder for her than scoring. I could not have asked for a kinder group. The U12s won four games, lost five, and never once left a teammate sitting alone. Well done, all of you!",
+     "edits": [
+      {
+       "from": "Sersha",
+       "to": "Saoirse",
+       "why": "h1",
+       "note": "player's name"
+      },
+      {
+       "from": "Burrow Field",
+       "to": "Burrowfield",
+       "why": "h8",
+       "note": "ground name"
+      },
+      {
+       "from": "I am proud of all of them.",
+       "to": "I could not have asked for a kinder group.",
+       "why": "once",
+       "note": "rewritten sentence"
+      },
+      {
+       "from": "under twelves",
+       "to": "U12s",
+       "why": "h5",
+       "note": "age group"
+      },
+      {
+       "from": "Well done, all of you.",
+       "to": "Well done, all of you!",
+       "why": "h3",
+       "note": "exclamation mark"
+      }
+     ]
+    },
+    {
+     "id": "q5-23",
+     "where": "messages",
+     "pasted": "Good luck on your exam, Bex.",
+     "kept": "Good luck on your exam, Bex!",
+     "edits": [
+      {
+       "from": "Bex.",
+       "to": "Bex!",
+       "why": "h3",
+       "note": "exclamation mark"
+      }
+     ]
+    },
+    {
+     "id": "q5-24",
+     "where": "email",
+     "pasted": "Hi everyone. The end-of-season picnic is on Sunday at Burrow Field Park, starting at 1 PM. I will bring the grill, and the club is paying for the drinks. Please bring a side dish and a chair. The kids want a rematch against the parents, so wear shoes you can run in. Shirts and shin guards can go in the box by the table. If you are thinking of coaching next year, come and find me, because it is more fun than it looks. Thank you for a wonderful season. Gideon",
+     "kept": "Hi everyone. The end-of-season picnic is on Sunday at Burrowfield Park, starting at 1 PM. I will bring the grill, and the club is paying for the drinks. Please bring a side dish and a chair. The players want a rematch against the parents, so wear shoes you can run in. Shirts and shin guards can go in the box by the entrance. If you are thinking of coaching next year, come and find me, because it is more fun than it looks. Thank you for a wonderful season! Gideon",
+     "edits": [
+      {
+       "from": "Burrow Field Park",
+       "to": "Burrowfield Park",
+       "why": "h8",
+       "note": "ground name"
+      },
+      {
+       "from": "kids",
+       "to": "players",
+       "why": "h6",
+       "note": "preferred word"
+      },
+      {
+       "from": "table",
+       "to": "entrance",
+       "why": "once",
+       "note": "changed place"
+      },
+      {
+       "from": "Thank you for a wonderful season.",
+       "to": "Thank you for a wonderful season!",
+       "why": "h3",
+       "note": "exclamation mark"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

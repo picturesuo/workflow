@@ -723,6 +723,16 @@ class RecordingStore: ObservableObject {
             }
         }
 
+        // The text before the fixes WorkFlow learned from kept text, so it
+        // can learn again from what it would have pasted.
+        migrator.registerMigration("v21_add_text_before_learned_fixes") { db in
+            if !(try db.columns(in: DictationSource.databaseTableName).map(\.name).contains("textBeforeLearnedFixes")) {
+                try db.alter(table: DictationSource.databaseTableName) { t in
+                    t.add(column: "textBeforeLearnedFixes", .text)
+                }
+            }
+        }
+
         return migrator
     }
 
@@ -1246,6 +1256,24 @@ class RecordingStore: ObservableObject {
         } catch {
             print("Failed to keep the retyped text of a dictation.")
             return false
+        }
+    }
+
+    /// The newest dictations with a kept passage, oldest first, for learning
+    /// small fixes. Only rows that have one are read.
+    nonisolated func keptDictations(limit: Int) async -> [DictationSource] {
+        do {
+            return try await dbQueue.read { db in
+                try DictationSource
+                    .filter(DictationSource.Columns.keptText != nil)
+                    .order(DictationSource.Columns.capturedAt.desc)
+                    .limit(limit)
+                    .fetchAll(db)
+                    .reversed()
+            }
+        } catch {
+            print("Failed to read kept dictations.")
+            return []
         }
     }
 

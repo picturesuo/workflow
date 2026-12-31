@@ -138,7 +138,7 @@ final class AutoForgettingTests: XCTestCase {
         let earlier = dictation("Ship the hotfix after the tests pass", at: Date(timeIntervalSince1970: 2_000_000_000))
         do {
             let older = try DatabaseQueue(path: file.path)
-            try RecordingStore.migrator().migrate(older, upTo: "v20_add_kept_text")
+            try RecordingStore.migrator().migrate(older, upTo: "v21_add_text_before_learned_fixes")
             try await older.write { db in
                 try earlier.insert(db)
                 // The evidence is today's record, written while the column

@@ -455,4 +455,21 @@ final class LearnedFixesTests: XCTestCase {
         })
         XCTAssertFalse(learner.rules.contains { $0.rule.from?.lowercased().contains("apartment") == true }, "\(learner.rules.map(\.rule))")
     }
+
+    /// Intent (review of this change): learning again after each kept text
+    /// replays only the new dictations, also once the oldest pass the 400
+    /// kept, and replays all of them when one in between was deleted.
+    func testLearningAgainReplaysOnlyNewDictationsAsTheOldestLeave() {
+        func row(_ n: Int) -> KeptDictation {
+            KeptDictation(id: "\(n)", beforeFixes: "Prya called \(n).", pasted: "Prya called \(n).", kept: "Priya called \(n).", filter: "f", filterName: "F")
+        }
+        let replay = LearnedFixes.Replay(state: LearnedFixesState())
+        replay.learn([1, 2, 3].map(row))
+        XCTAssertEqual(replay.newRows(in: [2, 3, 4].map(row))?.map(\.id), ["4"], "The oldest left, one is new")
+        XCTAssertEqual(replay.newRows(in: [1, 2, 3, 4, 5].map(row))?.map(\.id), ["4", "5"])
+        XCTAssertNil(replay.newRows(in: [1, 3, 4].map(row)), "A deleted dictation replays all")
+        XCTAssertNil(replay.newRows(in: [5, 6].map(row)), "None of the learned rows left replays all")
+        XCTAssertNil(replay.newRows(in: []))
+        XCTAssertEqual(LearnedFixes.Replay(state: LearnedFixesState()).newRows(in: [1].map(row))?.map(\.id), ["1"])
+    }
 }

@@ -427,6 +427,7 @@ final class PlainFixLearner: @unchecked Sendable {
     private var candidates: [String: CandidateState] = [:]
     private var candidateOrder: [String] = []
     private var tokenCache: [String: [T.Token]] = [:]
+    private var lowerCache: [String: (words: [String], at: [String: [Int]])] = [:]
 
     /// `known` says whether the spelling dictionary knows a word of letters.
     /// `kept` and `off` are fixes learned before, which stay as they are
@@ -448,6 +449,15 @@ final class PlainFixLearner: @unchecked Sendable {
 
     /// Indexes of the dictations where the person made this fix.
     func dictations(with rule: PlainFixRule) -> [Int] { candidates[rule.key]?.dictations ?? [] }
+
+    private func lowered(_ text: String) -> (words: [String], at: [String: [Int]]) {
+        if let cached = lowerCache[text] { return cached }
+        let words = tokens(text).map { $0.t.lowercased() }
+        var at: [String: [Int]] = [:]
+        for (i, word) in words.enumerated() { at[word, default: []].append(i) }
+        lowerCache[text] = (words, at)
+        return (words, at)
+    }
 
     private func tokens(_ text: String) -> [T.Token] {
         if let cached = tokenCache[text] { return cached }
@@ -475,21 +485,26 @@ final class PlainFixLearner: @unchecked Sendable {
             return ([], PlainFixShape.matches(shape, in: text).filter { shape.write($0) != $0[0] }.map { _ in (-1, -1, nil) })
         }
         let ts = tokens(text)
+        let low = lowered(text)
         var out: [(Int, Int, Int?)] = []
-        func phrase(_ p: String) {
-            let ps = tokens(p).map { $0.t.lowercased() }
-            guard !ps.isEmpty, ps.count <= ts.count else { return }
-            for i in 0...(ts.count - ps.count) where ps.indices.allSatisfy({ ts[i + $0].t.lowercased() == ps[$0] }) {
-                out.append((i, i + ps.count, nil))
+        // Where `ps` starts in the text, as lowercased words. Every rule's
+        // share runs this over every dictation seen, so it looks up the
+        // first word's places instead of comparing at every token.
+        func starts(_ ps: [String]) -> [Int] {
+            guard let first = ps.first else { return [] }
+            return (low.at[first] ?? []).filter { i in
+                i + ps.count <= ts.count && (1..<ps.count).allSatisfy { low.words[i + $0] == ps[$0] }
             }
+        }
+        func phrase(_ p: String) {
+            let ps = lowered(p).words
+            for i in starts(ps) { out.append((i, i + ps.count, nil)) }
         }
         switch rule.kind {
         case .swap:
-            let ps = tokens(rule.from ?? "")
-            guard !ps.isEmpty, ps.count <= ts.count else { break }
-            for i in 0...(ts.count - ps.count) {
+            let ps = lowered(rule.from ?? "").words
+            for i in starts(ps) {
                 let seg = Array(ts[i..<(i + ps.count)])
-                guard seg.indices.allSatisfy({ seg[$0].t.lowercased() == ps[$0].t.lowercased() }) else { continue }
                 let got = T.join(seg)
                 if got == rule.to { continue }
                 if rule.exact && got != rule.from { continue }

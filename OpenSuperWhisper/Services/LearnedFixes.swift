@@ -173,12 +173,13 @@ final class LearnedFixes: ObservableObject {
             for (word, answer) in Self.spelling(of: Set(chunk)) { spelling[word] = answer }
             await Task.yield()
         }
-        let reuse = replay.flatMap { $0.rows.count <= rows.count && zip($0.rows, rows).allSatisfy(Self.same) ? $0 : nil }
-        let current = reuse ?? Replay(state: state)
+        let reused = replay.flatMap { old in old.newRows(in: rows).map { (old, $0) } }
+        let current = reused?.0 ?? Replay(state: state)
+        let new = reused?.1 ?? rows[...]
         current.known = Set(spelling.filter(\.value).keys)
         let prior = state
         let learned = await Task.detached(priority: .utility) {
-            current.learn(rows.dropFirst(current.rows.count))
+            current.learn(new)
             return current.fixes(prior: prior)
         }.value
         replay = current
@@ -286,6 +287,19 @@ final class LearnedFixes: ObservableObject {
                 known: { [unowned self] in known.contains($0) }, undone: Set(state.undone),
                 kept: state.fixes.filter { !$0.isOff }.map(learned), off: state.fixes.filter(\.isOff).map(learned)
             )
+        }
+
+        /// The rows not learned yet, when the rows learned before that are
+        /// still kept come first, in the same order. The oldest rows leave as
+        /// newer ones pass the limit, and what they taught stays.
+        func newRows(in rows: [KeptDictation]) -> ArraySlice<KeptDictation>? {
+            guard let first = rows.first else { return self.rows.isEmpty ? rows[...] : nil }
+            guard let start = self.rows.firstIndex(where: { LearnedFixes.same($0, first) }) ?? (self.rows.isEmpty ? 0 : nil) else {
+                return nil
+            }
+            let still = self.rows[start...]
+            guard still.count <= rows.count, zip(still, rows).allSatisfy(LearnedFixes.same) else { return nil }
+            return rows.dropFirst(still.count)
         }
 
         func learn<S: Sequence>(_ new: S) where S.Element == KeptDictation {

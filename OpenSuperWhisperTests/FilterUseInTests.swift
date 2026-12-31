@@ -68,30 +68,35 @@ final class FilterUseInSelectorTests: XCTestCase {
         name: "Calculus", baseMode: .homework, instructions: "Write math notation compactly.", writesDigits: true,
         triggers: ["derivative", "integral", "limit"]
     )
-    private let math = SubjectAutoConfig(
-        mathFilter: .custom(CustomCleanupFilterStore.mathStarter), margin: 3,
-        subjectWords: [], everydayWords: [], everyQuantityAsDigits: true
-    )
-
     private func config(_ filters: [CustomCleanupFilter]) -> FilterAutoConfig {
-        FilterAutoConfig(candidates: filters, fallback: .builtIn(.everyday, learned: []), subject: math)
+        FilterAutoConfig(
+            candidates: filters, fallback: .builtIn(.everyday, learned: []),
+            learnable: [.custom(CustomCleanupFilterStore.mathStarter)]
+        )
     }
+
+    /// Only Math & science has examples, so what Auto learned can pick it alone.
+    private let learner = AutoLearner(bags: AutoStarterExamples.load().filter {
+        $0.key == CleanupFilterSelection.custom(CustomCleanupFilterStore.mathStarter.id).tag
+    })
 
     private let mathSentence = "the derivative of x squared equals two x"
 
-    func testAUseInRuleWinsBeforeMathAndAutoWords() {
+    func testAUseInRuleWinsBeforeAutoWordsAndWhatAutoLearned() {
         let choice = FilterAutoSelector.resolve(
-            config([bio, calculus]), text: mathSentence, context: chrome("Bio HW 4 - Google Docs - Google Chrome")
+            config([bio, calculus]), text: mathSentence, context: chrome("Bio HW 4 - Google Docs - Google Chrome"), learner: learner
         )
         XCTAssertEqual(choice.filter.customName, "Bio homework")
         XCTAssertEqual(choice.reason, .useIn(app: "Google Chrome", titleWords: "HW"))
     }
 
     func testWithoutAFittingRuleTheEarlierOrderIsUnchanged() {
-        let elsewhere = FilterAutoSelector.resolve(config([bio, calculus]), text: mathSentence, context: chrome("Bio Notes - Google Docs - Google Chrome"))
-        XCTAssertEqual(elsewhere.reason, FilterAutoSelector.resolve(config([bio, calculus]), text: mathSentence).reason)
-        guard case .subject = elsewhere.reason else { return XCTFail("Math decides when no rule fits, got \(elsewhere.reason)") }
-        let words = FilterAutoSelector.resolve(config([bio, calculus]), text: "the limit of the integral", context: chrome(nil))
+        let elsewhere = FilterAutoSelector.resolve(
+            config([bio, calculus]), text: mathSentence, context: chrome("Bio Notes - Google Docs - Google Chrome"), learner: learner
+        )
+        guard case .learned = elsewhere.reason else { return XCTFail("What Auto learned decides when no rule fits, got \(elsewhere.reason)") }
+        XCTAssertEqual(elsewhere.filter.customName, CustomCleanupFilterStore.mathStarter.name)
+        let words = FilterAutoSelector.resolve(config([bio, calculus]), text: "the limit of the integral", context: chrome(nil), learner: learner)
         XCTAssertEqual(words.reason, .triggers(["integral", "limit"]))
     }
 
@@ -104,8 +109,10 @@ final class FilterUseInSelectorTests: XCTestCase {
         var rival = bio
         rival.id = UUID()
         rival.name = "Chem homework"
-        let tie = FilterAutoSelector.resolve(config([bio, rival]), text: "hello", context: chrome("Bio HW 4 - Google Docs - Google Chrome"))
-        XCTAssertEqual(tie.reason, .fallback, "Two filters fitting equally well never guess")
+        let tie = FilterAutoSelector.resolve(
+            config([bio, rival]), text: "hello", context: chrome("Bio HW 4 - Google Docs - Google Chrome"), learner: AutoLearner(bags: [:])
+        )
+        XCTAssertEqual(tie.reason, .fallback, "Two rules fitting equally well pick neither; the next checks decide")
     }
 
     func testAHandPickIgnoresUseInAndAutoSettlesItIntoAFixedPlan() {

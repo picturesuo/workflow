@@ -246,9 +246,6 @@ final class FilterCollectionStoreTests: XCTestCase {
         super.setUp()
         suiteName = testSuiteName("FilterCollectionStoreTests")
         defaults = UserDefaults(suiteName: suiteName)
-        // These cases are about trigger phrases and use clear calculus
-        // wording; the math check that runs before them has its own tests.
-        FilterAutoSettings.setRecognizesMath(false, in: defaults)
     }
 
     override func tearDown() {
@@ -338,9 +335,10 @@ final class FilterCollectionStoreTests: XCTestCase {
         XCTAssertTrue(FilterCollection.search(filters, query: "nothing like this").isEmpty)
     }
 
-    func testAutoIsOffByDefaultAndItsKeysNeverTouchTheHandPickedSelection() throws {
+    func testAutoOffAndItsKeysNeverTouchTheHandPickedSelection() throws {
         try CustomCleanupFilterStore.upsert(Fixtures.calculus, in: defaults)
         try CustomCleanupFilterStore.upsert(Fixtures.plain, in: defaults)
+        FilterAutoSettings.setEnabled(false, in: defaults)
         CustomCleanupFilterStore.select(.custom(Fixtures.plain.id), in: defaults)
         XCTAssertFalse(FilterAutoSettings.isEnabled(in: defaults))
         XCTAssertNil(FilterAutoSettings.currentConfig(in: defaults))
@@ -364,10 +362,12 @@ final class FilterCollectionStoreTests: XCTestCase {
         XCTAssertTrue(FilterAutoSettings.isEnabled(in: defaults))
         XCTAssertEqual(defaults.string(forKey: FilterAutoSettings.fallbackKey), CleanupFilterSelection.custom(Fixtures.plain.id).tag)
 
-        // Picking by hand turns Auto off and keeps its fallback for next time.
+        // Picking by hand under Auto is for the next dictation only; Auto and its fallback stay.
         CustomCleanupFilterStore.select(.builtIn(.technical), in: defaults)
-        XCTAssertFalse(FilterAutoSettings.isEnabled(in: defaults))
+        XCTAssertTrue(FilterAutoSettings.isEnabled(in: defaults))
+        XCTAssertEqual(FilterAutoSettings.nextPick(in: defaults), .builtIn(.technical))
         XCTAssertEqual(FilterAutoSettings.fallback(in: defaults), .custom(Fixtures.plain.id))
+        FilterAutoSettings.setEnabled(false, in: defaults)
         FilterAutoSettings.setEnabled(true, in: defaults)
         XCTAssertEqual(FilterAutoSettings.fallback(in: defaults), .custom(Fixtures.plain.id), "A chosen fallback is not overwritten")
     }
@@ -431,9 +431,6 @@ final class FilterAutoPipelineTests: XCTestCase {
         super.setUp()
         suiteName = testSuiteName("FilterAutoPipelineTests")
         defaults = UserDefaults(suiteName: suiteName)
-        // These cases are about trigger phrases and use clear calculus
-        // wording; the math check that runs before them has its own tests.
-        FilterAutoSettings.setRecognizesMath(false, in: defaults)
         for filter in Fixtures.all { _ = try? CustomCleanupFilterStore.upsert(filter, in: defaults) }
     }
 
@@ -473,10 +470,12 @@ final class FilterAutoPipelineTests: XCTestCase {
         return (provider.prompts.last, outcome.text, outcome.selectedFilter, outcome.filterReason)
     }
 
-    /// Golden: prompts, output, and filter with Auto never on equal those
-    /// after Auto was on and turned off, by its switch or by a hand pick,
-    /// and equal the prompt built straight from the hand-picked snapshot.
+    /// Golden: prompts, output, and filter with Auto off from the start
+    /// equal those after Auto was on and turned off, with or without a
+    /// hand pick waiting, and equal the prompt built straight from the
+    /// hand-picked snapshot.
     func testAutoOffIsByteForByteTheHandPickedPath() async throws {
+        FilterAutoSettings.setEnabled(false, in: defaults)
         var baseline: [String: [String]] = [:]
         for selection in selections {
             CustomCleanupFilterStore.select(selection, in: defaults)
@@ -493,11 +492,10 @@ final class FilterAutoPipelineTests: XCTestCase {
             CustomCleanupFilterStore.select(selection, in: defaults)
             FilterAutoSettings.setEnabled(true, in: defaults)
             FilterAutoSettings.setFallback(.builtIn(.writing), in: defaults)
-            if index.isMultiple(of: 2) {
-                FilterAutoSettings.setEnabled(false, in: defaults)
-            } else {
+            if !index.isMultiple(of: 2) {
                 CustomCleanupFilterStore.select(selection, in: defaults)
             }
+            FilterAutoSettings.setEnabled(false, in: defaults)
             XCTAssertFalse(FilterAutoSettings.isEnabled(in: defaults))
             for text in Self.corpus {
                 let result = await run(text)
@@ -717,7 +715,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     private static let savedKeys = [
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey,
-        LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey, FilterAutoSettings.recognizesMathKey,
+        LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey,
         FilterTrainingStore.dataKey, TypedRuleStore.dataKey,
     ]
     private var originals: [String: Any?] = [:]
@@ -740,9 +738,6 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         }
         for filter in Fixtures.all { try CustomCleanupFilterStore.upsert(filter) }
         CustomCleanupFilterStore.select(.builtIn(.everyday))
-        // These cases are about trigger phrases and use clear calculus
-        // wording; the math check that runs before them has its own tests.
-        FilterAutoSettings.setRecognizesMath(false)
         store = try RecordingStore(
             database: DatabaseQueue(), recordingsDirectory: Recording.recordingsDirectory,
             cancelQueuedRecording: { _ in }, stopPlayback: { _ in }

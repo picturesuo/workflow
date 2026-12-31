@@ -735,6 +735,15 @@ class RecordingStore: ObservableObject {
             }
         }
 
+        // Where a dictation went, as Auto read it, for Regenerate With to teach Auto.
+        migrator.registerMigration("v22_add_auto_context") { db in
+            if !(try db.columns(in: DictationSource.databaseTableName).map(\.name).contains("autoContext")) {
+                try db.alter(table: DictationSource.databaseTableName) { t in
+                    t.add(column: "autoContext", .text)
+                }
+            }
+        }
+
         return migrator
     }
 

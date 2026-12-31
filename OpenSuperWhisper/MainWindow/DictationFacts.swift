@@ -42,6 +42,8 @@ struct DictationFacts {
               !recording.filterWroteNothing,
               let reason = recording.cleanupFilterReason,
               let label = reason.label else { return nil }
+        // A learned pick's label already starts with the filter's name.
+        if case .learned = reason { return label }
         return "\(filterName) · \(label)"
     }
 

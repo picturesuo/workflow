@@ -24,6 +24,9 @@ final class AutoTrialTests: XCTestCase {
         suiteName = testSuiteName("AutoTrialTests")
         defaults = UserDefaults(suiteName: suiteName)
         CustomCleanupFilterStore.save([calculus, release], to: defaults)
+        // Selected with Auto off, so Writing is the hand-picked filter and
+        // not a pick waiting for the next dictation.
+        FilterAutoSettings.setEnabled(false, in: defaults)
         CustomCleanupFilterStore.select(.builtIn(.writing), in: defaults)
     }
 
@@ -51,7 +54,8 @@ final class AutoTrialTests: XCTestCase {
         XCTAssertEqual(trial.choice.reason, .triggers(["changelog", "release"]))
         XCTAssertEqual(trial.choice, dictationChoice(text, vocabulary: vocabulary))
         let unrewritten = try XCTUnwrap(AutoTrial.run(text, in: defaults, vocabulary: []))
-        XCTAssertEqual(unrewritten.choice.reason, .fallback, "Without the entry only one Auto word is heard")
+        XCTAssertNotEqual(unrewritten.decidingCheck, .autoWords, "Without the entry only one Auto word is heard")
+        XCTAssertEqual(unrewritten.choice, dictationChoice(text))
     }
 
     func testTwoAutoWordsOfOneFilterPickItAsADictationWould() throws {
@@ -65,48 +69,49 @@ final class AutoTrialTests: XCTestCase {
         XCTAssertEqual(trial.choice, dictationChoice(text))
     }
 
-    func testMathHomeworkPicksTheMathFilterWithItsScore() throws {
+    /// What Auto learned picks Math & science for math homework, and Try
+    /// says how sure it is and what counted.
+    func testMathHomeworkPicksTheMathFilterAndSaysHowSure() throws {
         turnAutoOn()
         let text = "the derivative of x squared equals two x"
         let trial = try XCTUnwrap(AutoTrial.run(text, in: defaults, vocabulary: []))
         XCTAssertEqual(trial.choice.filter.displayName, CustomCleanupFilterStore.mathStarter.name)
-        guard case .subject(let cues) = trial.choice.reason else { return XCTFail("Expected a math choice, got \(trial.choice.reason)") }
-        XCTAssertTrue(cues.contains("equals") && cues.contains("squared"), "Cues: \(cues)")
-        XCTAssertEqual(trial.decidingCheck, .math)
-        XCTAssertEqual(trial.requiredMargin, 3, "Balanced is the default sensitivity")
-        let score = try XCTUnwrap(trial.score)
-        XCTAssertGreaterThanOrEqual(score.margin, 3)
+        guard case .learned(_, let percent, let cues) = trial.choice.reason else {
+            return XCTFail("Expected what Auto learned to decide, got \(trial.choice.reason)")
+        }
+        XCTAssertGreaterThanOrEqual(percent, AutoLearner.thresholdPercent)
+        XCTAssertFalse(cues.isEmpty)
+        XCTAssertEqual(trial.decidingCheck, .learner)
+        XCTAssertEqual(trial.guess?.guess.percent, percent)
         XCTAssertEqual(trial.choice, dictationChoice(text))
     }
 
-    func testCarefulSensitivityRaisesTheMarginShown() throws {
-        turnAutoOn()
-        FilterAutoSettings.setSensitivity(.careful, in: defaults)
-        let trial = try XCTUnwrap(AutoTrial.run("the derivative of x squared equals two x", in: defaults, vocabulary: []))
-        XCTAssertEqual(trial.requiredMargin, 4)
-    }
-
-    func testOneWordEachOfTwoFiltersUsesWhenUnsure() throws {
+    func testOneWordEachOfTwoFiltersLeavesItToWhatAutoLearned() throws {
         turnAutoOn()
         let text = "the derivative lawsuit was dismissed and the release is next week"
         let trial = try XCTUnwrap(AutoTrial.run(text, in: defaults, vocabulary: []))
-        XCTAssertEqual(trial.choice.reason, .fallback)
-        XCTAssertEqual(trial.choice.filter.displayName, CleanupMode.everyday.displayName, "When unsure starts as Everyday, not the hand-picked filter")
-        XCTAssertEqual(trial.decidingCheck, .whenUnsure)
+        XCTAssertNotEqual(trial.decidingCheck, .autoWords)
         XCTAssertEqual(trial.choice, dictationChoice(text))
     }
 
-    func testTwoWordsEachOfTwoFiltersIsATieAndUsesWhenUnsure() throws {
+    func testWhenUnsureStartsAsEverydayNotTheHandPick() throws {
         turnAutoOn()
-        FilterAutoSettings.setRecognizesMath(false, in: defaults)
+        let trial = try XCTUnwrap(AutoTrial.run("ok", in: defaults, vocabulary: [], learner: AutoLearner(bags: [:])))
+        XCTAssertEqual(trial.choice.reason, .fallback)
+        XCTAssertEqual(trial.decidingCheck, .whenUnsure)
+        XCTAssertEqual(trial.choice.filter.displayName, CleanupMode.everyday.displayName)
+    }
+
+    func testTwoWordsEachOfTwoFiltersIsATieThatAutoWordsLeaveAlone() throws {
+        turnAutoOn()
         let text = "the integral and the limit go in the changelog before the release"
         let trial = try XCTUnwrap(AutoTrial.run(text, in: defaults, vocabulary: []))
-        XCTAssertEqual(trial.choice.reason, .fallback)
-        XCTAssertNil(trial.score, "Recognize math and science is off")
+        XCTAssertNotEqual(trial.decidingCheck, .autoWords, "A tie of Auto words picks neither filter")
         XCTAssertEqual(trial.choice, dictationChoice(text))
     }
 
     func testAutoOffSaysTheHandPickWinsAndShowsWhatAutoWouldPick() throws {
+        FilterAutoSettings.setEnabled(false, in: defaults)
         let trial = try XCTUnwrap(AutoTrial.run("Draft the changelog for this release", in: defaults, vocabulary: []))
         XCTAssertFalse(trial.isAutoOn)
         XCTAssertEqual(trial.decidingCheck, .handPick)
@@ -116,8 +121,8 @@ final class AutoTrialTests: XCTestCase {
     }
 
     func testTryingSavesNothing() throws {
-        // Auto off, so the Math & science starter is not saved yet: Try must
-        // not save it, turn Auto on, or set a When unsure filter.
+        // The Math & science starter is not saved in this suite yet: Try must
+        // not save it, change Auto, or set a When unsure filter.
         let before = try XCTUnwrap(defaults.persistentDomain(forName: suiteName)) as NSDictionary
         for text in ["the derivative of x squared equals two x", "Draft the changelog for this release", "pick up groceries"] {
             _ = AutoTrial.run(text, in: defaults, vocabulary: [])
@@ -155,7 +160,7 @@ final class AutoTrialTests: XCTestCase {
         XCTAssertEqual(trial.choice.reason, .useIn(app: "Google Chrome", titleWords: "HW"))
         XCTAssertEqual(trial.choice, FilterAutoSettings.currentPlan(in: defaults).applying(chromeHomework).resolve(text: text))
         let notes = DictationContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "Bio Notes - Google Docs - Google Chrome")
-        XCTAssertEqual(try XCTUnwrap(AutoTrial.run(text, context: notes, in: defaults, vocabulary: [])).decidingCheck, .math)
+        XCTAssertEqual(try XCTUnwrap(AutoTrial.run(text, context: notes, in: defaults, vocabulary: [])).decidingCheck, .learner)
     }
 
     func testAnAppAloneCanBeTriedAndTheTriedTitleIsNotSaved() throws {

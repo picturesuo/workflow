@@ -136,6 +136,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         standard.set(String(decoding: try! JSONEncoder().encode(shortcut), as: UTF8.self), forKey: "KeyboardShortcuts_toggleRecord")
         VocabularyStore.save(Catalog.vocabulary)
         CustomCleanupFilterStore.select(.builtIn(.everyday))
+        FilterAutoSettings.setNextPick(nil)
         resetSuite()
     }
 
@@ -143,7 +144,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
     private func resetSuite() {
         suite.removePersistentDomain(forName: suiteName)
         suite.set(ModifierKey.leftControl.rawValue, forKey: "modifierOnlyHotkey")
+        // The hand-picked filter, with no pick waiting for the next dictation,
+        // as on a fresh install with Auto on.
         CustomCleanupFilterStore.select(.builtIn(.everyday), in: suite)
+        FilterAutoSettings.setNextPick(nil, in: suite)
     }
 
     private func captureBaseline() {
@@ -643,6 +647,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CustomCleanupFilterStore.save(item.filters, to: suite)
             CustomCleanupFilterStore.select(item.selection, in: suite)
             FilterAutoSettings.setEnabled(item.auto, in: suite)
+            FilterAutoSettings.setNextPick(nil, in: suite)
             for scheme in schemes {
                 if item.live {
                     InputLevelMeter.shared.reset()
@@ -1007,7 +1012,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CatalogCardCase("empty", widths: [780, 560]),
             CatalogCardCase("three-filters", widths: [780, 560, 440], filters: three, selection: .custom(three[0].id)),
             CatalogCardCase("three-filters-auto-on", widths: [780], filters: three, selection: .custom(three[0].id), auto: true,
-                            note: "Auto on, so its card reads On and no filter is marked in use"),
+                            note: "Auto on: its settings and Try a sentence lead the page"),
             CatalogCardCase("large-collection", widths: [780], filters: large, selection: .custom(largeSelected.id),
                             note: "Search appears past eight filters"),
             CatalogCardCase("large-collection-search", widths: [780], filters: large, selection: .custom(largeSelected.id), search: "notes",
@@ -1023,7 +1028,8 @@ final class UIScreenshotCatalogTests: XCTestCase {
                     resetSuite()
                     if !item.filters.isEmpty { CustomCleanupFilterStore.save(item.filters, to: suite) }
                     if let selection = item.selection { CustomCleanupFilterStore.select(selection, in: suite) }
-                    if item.auto { FilterAutoSettings.setEnabled(true, in: suite) }
+                    FilterAutoSettings.setEnabled(item.auto, in: suite)
+                    FilterAutoSettings.setNextPick(nil, in: suite)
                     let page = FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in })
                     try shot(
                         page, screen: "filters-overview", state: item.state, scheme: scheme, size: CGSize(width: width, height: 900),
@@ -1075,11 +1081,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
         AppPreferences.shared.openAIModelID = "GPT-4o"
         defaults.set(true, forKey: FilterAutoSettings.enabledKey)
         FilterAutoSettings.setFallback(.builtIn(.homework), in: defaults)
-        FilterAutoSettings.setSensitivity(.balanced, in: defaults)
         let (_, store) = try CatalogWindow.makeStore()
         let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { CatalogChat() })
         let training = FilterTrainingSession(destinationProvider: { CleanupProviderFactory.selectedDestination() },
-                                             chatResolver: { CatalogChat() }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults)
+                                             chatResolver: { CatalogChat() }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
         func capture(_ page: some View, _ state: String) throws {
             for width in [780, Int(MainWindowPanes.minimum.width)] {
                 for scheme in schemes {
@@ -1200,6 +1205,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                      make: { AnyView(filterPage(.custom(UUID()))) }),
             PageCase(screen: "auto-page", state: "off", view: "AutoFilterPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
+                FilterAutoSettings.setEnabled(false, in: defaults)
             }, make: { AnyView(autoPage()) }),
             PageCase(screen: "auto-page", state: "on", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
@@ -1220,12 +1226,12 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 FilterAutoSettings.setEnabled(true, in: defaults)
             }, make: { AnyView(autoPage("the derivative of x squared equals two x", app: "com.google.Chrome",
                                          windowTitle: "Bio Notes - Google Docs - Google Chrome")) },
-                     note: "The same sentence in a Chrome window whose title lacks HW: math decides"),
-            PageCase(screen: "auto-page", state: "on-careful", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+                     note: "The same sentence in a Chrome window whose title lacks HW: what Auto learned decides"),
+            PageCase(screen: "auto-page", state: "next-pick", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
-                FilterAutoSettings.setSensitivity(.careful, in: defaults)
-            }, make: { AnyView(autoPage()) }, note: "How sure before switching set to Careful, so math must lead by 4"),
+                CustomCleanupFilterStore.select(.builtIn(.technical), in: defaults)
+            }, make: { AnyView(autoPage()) }, note: "Technical picked by hand for the next dictation, with Cancel"),
             PageCase(screen: "auto-page", state: "try-auto-words", view: "AutoFilterPage", sizes: [pageSize, narrow], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
@@ -1242,6 +1248,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                      note: "Try a sentence with one Auto word each of two filters"),
             PageCase(screen: "auto-page", state: "off-try", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
+                FilterAutoSettings.setEnabled(false, in: defaults)
             }, make: { AnyView(autoPage("Draft the changelog for this release and thank the testers")) },
                      note: "Auto off: Try says the hand-picked filter is used and what Auto would pick"),
             PageCase(screen: "new-filter-page", state: "empty", view: "NewFilterPage", sizes: [pageSize, narrow, minimum], setUp: { _ in },
@@ -3079,7 +3086,7 @@ private enum Catalog {
             : CleanupProviderDestination(providerID: .ollama, model: "llama3.2:3b", isOnThisMac: true)
         return FilterTrainingSession(
             destinationProvider: { destination }, chatResolver: { chat }, budgetProvider: { nil },
-            candidateProvider: { [] }, now: { Date(timeIntervalSince1970: 1_797_000_000) }, defaults: defaults
+            candidateProvider: { [] }, now: { Date(timeIntervalSince1970: 1_797_000_000) }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:])
         )
     }
 

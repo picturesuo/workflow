@@ -4,35 +4,47 @@ import UniformTypeIdentifiers
 
 // MARK: - Auto
 
+/// Auto's switch, the filter picked by hand for the next dictation, and the
+/// filter Auto uses when it is unsure.
 struct AutoFilterSettingsGroup: View {
     let writingFilter: WritingFilterPreferences
 
     var body: some View {
         SettingsGroup {
             HStack {
-                Text("Choose automatically")
-                    .font(.title3.weight(.semibold))
-                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Choose automatically")
+                        .font(.title3.weight(.semibold))
+                    Text("Picks a filter for each dictation from your rules and what it learned.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityHidden(true)
                 Spacer(minLength: 8)
                 Toggle("Choose a filter automatically", isOn: writingFilter.autoBinding)
                     .toggleStyle(.switch)
                     .labelsHidden()
                     .accessibilityLabel("Choose a filter automatically")
-                    .accessibilityHint("Picking a filter by hand turns Auto off")
+                    .accessibilityHint("A filter picked by hand is used for one dictation, then Auto chooses again")
             }
             .settingsRowPadding()
+            if let pick = writingFilter.nextPick {
+                SettingsDivider()
+                HStack {
+                    Text("Next dictation: \(writingFilter.name(of: pick)), then Auto again.")
+                        .font(.title3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Cancel") { writingFilter.cancelNextPick() }
+                        .accessibilityLabel("Cancel the filter picked for the next dictation")
+                }
+                .settingsRowPadding()
+            }
             SettingsDivider()
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("When unsure")
-                        .font(.title3)
-                        .accessibilityHidden(true)
-                    if writingFilter.isAuto, !writingFilter.autoUsesHomework {
-                        Text("Auto doesn’t pick Homework. Choose it yourself.")
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                Text("When unsure")
+                    .font(.title3)
+                    .accessibilityHidden(true)
                 Spacer(minLength: 8)
                 Picker("Filter when Auto is unsure", selection: writingFilter.autoFallbackBinding) {
                     FilterSelectionOptions(filters: writingFilter.filters)
@@ -43,112 +55,6 @@ struct AutoFilterSettingsGroup: View {
                 .disabled(!writingFilter.isAuto)
             }
             .settingsRowPadding()
-        }
-    }
-}
-
-/// Recognize math and science: how sure Auto must be, which filter it
-/// switches to, whether every quantity becomes digits, and the person's own
-/// subject and everyday words.
-struct RecognizeMathSettingsRows: View {
-    let writingFilter: WritingFilterPreferences
-    @State private var subjectWords = FilterAutoSettings.joinedList(FilterAutoSettings.subjectWords())
-    @State private var everydayWords = FilterAutoSettings.joinedList(FilterAutoSettings.everydayWords())
-
-    var body: some View {
-        SettingsToggleRow(
-            title: "Recognize math and science",
-            isOn: writingFilter.recognizesMathBinding,
-            accessibilityHint: "Lets equations, formulas and science words pick the math filter under Auto"
-        )
-        .disabled(!writingFilter.isAuto)
-        Group {
-            SettingsDivider()
-            SettingsRow(title: "How sure before switching", detail: "Careful switches less; Eager catches more word problems.") {
-                Picker("How sure before switching", selection: writingFilter.sensitivityBinding) {
-                    ForEach(SubjectSignals.Sensitivity.allCases) { sensitivity in
-                        Text(sensitivity.displayName).tag(sensitivity)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            }
-            SettingsDivider()
-            SettingsRow(title: "Math filter") {
-                Picker("Filter when a dictation sounds like math", selection: writingFilter.mathFilterBinding) {
-                    if writingFilter.isMathFilterMissing {
-                        Text("Deleted filter: pick another").tag(writingFilter.mathFilter)
-                    }
-                    Text("\(CustomCleanupFilterStore.mathStarter.name) (starter)").tag(MathFilterChoice.starter)
-                    MathFilterSelectionOptions(
-                        filters: writingFilter.filters.filter { $0.id != CustomCleanupFilterStore.mathStarter.id }
-                    )
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .frame(maxWidth: 210, alignment: .trailing)
-            }
-            SettingsDivider()
-            SettingsToggleRow(
-                title: "Write every quantity as digits in math",
-                detail: "3x instead of three x.",
-                isOn: writingFilter.mathDigitsBinding
-            )
-            SettingsDivider()
-            wordList(
-                title: "More subject words",
-                detail: "Comma-separated; added to the built-in list.",
-                text: $subjectWords,
-                save: FilterAutoSettings.setSubjectWords
-            )
-            SettingsDivider()
-            wordList(
-                title: "Words that mean everyday",
-                detail: "They push a dictation away from the math filter.",
-                text: $everydayWords,
-                save: FilterAutoSettings.setEverydayWords
-            )
-        }
-        .disabled(!writingFilter.isRecognizingMath)
-    }
-
-    private func wordList(
-        title: String,
-        detail: String,
-        text: Binding<String>,
-        save: @escaping ([String], UserDefaults) -> Void
-    ) -> some View {
-        SettingsRow(title: title, detail: detail) {
-            TextField(title, text: text)
-                .textFieldStyle(.roundedBorder)
-                .labelsHidden()
-                .frame(maxWidth: 200)
-                .onChange(of: text.wrappedValue) { _, value in
-                    save(FilterAutoSettings.parseList(value), .standard)
-                }
-                .accessibilityLabel(title)
-        }
-    }
-}
-
-/// The math filter's other options: every built-in mode and saved filter,
-/// tagged for the math filter picker.
-struct MathFilterSelectionOptions: View {
-    let filters: [CustomCleanupFilter]
-
-    var body: some View {
-        Section("Built-in") {
-            ForEach(CleanupMode.allCases) { mode in
-                Text(mode.displayName).tag(MathFilterChoice.filter(.builtIn(mode)))
-            }
-        }
-        if !filters.isEmpty {
-            Section("Custom filters") {
-                ForEach(filters.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { filter in
-                    Text(filter.name).tag(MathFilterChoice.filter(.custom(filter.id)))
-                }
-            }
         }
     }
 }

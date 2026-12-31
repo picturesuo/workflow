@@ -174,6 +174,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         guard !OpenSuperWhisperApp.isRunningTests else { return }
 
         SingleInstance.shared.onSecondLaunch { [weak self] in self?.showMainWindow() }
+        // Once per Mac, after the old apps' preferences are copied, so an
+        // install that had Auto off starts with it on; turning it off later sticks.
+        FilterAutoSettings.turnOnOnce()
         setupStatusBarItem()
         migrateLegacyCredentialsInBackground()
         FinishedFolderSession.shared.start()
@@ -390,8 +393,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         DictationModeMenu.populate(
             cleanupModeMenu,
             filters: CustomCleanupFilterStore.load(),
-            isAuto: FilterAutoSettings.isEnabled(),
-            selection: CustomCleanupFilterStore.currentSelection(),
+            isAuto: FilterAutoSettings.isEnabled() && FilterAutoSettings.nextPick() == nil,
+            selection: FilterAutoSettings.nextPick() ?? CustomCleanupFilterStore.currentSelection(),
             fallback: FilterAutoSettings.fallback(),
             target: self,
             select: #selector(selectCleanupMode(_:)),
@@ -533,6 +536,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     @objc private func selectAutoFilter() {
         FilterAutoSettings.setEnabled(true)
+        FilterAutoSettings.setNextPick(nil)
         NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
     }
 
@@ -710,14 +714,7 @@ enum DictationModeMenu {
         let autoItem = NSMenuItem(title: WritingFilterPreferences.autoTitle, action: selectAuto, keyEquivalent: "")
         autoItem.target = target
         autoItem.state = isAuto ? .on : .off
-        let mathName: String? = FilterAutoSettings.currentSubjectConfig(filters: filters).map {
-            switch $0.mathFilter {
-            case .builtIn(let mode, _): mode.displayName
-            case .custom(let filter): filter.name
-            }
-        }
-        autoItem.toolTip = (mathName.map { "Uses \($0) when a dictation clearly sounds like math; otherwise picks" } ?? "Picks")
-            + " a saved filter when two of its phrases come up and no other filter also has two; otherwise \(fallbackName)."
+        autoItem.toolTip = "Picks each dictation's filter from your rules and what it learned; otherwise \(fallbackName). A filter picked below is for the next dictation only."
         menu.addItem(autoItem)
         menu.addItem(.separator())
         for mode in CleanupMode.allCases {

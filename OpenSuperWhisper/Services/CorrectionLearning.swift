@@ -43,6 +43,16 @@ struct LearningTarget: Hashable, Sendable {
 
     static func storageKey(filter id: UUID) -> String { "filter:" + id.uuidString }
 
+    /// The same filter as Auto's learner names it: its `CleanupFilterSelection.tag`.
+    var autoLabel: String { Self.autoLabel(storageKey: storageKey) }
+
+    static func autoLabel(storageKey key: String) -> String {
+        if key.hasPrefix("filter:"), let id = UUID(uuidString: String(key.dropFirst("filter:".count))) {
+            return CleanupFilterSelection.custom(id).tag
+        }
+        return key
+    }
+
     /// "Writing" or "Lab report".
     var displayName: String { filterName ?? mode.displayName }
 

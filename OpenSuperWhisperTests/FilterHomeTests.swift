@@ -498,7 +498,7 @@ final class FilterHomeTests: XCTestCase {
 
         let drafter = Drafter(reply: #"{"rules": ["Use the Oxford comma in lists of three or more.", "Write numbers under ten as words."]}"#)
         let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { drafter }, budgetProvider: { nil },
-                                             candidateProvider: { [] }, defaults: defaults)
+                                             candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
         let host = learnHost(training: training, teaches: .builtIn(.writing), file: essay)
 
         XCTAssertTrue(press("Suggest rules for Writing", in: host))
@@ -524,7 +524,7 @@ final class FilterHomeTests: XCTestCase {
     func testCancelOnLearnsQuestionSendsNothing() async throws {
         let drafter = Drafter(reply: #"{"rules": ["Use the Oxford comma in lists of three or more."]}"#)
         let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { drafter }, budgetProvider: { nil },
-                                             candidateProvider: { [] }, defaults: defaults)
+                                             candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
         let host = learnHost(training: training, teaches: .builtIn(.writing),
                              pasted: "I kept three tasks for each day, wrote them on a card, and crossed them off.")
 
@@ -569,7 +569,7 @@ final class FilterHomeTests: XCTestCase {
     func testLearnPasteLocksWhileAskingAndMatchOnlyReportsNoMatches() async throws {
         let chat = Drafter(reply: #"{"rules": []}"#)
         let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { chat }, budgetProvider: { nil },
-                                             candidateProvider: { [] }, defaults: defaults)
+                                             candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
         let host = learnHost(training: training, teaches: .builtIn(.writing))
         let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? FileDropTextView }.first)
         let board = NSPasteboard.withUniqueName()
@@ -612,7 +612,7 @@ final class FilterHomeTests: XCTestCase {
         let rule = "Use the Oxford comma in lists of three or more."
         let chat = Drafter(reply: #"{"rules": ["Use the Oxford comma in lists of three or more."]}"#)
         let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { chat }, budgetProvider: { nil },
-                                             candidateProvider: { [] }, defaults: defaults)
+                                             candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
         let folder = FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { chat })
         var selection: URL?
         var page = LearnPage(finishedFolder: folder, training: training, teaches: .builtIn(.writing), defaults: defaults)
@@ -670,7 +670,7 @@ final class FilterHomeTests: XCTestCase {
             var destination = Self.remote
             let chat = Drafter(reply: #"{"preferences": []}"#)
             let training = FilterTrainingSession(destinationProvider: { destination }, chatResolver: { chat }, budgetProvider: { nil },
-                                                 candidateProvider: { [candidate] }, defaults: defaults)
+                                                 candidateProvider: { [candidate] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
             let host = learnHost(training: training, teaches: .builtIn(.writing), pasted: writing)
             XCTAssertTrue(press("Suggest rules for Writing", in: host))
             let question = try XCTUnwrap(training.ask)
@@ -714,7 +714,7 @@ final class FilterHomeTests: XCTestCase {
         let target = CustomCleanupFilter(name: "Weekly planning and meeting notes", baseMode: .writing, instructions: "Use short paragraphs.")
         CustomCleanupFilterStore.save([target], to: defaults)
         let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { chat }, budgetProvider: { nil },
-                                             candidateProvider: { [] }, defaults: defaults)
+                                             candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
         let page = LearnPage(finishedFolder: folder, training: training, teaches: .custom(target.id), defaults: defaults)
         let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: MainWindowPanes.minimum.width, height: 960))
         // The page shows this folder's path.
@@ -1131,7 +1131,7 @@ final class FilterHomeTests: XCTestCase {
     private func trainingSession(chat: Drafter) -> FilterTrainingSession {
         FilterTrainingSession(
             destinationProvider: { CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true) },
-            chatResolver: { chat }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults
+            chatResolver: { chat }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:])
         )
     }
 
@@ -1253,9 +1253,6 @@ final class FilterHomeTests: XCTestCase {
             Moved(old: "Open AI settings", new: "Provider", place: .settings),
             Moved(old: "Choose a filter automatically", new: "Choose a filter automatically", place: .autoPage),
             Moved(old: "Filter when Auto is unsure", new: "Filter when Auto is unsure", place: .autoPage),
-            Moved(old: "Recognize math and science", new: "Recognize math and science", place: .autoPage),
-            Moved(old: "How sure before switching", new: "How sure before switching", place: .autoPage),
-            Moved(old: "Filter when a dictation sounds like math", new: "Filter when a dictation sounds like math", place: .autoPage),
             Moved(old: "Technical dictation mode", new: "Use Technical", place: .builtInPage),
             Moved(old: "New custom filter", new: "Draft", place: .newFilterPage),
             Moved(old: "Blank filter", new: "Start a blank filter", place: .newFilterPage),
@@ -1295,7 +1292,6 @@ final class FilterHomeTests: XCTestCase {
     func testEveryOldCleanupAndPersonalizeControlHasExactlyOneNewPlace() async throws {
         CustomCleanupFilterStore.save(Self.largeCollection, to: defaults)
         CustomCleanupFilterStore.select(.builtIn(.everyday), in: defaults)
-        defaults.set(true, forKey: FilterAutoSettings.recognizesMathKey)
         LearnedPreferenceStore.save([Self.semicolons], to: defaults)
         VocabularyStore.save([VocabularyEntry(spoken: "note book", replacement: "notebook")])
 
@@ -1376,7 +1372,6 @@ final class FilterHomeTests: XCTestCase {
             // The inventory includes controls one disclosure away, not just the first screen.
             let sections: [String]
             switch place {
-            case .autoPage: sections = ["Math settings"]
             case .builtInPage: sections = ["Rules", "Teach from file"]
             case .customPage: sections = ["Rules", "Teach from file", "Auto conditions"]
             default: sections = []

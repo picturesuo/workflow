@@ -681,17 +681,16 @@ final class UpgradeChainPressureTests: XCTestCase {
             }
 
             // Preferences: the filter reads with no phrases and digits off,
-            // Auto stays off, the hand-picked filter stays selected with its
-            // own learned preference, and the built-in preference applies to
-            // its mode only.
+            // Auto comes on (as approved for every install), the hand-picked
+            // filter stays selected with its own learned preference for when
+            // Auto is off, and the built-in preference applies to its mode only.
             let filters = CustomCleanupFilterStore.load(from: defaults)
             XCTAssertEqual(filters.map(\.id), [standupID])
             XCTAssertEqual(filters.first?.triggers, [])
             XCTAssertEqual(filters.first?.writesDigits, false)
-            XCTAssertFalse(FilterAutoSettings.isEnabled(in: defaults))
+            XCTAssertTrue(FilterAutoSettings.isEnabled(in: defaults))
             XCTAssertEqual(CustomCleanupFilterStore.currentSelection(in: defaults), .custom(standupID))
-            let plan = FilterAutoSettings.currentPlan(in: defaults)
-            XCTAssertNil(plan.autoConfig)
+            let plan = CleanupFilterPlan.manual(CustomCleanupFilterStore.currentSnapshot(in: defaults))
             XCTAssertEqual(plan.provisionalFilter.customID, standupID)
             XCTAssertEqual(plan.provisionalFilter.learned.map(\.id), [filterPreferenceID])
             XCTAssertEqual(LearnedPreferenceStore.activePreferences(for: .technical, in: defaults).map(\.id), [builtInPreferenceID])

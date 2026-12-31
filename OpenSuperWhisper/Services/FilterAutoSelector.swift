@@ -1,24 +1,20 @@
 import Foundation
 
-// Auto: an opt-in way to let where a dictation goes and what it is about
-// pick one saved filter. It is deterministic and runs on this Mac: no extra
-// provider request and no model. Besides the words it reads only the app in
-// front and, when a Use in rule needs it, that app's focused window title,
-// which stays in memory. The order is fixed before anything is clever:
+// Auto: lets where a dictation goes and what it says pick its filter. It
+// runs on this Mac: no extra provider request. Besides the words it reads
+// the app in front and that app's focused window title. The order is fixed,
+// so what the person set always beats what Auto guesses:
 //
-// 1. A filter picked by hand (a built-in mode or a saved filter) is used
-//    as-is; Auto is simply not in play.
-// 2. Under Auto, a saved filter whose Use in rule fits the app and window
-//    title the dictation goes to (FilterUseIn) is used. It needs no words,
-//    so it is settled as the dictation starts.
-// 3. Otherwise, with Recognize math and science on, a dictation whose math
-//    and science cues clearly outscore its everyday cues (SubjectSignals)
-//    uses the math filter.
-// 4. Otherwise, a saved filter wins when at least two of its different
-//    trigger phrases occur as whole words in the dictation and no other
-//    filter also reaches two.
-// 5. Otherwise, Auto's fallback filter. One hit, a tie, or no hit never
-//    guess.
+// 1. A filter picked by hand for this dictation is used as-is.
+// 2. A saved filter whose Use in rule fits the app and window title the
+//    dictation goes to (FilterUseIn). It needs no words, so it is settled as
+//    the dictation starts.
+// 3. A saved filter at least two of whose different Auto words occur as
+//    whole words, when no other filter also reaches two.
+// 4. The learner (AutoLearner), when it is at least 60% sure. Only filters
+//    it has examples for can win, and a Math & science guess that reads as
+//    everyday to SubjectSignals is treated as unsure.
+// 5. Otherwise, Auto's When unsure filter.
 
 /// Trigger phrases: what a saved filter listens for under Auto.
 enum FilterTriggers {
@@ -152,19 +148,23 @@ enum FilterTriggers {
     }
 }
 
+
 /// Why one dictation used the filter it did. Kept in History on this Mac.
 enum FilterChoiceReason: Equatable, Sendable {
     /// Picked by hand, before the dictation or for a regeneration.
     case manual
     /// Auto: these different trigger phrases of the filter came up.
     case triggers([String])
-    /// Auto: nothing was clear enough, so the fallback filter was used.
+    /// Auto: the learner was not sure enough, so the When unsure filter was used.
     case fallback
     /// Auto: the dictation went to this app, and the rule's title words (not
     /// the window title itself) were in its window title.
     case useIn(app: String, titleWords: String)
-    /// Auto: the dictation sounded like math or science; these cues counted most.
+    /// Auto, before the learner: the dictation sounded like math or science.
+    /// Only rows from earlier versions have it.
     case subject([String])
+    /// Auto: the learner picked this filter, this sure, mostly for these cues.
+    case learned(filter: String, percent: Int, cues: [String])
 
     var isAutomatic: Bool { self != .manual }
 
@@ -173,11 +173,13 @@ enum FilterChoiceReason: Equatable, Sendable {
         switch self {
         case .manual: nil
         case .triggers(let phrases): "Auto: mentions \(phrases.joined(separator: ", "))"
-        case .fallback: "Auto: no clear match"
+        case .fallback: "Auto: unsure"
         case .useIn(let app, let words):
             words.isEmpty ? "Auto: used in \(app)" : "Auto: used in \(app), title has \(words)"
         case .subject(let cues):
             cues.isEmpty ? "Auto: sounds like math" : "Auto: sounds like math: \(cues.prefix(Self.shownCues).joined(separator: ", "))"
+        case .learned(let filter, let percent, let cues):
+            "Auto: \(filter), \(percent)% sure" + (cues.isEmpty ? "" : ": \(cues.prefix(Self.shownCues).joined(separator: ", "))")
         }
     }
 
@@ -189,7 +191,7 @@ enum FilterChoiceReason: Equatable, Sendable {
         case .triggers(let phrases):
             "Auto picked this filter because the dictation mentioned \(phrases.map { "“\($0)”" }.joined(separator: " and "))."
         case .fallback:
-            "Auto used its “When unsure” filter: no Use in rule fit, the dictation did not go to a math filter, and no single saved filter matched it on two of its phrases."
+            "Auto used its “When unsure” filter: no rule fit, and it was less than \(AutoLearner.thresholdPercent)% sure of any filter."
         case .useIn(let app, let words):
             words.isEmpty
                 ? "Auto picked this filter because you dictated into \(app), one of its Use in apps."
@@ -197,6 +199,9 @@ enum FilterChoiceReason: Equatable, Sendable {
         case .subject(let cues):
             "Auto used your math filter because the dictation sounded like math or science"
                 + (cues.isEmpty ? "." : ": \(cues.prefix(Self.shownCues).map { "“\($0)”" }.joined(separator: ", ")).")
+        case .learned(let filter, let percent, let cues):
+            "Auto was \(percent)% sure this is \(filter), from what it learned"
+                + (cues.isEmpty ? "." : "; these counted most: \(cues.prefix(Self.shownCues).map { "“\($0)”" }.joined(separator: ", ")).")
         }
     }
 
@@ -205,7 +210,7 @@ enum FilterChoiceReason: Equatable, Sendable {
 }
 
 extension FilterChoiceReason: Codable {
-    private enum CodingKeys: String, CodingKey { case kind, phrases, app, titleWords }
+    private enum CodingKeys: String, CodingKey { case kind, phrases, app, titleWords, filter, percent }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -220,6 +225,12 @@ extension FilterChoiceReason: Codable {
             self = .useIn(
                 app: try container.decode(String.self, forKey: .app),
                 titleWords: try container.decodeIfPresent(String.self, forKey: .titleWords) ?? ""
+            )
+        case "learned":
+            self = .learned(
+                filter: try container.decode(String.self, forKey: .filter),
+                percent: try container.decode(Int.self, forKey: .percent),
+                cues: try container.decodeIfPresent([String].self, forKey: .phrases) ?? []
             )
         default:
             self = .manual
@@ -243,6 +254,11 @@ extension FilterChoiceReason: Codable {
         case .subject(let cues):
             try container.encode("subject", forKey: .kind)
             try container.encode(cues, forKey: .phrases)
+        case .learned(let filter, let percent, let cues):
+            try container.encode("learned", forKey: .kind)
+            try container.encode(filter, forKey: .filter)
+            try container.encode(percent, forKey: .percent)
+            try container.encode(cues, forKey: .phrases)
         }
     }
 }
@@ -261,40 +277,46 @@ enum CapturedFilter: Codable, Equatable, Sendable {
     }
 }
 
+
 /// Everything Auto may choose from, captured once per dictation: when it
 /// stops, or when it is queued.
 struct FilterAutoConfig: Codable, Equatable, Sendable {
-    /// Saved filters with enough phrases to ever win, or a Use in rule.
+    /// Saved filters with a Use in rule or enough Auto words to win by rule.
     var candidates: [CustomCleanupFilter]
     var fallback: CapturedFilter
-    /// What the saved filters above learned, captured with them. Each one
-    /// names its filter, so a filter only ever gets its own.
+    /// What the saved filters learned about wording, captured with them.
+    /// Each one names its filter, so a filter only ever gets its own.
     var filterLearned: [LearnedPreference]
-    /// Recognize math and science, when it is on.
-    var subject: SubjectAutoConfig?
+    /// Every filter the learner may pick: the built-ins and the saved filters.
+    var learnable: [CapturedFilter]
+    /// Where the dictation went, as the learner reads it; nil until known.
+    var context: AutoContext?
 
     init(
         candidates: [CustomCleanupFilter],
         fallback: CapturedFilter,
         filterLearned: [LearnedPreference] = [],
-        subject: SubjectAutoConfig? = nil
+        learnable: [CapturedFilter] = [],
+        context: AutoContext? = nil
     ) {
         self.candidates = candidates
         self.fallback = fallback
         self.filterLearned = filterLearned
-        self.subject = subject
+        self.learnable = learnable
+        self.context = context
     }
 
-    private enum CodingKeys: String, CodingKey { case candidates, fallback, filterLearned, subject }
+    private enum CodingKeys: String, CodingKey { case candidates, fallback, filterLearned, learnable, context }
 
-    /// Choices captured before filters learned have none, and choices
-    /// captured before Recognize math and science never switch on subject.
+    /// Choices captured before the learner have nothing for it to pick, so
+    /// they keep the rules and When unsure they were queued with.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         candidates = try container.decode([CustomCleanupFilter].self, forKey: .candidates)
         fallback = try container.decode(CapturedFilter.self, forKey: .fallback)
         filterLearned = try container.decodeIfPresent([LearnedPreference].self, forKey: .filterLearned) ?? []
-        subject = try container.decodeIfPresent(SubjectAutoConfig.self, forKey: .subject)
+        learnable = try container.decodeIfPresent([CapturedFilter].self, forKey: .learnable) ?? []
+        context = try container.decodeIfPresent(AutoContext.self, forKey: .context)
     }
 
     /// A saved filter as cleanup uses it, with what it learned.
@@ -319,15 +341,32 @@ struct FilterAutoConfig: Codable, Equatable, Sendable {
     /// The same choices with only the learned preferences still in use, so
     /// a regeneration never brings back one deleted, switched off, or reset.
     func keepingStillActive(in defaults: UserDefaults = .standard) -> FilterAutoConfig {
+        func active(_ captured: CapturedFilter) -> CapturedFilter {
+            guard case .builtIn(let mode, let learned) = captured else { return captured }
+            return .builtIn(mode, learned: LearnedPreferenceStore.stillActive(learned, in: defaults))
+        }
         var config = self
-        if case .builtIn(let mode, let learned) = fallback {
-            config.fallback = .builtIn(mode, learned: LearnedPreferenceStore.stillActive(learned, in: defaults))
-        }
-        if case .builtIn(let mode, let learned)? = subject?.mathFilter {
-            config.subject?.mathFilter = .builtIn(mode, learned: LearnedPreferenceStore.stillActive(learned, in: defaults))
-        }
+        config.fallback = active(fallback)
+        config.learnable = learnable.map(active)
         config.filterLearned = LearnedPreferenceStore.stillActive(filterLearned, in: defaults)
         return config
+    }
+}
+
+extension CapturedFilter {
+    /// The same filter's `CleanupFilterSelection.tag`, as the learner names it.
+    var tag: String {
+        switch self {
+        case .builtIn(let mode, _): CleanupFilterSelection.builtIn(mode).tag
+        case .custom(let filter): CleanupFilterSelection.custom(filter.id).tag
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .builtIn(let mode, _): mode.displayName
+        case .custom(let filter): filter.name
+        }
     }
 }
 
@@ -359,14 +398,18 @@ enum CleanupFilterPlan: Equatable, Sendable {
         return nil
     }
 
-    /// Settles Auto's Use in check for where the dictation is going, so the
-    /// plan kept with queued or failed work holds the result, never the
-    /// window title. Any other plan is unchanged.
+    /// Settles Auto's Use in check for where the dictation is going, and
+    /// keeps the app and title words the learner reads, never the title
+    /// itself. Any other plan is unchanged.
     func applying(_ context: DictationContext?) -> CleanupFilterPlan {
-        guard case .auto(let config) = self, let choice = FilterAutoSelector.useInChoice(config, context: context) else {
-            return self
+        guard case .auto(var config) = self else { return self }
+        if let choice = FilterAutoSelector.useInChoice(config, context: context) {
+            return .fixed(choice.filter, choice.reason)
         }
-        return .fixed(choice.filter, choice.reason)
+        if let context {
+            config.context = AutoContext(context)
+        }
+        return .auto(config)
     }
 
     func resolve(text: String) -> FilterChoice {
@@ -385,20 +428,17 @@ struct FilterChoice: Equatable, Sendable {
 }
 
 enum FilterAutoSelector {
-    /// Pure and local: the same captured choices and words always give the
-    /// same filter, and nothing here leaves this Mac.
-    static func resolve(_ config: FilterAutoConfig, text: String, context: DictationContext? = nil) -> FilterChoice {
+    /// Local: the same captured choices, words and learned counts always give
+    /// the same filter, and nothing here leaves this Mac. `context` is for a
+    /// dictation whose Use in check is not settled yet, such as Try a sentence.
+    static func resolve(
+        _ config: FilterAutoConfig,
+        text: String,
+        context: DictationContext? = nil,
+        learner: AutoLearner? = nil
+    ) -> FilterChoice {
         if let choice = useInChoice(config, context: context) {
             return choice
-        }
-        if let subject = config.subject {
-            let signals = subject.signals
-            let score = signals.score(text)
-            if signals.verdict(for: score, sensitivity: subject.sensitivity) == .math {
-                let filter = config.snapshot(of: subject.mathFilter)
-                    .writingEveryQuantityAsDigits(subject.everyQuantityAsDigits)
-                return FilterChoice(filter: filter, reason: .subject(Array(score.cues.prefix(Self.keptCues))))
-            }
         }
         let words = FilterTriggers.words(text)
         let qualifying: [(CustomCleanupFilter, [String])] = config.candidates.compactMap { filter in
@@ -408,8 +448,43 @@ enum FilterAutoSelector {
         if qualifying.count == 1, let (filter, hits) = qualifying.first {
             return FilterChoice(filter: config.snapshot(of: filter), reason: .triggers(hits))
         }
+        let place = context.map(AutoContext.init) ?? config.context ?? AutoContext()
+        if let (filter, guess) = learnerGuess(config, text: text, context: place, learner: learner ?? AutoLearnedStore.shared.learner()),
+           isSwitch(guess, text: text) {
+            var snapshot = config.snapshot(of: filter)
+            if guess.label == mathLabel {
+                snapshot = snapshot.writingEveryQuantityAsDigits(true)
+            }
+            return FilterChoice(filter: snapshot, reason: .learned(filter: filter.name, percent: guess.percent, cues: guess.cues))
+        }
         return FilterChoice(filter: config.fallbackSnapshot, reason: .fallback)
     }
+
+    /// The learner's best filter among those it may pick, sure or not.
+    static func learnerGuess(
+        _ config: FilterAutoConfig,
+        text: String,
+        context: AutoContext,
+        learner: AutoLearner
+    ) -> (filter: CapturedFilter, guess: AutoGuess)? {
+        let byTag = Dictionary(config.learnable.map { ($0.tag, $0) }, uniquingKeysWith: { first, _ in first })
+        guard let guess = learner.guess(text, context: context, among: Set(byTag.keys)),
+              let filter = byTag[guess.label] else { return nil }
+        return (filter, guess)
+    }
+
+    /// Whether a guess is sure enough to switch: 60% or more, and a Math &
+    /// science guess only when the words do not read as everyday, since
+    /// everyday text sent to math is the costly mistake.
+    static func isSwitch(_ guess: AutoGuess, text: String) -> Bool {
+        guard guess.isSure else { return false }
+        return guess.label != mathLabel || mathGuard.verdict(text) != .everyday
+    }
+
+    static var mathLabel: String { CleanupFilterSelection.custom(CustomCleanupFilterStore.mathStarter.id).tag }
+
+    /// The word lists the guard was measured with on the held-out math set.
+    static let mathGuard = SubjectSignals(subjectWords: ["stoichiometry", "eigenvalue"], everydayWords: ["groceries", "carpool"])
 
     /// Check 2: the saved filter one of whose Use in rules fits the context.
     static func useInChoice(_ config: FilterAutoConfig, context: DictationContext?) -> FilterChoice? {
@@ -419,189 +494,79 @@ enum FilterAutoSelector {
             reason: .useIn(app: rule.appName, titleWords: rule.hasTitleWords ? FilterTriggers.display(rule.titleWords) : "")
         )
     }
-
-    /// History keeps a few more cues than its label shows.
-    static let keptCues = 6
-}
-
-/// Recognize math and science, captured with Auto's other choices so a
-/// queued dictation keeps the settings it was made with.
-struct SubjectAutoConfig: Codable, Equatable, Sendable {
-    var mathFilter: CapturedFilter
-    /// The margin math cues must reach over everyday cues: 2, 3 or 4.
-    var margin: Int
-    var subjectWords: [String]
-    var everydayWords: [String]
-    /// Writes zero to nine as digits too, not only Homework's larger numbers.
-    var everyQuantityAsDigits: Bool
-
-    var sensitivity: SubjectSignals.Sensitivity { SubjectSignals.Sensitivity(margin: margin) }
-    var signals: SubjectSignals { SubjectSignals(subjectWords: subjectWords, everydayWords: everydayWords) }
-}
-
-/// The filter Recognize math and science switches to: the Math & science
-/// starter, or any built-in mode or saved filter.
-enum MathFilterChoice: Hashable {
-    case starter
-    case filter(CleanupFilterSelection)
-
-    static let starterTag = "starter"
-
-    var tag: String {
-        switch self {
-        case .starter: Self.starterTag
-        case .filter(let selection): selection.tag
-        }
-    }
-
-    init(tag: String) {
-        if tag != Self.starterTag, let selection = CleanupFilterSelection(tag: tag) {
-            self = .filter(selection)
-        } else {
-            self = .starter
-        }
-    }
 }
 
 /// Auto's own preferences. They are separate keys, so the hand-picked mode
 /// and saved filter stay exactly as they were and come back when Auto is
-/// turned off, and a build without Auto reads the same selection.
+/// turned off.
 enum FilterAutoSettings {
     static let enabledKey = "cleanupFilterAutoEnabled"
     static let fallbackKey = "cleanupFilterAutoUnsure"
-    static let recognizesMathKey = "cleanupFilterAutoRecognizeMath"
-    static let mathMarginKey = "cleanupFilterAutoMathMargin"
-    static let mathFilterKey = "cleanupFilterAutoMathFilter"
-    static let mathDigitsKey = "cleanupFilterAutoMathDigits"
-    static let subjectWordsKey = "cleanupFilterAutoSubjectWords"
-    static let everydayWordsKey = "cleanupFilterAutoEverydayWords"
+    /// A filter picked by hand while Auto is on, for the next dictation only.
+    static let nextPickKey = "cleanupFilterAutoNextPick"
+    /// Set once Auto was turned on for the learner, so a later Off stays off.
+    static let turnedOnKey = "cleanupFilterAutoLearnerTurnedOn"
 
-    /// Defaults for Recognize math and science. It is part of Auto, which is
-    /// itself off until turned on, so these only act once Auto is on.
-    static let defaultRecognizesMath = true
-    static let defaultSensitivity = SubjectSignals.Sensitivity.balanced
-    static let defaultMathDigits = true
-    static let defaultSubjectWords = ["stoichiometry", "eigenvalue"]
-    static let defaultEverydayWords = ["groceries", "carpool"]
-    /// Words per list, so a pasted essay cannot become a word list.
-    static let maximumListWords = 40
+    static let defaultEnabled = true
 
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: enabledKey)
+        defaults.object(forKey: enabledKey) as? Bool ?? defaultEnabled
     }
 
     static func setEnabled(_ enabled: Bool, in defaults: UserDefaults = .standard) {
         defaults.set(enabled, forKey: enabledKey)
-        if enabled { saveMathStarterIfUsed(in: defaults) }
+        if enabled {
+            saveMathStarterIfMissing(in: defaults)
+        } else {
+            defaults.removeObject(forKey: nextPickKey)
+        }
     }
 
-    // MARK: Recognize math and science
-
-    static func recognizesMath(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: recognizesMathKey) as? Bool ?? defaultRecognizesMath
+    /// Turns Auto on once on every install, new or one that had it off, when
+    /// the learner arrives. The hand-picked filter stays saved, one switch away.
+    static func turnOnOnce(in defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: turnedOnKey) else { return }
+        defaults.set(true, forKey: turnedOnKey)
+        setEnabled(true, in: defaults)
     }
 
-    static func setRecognizesMath(_ on: Bool, in defaults: UserDefaults = .standard) {
-        defaults.set(on, forKey: recognizesMathKey)
-        if on { saveMathStarterIfUsed(in: defaults) }
+    // MARK: Picked for the next dictation
+
+    /// The filter picked by hand for the next dictation, while Auto is on.
+    static func nextPick(in defaults: UserDefaults = .standard) -> CleanupFilterSelection? {
+        guard isEnabled(in: defaults), let tag = defaults.string(forKey: nextPickKey),
+              let selection = CleanupFilterSelection(tag: tag) else { return nil }
+        if case .custom(let id) = selection, !CustomCleanupFilterStore.load(from: defaults).contains(where: { $0.id == id }) {
+            return nil
+        }
+        return selection
     }
 
-    static func sensitivity(in defaults: UserDefaults = .standard) -> SubjectSignals.Sensitivity {
-        (defaults.object(forKey: mathMarginKey) as? Int).map(SubjectSignals.Sensitivity.init(margin:)) ?? defaultSensitivity
+    static func setNextPick(_ selection: CleanupFilterSelection?, in defaults: UserDefaults = .standard) {
+        if let selection {
+            defaults.set(selection.tag, forKey: nextPickKey)
+        } else {
+            defaults.removeObject(forKey: nextPickKey)
+        }
     }
 
-    static func setSensitivity(_ sensitivity: SubjectSignals.Sensitivity, in defaults: UserDefaults = .standard) {
-        defaults.set(sensitivity.rawValue, forKey: mathMarginKey)
+    /// The next dictation's pick, which it uses up: Auto picks again after it.
+    static func takeNextPick(in defaults: UserDefaults = .standard) -> CleanupFilterSelection? {
+        let pick = nextPick(in: defaults)
+        defaults.removeObject(forKey: nextPickKey)
+        return pick
     }
 
-    static func mathFilter(in defaults: UserDefaults = .standard) -> MathFilterChoice {
-        MathFilterChoice(tag: defaults.string(forKey: mathFilterKey) ?? MathFilterChoice.starterTag)
-    }
-
-    static func setMathFilter(_ choice: MathFilterChoice, in defaults: UserDefaults = .standard) {
-        defaults.set(choice.tag, forKey: mathFilterKey)
-        saveMathStarterIfUsed(in: defaults)
-    }
-
-    static func writesEveryQuantityAsDigits(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: mathDigitsKey) as? Bool ?? defaultMathDigits
-    }
-
-    static func setWritesEveryQuantityAsDigits(_ on: Bool, in defaults: UserDefaults = .standard) {
-        defaults.set(on, forKey: mathDigitsKey)
-    }
-
-    static func subjectWords(in defaults: UserDefaults = .standard) -> [String] {
-        defaults.stringArray(forKey: subjectWordsKey) ?? defaultSubjectWords
-    }
-
-    static func everydayWords(in defaults: UserDefaults = .standard) -> [String] {
-        defaults.stringArray(forKey: everydayWordsKey) ?? defaultEverydayWords
-    }
-
-    static func setSubjectWords(_ words: [String], in defaults: UserDefaults = .standard) {
-        defaults.set(listWords(words), forKey: subjectWordsKey)
-    }
-
-    static func setEverydayWords(_ words: [String], in defaults: UserDefaults = .standard) {
-        defaults.set(listWords(words), forKey: everydayWordsKey)
-    }
-
-    /// A word list as its settings field shows it.
-    static func joinedList(_ words: [String]) -> String {
-        words.joined(separator: ", ")
-    }
-
-    /// Splits a settings field into words or short phrases, as typed.
-    static func parseList(_ text: String) -> [String] {
-        FilterTriggers.parse(text)
-    }
-
-    private static func listWords(_ words: [String]) -> [String] {
-        Array(words.map(FilterTriggers.display).filter { !$0.isEmpty }.prefix(maximumListWords))
-    }
-
-    /// Saves the Math & science starter as an ordinary filter the first time
-    /// Auto would use it, so it can be seen, edited and learn like any other.
-    /// A saved filter already named Math & science, or a full list, leaves
-    /// the list alone; the starter's own wording is used then.
-    static func saveMathStarterIfUsed(in defaults: UserDefaults) {
-        guard isEnabled(in: defaults), recognizesMath(in: defaults), mathFilter(in: defaults) == .starter,
-              !CustomCleanupFilterStore.load(from: defaults).contains(where: { $0.id == CustomCleanupFilterStore.mathStarter.id })
+    /// Saves the Math & science starter as an ordinary filter when Auto is
+    /// turned on, so the filter Auto can pick for math can be seen, edited
+    /// and learn like any other. Deleting it stops Auto picking it.
+    static func saveMathStarterIfMissing(in defaults: UserDefaults) {
+        guard !CustomCleanupFilterStore.load(from: defaults).contains(where: { $0.id == CustomCleanupFilterStore.mathStarter.id })
         else { return }
         _ = try? CustomCleanupFilterStore.upsert(CustomCleanupFilterStore.mathStarter, in: defaults)
     }
 
-    /// The math filter as a capture, or nil when the saved filter picked for
-    /// math was deleted, so a stale choice never guesses another filter.
-    static func captureMathFilter(
-        _ choice: MathFilterChoice,
-        filters: [CustomCleanupFilter],
-        defaults: UserDefaults = .standard
-    ) -> CapturedFilter? {
-        switch choice {
-        case .starter:
-            let starter = filters.first { $0.id == CustomCleanupFilterStore.mathStarter.id } ?? CustomCleanupFilterStore.mathStarter
-            return .custom(starter)
-        case .filter(let selection):
-            return capture(selection, filters: filters, defaults: defaults)
-        }
-    }
-
-    static func currentSubjectConfig(
-        in defaults: UserDefaults = .standard,
-        filters: [CustomCleanupFilter]
-    ) -> SubjectAutoConfig? {
-        guard recognizesMath(in: defaults),
-              let mathFilter = captureMathFilter(mathFilter(in: defaults), filters: filters, defaults: defaults) else { return nil }
-        return SubjectAutoConfig(
-            mathFilter: mathFilter,
-            margin: sensitivity(in: defaults).rawValue,
-            subjectWords: subjectWords(in: defaults),
-            everydayWords: everydayWords(in: defaults),
-            everyQuantityAsDigits: writesEveryQuantityAsDigits(in: defaults)
-        )
-    }
+    // MARK: When unsure
 
     static func fallback(
         in defaults: UserDefaults = .standard,
@@ -648,12 +613,12 @@ enum FilterAutoSettings {
         }
     }
 
-    /// What Auto may choose from for one dictation, or nil when a filter was
-    /// picked by hand.
+    /// What Auto may choose from for one dictation, or nil when Auto is off
+    /// or a filter was picked by hand for it.
     static func currentConfig(
         in defaults: UserDefaults = .standard
     ) -> FilterAutoConfig? {
-        guard isEnabled(in: defaults) else { return nil }
+        guard isEnabled(in: defaults), nextPick(in: defaults) == nil else { return nil }
         return config(in: defaults)
     }
 
@@ -665,25 +630,21 @@ enum FilterAutoSettings {
         let filters = CustomCleanupFilterStore.load(from: defaults)
         let fallback = capture(fallback(in: defaults, filters: filters), filters: filters, defaults: defaults)
             ?? .builtIn(.everyday, learned: LearnedPreferenceStore.activePreferences(for: .everyday, in: defaults))
-        let candidates = filters.filter { $0.triggers.count >= FilterTriggers.minimumDistinctHits || !$0.useIn.isEmpty }
-        let subject = currentSubjectConfig(in: defaults, filters: filters)
-        var learning = candidates
-        for case .custom(let filter)? in [fallback, subject?.mathFilter] where !learning.contains(where: { $0.id == filter.id }) {
-            learning.append(filter)
-        }
+        let learnable = CleanupMode.allCases.map {
+            CapturedFilter.builtIn($0, learned: LearnedPreferenceStore.activePreferences(for: $0, in: defaults))
+        } + filters.map(CapturedFilter.custom)
         return FilterAutoConfig(
-            candidates: candidates,
+            candidates: filters.filter { $0.triggers.count >= FilterTriggers.minimumDistinctHits || !$0.useIn.isEmpty },
             fallback: fallback,
-            filterLearned: learning.flatMap { LearnedPreferenceStore.activePreferences(for: .filter($0), in: defaults) },
-            subject: subject
+            filterLearned: filters.flatMap { LearnedPreferenceStore.activePreferences(for: .filter($0), in: defaults) },
+            learnable: learnable
         )
     }
 
-    /// Whether a dictation starting now needs its window title: only under
-    /// Auto with a saved filter whose Use in rule names title words.
+    /// Whether a dictation starting now needs its window title: under Auto
+    /// the learner reads it, and a hand pick teaches Auto with it.
     static func needsWindowTitle(in defaults: UserDefaults = .standard) -> Bool {
         isEnabled(in: defaults)
-            && CustomCleanupFilterStore.load(from: defaults).contains { $0.useIn.contains(where: \.hasTitleWords) }
     }
 
     /// The plan for a dictation starting or stopping now.

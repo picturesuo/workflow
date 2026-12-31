@@ -150,10 +150,6 @@ final class SubjectAutoTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName: String!
 
-    private static let calculus = CustomCleanupFilter(
-        name: "Calculus", baseMode: .homework, instructions: "Write math notation compactly.", writesDigits: true,
-        triggers: ["derivative", "integral", "limit"]
-    )
     private static let math = "x squared plus three x minus ten equals zero"
     private static let everyday = "Remind me to pick up three pizzas for seven dollars at six thirty tonight."
 
@@ -161,7 +157,6 @@ final class SubjectAutoTests: XCTestCase {
         super.setUp()
         suiteName = testSuiteName("SubjectAutoTests")
         defaults = UserDefaults(suiteName: suiteName)
-        _ = try? CustomCleanupFilterStore.upsert(Self.calculus, in: defaults)
     }
 
     override func tearDown() {
@@ -173,17 +168,7 @@ final class SubjectAutoTests: XCTestCase {
         FilterAutoSettings.currentPlan(in: defaults).resolve(text: text)
     }
 
-    /// The defaults are the settings chosen on the approved plan.
-    func testDefaultsAreTheApprovedSettings() {
-        XCTAssertTrue(FilterAutoSettings.recognizesMath(in: defaults))
-        XCTAssertEqual(FilterAutoSettings.sensitivity(in: defaults), .balanced)
-        XCTAssertEqual(FilterAutoSettings.mathFilter(in: defaults), .starter)
-        XCTAssertTrue(FilterAutoSettings.writesEveryQuantityAsDigits(in: defaults))
-        XCTAssertEqual(FilterAutoSettings.subjectWords(in: defaults), ["stoichiometry", "eigenvalue"])
-        XCTAssertEqual(FilterAutoSettings.everydayWords(in: defaults), ["groceries", "carpool"])
-    }
-
-    func testMathGoesToTheStarterAndEverydayKeepsTheFallback() throws {
+    func testMathGoesToTheStarterAndEverydayDoesNot() throws {
         FilterAutoSettings.setEnabled(true, in: defaults)
         FilterAutoSettings.setFallback(.builtIn(.everyday), in: defaults)
 
@@ -195,12 +180,11 @@ final class SubjectAutoTests: XCTestCase {
         XCTAssertEqual(math.filter.customName, "Math & science")
         XCTAssertEqual(math.filter.mode, .homework)
         XCTAssertTrue(math.filter.everyQuantityAsDigits)
-        guard case .subject(let cues) = math.reason else { return XCTFail("\(math.reason)") }
-        XCTAssertEqual(Array(cues.prefix(2)), ["equals", "squared"])
+        guard case .learned(let filter, _, _) = math.reason else { return XCTFail("\(math.reason)") }
+        XCTAssertEqual(filter, "Math & science")
 
         let everyday = resolve(Self.everyday)
-        XCTAssertEqual(everyday.reason, .fallback)
-        XCTAssertEqual(everyday.filter.mode, .everyday)
+        XCTAssertNotEqual(everyday.filter.customName, "Math & science")
         XCTAssertFalse(everyday.filter.everyQuantityAsDigits)
 
         FilterAutoSettings.setEnabled(false, in: defaults)
@@ -208,80 +192,32 @@ final class SubjectAutoTests: XCTestCase {
         XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).count, saved.count, "No second starter")
     }
 
-    /// A filter picked by hand always wins: Auto, and with it the subject check, is not in play.
-    func testAHandPickedFilterWins() {
+    /// Deleting the starter stops Auto picking it; nothing else takes its place.
+    func testADeletedMathStarterIsNeverPicked() {
         FilterAutoSettings.setEnabled(true, in: defaults)
-        CustomCleanupFilterStore.select(.builtIn(.writing), in: defaults)
-        let choice = resolve(Self.math)
-        XCTAssertEqual(choice.reason, .manual)
-        XCTAssertEqual(choice.filter.mode, .writing)
+        CustomCleanupFilterStore.delete(id: CustomCleanupFilterStore.mathStarter.id, in: defaults)
+        XCTAssertNil(resolve(Self.math).filter.customName)
     }
 
-    /// The approved plan runs the subject check before trigger phrases: clear
-    /// math reaches the math filter even when two of a filter's phrases come
-    /// up, and phrases still pick their filter when the math is not clear.
-    func testTheSubjectCheckRunsBeforeTriggerPhrases() {
-        FilterAutoSettings.setEnabled(true, in: defaults)
-        let clearMath = resolve("the derivative and the integral of x squared equals two x")
-        XCTAssertEqual(clearMath.filter.customName, "Math & science")
-        guard case .subject = clearMath.reason else { return XCTFail("\(clearMath.reason)") }
-
-        // Math 4 (derivative, integral) against everyday 2 (Friday, meeting): margin 2, not clear at Balanced.
-        let phrases = resolve("review the derivative and integral notes before the Friday meeting")
-        XCTAssertEqual(phrases.reason, .triggers(["derivative", "integral"]))
-        XCTAssertEqual(phrases.filter.customName, "Calculus")
-    }
-
-    func testOffSensitivityAndOtherFiltersFollowTheSettings() throws {
-        FilterAutoSettings.setEnabled(true, in: defaults)
-        FilterAutoSettings.setRecognizesMath(false, in: defaults)
-        XCTAssertEqual(resolve(Self.math).reason, .fallback)
-
-        FilterAutoSettings.setRecognizesMath(true, in: defaults)
-        let marginTwo = "The slope between the points one comma two and five comma ten is two."
-        XCTAssertEqual(resolve(marginTwo).reason, .fallback)
-        FilterAutoSettings.setSensitivity(.eager, in: defaults)
-        XCTAssertNotEqual(resolve(marginTwo).reason, .fallback)
-
-        FilterAutoSettings.setMathFilter(.filter(.builtIn(.homework)), in: defaults)
-        let homework = resolve(Self.math)
-        XCTAssertEqual(homework.filter.mode, .homework)
-        XCTAssertNil(homework.filter.customName)
-        XCTAssertTrue(homework.filter.everyQuantityAsDigits)
-
-        FilterAutoSettings.setWritesEveryQuantityAsDigits(false, in: defaults)
-        XCTAssertFalse(resolve(Self.math).filter.everyQuantityAsDigits)
-
-        FilterAutoSettings.setMathFilter(.filter(.custom(Self.calculus.id)), in: defaults)
-        XCTAssertEqual(resolve(Self.math).filter.customName, "Calculus")
-        CustomCleanupFilterStore.delete(id: Self.calculus.id, in: defaults)
-        XCTAssertEqual(resolve(Self.math).reason, .fallback, "A deleted math filter never guesses another")
-
-        FilterAutoSettings.setMathFilter(.starter, in: defaults)
-        FilterAutoSettings.setEverydayWords(FilterAutoSettings.parseList("carpool, seats"), in: defaults)
-        XCTAssertEqual(resolve("The carpool needs seven times three equals twenty one seats.").reason, .fallback)
-    }
-
-    /// A queued dictation keeps the subject settings captured with it, and a
-    /// queue written before this feature decodes without them.
-    func testCapturedChoicesSurviveEncodingAndOlderCapturesHaveNone() throws {
+    /// A queued dictation keeps the filters Auto could pick when it was
+    /// queued, and a queue written before the learner decodes with none, so
+    /// it keeps its rules and When unsure.
+    func testCapturedChoicesSurviveEncodingAndOlderCapturesHaveNoLearnedFilters() throws {
         FilterAutoSettings.setEnabled(true, in: defaults)
         let config = try XCTUnwrap(FilterAutoSettings.currentConfig(in: defaults))
-        XCTAssertNotNil(config.subject)
+        XCTAssertFalse(config.learnable.isEmpty)
         let decoded = try JSONDecoder().decode(FilterAutoConfig.self, from: JSONEncoder().encode(config))
         XCTAssertEqual(decoded, config)
 
-        FilterAutoSettings.setRecognizesMath(false, in: defaults)
-        XCTAssertEqual(FilterAutoSelector.resolve(decoded, text: Self.math).filter.customName, "Math & science",
-                       "The captured settings, not today's, decide")
-
         var older = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(config)) as? [String: Any])
-        older.removeValue(forKey: "subject")
+        older.removeValue(forKey: "learnable")
+        older["subject"] = ["margin": 3]
         let legacy = try JSONDecoder().decode(FilterAutoConfig.self, from: JSONSerialization.data(withJSONObject: older))
-        XCTAssertNil(legacy.subject)
+        XCTAssertTrue(legacy.learnable.isEmpty)
         XCTAssertEqual(FilterAutoSelector.resolve(legacy, text: Self.math).reason, .fallback)
     }
 
+    /// Rows saved by the earlier math step keep their label.
     func testTheReasonIsKeptInHistoryForm() throws {
         let reason = FilterChoiceReason.subject(["equals", "squared", "plus or minus", "factor"])
         let data = try JSONEncoder().encode(reason)
@@ -382,16 +318,9 @@ final class MathDigitsTests: XCTestCase {
 
         let everyday = await pipeline.finalize("I need three eggs and a sandwich for lunch.")
         XCTAssertEqual(everyday.text, "I need three eggs and a sandwich for lunch.")
-        XCTAssertEqual(everyday.filterReason, .fallback)
+        XCTAssertFalse(everyday.everyQuantityAsDigits)
 
-        // Review finding: with Everyday or Technical as the math filter, the
-        // digits choice still applies, and plain Everyday is unchanged.
-        for mode in [CleanupMode.everyday, .technical] {
-            FilterAutoSettings.setMathFilter(.filter(.builtIn(mode)), in: defaults)
-            let routed = await pipeline.finalize("x squared plus three x minus ten equals zero")
-            XCTAssertEqual(routed.selectedFilter?.mode, mode)
-            XCTAssertEqual(routed.text, "x squared plus 3 x minus 10 equals 0", "\(mode)")
-        }
+        FilterAutoSettings.setEnabled(false, in: defaults)
         CustomCleanupFilterStore.select(.builtIn(.everyday), in: defaults)
         let plain = await pipeline.finalize("x squared plus three x minus ten equals zero")
         XCTAssertEqual(plain.filterReason, .manual)
@@ -428,9 +357,8 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
     private var suiteKeys: [String: Any?] = [:]
     private static let keys = [
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
-        FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey, FilterAutoSettings.recognizesMathKey,
-        FilterAutoSettings.mathMarginKey, FilterAutoSettings.mathFilterKey, FilterAutoSettings.mathDigitsKey,
-        FilterAutoSettings.subjectWordsKey, FilterAutoSettings.everydayWordsKey,
+        FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey, FilterAutoSettings.nextPickKey,
+        FilterAutoSettings.turnedOnKey,
     ]
 
     override func setUpWithError() throws {
@@ -563,7 +491,9 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
             XCTAssertFalse(done.transcription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(sentence.id) saved no text")
             guard !recognized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             heard.append((sentence.id, recognized.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ")))
-            if case .subject? = done.cleanupFilterReason { routed[sentence.label, default: []].append(sentence.id) }
+            if case .learned? = done.cleanupFilterReason, done.cleanupFilterName == CustomCleanupFilterStore.mathStarter.name {
+                routed[sentence.label, default: []].append(sentence.id)
+            }
             labels[sentence.id] = HistoryRow(
                 recording: done, searchQuery: "", isPlaying: false, onPlay: {}, onCopy: {}, onDelete: {}, onRegenerate: {}
             ).filterChoiceLabel
@@ -578,7 +508,7 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
         print("Parakeet v3 held-out: math routed \(routed["math"]?.count ?? 0)/22 \(routed["math"] ?? []), everyday switched \(routed["everyday"] ?? []), ambiguous sent \((routed["ambiguous-math"] ?? []) + (routed["ambiguous-everyday"] ?? []))")
         XCTAssertGreaterThanOrEqual(routed["math"]?.count ?? 0, 18)
         XCTAssertEqual(routed["everyday"] ?? [], [])
-        XCTAssertEqual(labels["m01"]?.hasPrefix("Math & science · Auto: sounds like math: "), true, labels["m01"] ?? "nil")
+        XCTAssertEqual(labels["m01"]?.hasPrefix("Auto: Math & science, "), true, labels["m01"] ?? "nil")
     }
 }
 
@@ -609,9 +539,8 @@ class AutoPreferencesTestCase: XCTestCase {
     private var saved: [String: Any?] = [:]
     private static let keys = [
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
-        FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey, FilterAutoSettings.recognizesMathKey,
-        FilterAutoSettings.mathMarginKey, FilterAutoSettings.mathFilterKey, FilterAutoSettings.mathDigitsKey,
-        FilterAutoSettings.subjectWordsKey, FilterAutoSettings.everydayWordsKey,
+        FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey, FilterAutoSettings.nextPickKey,
+        FilterAutoSettings.turnedOnKey,
     ]
 
     override func setUp() {
@@ -648,31 +577,6 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
         host.host.layoutSubtreeIfNeeded()
     }
 
-    private func field(_ title: String, in host: OffscreenHost<some View>) throws -> NSTextField {
-        try XCTUnwrap(
-            host.allViews().compactMap { $0 as? NSTextField }
-                .first { $0.isEditable && ($0.placeholderString == title || $0.accessibilityLabel() == title) },
-            "The \(title) field"
-        )
-    }
-
-    /// Types into the field the way the keyboard does, through its editor.
-    private func enter(_ text: String, into field: NSTextField, in host: OffscreenHost<some View>) {
-        host.window.makeFirstResponder(field)
-        if let editor = field.currentEditor() as? NSTextView {
-            editor.selectAll(nil)
-            editor.insertText(text, replacementRange: editor.selectedRange())
-        } else {
-            field.stringValue = text
-            field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
-        }
-        settle(host)
-    }
-
-    private func mathPicker(in host: OffscreenHost<some View>) throws -> NSPopUpButton {
-        try XCTUnwrap(host.popUps.first { $0.itemTitles.contains("Math & science (starter)") }, "The math filter picker")
-    }
-
     private func pick(_ title: String, in popUp: NSPopUpButton, host: OffscreenHost<some View>) throws {
         let menu = try XCTUnwrap(popUp.menu)
         menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == title }, "\(title) is offered"))
@@ -681,9 +585,8 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
 
     /// Every AppKit control of the rows sits inside the pane's inset.
     private func assertControlsFit(_ host: OffscreenHost<some View>, _ state: String) {
-        let controls: [NSView] = host.popUps + host.segmentedControls
-            + host.allViews().compactMap { $0 as? NSTextField }.filter(\.isEditable)
-        XCTAssertGreaterThanOrEqual(controls.count, 5, "The rows' pickers and fields were found (\(state))")
+        let controls: [NSView] = host.popUps + host.allViews().compactMap { $0 as? NSTextField }.filter(\.isEditable)
+        XCTAssertGreaterThanOrEqual(controls.count, 4, "The card's pickers and fields were found (\(state))")
         for control in controls {
             let frame = host.frameInHost(control)
             XCTAssertGreaterThanOrEqual(frame.minX, Self.inset - 0.5, "\(type(of: control)) starts inside the pane (\(state))")
@@ -696,7 +599,7 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
             view.convert(view.alignmentRect(forFrame: view.bounds), to: host.host).maxX
         }
         let switches = host.allViews().filter { $0 is NSSwitch }
-        for menu in host.popUps {
+        for menu in host.popUps where menu.accessibilityLabel() == "Filter when Auto is unsure" {
             let above = switches.filter { host.frameInHost($0).maxY <= host.frameInHost(menu).minY }
                 .max { host.frameInHost($0).maxY < host.frameInHost($1).maxY }
             XCTAssertEqual(trailingEdge(menu), above.map(trailingEdge) ?? 0, accuracy: 1,
@@ -751,16 +654,19 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
         }
         press("New filter", in: overview)
         press("Writing filter", in: overview)
-        press("Auto settings", in: overview)
+        press("How Auto chooses", in: overview)
         XCTAssertEqual(opened, [.newFilter, .filter(.builtIn(.writing)), .auto])
         XCTAssertEqual(CustomCleanupFilterStore.currentSelection(), .builtIn(.technical))
+        XCTAssertTrue(FilterAutoSettings.isEnabled(), "Auto is on by default")
+        press("Choose a filter automatically", in: overview)
         XCTAssertFalse(FilterAutoSettings.isEnabled())
-        press("Use Auto", in: overview)
+        press("Choose a filter automatically", in: overview)
         XCTAssertTrue(FilterAutoSettings.isEnabled())
         let host = pane()
+        assertControlsFit(host, "Auto on")
         let fallback = try XCTUnwrap(host.popUps.first)
         try pick("Homework", in: fallback, host: host)
-        XCTAssertEqual(next("Please call me on Friday.").filter.mode, .homework)
+        XCTAssertEqual(FilterAutoSettings.currentConfig()?.fallbackSnapshot.mode, .homework)
         press("Choose a filter automatically", in: host)
         XCTAssertFalse(fallback.isEnabled)
         XCTAssertEqual(next("Please call me on Friday.").reason, .manual)
@@ -768,81 +674,13 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
         host.window.close()
         overview.window.close()
     }
-
-    func testEachControlReachesTheNextDictation() throws {
-        let prefs = WritingFilterPreferences()
-        prefs.autoBinding.wrappedValue = true
-        XCTAssertTrue(prefs.recognizesMathBinding.wrappedValue)
-        let host = pane()
-        XCTAssertTrue(host.segmentedControls.isEmpty, "Math settings start folded on Auto")
-        let opened = AccessibilityTree.withSwiftUITree {
-            HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Math settings" }?.press()
-        }
-        XCTAssertEqual(opened, true)
-        settle(host)
-        assertControlsFit(host, "normal")
-
-        let borderline = "The slope between the points one comma two and five comma ten is two."
-        XCTAssertEqual(next(borderline).reason, .fallback)
-        let sensitivity = try XCTUnwrap(host.segmentedControls.first, "How sure before switching")
-        sensitivity.selectedSegment = try XCTUnwrap((0..<sensitivity.segmentCount).first { sensitivity.label(forSegment: $0) == "Eager" })
-        sensitivity.sendAction(sensitivity.action, to: sensitivity.target)
-        settle(host)
-        XCTAssertEqual(FilterAutoSettings.sensitivity(), .eager)
-        guard case .subject = next(borderline).reason else { return XCTFail("Eager switches the borderline sentence") }
-
-        let math = "x squared plus three x minus ten equals zero"
-        try pick(CleanupMode.technical.displayName, in: try mathPicker(in: host), host: host)
-        XCTAssertEqual(next(math).filter.mode, .technical)
-        prefs.mathDigitsBinding.wrappedValue = false
-        XCTAssertFalse(next(math).filter.everyQuantityAsDigits)
-
-        sensitivity.selectedSegment = try XCTUnwrap((0..<sensitivity.segmentCount).first { sensitivity.label(forSegment: $0) == "Balanced" })
-        sensitivity.sendAction(sensitivity.action, to: sensitivity.target)
-        settle(host)
-        let water = "Write the H2O formula on the board."
-        XCTAssertEqual(next(water).reason, .fallback)
-        enter("stoichiometry, H2O, molarity", into: try field("More subject words", in: host), in: host)
-        XCTAssertEqual(FilterAutoSettings.subjectWords(), ["stoichiometry", "H2O", "molarity"])
-        guard case .subject = next(water).reason else { return XCTFail("An added subject word starts a switch") }
-
-        // "carpool" is one of the approved default everyday words.
-        let carpool = "The carpool needs seven times three equals twenty one seats."
-        let everyday = try field("Words that mean everyday", in: host)
-        XCTAssertEqual(next(carpool).reason, .fallback, "The default everyday word stops a switch")
-        enter("groceries", into: everyday, in: host)
-        XCTAssertEqual(FilterAutoSettings.everydayWords(), ["groceries"])
-        guard case .subject = next(carpool).reason else { return XCTFail("Math wins without the everyday word") }
-        enter("groceries, carpool", into: everyday, in: host)
-        XCTAssertEqual(FilterAutoSettings.everydayWords(), ["groceries", "carpool"])
-        XCTAssertEqual(next(carpool).reason, .fallback, "Typing the everyday word back stops the switch again")
-
-        // A saved filter picked for math, then deleted: the picker says so
-        // and Auto stops switching until another is picked.
-        let lab = CustomCleanupFilter(name: "Lab notes", baseMode: .homework, instructions: "Keep units.")
-        CustomCleanupFilterStore.save(CustomCleanupFilterStore.load() + [lab])
-        settle(host)
-        try pick("Lab notes", in: try mathPicker(in: host), host: host)
-        XCTAssertEqual(next(math).filter.customName, "Lab notes")
-        _ = CustomCleanupFilterStore.delete(id: lab.id)
-        settle(host)
-        XCTAssertEqual(try mathPicker(in: host).titleOfSelectedItem, "Deleted filter: pick another")
-        XCTAssertEqual(next(math).reason, .fallback, "A deleted math filter never quietly becomes another one")
-        assertControlsFit(host, "deleted filter")
-        try pick("Math & science (starter)", in: try mathPicker(in: host), host: host)
-        XCTAssertEqual(next(math).filter.customName, "Math & science")
-
-        prefs.recognizesMathBinding.wrappedValue = false
-        XCTAssertEqual(next(math).reason, .fallback)
-        host.window.close()
-    }
 }
 
 /// Review finding: History's Regenerate writes the same quantities as the
 /// dictation did, and only Regenerate With, a filter picked by hand, drops
-/// the math digits choice.
+/// the math digits choice. The approved plan: that switch also teaches Auto.
 final class SubjectRegenerationTests: AutoPreferencesTestCase {
-    func testRegenerateKeepsTheMathDigitsChoiceAndRegenerateWithDropsIt() async throws {
+    func testRegenerateKeepsTheMathDigitsChoiceAndRegenerateWithDropsItAndTeachesAuto() async throws {
         FilterAutoSettings.setEnabled(true)
         let spoken = "x squared plus three x minus ten equals zero"
         let store = try RecordingStore(
@@ -855,8 +693,10 @@ final class SubjectRegenerationTests: AutoPreferencesTestCase {
             isEnabled: { true }, providerResolver: { provider }, vocabularyProvider: { [] },
             bedrockBudgetProvider: { nil }, failureRecorder: { _ in }
         )
+        let learned = AutoLearnedStore(url: nil, starter: [:])
         let queue = TranscriptionQueue(
-            transcriptionService: TranscriptionService(engine: engine), recordingStore: store, cleanupPipeline: pipeline
+            transcriptionService: TranscriptionService(engine: engine), recordingStore: store, cleanupPipeline: pipeline,
+            autoStore: learned
         )
         let audio = FileManager.default.temporaryDirectory.appendingPathComponent("subject-regenerate-\(UUID()).wav")
         try FileManager.default.copyItem(
@@ -881,12 +721,11 @@ final class SubjectRegenerationTests: AutoPreferencesTestCase {
             throw NotSettled(description: "The queue never finished; the row was last \(last.map { "\($0.status)" } ?? "missing")")
         }
 
-        // The math choice is captured when the dictation is queued: settings
-        // changed after that, and before Regenerate, must not reach it.
+        // Auto's choices are captured when the dictation is queued: Auto
+        // turned off after that, and before Regenerate, must not reach it.
         engine.isReleased = false
         await queue.addFileToQueue(url: audio, cleanupRequested: true)
-        FilterAutoSettings.setMathFilter(.filter(.builtIn(.technical)))
-        FilterAutoSettings.setWritesEveryQuantityAsDigits(false)
+        FilterAutoSettings.setEnabled(false)
         engine.isReleased = true
         let first = try await settled()
         XCTAssertEqual(first.cleanupFilterName, "Math & science")
@@ -903,7 +742,8 @@ final class SubjectRegenerationTests: AutoPreferencesTestCase {
         XCTAssertEqual(engine.calls, 2, "Regenerate recognized the audio again")
         XCTAssertEqual(provider.requests, 2, "Regenerate cleaned it again")
         XCTAssertEqual(again.transcription, "x squared plus 3 x minus 10 equals 0", "Regenerate writes the same quantities")
-        guard case .subject = again.cleanupFilterReason else { return XCTFail("\(String(describing: again.cleanupFilterReason))") }
+        guard case .learned = again.cleanupFilterReason else { return XCTFail("\(String(describing: again.cleanupFilterReason))") }
+        XCTAssertTrue(learned.sources(for: "homework").isEmpty, "A plain Regenerate teaches nothing")
 
         await queue.requeueRecording(again, with: .builtIn(.homework))
         let picked = try await settled()
@@ -912,6 +752,10 @@ final class SubjectRegenerationTests: AutoPreferencesTestCase {
         XCTAssertEqual(picked.cleanupFilterReason, .manual)
         XCTAssertFalse(picked.cleanupFilterEveryQuantityAsDigits)
         XCTAssertEqual(picked.transcription, "x squared plus three x minus 10 equals zero", "Homework on its own keeps zero to nine as words")
+        let taught = learned.sources(for: "homework")
+        XCTAssertEqual(taught.map(\.kind), [.switched])
+        XCTAssertEqual(taught.first?.recordingID, picked.id)
+        XCTAssertEqual(taught.first?.bag, AutoCountBag(text: spoken, context: AutoContext()), "The words Auto read, as counts")
     }
 }
 
@@ -969,19 +813,6 @@ final class SubjectSettingsRenderTests: XCTestCase {
         let bitmap = try ShareReadyRenders.render(AnyView(content), size: CGSize(width: width, height: fitting.height), scheme: scheme)
         ShareReadyRenders.save(bitmap, name: name, in: self)
         return fitting
-    }
-
-    /// Renders the rows for review in both appearances; whether they fit
-    /// the pane is checked against the live controls above.
-    func testRecognizeMathRowsRenderInBothAppearances() throws {
-        for scheme in [ColorScheme.light, .dark] {
-            let size = try render(
-                SettingsGroup { RecognizeMathSettingsRows(writingFilter: WritingFilterPreferences()) },
-                width: 600, inset: 28, scheme: scheme,
-                name: "subject-auto-settings-\(scheme == .dark ? "dark" : "light")"
-            )
-            XCTAssertGreaterThan(size.height, 300, "The rows were drawn")
-        }
     }
 
     func testHistoryShowsWhyAutoUsedTheMathFilter() throws {

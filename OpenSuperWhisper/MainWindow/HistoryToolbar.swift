@@ -200,24 +200,32 @@ struct ToolbarFilterChip: View {
 
     private var choice: Binding<Choice> {
         Binding(
-            get: { writingFilter.isAuto ? .auto : .filter(writingFilter.selection) },
+            get: {
+                if let pick = writingFilter.nextPick { return .filter(pick) }
+                return writingFilter.isAuto ? .auto : .filter(writingFilter.selection)
+            },
             set: { value in
                 switch value {
-                case .auto: writingFilter.autoBinding.wrappedValue = true
+                case .auto:
+                    writingFilter.autoBinding.wrappedValue = true
+                    writingFilter.cancelNextPick()
                 case .filter(let filter): writingFilter.selectionBinding.wrappedValue = filter
                 }
             }
         )
     }
 
+    /// Auto, or the filter the next dictation uses instead.
+    private var picked: CleanupFilterSelection? {
+        writingFilter.nextPick ?? (writingFilter.isAuto ? nil : writingFilter.selection)
+    }
+
     var title: String {
-        writingFilter.isAuto ? WritingFilterPreferences.autoTitle : writingFilter.name(of: writingFilter.selection)
+        picked.map(writingFilter.name(of:)) ?? WritingFilterPreferences.autoTitle
     }
 
     var symbol: String {
-        writingFilter.isAuto
-            ? FilterSymbol.auto
-            : FilterSymbol.symbol(for: writingFilter.selection, filters: writingFilter.filters)
+        picked.map { FilterSymbol.symbol(for: $0, filters: writingFilter.filters) } ?? FilterSymbol.auto
     }
 
     var body: some View {
@@ -226,8 +234,8 @@ struct ToolbarFilterChip: View {
             showsTitle: showsTitle,
             symbol: symbol,
             filters: writingFilter.filters,
-            isAuto: writingFilter.isAuto,
-            selection: writingFilter.selection,
+            isAuto: picked == nil,
+            selection: picked ?? writingFilter.selection,
             fallback: writingFilter.autoFallback,
             fallbackName: writingFilter.name(of: writingFilter.autoFallback),
             onChoose: { choice.wrappedValue = $0.map(Choice.filter) ?? .auto },

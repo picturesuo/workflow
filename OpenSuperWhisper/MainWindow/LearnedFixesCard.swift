@@ -1,30 +1,45 @@
 import SwiftUI
 
 /// Learn's list of the small fixes WorkFlow learned from what the person
-/// kept after a paste, each with Undo.
+/// kept after a paste, newest first, each with Undo.
 struct LearnedFixesCard: View {
     @ObservedObject var fixes: LearnedFixes
     let isOn: Bool
+    var openSettings: () -> Void = {}
+    @State private var showsAll = false
+
+    /// Fixes shown before Show all.
+    static let shown = 3
 
     var body: some View {
         PageCard(title: "Learned from your fixes", detail: detail) {
             if fixes.state.fixes.isEmpty {
-                Text(isOn ? Self.waitingText : Self.offText)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: WFSpace.sm) {
+                    Text(isOn ? Self.waitingText : Self.offText)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !isOn { Button("Open Settings", action: openSettings) }
+                }
             } else {
+                let all = fixes.state.fixes
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(fixes.state.fixes.enumerated()), id: \.element.id) { index, fix in
+                    ForEach(Array((showsAll ? all : Array(all.prefix(Self.shown))).enumerated()), id: \.element.id) { index, fix in
                         if index > 0 { Divider().padding(.vertical, 8) }
                         row(fix)
+                    }
+                    if all.count > Self.shown {
+                        Button(showsAll ? "Show fewer" : "Show all \(all.count)") { showsAll.toggle() }
+                            .buttonStyle(.link)
+                            .padding(.top, 8)
                     }
                 }
             }
         }
     }
 
-    static let offText = "Turn on Learn from what you change after a paste in Settings, Dictation. A name you fix once, or a word you change the same way 3 times, is then fixed for you, on this Mac with no AI."
+    static let offText = "Turn on Learn from what you change after a paste to have small fixes you repeat made for you."
     static let waitingText = "Nothing learned yet. A name you fix once, or a word you change the same way 3 times, shows up here."
 
     private var detail: String? {
@@ -43,29 +58,33 @@ struct LearnedFixesCard: View {
                 Text(fix.isOff ? "Off: you changed it back twice" : seen(fix.times))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 2) {
-                    GridRow {
-                        Text("Before").foregroundStyle(.secondary)
-                        Text(fix.before).textSelection(.enabled)
+                if !fix.before.isEmpty || !fix.after.isEmpty {
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 2) {
+                        GridRow {
+                            Text("Before").foregroundStyle(.secondary)
+                            Text(fix.before).textSelection(.enabled)
+                        }
+                        GridRow {
+                            Text("After").foregroundStyle(.secondary)
+                            Text(fix.after).textSelection(.enabled)
+                        }
                     }
-                    GridRow {
-                        Text("After").foregroundStyle(.secondary)
-                        Text(fix.after).textSelection(.enabled)
-                    }
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
             }
             .opacity(fix.isOff ? 0.6 : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Undo") { fixes.undo(fix) }
-                .help("Stop making this fix. It won’t be learned again by itself.")
-                .accessibilityLabel("Undo fix: \(fix.summary)")
+            // On an off row the same button reads Remove: it does not turn the
+            // fix back on.
+            Button(fix.isOff ? "Remove" : "Undo") { fixes.undo(fix) }
+                .help(fix.isOff ? "Remove this fix. It won’t be learned again by itself." : "Stop making this fix. It won’t be learned again by itself.")
+                .accessibilityLabel("\(fix.isOff ? "Remove" : "Undo") fix: \(fix.summary)")
         }
         .accessibilityElement(children: .contain)
     }
 
     private func seen(_ times: Int) -> String {
-        times == 1 ? "You made it in 1 dictation" : "You made it in \(times) dictations"
+        times == 1 ? "Seen in 1 dictation" : "Seen in \(times) dictations"
     }
 }

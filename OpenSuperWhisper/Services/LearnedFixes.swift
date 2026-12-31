@@ -4,13 +4,18 @@ import Foundation
 /// A small fix WorkFlow learned from what the person kept after a paste.
 struct LearnedFix: Codable, Equatable, Identifiable, Sendable {
     var rule: PlainFixRule
-    /// Dictations where the person made this fix.
+    /// Dictations where this fix was seen, made by the person or by WorkFlow.
     var times: Int
     /// The filter's name when the fix is learned for one filter only.
     var filterName: String?
-    /// A few words from the dictation it was learned from, before and after.
+    /// A few words from the dictation it was learned from, before and after,
+    /// emptied when that dictation is deleted.
     var before: String
     var after: String
+    /// The recording the example came from.
+    var exampleFrom: String?
+    /// The plain fix this neighbour-word version narrows, so Undo stops both.
+    var near: String?
     /// Switched off because the person changed it back twice.
     var isOff = false
 
@@ -57,6 +62,10 @@ struct KeptDictation: Sendable {
         (self.id, self.beforeFixes, self.pasted, self.kept, self.filter, self.filterName) = (id, beforeFixes, pasted, kept, filter, filterName)
     }
 
+    var dictation: PlainFixDictation {
+        PlainFixDictation(id: id, filter: filter, pasted: beforeFixes, kept: kept, made: pasted == beforeFixes ? nil : pasted)
+    }
+
     /// Nil for a row that was never pasted or has no kept passage.
     init?(_ source: DictationSource) {
         guard let kept = source.keptText, let inserted = source.insertedText else { return nil }
@@ -75,9 +84,9 @@ struct KeptDictation: Sendable {
 /// Learns small fixes from kept text with plain logic and makes them in the
 /// final text after cleanup, while **Learn from what you change after a
 /// paste** is on. Nothing is sent. The fixes live in their own file, apart
-/// from filters and their learned preferences; the evidence stays with each
-/// dictation in History, so learning again reads it from there and deleting a
-/// dictation removes what it taught.
+/// from filters and their learned preferences, and stay until Undo, also
+/// when the dictations that taught them are deleted; deleting a dictation
+/// empties the example words taken from it.
 @MainActor
 final class LearnedFixes: ObservableObject {
     static let shared = LearnedFixes(
@@ -89,8 +98,7 @@ final class LearnedFixes: ObservableObject {
         history: { await RecordingStore.shared.keptDictations(limit: LearnedFixes.dictationLimit) }
     )
 
-    /// Newest kept dictations learned from. Learning compares each with all
-    /// before it, so more costs time on every save.
+    /// Newest kept dictations learned from.
     static let dictationLimit = 400
 
     @Published private(set) var state: LearnedFixesState
@@ -102,6 +110,10 @@ final class LearnedFixes: ObservableObject {
     private var learnsAgain = false
     /// The spelling dictionary's answer for each word asked so far.
     private var spelling: [String: Bool] = [:]
+    /// The learner as of the last learning, so a new kept text is added to
+    /// it instead of replaying every dictation. Nil after a launch, an Undo
+    /// or a change to earlier dictations, which replay them all.
+    private var replay: Replay?
 
     init(
         fileURL: URL,
@@ -134,8 +146,8 @@ final class LearnedFixes: ObservableObject {
         return fixed.contains(where: { $0.isLetter || $0.isNumber }) ? fixed : text
     }
 
-    /// Learns again from every kept dictation. A call while learning runs
-    /// once more after it.
+    /// Learns from kept dictations not learned from yet. A call while
+    /// learning runs once more after it.
     func relearn() async {
         guard isOn() else { return }
         if let learning {
@@ -154,25 +166,61 @@ final class LearnedFixes: ObservableObject {
 
     private func learnOnce() async {
         let rows = await history().compactMap(KeptDictation.init)
-        let words = Self.words(in: rows.flatMap { [$0.beforeFixes, $0.kept] })
-        for (word, answer) in Self.spelling(of: words.filter { spelling[$0] == nil }) { spelling[word] = answer }
-        let known = Set(words.filter { spelling[$0] == true })
-        let undone = Set(state.undone)
+        let words = Self.words(in: rows.flatMap { [$0.beforeFixes, $0.kept] }).filter { spelling[$0] == nil }.sorted()
+        // A few words at a time: the spelling dictionary answers on the main
+        // thread, which a recording starting now must not wait for.
+        for chunk in stride(from: 0, to: words.count, by: 100).map({ Array(words[$0..<min($0 + 100, words.count)]) }) {
+            for (word, answer) in Self.spelling(of: Set(chunk)) { spelling[word] = answer }
+            await Task.yield()
+        }
+        let reuse = replay.flatMap { $0.rows.count <= rows.count && zip($0.rows, rows).allSatisfy(Self.same) ? $0 : nil }
+        let current = reuse ?? Replay(state: state)
+        current.known = Set(spelling.filter(\.value).keys)
+        let prior = state
         let learned = await Task.detached(priority: .utility) {
-            Self.learn(from: rows, undone: undone, known: { known.contains($0) })
+            current.learn(rows.dropFirst(current.rows.count))
+            return current.fixes(prior: prior)
         }.value
+        replay = current
         // An Undo pressed while learning ran stays undone.
         var next = learned
         next.undone = state.undone
-        next.fixes.removeAll { Set(state.undone).contains($0.rule.key) }
+        next.fixes.removeAll { Self.stops($0, Set(state.undone)) }
         save(next)
     }
 
-    /// Removes a fix for good: it is never learned again by itself.
+    nonisolated private static func same(_ a: KeptDictation, _ b: KeptDictation) -> Bool {
+        a.id == b.id && a.beforeFixes == b.beforeFixes && a.pasted == b.pasted && a.kept == b.kept && a.filter == b.filter
+    }
+
+    /// Whether Undo of these keys stops this fix: the fix itself, any
+    /// filter's version of it, or its plain fix.
+    nonisolated static func stops(_ fix: LearnedFix, _ undone: Set<String>) -> Bool {
+        let wide = Set(undone.map(PlainFixLearner.wide))
+        return wide.contains(fix.rule.wideKey) || fix.near.map { wide.contains(PlainFixLearner.wide($0)) } == true
+    }
+
+    /// Removes a fix for good, with its neighbour-word and plain versions: it
+    /// is never learned again by itself.
     func undo(_ fix: LearnedFix) {
         var next = state
-        next.fixes.removeAll { $0.id == fix.id }
-        if !next.undone.contains(fix.id) { next.undone.append(fix.id) }
+        for key in [fix.id] + (fix.near.map { [$0] } ?? []) where !next.undone.contains(key) { next.undone.append(key) }
+        next.fixes.removeAll { $0.id == fix.id || Self.stops($0, Set(next.undone)) }
+        replay = nil
+        save(next)
+    }
+
+    /// Empties the example words taken from these recordings, whatever the
+    /// switch says. The fixes stay.
+    func forgetExamples(from recordingIDs: Set<String>) {
+        guard state.fixes.contains(where: { $0.exampleFrom.map(recordingIDs.contains) == true }) else { return }
+        var next = state
+        for index in next.fixes.indices where next.fixes[index].exampleFrom.map(recordingIDs.contains) == true {
+            next.fixes[index].before = ""
+            next.fixes[index].after = ""
+            next.fixes[index].exampleFrom = nil
+        }
+        replay = nil
         save(next)
     }
 
@@ -217,55 +265,84 @@ final class LearnedFixes: ObservableObject {
         })
     }
 
-    /// Replays the kept dictations in time order. Pure, so the same rows give
-    /// the same fixes.
-    nonisolated static func learn(from rows: [KeptDictation], undone: Set<String>, known: @escaping (String) -> Bool) -> LearnedFixesState {
-        let learner = PlainFixLearner(known: known, undone: undone)
-        var met: [String: Int] = [:]
-        var done = 0
-        var names: [String: String] = [:]
-        for row in rows {
-            names[row.filter] = row.filterName
-            // A fix WorkFlow made is one the person no longer had to make.
-            let was = learner.fixKeys(pasted: row.beforeFixes, kept: row.kept, filter: row.filter)
-            let now = learner.fixKeys(pasted: row.pasted, kept: row.kept, filter: row.filter)
-            for key in was {
-                let before = met[key, default: 0]
-                if before > 0 && !now.contains(key) { done += 1 }
-                met[key] = before + 1
+    /// Kept dictations learned from so far, in time order, with the count
+    /// of repeat fixes WorkFlow made.
+    final class Replay: @unchecked Sendable {
+        private(set) var rows: [KeptDictation] = []
+        /// Words the spelling dictionary knows, set before each learning.
+        var known: Set<String> = []
+        private(set) var learner: PlainFixLearner!
+        private var met: [String: Int] = [:]
+        private var done = 0
+        private var names: [String: String] = [:]
+
+        /// Starts from the fixes learned before: on ones stay on, off ones
+        /// off, undone ones are never learned.
+        init(state: LearnedFixesState) {
+            func learned(_ fix: LearnedFix) -> PlainFixLearner.Learned {
+                PlainFixLearner.Learned(rule: fix.rule, learnedAt: -1, near: fix.near, offAt: fix.isOff ? -1 : nil)
             }
-            learner.observe(PlainFixDictation(id: row.id, filter: row.filter, pasted: row.beforeFixes, kept: row.kept))
-        }
-        func fix(_ learned: PlainFixLearner.Learned, off: Bool) -> LearnedFix {
-            let source = learner.dictation(at: learned.learnedAt).pasted
-            let (before, after) = example(source, learner.apply(learned.rule, source))
-            return LearnedFix(
-                rule: learned.rule, times: learner.timesSeen(learned.rule),
-                filterName: learned.rule.filter.map { names[$0] ?? $0 }, before: before, after: after, isOff: off
+            learner = PlainFixLearner(
+                known: { [unowned self] in known.contains($0) }, undone: Set(state.undone),
+                kept: state.fixes.filter { !$0.isOff }.map(learned), off: state.fixes.filter(\.isOff).map(learned)
             )
         }
-        return LearnedFixesState(
-            fixes: learner.rules.map { fix($0, off: false) } + learner.off.map { fix($0, off: true) },
-            undone: Array(undone).sorted(),
-            repeatFixesDone: done
-        )
+
+        func learn<S: Sequence>(_ new: S) where S.Element == KeptDictation {
+            for row in new {
+                names[row.filter] = row.filterName
+                // A fix WorkFlow made is one the person no longer had to make.
+                let was = learner.fixKeys(pasted: row.beforeFixes, kept: row.kept, filter: row.filter)
+                let now = learner.fixKeys(pasted: row.pasted, kept: row.kept, filter: row.filter)
+                for key in was {
+                    let before = met[key, default: 0]
+                    if before > 0 && !now.contains(key) { done += 1 }
+                    met[key] = before + 1
+                }
+                learner.observe(row.dictation)
+                rows.append(row)
+            }
+        }
+
+        /// The fixes, newest first and switched-off ones last. A fix learned
+        /// before keeps its example and count when its dictations are gone.
+        func fixes(prior: LearnedFixesState) -> LearnedFixesState {
+            let before = Dictionary(prior.fixes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            func fix(_ learned: PlainFixLearner.Learned, off: Bool) -> LearnedFix {
+                let old = before[learned.rule.key]
+                var fix = LearnedFix(
+                    rule: learned.rule, times: max(learner.timesSeen(learned.rule), old?.times ?? 0),
+                    filterName: learned.rule.filter.map { names[$0] ?? old?.filterName ?? $0 },
+                    before: old?.before ?? "", after: old?.after ?? "", exampleFrom: old?.exampleFrom, near: learned.near, isOff: off
+                )
+                if learned.learnedAt >= 0 {
+                    let source = learner.raw(at: learned.learnedAt)
+                    (fix.before, fix.after) = LearnedFixes.example(source, learner.apply(learned.rule, source))
+                    fix.exampleFrom = learner.dictation(at: learned.learnedAt).id
+                }
+                return fix
+            }
+            let on = learner.rules.enumerated().sorted { ($0.element.learnedAt, -$0.offset) > ($1.element.learnedAt, -$1.offset) }.map(\.element)
+            let off = learner.off.enumerated().sorted { ($0.element.offAt ?? -1, -$0.offset) > ($1.element.offAt ?? -1, -$1.offset) }.map(\.element)
+            return LearnedFixesState(
+                fixes: on.map { fix($0, off: false) } + off.map { fix($0, off: true) },
+                undone: prior.undone,
+                repeatFixesDone: done
+            )
+        }
     }
 
-    /// The changed part of a text with a few words on each side.
+    /// The first changed place in a text, with three words on each side.
     nonisolated static func example(_ before: String, _ after: String) -> (String, String) {
-        let (b, a) = (before as NSString, after as NSString)
-        var prefix = 0
-        while prefix < min(b.length, a.length), b.character(at: prefix) == a.character(at: prefix) { prefix += 1 }
-        var suffix = 0
-        while suffix < min(b.length, a.length) - prefix,
-              b.character(at: b.length - 1 - suffix) == a.character(at: a.length - 1 - suffix) { suffix += 1 }
-        let head = b.substring(to: prefix), tail = b.substring(from: b.length - suffix)
-        let headWords = head.split(separator: " ", omittingEmptySubsequences: false)
-        let tailWords = tail.split(separator: " ", omittingEmptySubsequences: false)
-        // Three words on each side, counting the part of a word at the change.
-        let left = (headWords.count > 4 ? "…" : "") + headWords.suffix(4).joined(separator: " ")
-        let right = tailWords.prefix(4).joined(separator: " ") + (tailWords.count > 4 ? "…" : "")
-        func middle(_ s: NSString) -> String { s.substring(with: NSRange(location: prefix, length: s.length - prefix - suffix)) }
-        return (left + middle(b) + right, left + middle(a) + right)
+        let (a, b) = (PlainFixText.tokens(before), PlainFixText.tokens(after))
+        guard let hunk = PlainFixText.align(a, b).first else { return (before, after) }
+        func cut(_ text: String, _ tokens: [PlainFixText.Token], from: Int, count: Int) -> String {
+            let ns = text as NSString
+            let first = max(0, from - 3), last = min(tokens.count, from + count + 3)
+            let start = first < tokens.count ? tokens[first].i : ns.length
+            let end = last > 0 ? max(start, tokens[last - 1].e) : start
+            return (first > 0 ? "…" : "") + ns.substring(with: NSRange(location: start, length: end - start)) + (last < tokens.count ? "…" : "")
+        }
+        return (cut(before, a, from: hunk.i, count: hunk.a.count), cut(after, b, from: hunk.j, count: hunk.b.count))
     }
 }

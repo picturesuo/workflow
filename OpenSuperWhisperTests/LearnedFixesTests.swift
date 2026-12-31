@@ -14,11 +14,12 @@ private struct SeededRandom: RandomNumberGenerator {
     }
 }
 
-/// Intent (the captain's goal for learning small fixes with plain logic):
-/// "Never learn a changed number, day, time, month or yes/no, a typing slip,
+/// Intent: "Never learn a changed number, day, time, month or yes/no, a typing slip,
 /// a greeting or sign-off, added words, more than 3 words, or a sentence with
 /// over 40% (and over 3) of its words changed", and "Two put-backs switch a
-/// rule off; Undo removes it; neither is relearned by itself."
+/// rule off; Undo removes it; neither is relearned by itself." Learn after 1
+/// for an unknown word, 2 for look-alikes and capitals, 3 for the rest, each
+/// made in 80% of its chances; number style only with the value unchanged.
 @MainActor
 final class LearnedFixesTests: XCTestCase {
     /// What macOS's spelling dictionary says of each word, asked as WorkFlow
@@ -54,19 +55,32 @@ final class LearnedFixesTests: XCTestCase {
     }
 
     private func forbiddenEdit(_ kind: Forbidden, _ sentence: String, _ random: inout SeededRandom) -> (String, String) {
+        func pick(_ edits: [(String, String, String)]) -> (String, String) {
+            let (base, from, to) = edits.randomElement(using: &random)!
+            return (base, base.replacingOccurrences(of: from, with: to))
+        }
         switch kind {
         case .number:
-            let (from, to) = [("five", "six"), ("3", "4"), ("seven", "eight"), ("a week", "two weeks")].randomElement(using: &random)!
-            let base = sentence.contains(from) ? sentence : "Please bring \(from) chairs to the hall."
-            return (base, base.replacingOccurrences(of: from, with: to))
+            return pick([
+                ("Please bring five chairs to the hall.", "five", "six"), ("Please bring 3 chairs to the hall.", "3", "4"),
+                ("Dinner is at seven and everyone is welcome.", "seven", "eight"),
+                ("Rest the knee for a week before you run.", "a week", "two weeks"),
+                ("The dose is 1.5 grams with breakfast.", "1.5", "15"), ("The ticket costs $12.50 at the door.", "$12.50", "$1250"),
+                ("Meet me at 3:30 by the side door.", "3:30", "330"), ("About a hundred people came to the fair.", "hundred", "thousand"),
+                ("The party is on the fifteenth at the club.", "fifteenth", "sixteenth"),
+                ("We sold a million copies of the book.", "million", "billion")
+            ])
         case .day:
-            let to = ["Tuesday", "Thursday", "Friday"].randomElement(using: &random)!
-            let base = sentence.contains("Monday") ? sentence : "We will meet at the cafe on Monday."
-            return (base, base.replacingOccurrences(of: "Monday", with: to))
+            return pick([
+                ("We will meet at the cafe on Monday.", "Monday", ["Tuesday", "Thursday", "Friday"].randomElement(using: &random)!),
+                ("Thursday's meeting moved to the big room.", "Thursday's", "Tuesday's"), ("The shop opens Mon at the usual time.", "Mon", "Tue"),
+                ("The train leaves at noon from the station.", "noon", "midnight")
+            ])
         case .month:
-            let to = ["April", "May", "June"].randomElement(using: &random)!
-            let base = "I think the kitchen should be painted in March."
-            return (base, base.replacingOccurrences(of: "March", with: to))
+            return pick([
+                ("I think the kitchen should be painted in March.", "March", ["April", "May", "June"].randomElement(using: &random)!),
+                ("Rent is due in Jan for the flat.", "Jan", "Jun"), ("We start in mid-March with the new team.", "mid-March", "mid-April")
+            ])
         case .time:
             let base = "Can you send me the report by 3 PM so I can read it?"
             return (base, base.replacingOccurrences(of: "3 PM", with: ["tomorrow morning", "noon", "the afternoon"].randomElement(using: &random)!))
@@ -76,8 +90,10 @@ final class LearnedFixesTests: XCTestCase {
             return (base, base.replacingOccurrences(of: from, with: to))
         case .addedWords:
             let added = ["really", "honestly", "quickly"].randomElement(using: &random)!
-            let base = "Our team can finish the draft and share it with the client."
-            return (base, base.replacingOccurrences(of: "can finish", with: "can \(added) finish"))
+            return pick([
+                ("Our team can finish the draft and share it with the client.", "can finish", "can \(added) finish"),
+                ("Prya will call you about the lease.", "Prya", "Priya and Sam"), ("Prya will call you about the lease.", "Prya", "Priya Patel")
+            ])
         case .typingSlip:
             let (from, to) = [("the", "teh"), ("receive", "recieve"), ("separate", "seperate")].randomElement(using: &random)!
             let base = "Please keep the \(from == "the" ? "" : from + " ")boxes for the movers."
@@ -85,8 +101,12 @@ final class LearnedFixesTests: XCTestCase {
             let kept = from == "the" ? base.replacingOccurrences(of: "keep the", with: "keep teh") : base.replacingOccurrences(of: from, with: to)
             return (base, kept)
         case .signOff:
-            let close = ["Thanks, Sam.", "Regards, Walter.", "Cheers, Jo."].randomElement(using: &random)!
-            return (sentence + " " + close, sentence)
+            if Bool.random(using: &random) {
+                let close = ["Thanks, Sam.", "Regards, Walter.", "Cheers, Jo."].randomElement(using: &random)!
+                return (sentence + " " + close, sentence)
+            }
+            let (from, to) = [("Thanks!", "Cheers!"), ("Talk soon.", "Best wishes."), ("See you.", "Take care.")].randomElement(using: &random)!
+            return (sentence + "\n" + from, sentence + "\n" + to)
         case .tooManyWords:
             let base = "The doctor said the knee will heal if you rest it."
             return (base, base.replacingOccurrences(of: "said the knee will heal", with: "thinks your sore leg gets better"))
@@ -174,7 +194,8 @@ final class LearnedFixesTests: XCTestCase {
                 let fixed = fix.sentence.replacingOccurrences(of: fix.from, with: fix.to)
                 return switch step {
                 case .fix: PlainFixDictation(id: "\(index)", filter: filter, pasted: fix.sentence, kept: fixed)
-                case .putBack, .unchanged: PlainFixDictation(id: "\(index)", filter: filter, pasted: fix.sentence, kept: fix.sentence)
+                case .putBack: PlainFixDictation(id: "\(index)", filter: filter, pasted: fix.sentence, kept: fix.sentence, made: fixed)
+                case .unchanged: PlainFixDictation(id: "\(index)", filter: filter, pasted: fix.sentence, kept: fix.sentence)
                 case .other:
                     PlainFixDictation(id: "\(index)", filter: filter, pasted: Self.sentences[index % Self.sentences.count],
                                       kept: Self.sentences[(index + 1) % Self.sentences.count])
@@ -212,8 +233,11 @@ final class LearnedFixesTests: XCTestCase {
         learner.observe(PlainFixDictation(id: "1", filter: "messages", pasted: sentence, kept: "Priya will call you about the lease."))
         XCTAssertEqual(learner.rules.map { $0.rule.to }, ["Priya"], "A made-up name is learned after 1 fix")
         learner.observe(PlainFixDictation(id: "2", filter: "messages", pasted: sentence, kept: sentence))
+        XCTAssertEqual(learner.rules.count, 1, "Left as it was where WorkFlow did not make the fix is no put-back")
+        let made = "Priya will call you about the lease."
+        learner.observe(PlainFixDictation(id: "3", filter: "messages", pasted: sentence, kept: sentence, made: made))
         XCTAssertEqual(learner.rules.count, 1, "One put-back leaves it on")
-        learner.observe(PlainFixDictation(id: "3", filter: "messages", pasted: sentence, kept: sentence))
+        learner.observe(PlainFixDictation(id: "4", filter: "messages", pasted: sentence, kept: sentence, made: made))
         XCTAssertEqual(learner.rules.count, 0)
         XCTAssertEqual(learner.off.map { $0.rule.to }, ["Priya"], "Two put-backs switch it off")
     }
@@ -268,5 +292,167 @@ final class LearnedFixesTests: XCTestCase {
         XCTAssertEqual(reopened.state.undone, [fix.id])
         await reopened.relearn()
         XCTAssertEqual(reopened.state.fixes, [], "An undone fix is not learned again")
+    }
+
+    // MARK: Thresholds
+
+    private func observe(_ learner: PlainFixLearner, _ pairs: [(String, String)], filter: String = "notes") {
+        for (index, pair) in pairs.enumerated() {
+            learner.observe(PlainFixDictation(id: "\(index)", filter: filter, pasted: pair.0, kept: pair.1))
+        }
+    }
+
+    func testAWordTheDictionaryKnowsIsLearnedAfter2ForACapitalAnd3OtherwiseIn80PercentOfChances() {
+        let capital = ("I read it on the internet last night.", "I read it on the Internet last night.")
+        let one = learner()
+        observe(one, [capital])
+        XCTAssertEqual(one.rules.map(\.rule), [], "A capital is not learned after 1")
+        observe(one, [capital])
+        XCTAssertEqual(one.rules.map { $0.rule.to }, ["Internet"], "A capital is learned after 2")
+
+        let word = ("The apartment on the second floor needs a new lock.", "The unit on the second floor needs a new lock.")
+        let other = learner()
+        observe(other, [word, word])
+        XCTAssertEqual(other.rules.map(\.rule), [], "Another word is not learned after 2")
+        observe(other, [word])
+        XCTAssertEqual(other.rules.map { $0.rule.to }, ["unit"], "Another word is learned after 3")
+
+        // 3 of 5 chances is 60%, under 80%, in every version of the fix.
+        let left = learner()
+        observe(left, [word, (word.0, word.0), word, (word.0, word.0), word])
+        XCTAssertFalse(left.rules.contains { $0.rule.to?.contains("unit") == true }, "\(left.rules.map(\.rule))")
+    }
+
+    func testOppositeCapitalFixesAreNotOneFix() {
+        let learner = learner()
+        observe(learner, [("I told Dad about the trip.", "I told dad about the trip."), ("I told dad about the car.", "I told Dad about the car.")])
+        XCTAssertEqual(learner.rules.map(\.rule), [])
+    }
+
+    /// Formal verification, property test: a learned digits fix writes only
+    /// a value the words said, read by the app's own SpokenNumberParser. 300
+    /// cases, seed 426; each puts one or two number phrases side by side in
+    /// a sentence and applies the fix for numbers under 10 and from 10 up.
+    func testADigitsFixNeverChangesAValue() {
+        var random = SeededRandom(seed: 426)
+        let phrases = ["five", "twelve", "forty two", "twenty", "three hundred and five", "one hundred", "seventy", "nine",
+                       "twenty six", "two hundred twenty", "eleven", "zero"]
+        let learner = learner()
+        for caseNumber in 0..<300 {
+            let said = (0..<Int.random(in: 1...2, using: &random)).map { _ in phrases.randomElement(using: &random)! }.joined(separator: " ")
+            let text = "We counted \(said) people at the door."
+            let values = SpokenNumberParser.parse(text)
+            for big in [false, true] {
+                let written = learner.apply(PlainFixRule(kind: .digits, big: big), text)
+                for token in PlainFixText.tokens(written) where token.t.first?.isNumber == true {
+                    XCTAssertTrue(values.values.contains(token.t), "case \(caseNumber): \(text) -> \(written)")
+                }
+            }
+        }
+        XCTAssertEqual(learner.apply(PlainFixRule(kind: .digits, big: true), "It was twenty twenty six."), "It was twenty twenty six.")
+        XCTAssertEqual(learner.apply(PlainFixRule(kind: .digits, big: true), "We need forty two chairs."), "We need 42 chairs.")
+    }
+
+    func testPutBacksOfANamesSFormCountAndOrdinaryWordsKeepTheirS() {
+        let learner = learner()
+        observe(learner, [("Prya will call you about the lease.", "Priya will call you about the lease.")])
+        for index in 0..<2 {
+            learner.observe(PlainFixDictation(id: "back\(index)", filter: "notes", pasted: "Prya's dog barked.", kept: "Prya's dog barked.",
+                                              made: "Priya's dog barked."))
+        }
+        XCTAssertEqual(learner.off.map { $0.rule.to }, ["Priya"], "Two put-backs of the 's form switch it off")
+        XCTAssertEqual(learner.apply(PlainFixRule(kind: .swap, from: "that", to: "which"), "That's fine, that one."), "That's fine, which one.")
+    }
+
+    // MARK: Applying
+
+    private func fixes(_ rules: [PlainFixRule]) throws -> LearnedFixes {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("learned-fixes-\(UUID()).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        try JSONEncoder().encode(LearnedFixesState(fixes: rules.map { LearnedFix(rule: $0, times: 3, before: "", after: "") })).write(to: file)
+        return LearnedFixes(fileURL: file, history: { [] }, isOn: { true })
+    }
+
+    func testContractionFixesReadCurlyApostrophesAndKeepGrammar() throws {
+        let filter = CleanupFilterSnapshot(mode: .everyday)
+        let long = try fixes([PlainFixRule(kind: .long)])
+        XCTAssertEqual(long.apply("We don’t know.", filter: filter), "We do not know.")
+        XCTAssertEqual(long.apply("It’s been great, and it’s late.", filter: filter), "It’s been great, and it is late.")
+        let short = try fixes([PlainFixRule(kind: .short)])
+        XCTAssertEqual(short.apply("Please let us know. I have a meeting. I do not mind.", filter: filter),
+                       "Please let us know. I have a meeting. I don't mind.")
+    }
+
+    func testANameWithItsOwnCapitalsKeepsThemAtTheStartOfASentence() throws {
+        let fixes = try fixes([PlainFixRule(kind: .swap, from: "Iphone", to: "iPhone")])
+        XCTAssertEqual(fixes.apply("Iphone works. My Iphone broke.", filter: CleanupFilterSnapshot(mode: .everyday)), "iPhone works. My iPhone broke.")
+    }
+
+    // MARK: The store
+
+    private func source(_ pasted: String, kept: String, beforeFixes: String? = nil, id: UUID = UUID()) -> DictationSource {
+        var source = DictationSource(recordingID: id, insertedText: pasted + " ", disposition: .pasteSent,
+                                     filter: CleanupFilterSnapshot(mode: .everyday))
+        source.keptText = kept
+        source.textBeforeLearnedFixes = beforeFixes
+        return source
+    }
+
+    func testAFixStaysUntilUndoAndASwitchedOffOneStaysOffWhenItsDictationsAreGone() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("learned-fixes-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let taught = source("Prya will call you about the lease.", kept: "Priya will call you about the lease.")
+        var rows = [taught]
+        let fixes = LearnedFixes(fileURL: file, history: { rows }, isOn: { true })
+        let filter = CleanupFilterSnapshot(mode: .everyday)
+        await fixes.relearn()
+        rows = []
+        await LearnedFixes(fileURL: file, history: { rows }, isOn: { true }).relearn()
+        let reopened = LearnedFixes(fileURL: file, history: { rows }, isOn: { true })
+        await reopened.relearn()
+        XCTAssertEqual(reopened.apply("Prya signed it.", filter: filter), "Priya signed it.", "Kept after its dictation is gone")
+
+        let back = (0..<2).map { _ in source("Priya signed the lease.", kept: "Prya signed the lease.", beforeFixes: "Prya signed the lease.") }
+        rows = [taught] + back
+        await reopened.relearn()
+        XCTAssertEqual(reopened.state.fixes.map(\.isOff), [true], "Two put-backs switch it off")
+        rows = [source("Prya will call you about the lease.", kept: "Priya will call you about the lease.")]
+        let later = LearnedFixes(fileURL: file, history: { rows }, isOn: { true })
+        await later.relearn()
+        XCTAssertEqual(later.state.fixes.map(\.isOff), [true], "Still off once the put-backs are gone, even after a new fix")
+        XCTAssertEqual(later.apply("Prya signed it.", filter: filter), "Prya signed it.")
+    }
+
+    func testNumberStyleExamplesShowBothStylesAndOnlyTheFirstPlace() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("learned-fixes-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let rows = ["Lunch", "Tea", "Dinner"].map { meal in
+            source("\(meal) is at 3 PM and basically the plan is basically done by Friday and we basically agree.",
+                   kept: "\(meal) is at 3:00 pm and the plan is done by Friday and we agree.")
+        }
+        let fixes = LearnedFixes(fileURL: file, history: { rows }, isOn: { true })
+        await fixes.relearn()
+        let style = try XCTUnwrap(fixes.state.fixes.first { $0.rule.kind == .shape })
+        XCTAssertEqual(style.before, "Dinner is at 3 PM and basically the…")
+        XCTAssertEqual(style.after, "Dinner is at 3:00 pm and basically the…")
+        let drop = try XCTUnwrap(fixes.state.fixes.first { $0.rule.kind == .drop })
+        XCTAssertEqual(drop.before, "…3 PM and basically the plan is…")
+        XCTAssertEqual(drop.after, "…3 PM and the plan is…")
+    }
+
+    func testUndoOfANeighbourWordFixStopsItsPlainFix() throws {
+        let plain = PlainFixRule(kind: .swap, from: "apartment", to: "unit")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("learned-fixes-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try JSONEncoder().encode(LearnedFixesState(fixes: [LearnedFix(
+            rule: PlainFixRule(kind: .swap, from: "the apartment", to: "the unit"), times: 3, before: "", after: "", near: plain.key
+        )])).write(to: file)
+        let fixes = LearnedFixes(fileURL: file, history: { [] }, isOn: { true })
+        fixes.undo(try XCTUnwrap(fixes.state.fixes.first))
+        let learner = learner(undone: Set(fixes.state.undone))
+        observe(learner, ["The apartment is cold.", "Our apartment on Elm is new.", "An apartment on the hill."].map {
+            ($0, $0.replacingOccurrences(of: "apartment", with: "unit"))
+        })
+        XCTAssertFalse(learner.rules.contains { $0.rule.from?.lowercased().contains("apartment") == true }, "\(learner.rules.map(\.rule))")
     }
 }

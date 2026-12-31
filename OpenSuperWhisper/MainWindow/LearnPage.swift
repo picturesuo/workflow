@@ -77,7 +77,7 @@ struct LearnPage: View {
 
     var body: some View {
         WritingPage(intro: "") {
-            LearnedFixesCard(fixes: learnedFixes, isOn: learnsFromKeptText)
+            LearnedFixesCard(fixes: learnedFixes, isOn: learnsFromKeptText, openSettings: { onOpen(.settings) })
             HStack {
                 Text("Finished writing")
                     .font(WFType.title)

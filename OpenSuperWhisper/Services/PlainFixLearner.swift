@@ -6,9 +6,9 @@ import Foundation
 // it was left alone, and learns a fix that is made in at least 80% of its
 // chances: after 1 dictation for a word the spelling dictionary does not know
 // or a joined spelling, after 2 for a look-alike or a capital, and after 3
-// for anything else. This is a port of the prototype that was scored on two
-// made-up sets; its thresholds and order of checks are what was scored, so a
-// change to either needs the sets scored again (LearnedFixesScoreTests).
+// for anything else. The thresholds and the order of checks were scored on
+// made-up sets, so a change to either needs the sets scored again
+// (LearnedFixesScoreTests).
 //
 // Offsets are UTF-16, as NSString and NSRegularExpression count them.
 
@@ -46,9 +46,13 @@ struct PlainFixRule: Codable, Hashable, Sendable {
 
     var key: String { key(filter: filter) }
 
+    /// Lowercased, so one fix made with different capitals counts once;
+    /// an `exact` rule keeps its capitals, as "Dad" → "dad" and "dad" → "Dad"
+    /// are opposite fixes.
     func key(filter: String?) -> String {
-        [kind.rawValue, from ?? "", to ?? "", big.map(String.init) ?? "", add.map(String.init) ?? "", filter ?? ""]
-            .joined(separator: "|").lowercased()
+        let words = exact ? [from ?? "", to ?? ""] : [(from ?? "").lowercased(), (to ?? "").lowercased()]
+        return ([kind.rawValue.lowercased()] + words + [big.map(String.init) ?? "", add.map(String.init) ?? "", (filter ?? "").lowercased()])
+            .joined(separator: "|")
     }
 
     /// The same fix in every filter.
@@ -150,19 +154,58 @@ enum PlainFixText {
     private static let ones = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(separator: " ").map(String.init)
     private static let tens = "twenty thirty forty fifty sixty seventy eighty ninety".split(separator: " ").map(String.init)
 
-    /// The value of number words up to the hundreds, or nil.
+    /// The value of one number said in words up to the hundreds ("forty
+    /// two", "three hundred and five"), or nil. Words that say more than one
+    /// number, such as "twenty twenty six" or "five five five one", are nil:
+    /// writing them as one value would change it.
     static func number(_ s: String) -> Int? {
-        let words = s.lowercased().split(whereSeparator: { $0 == " " || $0 == "-" || $0.isWhitespace })
-            .map(String.init).filter { $0 != "and" }
-        guard !words.isEmpty else { return nil }
-        var value = 0, found = false
-        for word in words {
-            if let index = ones.firstIndex(of: word) { value += index; found = true }
-            else if let index = tens.firstIndex(of: word) { value += 20 + 10 * index; found = true }
-            else if word == "hundred", value != 0 { value *= 100 }
-            else { return nil }
+        var words = s.lowercased().split(whereSeparator: { $0 == " " || $0 == "-" || $0.isWhitespace }).map(String.init)
+        func below100() -> Int? {
+            guard let first = words.first else { return nil }
+            if let index = ones.firstIndex(of: first) { words.removeFirst(); return index }
+            guard let index = tens.firstIndex(of: first) else { return nil }
+            words.removeFirst()
+            if let next = words.first, let unit = ones.firstIndex(of: next), (1...9).contains(unit) { words.removeFirst(); return 20 + 10 * index + unit }
+            return 20 + 10 * index
         }
-        return found ? value : nil
+        guard var value = below100() else { return nil }
+        if words.first == "hundred", (1...9).contains(value) {
+            words.removeFirst()
+            value *= 100
+            if words.first == "and" { words.removeFirst() }
+            if !words.isEmpty {
+                guard let rest = below100(), rest > 0 else { return nil }
+                value += rest
+            }
+        }
+        return words.isEmpty ? value : nil
+    }
+
+    /// A number: digits, or a number word such as "seven", "hundred" or
+    /// "fifteenth", alone or with 's.
+    static func isNumber(_ token: String) -> Bool {
+        if token.contains(where: \.isNumber) { return true }
+        let word = stem(token.lowercased())
+        return SpokenNumberParser.isCardinalWord(word) || SpokenNumberParser.isOrdinalWord(word)
+            || ["hundreds", "thousands", "millions", "billions", "dozen", "dozens"].contains(word)
+    }
+
+    /// Whether the number words in `range` stand alone: no number, and no
+    /// "and" followed or led by one ("three hundred and five"), touches them.
+    static func isolated(_ ts: [Token], _ range: Range<Int>) -> Bool {
+        func number(_ i: Int) -> Bool { ts.indices.contains(i) && isNumber(ts[i].t) }
+        func and(_ i: Int) -> Bool { ts.indices.contains(i) && ts[i].t.lowercased() == "and" }
+        let lo = range.lowerBound - 1, hi = range.upperBound
+        return !number(lo) && !number(hi) && !(and(lo) && number(lo - 1)) && !(and(hi) && number(hi + 1))
+    }
+
+    /// The word without a final 's.
+    static func stem(_ word: String) -> String { word.hasSuffix("'s") ? String(word.dropLast(2)) : word }
+
+    /// A day, month or time of day, alone, with 's or as part of a
+    /// hyphenated word ("mid-March").
+    static func isCalendar(_ token: String) -> Bool {
+        stem(token).split(separator: "-").contains { test(calendar, String($0)) }
     }
 
     static func matches(_ pattern: String, _ text: String, options: NSRegularExpression.Options = []) -> Bool {
@@ -172,7 +215,7 @@ enum PlainFixText {
 
     static let negation = try! NSRegularExpression(pattern: #"^(no|not|never|none|nothing|without|cannot|\w+n't)$"#, options: .caseInsensitive)
     static let calendar = try! NSRegularExpression(
-        pattern: #"^(mon|tues|wednes|thurs|fri|satur|sun)days?$|^(january|february|march|april|june|july|august|september|october|november|december|today|tomorrow|yesterday|tonight|am|pm|morning|afternoon|evening|night)$"#,
+        pattern: #"^(mon|tues|wednes|thurs|fri|satur|sun)days?$|^(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?$|^(january|february|march|april|june|july|august|september|october|november|december|today|tomorrow|yesterday|tonight|am|pm|morning|afternoon|evening|night|noon|midnight|midday|weekend|weekday|week|month|year)s?$"#,
         options: .caseInsensitive
     )
     static let clauseWord = try! NSRegularExpression(
@@ -194,10 +237,14 @@ enum PlainFixText {
         ("was not", "wasn't"), ("were not", "weren't"), ("cannot", "can't"), ("can not", "can't"), ("will not", "won't"),
         ("would not", "wouldn't"), ("should not", "shouldn't"), ("could not", "couldn't"), ("have not", "haven't"),
         ("has not", "hasn't"), ("had not", "hadn't"), ("it is", "it's"), ("that is", "that's"), ("there is", "there's"),
-        ("i am", "i'm"), ("i will", "i'll"), ("i have", "i've"), ("we are", "we're"), ("we will", "we'll"),
-        ("we have", "we've"), ("you are", "you're"), ("you will", "you'll"), ("they are", "they're"),
-        ("they will", "they'll"), ("she is", "she's"), ("he is", "he's"), ("let us", "let's")
+        ("i am", "i'm"), ("i will", "i'll"), ("we are", "we're"), ("we will", "we'll"),
+        ("you are", "you're"), ("you will", "you'll"), ("they are", "they're"),
+        ("they will", "they'll"), ("she is", "she's"), ("he is", "he's")
     ]
+    // "Let us know" and "I have a meeting" do not contract, so "let us",
+    // "I have" and "we have" are left out of the pairs above.
+    /// Past forms after which 's means "has", not "is": "it's been".
+    static let afterHas: Set<String> = ["been", "got", "gotten", "had", "done", "gone", "seen", "taken", "made", "come", "become"]
     /// Short form to long form; where two long forms share a short one, the
     /// first listed.
     static let full: [(short: String, long: String)] = {
@@ -304,12 +351,14 @@ struct PlainFixDictation: Sendable {
     var id: String
     /// The filter it was cleaned up with.
     var filter: String
-    /// What WorkFlow pasted, before any learned fix.
+    /// What WorkFlow would have pasted without learned fixes.
     var pasted: String
     var kept: String
+    /// What it pasted with its learned fixes, when it made any.
+    var made: String?
 }
 
-/// What one edit suggests, and the edits set aside with why.
+/// The fixes one edit suggests.
 struct PlainFixSuggestion {
     struct Candidate {
         var rule: PlainFixRule
@@ -322,21 +371,15 @@ struct PlainFixSuggestion {
         var at: (Int, Int)
     }
 
-    struct SetAside: Equatable {
-        let from: String
-        let to: String
-        let why: String
-    }
-
     var out: [Candidate] = []
-    var left: [SetAside] = []
     var changed: Set<Int> = []
     var hunks: [PlainFixText.Hunk] = []
 }
 
 /// Learns from dictations fed in time order. A replay of the same dictations
-/// gives the same rules, so WorkFlow can learn again from History alone.
-final class PlainFixLearner {
+/// gives the same rules. Unchecked Sendable: LearnedFixes hands one learner
+/// to one task at a time and never reads it while that task runs.
+final class PlainFixLearner: @unchecked Sendable {
     typealias T = PlainFixText
 
     static let learnAfterUnknownWord = 1
@@ -349,10 +392,11 @@ final class PlainFixLearner {
 
     struct Learned {
         var rule: PlainFixRule
-        /// Dictations where the person made this fix, up to when it was learned.
-        var times: Int
-        /// Index of the dictation it was learned from.
+        /// Index of the dictation it was learned from; -1 for a fix learned
+        /// before, from dictations this learner was not given.
         var learnedAt: Int
+        /// The plain fix this neighbour-word version narrows.
+        var near: String?
         var putBacks = 0
         var offAt: Int?
     }
@@ -382,18 +426,22 @@ final class PlainFixLearner {
     private(set) var off: [Learned] = []
     private var candidates: [String: CandidateState] = [:]
     private var candidateOrder: [String] = []
-    private(set) var setAside: [(PlainFixSuggestion.SetAside, String)] = []
     private var tokenCache: [String: [T.Token]] = [:]
 
     /// `known` says whether the spelling dictionary knows a word of letters.
-    init(known: @escaping (String) -> Bool, undone: Set<String> = []) {
+    /// `kept` and `off` are fixes learned before, which stay as they are
+    /// when the dictations that taught them are gone.
+    init(known: @escaping (String) -> Bool, undone: Set<String> = [], kept: [Learned] = [], off: [Learned] = []) {
         self.known = known
         self.undone = undone
+        rules = kept
+        self.off = off
     }
 
-    var dictationCount: Int { seen.count }
-
     func dictation(at index: Int) -> PlainFixDictation { seen[index].dictation }
+
+    /// The pasted text before the person's number styles were applied.
+    func raw(at index: Int) -> String { seen[index].raw }
 
     /// Dictations where the person made this fix so far.
     func timesSeen(_ rule: PlainFixRule) -> Int { candidates[rule.key]?.dictations.count ?? 0 }
@@ -419,9 +467,9 @@ final class PlainFixLearner {
 
     // MARK: Where a rule could apply
 
-    /// Places the rule can apply. With `possessives`, a one-word swap also
-    /// reaches the word with 's ("Prya's"), marked by a third value of 1.
-    func chances(_ rule: PlainFixRule, _ text: String, possessives: Bool = false) -> (ts: [T.Token], out: [(Int, Int, Int?)]) {
+    /// Places the rule can apply. A one-word swap to a name also reaches the
+    /// name with 's ("Prya's"), marked by a third value of 1.
+    func chances(_ rule: PlainFixRule, _ text: String) -> (ts: [T.Token], out: [(Int, Int, Int?)]) {
         if rule.kind == .shape {
             guard let shape = PlainFixShape.named(rule.from ?? "") else { return ([], []) }
             return ([], PlainFixShape.matches(shape, in: text).filter { shape.write($0) != $0[0] }.map { _ in (-1, -1, nil) })
@@ -447,7 +495,7 @@ final class PlainFixLearner {
                 if rule.exact && got != rule.from { continue }
                 out.append((i, i + ps.count, nil))
             }
-            if possessives, ps.count == 1, let from = rule.from, let to = rule.to {
+            if ps.count == 1, let from = rule.from, let to = rule.to, T.matches(#"^\p{Lu}"#, to) {
                 for (i, x) in ts.enumerated() where x.t.lowercased() == from.lowercased() + "'s" && x.t != to + "'s" {
                     if rule.exact && x.t != from + "'s" { continue }
                     out.append((i, i + 1, 1))
@@ -457,6 +505,7 @@ final class PlainFixLearner {
             phrase(rule.from ?? "")
         case .long:
             for pair in T.full { phrase(pair.short) }
+            out.removeAll { $0.0 < ts.count && ts[$0.0].t.lowercased().hasSuffix("'s") && $0.1 < ts.count && T.afterHas.contains(ts[$0.1].t.lowercased()) }
         case .short:
             for pair in T.shortList { phrase(pair.long) }
             out.removeAll { $0.1 >= ts.count || !ts[$0.1].w }
@@ -473,7 +522,7 @@ final class PlainFixLearner {
                     }
                 }
                 if let best {
-                    if rule.big == true ? best.2 >= 10 : (best.2 < 10 && best.2 != 1) { out.append((best.0, best.1, best.2)) }
+                    if T.isolated(ts, best.0..<best.1), rule.big == true ? best.2 >= 10 : (best.2 < 10 && best.2 != 1) { out.append((best.0, best.1, best.2)) }
                     i = best.1
                 } else {
                     i += 1
@@ -520,8 +569,7 @@ final class PlainFixLearner {
     /// The text with the rule applied everywhere it can apply. Learning
     /// reads text with straight quotes. In a paste the places are found in
     /// that straight-quote copy, which has the same UTF-16 offsets, and the
-    /// changes made in the text itself, so its curly quotes stay; a one-word
-    /// swap then also reaches the word with 's.
+    /// changes made in the text itself, so its curly quotes stay.
     func apply(_ rule: PlainFixRule, _ input: String, inPaste: Bool = false) -> String {
         let text = T.norm(input)
         let target = inPaste ? input : text
@@ -529,7 +577,7 @@ final class PlainFixLearner {
             guard let shape = PlainFixShape.named(rule.from ?? "") else { return target }
             return PlainFixShape.rewrite(shape, target)
         }
-        let (ts, all) = chances(rule, text, possessives: inPaste)
+        let (ts, all) = chances(rule, text)
         // "it is not" holds "it is" and "is not": only the first of two
         // overlapping places is changed.
         var places: [(Int, Int, Int?)] = []
@@ -548,7 +596,9 @@ final class PlainFixLearner {
             var to: String
             switch rule.kind {
             case .swap:
-                to = st ? T.capFirst(rule.to ?? "") : rule.to ?? ""
+                // "iPhone" keeps its capitals at the start of a sentence.
+                let ownCapitals = T.matches(#"^\p{Ll}+\p{Lu}"#, rule.to ?? "")
+                to = st && !ownCapitals ? T.capFirst(rule.to ?? "") : rule.to ?? ""
                 if v == 1 { to += String(seg.suffix(2)) }
             case .drop:
                 to = ""
@@ -560,10 +610,10 @@ final class PlainFixLearner {
                     continue
                 }
             case .long:
-                guard let x = T.fullMap[seg.lowercased()] else { continue }
+                guard let x = T.fullMap[T.norm(seg).lowercased()] else { continue }
                 to = (T.matches(#"^i\b"#, seg, options: .caseInsensitive) || st) ? T.capFirst(x) : x
             case .short:
-                guard let x = T.shortMap[seg.lowercased()] else { continue }
+                guard let x = T.shortMap[T.norm(seg).lowercased()] else { continue }
                 to = (st || T.matches(#"^i\b"#, seg, options: .caseInsensitive)) ? T.capFirst(x) : x
             case .digits:
                 to = v.map(String.init) ?? seg
@@ -628,7 +678,7 @@ final class PlainFixLearner {
         }
         func isFormat(_ h: T.Hunk) -> Bool {
             let f = T.join(h.a.map { a[$0] }).lowercased(), t = T.join(h.b.map { b[$0] }).lowercased()
-            if let n = T.number(f), Self.jsNumber(t) == Double(n) { return true }
+            if let n = T.number(f), Int(t) == n { return true }
             return T.shortMap[f] == t || T.fullMap[f] == t
         }
         for h in hs where !isFormat(h) {
@@ -639,14 +689,15 @@ final class PlainFixLearner {
             let f = T.join(A), t = T.join(B)
             let si = a.isEmpty ? 0 : sent[min(h.i, a.count - 1)]
             let st = h.i < a.count ? T.startOf(a, h.i) : a.isEmpty
-            func note(_ why: String) { result.left.append(.init(from: f, to: t, why: why)) }
             func push(_ rule: PlainFixRule, sure: Bool = false, once: Bool = false) {
                 result.out.append(.init(rule: rule, sure: sure, once: once, at: (h.i, h.i + A.count)))
             }
             let n1 = T.number(f)
             let aw = A.filter(\.w), bw = B.filter(\.w)
-            // Formats first: they are recognised by their shape.
-            if !aw.isEmpty, let n1, T.matches("^[0-9]+$", t), Int(t) == n1 {
+            // Formats first: they are recognised by their shape. Number words
+            // next to another number may be part of a longer one.
+            let isolated = T.isolated(a, h.i..<(h.i + A.count))
+            if !aw.isEmpty, let n1, isolated, T.matches("^[0-9]+$", t), Int(t) == n1 {
                 push(PlainFixRule(kind: .digits, big: n1 >= 10))
                 continue
             }
@@ -664,60 +715,63 @@ final class PlainFixLearner {
             }
             if h.i + A.count == a.count, A.count == 1, !A[0].w, B.count <= 1, bw.isEmpty {
                 let nearEnd = hs.contains { $0.i != h.i && $0.i + $0.a.count >= a.count - 5 }
-                if nearEnd { note("sign-off") } else { push(PlainFixRule(kind: .end, from: f, to: t, filter: d.filter)) }
+                // Near other changes at the end it belongs to a sign-off.
+                if !nearEnd { push(PlainFixRule(kind: .end, from: f, to: t, filter: d.filter)) }
                 continue
             }
             if A.count == 1, !A[0].w, B.count == 1, !B[0].w, ["—", "–", "\"", "…", "-"].contains(f), t != "\n" {
                 push(PlainFixRule(kind: .symbol, from: f, to: t))
                 continue
             }
-            if A.contains(where: { $0.t == "\n" }) || B.contains(where: { $0.t == "\n" }) { note("layout"); continue }
-            if (aw.isEmpty && bw.isEmpty) || (!aw.isEmpty && bw.isEmpty && !B.isEmpty && t != "," && t != "&") {
-                note("punctuation that needs the sentence")
-                continue
+            // Layout, and punctuation that needs the sentence around it.
+            if A.contains(where: { $0.t == "\n" }) || B.contains(where: { $0.t == "\n" }) { continue }
+            if (aw.isEmpty && bw.isEmpty) || (!aw.isEmpty && bw.isEmpty && !B.isEmpty && t != "," && t != "&") { continue }
+            // Never learned: words added, a number whose value or words
+            // changed (1.5 → 15, five → six), a day, month or time of day,
+            // yes became no, a rewritten sentence, more than 3 words.
+            if A.isEmpty { continue }
+            func numbers(_ xs: [T.Token]) -> [String] {
+                xs.filter { T.isNumber($0.t) }.map { $0.t.lowercased().replacingOccurrences(of: ",", with: "") }
             }
-            if A.isEmpty { note("words added"); continue }
-            // Never learned.
-            if (A + B).contains(where: { T.matches("[0-9]", $0.t) || T.number($0.t) != nil }) && T.letters(f) != T.letters(t) {
-                note("a number changed")
-                continue
-            }
-            if (A + B).contains(where: { T.test(T.calendar, $0.t) }) && T.letters(f) != T.letters(t) { note("a day or time changed"); continue }
-            if A.filter({ T.test(T.negation, $0.t) }).count != B.filter({ T.test(T.negation, $0.t) }).count {
-                note("yes became no, or no became yes")
-                continue
-            }
-            if let changed = chg[si], changed > 3, Double(changed) / Double(size[si] ?? 1) > Self.rewrittenShare {
-                note("sentence rewritten")
-                continue
-            }
-            if aw.count > Self.maximumWords || bw.count > Self.maximumWords { note("more than \(Self.maximumWords) words changed"); continue }
+            if numbers(A) != numbers(B) { continue }
+            if (A + B).contains(where: { T.isCalendar($0.t) }) && T.letters(f) != T.letters(t) { continue }
+            if A.filter({ T.test(T.negation, $0.t) }).count != B.filter({ T.test(T.negation, $0.t) }).count { continue }
+            if let changed = chg[si], changed > 3, Double(changed) / Double(size[si] ?? 1) > Self.rewrittenShare { continue }
+            if aw.count > Self.maximumWords || bw.count > Self.maximumWords { continue }
             let sentenceLength = size[si] ?? 0
-            let signoff = sentenceLength <= 4 && a.indices.contains { sent[$0] == si && a[$0].t == "," } && (si == 0 || h.i > a.count - 8)
+            // A greeting is a short first sentence with a comma; a sign-off
+            // a short last one, with or without ("Thanks!").
+            let hasComma = a.indices.contains { sent[$0] == si && a[$0].t == "," }
+            let lastSentence = sent.last ?? 0
+            let signoff = sentenceLength <= 4
+                && ((hasComma && (si == 0 || h.i > a.count - 8)) || (si > 0 && si == lastSentence))
             if bw.isEmpty && t != "&" {
                 let touchesNumber = (h.i > 0 && T.matches("^[0-9]", a[h.i - 1].t))
                     || (h.i + A.count < a.count && T.matches("^[0-9]", a[h.i + A.count].t))
-                if touchesNumber || signoff { note(signoff ? "greeting or sign-off" : "touches a number"); continue }
+                if touchesNumber || signoff { continue }
                 if A.filter({ !$0.w }).allSatisfy({ $0.t == "," }) {
                     push(PlainFixRule(kind: .drop, from: T.join(aw)))
-                    if B.isEmpty || t == "," { continue }
                 }
-                note("punctuation that needs the sentence")
                 continue
             }
             let okB = B.indices.allSatisfy { k in
                 B[k].w || B[k].t == "&" || (B[k].t == "." && k > 0 && T.matches(#"^\p{Lu}$"#, B[k - 1].t))
             }
-            if A.contains(where: { !$0.w }) || !okB { note("words and punctuation together"); continue }
+            if A.contains(where: { !$0.w }) || !okB { continue }
             var F = f, Tx = t
+            // "Prya's" → "Priya's" is the name's fix.
+            if A.count == 1, B.count == 1, f.hasSuffix("'s"), t.hasSuffix("'s"), T.matches(#"^\p{Lu}"#, t) {
+                F = T.stem(f)
+                Tx = T.stem(t)
+            }
             if st, T.matches(#"^\p{Lu}"#, F), T.matches(#"^\p{Lu}"#, Tx), isWord(aw[0].t.lowercased()), !bw.isEmpty, isWord(bw[0].t.lowercased()) {
                 F = T.lowFirst(F)
                 Tx = T.lowFirst(Tx)
             }
-            if st, F.lowercased() == Tx.lowercased(), aw.count == 1, F == T.capFirst(Tx) { note("capital"); continue }
+            // A capital the start of the sentence explains, and typing slips.
+            if st, F.lowercased() == Tx.lowercased(), aw.count == 1, F == T.capFirst(Tx) { continue }
             if bw.contains(where: { $0.t.count > 1 && !isWord($0.t) && !isWord($0.t.lowercased()) && !T.matches(#"\p{Lu}|[0-9]"#, $0.t) }),
                aw.allSatisfy({ isWord($0.t) || isWord($0.t.lowercased()) }) {
-                note("looks like a typing slip")
                 continue
             }
             func quotes(_ x: String) -> Int { x.filter { $0 == "'" }.count }
@@ -726,15 +780,19 @@ final class PlainFixLearner {
             let named = T.matches(#"\p{Lu}"#, Tx) && T.similar(F, Tx) && !(st && !T.matches(#"\p{Lu}"#, String(Tx.dropFirst())))
             let sure = same || unknown || named
             let once = unknown || (same && T.matches(#"\p{Ll}\p{Lu}"#, Tx))
+            // A different number of words is a joined spelling ("Flexi loop"
+            // → "FlexiLoop") or a close look-alike; anything more is words
+            // added ("Prya" → "Priya and Sam").
+            if aw.count != bw.count, !same, !T.similar(F, Tx) { continue }
+            // A phrase that depends on the next word.
             if !sure, aw.count > 1 || bw.count > 1, T.matches("^(of|to|for|in|on|at|with|by|from)$", aw.last!.t, options: .caseInsensitive) {
-                note("a phrase that depends on the next word")
                 continue
             }
             // "you need" → "try" leaves "to" behind: a rewording that changes
             // how many words there are is part of a longer phrase, which a
             // swap of the words alone would break elsewhere ("if you need to").
-            if !sure, aw.count != bw.count { note("part of a longer phrase"); continue }
-            if !sure, signoff { note("greeting or sign-off"); continue }
+            if !sure, aw.count != bw.count { continue }
+            if !sure, signoff { continue }
             let isGreeting = st && si == 0 && (T.test(T.greeting, aw[0].t) || bw.first.map { T.test(T.greeting, $0.t) } == true)
             let filter = isGreeting ? d.filter : nil
             var rule = PlainFixRule(kind: .swap, from: F, to: Tx, filter: filter)
@@ -742,18 +800,25 @@ final class PlainFixLearner {
             push(rule, sure: sure, once: once)
             // The same fix tied to a neighbouring word, for ordinary words that
             // are right elsewhere.
-            let near = PlainFixRule(kind: .swap, from: F, to: Tx, filter: filter).key
+            // A capital fix's versions keep its case in their keys, so
+            // opposite capital fixes stay apart.
+            let near = rule.key
+            func tied(_ from: String, _ to: String) -> PlainFixRule {
+                var tiedRule = PlainFixRule(kind: .swap, from: from, to: to, filter: filter)
+                tiedRule.exact = rule.exact
+                return tiedRule
+            }
             if h.i > 0, a[h.i - 1].w {
                 let l = a[h.i - 1]
                 result.out.append(.init(
-                    rule: PlainFixRule(kind: .swap, from: l.t.lowercased() + " " + F, to: l.t + " " + Tx, filter: filter),
+                    rule: tied(l.t.lowercased() + " " + F, l.t + " " + Tx),
                     sure: sure, once: once, near: near, at: (h.i - 1, h.i + A.count)
                 ))
             }
             if h.i + A.count < a.count, a[h.i + A.count].w {
                 let r = a[h.i + A.count]
                 result.out.append(.init(
-                    rule: PlainFixRule(kind: .swap, from: F + " " + r.t.lowercased(), to: Tx + " " + r.t, filter: filter),
+                    rule: tied(F + " " + r.t.lowercased(), Tx + " " + r.t),
                     sure: sure, once: once, near: near, at: (h.i, h.i + A.count + 1)
                 ))
             }
@@ -761,12 +826,6 @@ final class PlainFixLearner {
         result.changed = Set(hs.flatMap(\.a))
         result.hunks = hs
         return result
-    }
-
-    /// JavaScript's Number(): blank is 0.
-    private static func jsNumber(_ s: String) -> Double? {
-        let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? 0 : Double(trimmed)
     }
 
     // MARK: Learning
@@ -836,12 +895,17 @@ final class PlainFixLearner {
         let n = seen.count
         seen.append(Seen(dictation: d, pasted: d.pasted, raw: raw, tallies: tallies, shapes: used, suggestion: s))
 
-        // Put back: the rule would have changed this spot and the person kept
-        // the original.
+        // Put back: WorkFlow made the fix in what it pasted and the person
+        // kept the original.
+        let made = d.made.map(T.norm)
         var index = 0
         while index < rules.count {
             var rule = rules[index]
             if let filter = rule.rule.filter, filter != d.filter { index += 1; continue }
+            guard let made, chances(rule.rule, made).out.count < chances(rule.rule, rule.rule.kind == .shape ? raw : d.pasted).out.count else {
+                index += 1
+                continue
+            }
             let kept: Int
             if rule.rule.kind == .shape {
                 kept = tallies[rule.rule.from ?? ""]?.left ?? 0
@@ -899,10 +963,9 @@ final class PlainFixLearner {
             if rule.kind == .swap, rules.contains(where: { $0.rule.kind == .swap && $0.rule.from?.lowercased() == rule.from?.lowercased() }) {
                 continue
             }
-            rules.append(Learned(rule: rule, times: c.dictations.count, learnedAt: n))
+            rules.append(Learned(rule: rule, learnedAt: n, near: c.candidate.near))
             current.insert(key)
         }
-        for item in s.left { setAside.append((item, d.id)) }
     }
 
     /// A rule the person undid or put back twice stays off, with its

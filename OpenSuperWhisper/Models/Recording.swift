@@ -332,6 +332,8 @@ class RecordingStore: ObservableObject {
     private let temporaryRecordingsDirectory: URL
     private let cancelQueuedRecording: (UUID) -> Void
     private let stopPlayback: ([URL]) -> Void
+    /// Empties learned fixes' example words taken from deleted recordings.
+    var forgetLearnedExamples: @MainActor (Set<String>) -> Void = { LearnedFixes.shared.forgetExamples(from: $0) }
     /// Whether the player is playing this file; its audio is left as it is.
     private let isPlaying: (URL) -> Bool
     /// Runs after a compressed copy is written and checked, before the row
@@ -1647,6 +1649,7 @@ class RecordingStore: ObservableObject {
 
     private func finishDeleting(_ deleted: [Recording]) async {
         guard !deleted.isEmpty else { return }
+        forgetLearnedExamples(Set(deleted.map(\.id.uuidString)))
         for recording in deleted where recording.isPending {
             cancelQueuedRecording(recording.id)
         }

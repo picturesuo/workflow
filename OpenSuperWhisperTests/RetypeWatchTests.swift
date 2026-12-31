@@ -581,9 +581,10 @@ final class RetypeWatchWiringTests: XCTestCase {
         }
     }
 
-    /// Intent (the captain's goal for learning small fixes): a fix learned
-    /// from kept text is made "by plain replacement to the final text after
-    /// cleanup", with the one switch on, and nothing is made with it off.
+    /// Intent: a fix learned from kept text is made "by plain replacement to
+    /// the final text after cleanup", with the one switch on; with it off
+    /// nothing is made or learned. Deleting the dictation that taught a fix
+    /// empties its example words and keeps the fix.
     func testAFixLearnedFromKeptTextIsMadeInTheNextDictationOnlyWithTheSwitchOn() async throws {
         let store = try BesideQueueFixtures.store(recordingsDirectory: scratch)
         var on = true
@@ -627,6 +628,16 @@ final class RetypeWatchWiringTests: XCTestCase {
         let third = try await dictate("Prya signed it.")
         XCTAssertEqual(third.source.insertedText?.trimmingCharacters(in: .whitespaces), "Prya signed it.", "Off makes no fix")
         XCTAssertNil(third.source.textBeforeLearnedFixes)
+        let fourth = try await dictate("Sammi will bring the keys.")
+        await fourth.save("Sammy will bring the keys.", fourth.id)
+        XCTAssertEqual(fixes.state.fixes.map(\.summary), ["“Prya” becomes “Priya”"], "Off learns nothing")
+
+        store.forgetLearnedExamples = { fixes.forgetExamples(from: $0) }
+        let found = try await store.recording(first.id)
+        let taught = try XCTUnwrap(found)
+        try await store.deleteRecordingSync(taught)
+        XCTAssertEqual(fixes.state.fixes.map(\.summary), ["“Prya” becomes “Priya”"], "The fix stays")
+        XCTAssertEqual(fixes.state.fixes.map(\.before), [""], "Its example words go with the dictation")
     }
 
     func testADictationHistoryRefusesIsNotWatched() async throws {

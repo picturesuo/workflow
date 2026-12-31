@@ -1,8 +1,7 @@
 import XCTest
 @testable import OpenSuperWhisper
 
-/// Intent (the captain's goal for learning small fixes with plain logic):
-/// "Test on both made-up sets: at least 56% of repeat fixes done on set 2, no
+/// Intent: "Test on both made-up sets: at least 56% of repeat fixes done on set 2, no
 /// rule from its 64 changes of mind, at most 8 dictations worse", and
 /// "greetings such as Hi to Dear stay in their filter, and no half phrases".
 ///
@@ -53,7 +52,7 @@ final class LearnedFixesScoreTests: XCTestCase {
             let learner = PlainFixLearner(known: { known.contains($0) })
             var met: [String: Int] = [:]
             for d in person.dictations {
-                let pasted = learner.clean(d.pasted, filter: d.where)
+                let pasted = learner.clean(d.pasted, filter: d.where, with: learner.rules.map(\.rule), inPaste: true)
                 let before = PlainFixText.distance(d.pasted, d.kept), after = PlainFixText.distance(pasted, d.kept)
                 score.wordsBefore += before
                 score.wordsAfter += after
@@ -68,7 +67,7 @@ final class LearnedFixesScoreTests: XCTestCase {
                     }
                     met[key, default: 0] += 1
                 }
-                learner.observe(PlainFixDictation(id: d.id, filter: d.where, pasted: d.pasted, kept: d.kept))
+                learner.observe(PlainFixDictation(id: d.id, filter: d.where, pasted: d.pasted, kept: d.kept, made: pasted == d.pasted ? nil : pasted))
             }
             let habits = Dictionary(uniqueKeysWithValues: person.habits.map { ($0.id, $0.kind) })
             for learned in learner.rules + learner.off {
@@ -89,18 +88,22 @@ final class LearnedFixesScoreTests: XCTestCase {
     }
 
     /// Whether a planted habit, not a change of mind, made the fix in this
-    /// dictation: an edit for a habit that shares the rule's words, or for a
-    /// rule about style, a habit of that kind.
+    /// dictation: an edit for a habit whose changed words are the rule's
+    /// changed words, or for a rule about style, a habit of that kind.
     private func hasHabit(behind rule: PlainFixRule, in d: Dictation, habits: [String: String]) -> Bool {
         let planted = d.edits.filter { $0.why != "once" }
+        func words(_ s: String) -> Set<String> {
+            Set(PlainFixText.tokens(PlainFixText.norm(s)).filter(\.w).map { PlainFixText.stem($0.t.lowercased()) })
+        }
         switch rule.kind {
         case .swap, .drop:
-            let words = [rule.from, rule.to].compactMap { $0 }.map(CorrectionText.letters).filter { !$0.isEmpty }
+            // A neighbour-word rule carries one unchanged word on each side.
+            let (from, to) = (words(rule.from ?? ""), words(rule.to ?? ""))
+            let changed = from.symmetricDifference(to).isEmpty ? from : from.symmetricDifference(to)
             return planted.contains { edit in
-                let (from, to) = (CorrectionText.letters(edit.from), CorrectionText.letters(edit.to))
-                return words.contains { word in
-                    (!from.isEmpty && (from.contains(word) || word.contains(from))) || (!to.isEmpty && (to.contains(word) || word.contains(to)))
-                }
+                let edited = words(edit.from).symmetricDifference(words(edit.to))
+                return !edited.isEmpty && !changed.isDisjoint(with: edited)
+                    || (!words(edit.from).isEmpty && words(edit.from) == from && words(edit.to) == to)
             }
         case .shape, .digits:
             return planted.contains { ["number", "numbers"].contains(habits[$0.why]) }

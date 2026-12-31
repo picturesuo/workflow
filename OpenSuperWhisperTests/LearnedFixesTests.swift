@@ -233,14 +233,15 @@ final class LearnedFixesTests: XCTestCase {
 
     /// Intent: "Two put-backs switch a rule off": only the original or
     /// another word in place of the one WorkFlow wrote is a put-back; text
-    /// kept as pasted, a deleted sentence, a deleted word, a changed word
-    /// beside the fix and a joined sentence are not. 200 cases, seed 449;
-    /// each varies the fix (an unknown word, a name, a capital, or an
-    /// ordinary word that may be tied to "the"), whether each teaching edit
-    /// and each later dictation starts a sentence, the 's form, the filter,
-    /// and 3 to 8 later dictations, each kept one of those ways.
+    /// kept as pasted, a deleted sentence, a deleted word, deleted opening
+    /// words, an added or removed 's, a changed word before it and a joined
+    /// sentence are not. 200 cases, seed 449; each varies the fix (an
+    /// unknown word, a name, a capital, or an ordinary word), whether each
+    /// teaching edit and each later dictation starts a sentence, the 's
+    /// form, the filter, and 3 to 8 later dictations, each kept one of
+    /// those ways.
     func testOnlyAnotherWordInPlaceOfAFixCountsAsAPutBack() {
-        enum Keep: CaseIterable { case asPasted, deletedSentence, deletedWord, neighbour, joined, original, other }
+        enum Keep: CaseIterable { case asPasted, deletedSentence, deletedWord, deletedOpening, possessive, neighbour, joined, original, other }
         var random = SeededRandom(seed: 449)
         let fixes = [
             (from: "supabass", to: "supabase", teach: 1), (from: "Prya", to: "Priya", teach: 1),
@@ -286,6 +287,9 @@ final class LearnedFixesTests: XCTestCase {
                 case .asPasted: made
                 case .deletedSentence: "See you later."
                 case .deletedWord: replacing(word + "('s)? ", in: made, with: "")
+                case .deletedOpening: PlainFixText.capFirst(replacing("^.*?" + word + "('s)?,? ", in: made, with: ""))
+                case .possessive: made.range(of: word + "'s", options: .regularExpression) != nil
+                    ? replacing(word + "'s", in: made, with: written) : replacing(word, in: made, with: written + "'s")
                 case .neighbour: replacing("\\bthe (?=\(written)\\b)", in: replacing("\\bThe (?=\(written)\\b)", in: made, with: "Our "), with: "my ")
                 case .joined: made.hasPrefix(written) ? "Well, but " + PlainFixText.lowFirst(made) : made
                 case .original: replacing(word, in: made, with: written == fix.to ? fix.from : PlainFixText.capFirst(fix.from))
@@ -302,7 +306,8 @@ final class LearnedFixesTests: XCTestCase {
     }
 
     /// Intent: a fix tied to "the" that was first made at the start of a
-    /// sentence writes "the" in lower case elsewhere; "I'm" keeps its capital.
+    /// sentence writes "the" in lower case elsewhere; "I'm" keeps its capital,
+    /// and changing only the word beside it is no put-back.
     func testANeighbourWordFixFirstMadeAtASentenceStartKeepsItsWordInLowerCase() {
         let learner = learner()
         let edited = ["The apartment is cold.", "I like the apartment a lot.", "We saw the apartment today."]
@@ -311,6 +316,12 @@ final class LearnedFixesTests: XCTestCase {
         XCTAssertEqual(learner.rules.map(\.rule.to), ["the unit"])
         XCTAssertEqual(learner.clean("I like the apartment. The apartment is big.", filter: "notes", with: learner.rules.map(\.rule), inPaste: true),
                        "I like the unit. The unit is big.")
+        // Changing only the word beside it puts nothing back.
+        for index in 0..<2 {
+            learner.observe(PlainFixDictation(id: "my\(index)", filter: "notes", pasted: "I like the apartment on the hill a lot.",
+                                              kept: "I like my unit on the hill a lot.", made: "I like the unit on the hill a lot."))
+        }
+        XCTAssertEqual(learner.rules.filter { $0.rule.to == "the unit" }.map(\.putBacks), [0])
         let tiedToIm = self.learner()
         observe(tiedToIm, ["The weather is fine for the trip home today.", "That plan is fine by me and the team.", "It was a fine day for a long walk outside."]
             .map { ($0, $0) }

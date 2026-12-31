@@ -1040,9 +1040,12 @@ final class PlainFixLearner: @unchecked Sendable {
     }
 
     /// Places where WorkFlow wrote the swap's words and the person put
-    /// other words in their place, the original or another one. A deletion,
-    /// a change beside the fix, a capital the sentence start gave or took, or
-    /// a rewrite of more than 3 words puts nothing back.
+    /// other words in their place, the original or another one. Words the
+    /// change kept apart from capitals or 's are left out first, so a
+    /// deletion ("Hi Priya, thanks" to "Thanks"), a change beside the fix, a
+    /// capital the sentence start gave or took, an added 's or a rewrite of
+    /// more than 3 words puts nothing back. A capital fix's own word must
+    /// match in capitals.
     private func changedBack(_ rule: PlainFixRule, raw: String, made: String, kept: String) -> Int {
         let mt = T.tokens(made), kt = T.tokens(kept)
         let wrote = Set(T.align(T.tokens(raw), mt).flatMap(\.b))
@@ -1050,16 +1053,24 @@ final class PlainFixLearner: @unchecked Sendable {
         let words = lowered(made).words
         let to = lowered(rule.to ?? "").words
         guard let last = to.last else { return 0 }
-        func spelled(_ t: String) -> String { rule.exact ? t : t.lowercased() }
         var count = 0
         for i in mt.indices where i + to.count <= mt.count {
             guard Array(words[i..<(i + to.count)]) == to || (to.count == 1 && words[i] == last + "'s") else { continue }
-            let mine = (i..<(i + to.count)).filter(wrote.contains)
-            let written = Set(mine.map { spelled(mt[$0].t) })
+            let mine = Set((i..<(i + to.count)).filter(wrote.contains))
             let replaced = hunks.contains { h in
-                let gone = h.a.filter { mt[$0].w }, put = h.b.filter { kt[$0].w }
-                return h.a.contains(where: mine.contains) && !put.isEmpty && gone.count <= 3 && put.count <= 3
-                    && !put.contains { written.contains(spelled(kt[$0].t)) }
+                guard h.a.contains(where: mine.contains) else { return false }
+                var gone = h.a.filter { mt[$0].w }, put = h.b.filter { kt[$0].w }
+                for g in gone {
+                    let exact = rule.exact && mine.contains(g)
+                    let match = put.firstIndex { p in
+                        exact ? T.stem(mt[g].t) == T.stem(kt[p].t) : T.stem(mt[g].t.lowercased()) == T.stem(kt[p].t.lowercased())
+                    }
+                    if let match {
+                        put.remove(at: match)
+                        gone.removeAll { $0 == g }
+                    }
+                }
+                return gone.contains(where: mine.contains) && !put.isEmpty && gone.count <= 3 && put.count <= 3
             }
             if replaced { count += 1 }
         }

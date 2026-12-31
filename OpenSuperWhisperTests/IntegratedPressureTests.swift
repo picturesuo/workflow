@@ -308,6 +308,7 @@ class ProviderPressureCase: XCTestCase {
             if let value = UserDefaults.standard.object(forKey: key) { savedPreferences[key] = value }
             UserDefaults.standard.removeObject(forKey: key)
         }
+        turnAutoOff()
         PressureProviderProtocol.reset()
         session = PressureProviderProtocol.session()
         failures = []
@@ -585,7 +586,8 @@ final class UpgradeChainPressureTests: XCTestCase {
                 try db.execute(sql: "ALTER TABLE recordings DROP COLUMN regeneration")
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN keptText")
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN textBeforeLearnedFixes")
-                try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier IN ('v11_add_dictation_timing', 'v12_add_filter_choice', 'v13_add_speech_activity', 'v14_add_filter_every_quantity_digits', 'v15_add_cleanup_disposition', 'v16_add_picked_filter', 'v17_add_cleanup_learned', 'v18_add_regeneration_request', 'v19_drop_transcription_index', 'v20_add_kept_text', 'v21_add_text_before_learned_fixes')")
+                try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN autoContext")
+                try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier IN ('v11_add_dictation_timing', 'v12_add_filter_choice', 'v13_add_speech_activity', 'v14_add_filter_every_quantity_digits', 'v15_add_cleanup_disposition', 'v16_add_picked_filter', 'v17_add_cleanup_learned', 'v18_add_regeneration_request', 'v19_drop_transcription_index', 'v20_add_kept_text', 'v21_add_text_before_learned_fixes', 'v22_add_auto_context')")
             }
             let applied = try await database.read { try String.fetchAll($0, sql: "SELECT identifier FROM grdb_migrations ORDER BY rowid") }
             XCTAssertEqual(applied.last, "v10_add_filter_writes_digits", "The database is at v10")
@@ -681,17 +683,16 @@ final class UpgradeChainPressureTests: XCTestCase {
             }
 
             // Preferences: the filter reads with no phrases and digits off,
-            // Auto stays off, the hand-picked filter stays selected with its
-            // own learned preference, and the built-in preference applies to
-            // its mode only.
+            // Auto comes on (as approved for every install), the hand-picked
+            // filter stays selected with its own learned preference for when
+            // Auto is off, and the built-in preference applies to its mode only.
             let filters = CustomCleanupFilterStore.load(from: defaults)
             XCTAssertEqual(filters.map(\.id), [standupID])
             XCTAssertEqual(filters.first?.triggers, [])
             XCTAssertEqual(filters.first?.writesDigits, false)
-            XCTAssertFalse(FilterAutoSettings.isEnabled(in: defaults))
+            XCTAssertTrue(FilterAutoSettings.isEnabled(in: defaults))
             XCTAssertEqual(CustomCleanupFilterStore.currentSelection(in: defaults), .custom(standupID))
-            let plan = FilterAutoSettings.currentPlan(in: defaults)
-            XCTAssertNil(plan.autoConfig)
+            let plan = CleanupFilterPlan.manual(CustomCleanupFilterStore.currentSnapshot(in: defaults))
             XCTAssertEqual(plan.provisionalFilter.customID, standupID)
             XCTAssertEqual(plan.provisionalFilter.learned.map(\.id), [filterPreferenceID])
             XCTAssertEqual(LearnedPreferenceStore.activePreferences(for: .technical, in: defaults).map(\.id), [builtInPreferenceID])
@@ -727,7 +728,8 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
             }
             let store = try makeStore(detector: FixedSpeechDetector(intervals: [SpeechInterval(start: 0, end: 0.5)]))
             let engine = ScriptedSpeech()
-            let queue = TranscriptionQueue(transcriptionService: TranscriptionService(engine: engine), recordingStore: store, cleanupPipeline: makePipeline())
+            let queue = TranscriptionQueue(transcriptionService: TranscriptionService(engine: engine), recordingStore: store, cleanupPipeline: makePipeline(),
+                                           autoStore: AutoLearnedStore(url: nil, starter: [:]))
             let url = try audio()
             engine.say(spoken, in: url)
 

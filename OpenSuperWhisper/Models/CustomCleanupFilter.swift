@@ -367,7 +367,7 @@ enum CustomCleanupFilterStore {
         return filters
     }
 
-    /// Deletes a filter, what it learned and the rules typed for it.
+    /// Deletes a filter, what it and Auto learned for it and the rules typed for it.
     @discardableResult
     static func delete(id: UUID, in defaults: UserDefaults = .standard) -> [CustomCleanupFilter] {
         let filters = load(from: defaults).filter { $0.id != id }
@@ -376,6 +376,7 @@ enum CustomCleanupFilterStore {
         let key = LearningTarget.storageKey(filter: id)
         FilterTrainingStore.removeTarget(key, in: defaults)
         TypedRuleStore.removeTarget(key, in: defaults)
+        AutoLearnedStore.shared.removeAll(label: CleanupFilterSelection.custom(id).tag)
         return filters
     }
 
@@ -401,11 +402,10 @@ enum CustomCleanupFilterStore {
         }
     }
 
-    /// Picks a filter by hand. That always wins, so it also turns Auto off.
+    /// Picks a filter by hand. With Auto on it is for the next dictation
+    /// only, then Auto picks again; with Auto off it stays until changed.
+    /// Either way it becomes the filter used whenever Auto is off.
     static func select(_ selection: CleanupFilterSelection, in defaults: UserDefaults = .standard) {
-        if defaults.bool(forKey: FilterAutoSettings.enabledKey) {
-            defaults.set(false, forKey: FilterAutoSettings.enabledKey)
-        }
         switch selection {
         case .builtIn(let mode):
             defaults.set(mode.rawValue, forKey: modeKey)
@@ -414,6 +414,9 @@ enum CustomCleanupFilterStore {
             guard let filter = load(from: defaults).first(where: { $0.id == id }) else { return }
             defaults.set(filter.baseMode.rawValue, forKey: modeKey)
             defaults.set(id.uuidString, forKey: selectedIDKey)
+        }
+        if FilterAutoSettings.isEnabled(in: defaults) {
+            FilterAutoSettings.setNextPick(selection, in: defaults)
         }
     }
 

@@ -278,7 +278,7 @@ final class FilterTrainingSessionTests: XCTestCase {
         var selected = local
         let session = FilterTrainingSession(
             destinationProvider: { selected }, chatResolver: { chats[selected.providerID]! }, budgetProvider: { nil },
-            candidateProvider: { [] }, defaults: defaults
+            candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:])
         )
         let host = cardHost(session)
 
@@ -321,7 +321,7 @@ final class FilterTrainingSessionTests: XCTestCase {
         let chat = TrainingChat(providerID: .openAICompatible)
         let session = FilterTrainingSession(
             destinationProvider: { selected }, chatResolver: { chat }, budgetProvider: { nil },
-            candidateProvider: { [] }, defaults: defaults
+            candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:])
         )
         let host = cardHost(session)
         let askBefore = "Ask before sending finished writing to \(school.summary)"
@@ -437,6 +437,51 @@ final class FilterTrainingSessionTests: XCTestCase {
         let file = try XCTUnwrap(FilterTrainingStore.files(for: labTarget.learning, in: defaults).first)
         XCTAssertEqual(file.matchedDictations, 1)
         XCTAssertEqual(file.contributions.map(\.preferenceKey), learned.map(\.key))
+    }
+
+    /// The approved plan: finished files teach Auto on this Mac, one
+    /// example per sentence kept as counts, listed by name, and removing
+    /// the file takes exactly that back.
+    func testAFileTeachesAutoItsSentencesAndRemovingItTakesThemBack() async throws {
+        let auto = AutoLearnedStore(url: nil, starter: [:])
+        let session = session(TrainingChat(), autoStore: auto)
+        let text = Work.notebookFinished + "\n\n" + Work.titrationFinished
+        session.importFiles([try write(text, "lab-week-3.txt")], into: labTarget)
+        try await finish(session)
+
+        let label = CleanupFilterSelection.custom(Work.labID).tag
+        let learned = auto.sources(for: label)
+        XCTAssertEqual(learned.map(\.kind), [.file])
+        XCTAssertEqual(learned.first?.name, "lab-week-3.txt")
+        XCTAssertEqual(learned.first?.bag, AutoCountBag(finishedText: text))
+
+        let file = try XCTUnwrap(FilterTrainingStore.files(for: labTarget.learning, in: defaults).first)
+        session.remove(file)
+        XCTAssertTrue(auto.sources(for: label).isEmpty)
+        XCTAssertNil(auto.learner().bags[label])
+    }
+
+    /// Review finding: a filter's 41st file pushed out its oldest, but what
+    /// that file taught Auto stayed. It goes with the file now.
+    func testTheFilePushedOutByTheFortyFirstTakesWhatItTaughtAutoAlong() async throws {
+        let auto = AutoLearnedStore(url: nil, starter: [:])
+        let session = session(TrainingChat(), autoStore: auto)
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        FilterTrainingStore.save((0..<FilterTrainingStore.maximumFilesPerTarget).map { index in
+            TrainedFile(
+                targetKey: labTarget.key, name: "week-\(index).txt", importedAt: start.addingTimeInterval(Double(index)),
+                characters: 400, partsSent: 1, matchedDictations: 0, contributions: [], reviewed: [], rules: []
+            )
+        }, to: defaults)
+        let label = CleanupFilterSelection.custom(Work.labID).tag
+        for name in ["week-0.txt", "week-1.txt"] {
+            auto.add(AutoLearnedSource(label: label, kind: .file, name: name, date: start, bag: AutoCountBag(finishedText: Work.notebookFinished)))
+        }
+
+        session.importFiles([try write(Work.titrationFinished, "week-40.txt")], into: labTarget)
+        try await finish(session)
+
+        XCTAssertEqual(Set(auto.sources(for: label).compactMap(\.name)), ["week-1.txt", "week-40.txt"])
     }
 
     // MARK: proposals
@@ -563,11 +608,12 @@ final class FilterTrainingSessionTests: XCTestCase {
     private func session(
         _ chat: TrainingChat,
         destination: CleanupProviderDestination = CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true),
-        history: [CorrectionCandidate] = []
+        history: [CorrectionCandidate] = [],
+        autoStore: AutoLearnedStore = AutoLearnedStore(url: nil, starter: [:])
     ) -> FilterTrainingSession {
         FilterTrainingSession(
             destinationProvider: { destination }, chatResolver: { chat }, budgetProvider: { nil },
-            candidateProvider: { history }, defaults: defaults
+            candidateProvider: { history }, defaults: defaults, autoStore: autoStore
         )
     }
 
@@ -805,7 +851,7 @@ final class FilterTrainingRealModelTests: XCTestCase {
         ))
         let session = FilterTrainingSession(
             destinationProvider: { CleanupProviderDestination(providerID: .ollama, model: model, isOnThisMac: true) },
-            chatResolver: { chat }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults
+            chatResolver: { chat }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:])
         )
         let target = FilterTrainingTarget(learning: .filter(lab), name: lab.name, written: lab.instructions)
 

@@ -29,10 +29,10 @@ struct FinishedWork: Equatable, Sendable {
 }
 
 /// Trains one filter from finished files at a time. For each file it reads
-/// the text on this Mac, runs Learn's matching for that filter only, and,
-/// with the person's yes, sends the file's first parts to the filter
-/// assistant for rules they review. It keeps what each file taught and
-/// never the file.
+/// the text on this Mac, teaches Auto its sentences as counts, runs Learn's
+/// matching for that filter only, and, with the person's yes, sends the
+/// file's first parts to the filter assistant for rules they review. It
+/// keeps what each file taught and never the file.
 @MainActor
 final class FilterTrainingSession: ObservableObject {
     /// The question asked before finished work first goes to a provider
@@ -78,6 +78,7 @@ final class FilterTrainingSession: ObservableObject {
     private let filterProvider: () -> [CustomCleanupFilter]
     private let now: () -> Date
     private let defaults: UserDefaults
+    private let autoStore: AutoLearnedStore
     private var generationID: UUID?
     private var task: Task<Void, Never>?
 
@@ -90,8 +91,10 @@ final class FilterTrainingSession: ObservableObject {
         },
         filterProvider: (() -> [CustomCleanupFilter])? = nil,
         now: @escaping () -> Date = { Date() },
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        autoStore: AutoLearnedStore = .shared
     ) {
+        self.autoStore = autoStore
         self.destinationProvider = destinationProvider
         self.chatResolver = chatResolver
         self.budgetProvider = budgetProvider
@@ -172,6 +175,7 @@ final class FilterTrainingSession: ObservableObject {
         task?.cancel()
         task = nil
         self.activity = nil
+        forgetForAuto(activity.fileName, targetKey: activity.targetKey)
         notices[activity.targetKey, default: []].append("Cancelled. Nothing was kept from \(activity.fileName).")
     }
 
@@ -238,6 +242,11 @@ final class FilterTrainingSession: ObservableObject {
             case .failure(let error): return (error as? LocalizedError)?.errorDescription ?? "\(name) could not be read."
             }
         }
+        // Auto learns on this Mac from the text alone, so it keeps what it
+        // learned even when the provider steps below fail.
+        let bag = await Task.detached(priority: .userInitiated) { AutoCountBag(finishedText: text) }.value
+        guard generationID == generation, !Task.isCancelled else { return nil }
+        autoStore.add(AutoLearnedSource(label: target.learning.autoLabel, kind: .file, name: name, date: now(), bag: bag))
 
         do {
             // Learn's matching, for this filter only.
@@ -326,6 +335,7 @@ final class FilterTrainingSession: ObservableObject {
             guard generationID == generation, !Task.isCancelled else { return nil }
             // Learning switched off mid-flight keeps nothing.
             guard isLearningEnabled else {
+                forgetForAuto(name, targetKey: target.key)
                 return FilterTrainingError.learningDisabled.localizedDescription + " Nothing was kept from \(name)."
             }
             LearnedPreferenceStore.markReviewed(reviewed, for: learning, in: defaults)
@@ -353,6 +363,7 @@ final class FilterTrainingSession: ObservableObject {
                     : "\(name): \(unusableParts) of \(parts.count) parts got no usable reply.")
             }
             if let evicted {
+                forgetForAuto(evicted, targetKey: target.key)
                 notes.append("A filter keeps \(FilterTrainingStore.maximumFilesPerTarget) files, so \(evicted) and what it taught were removed.")
             }
             return notes.isEmpty ? nil : notes.joined(separator: " ")
@@ -361,10 +372,10 @@ final class FilterTrainingSession: ObservableObject {
         } catch let error as URLError where error.code == .cancelled {
             return nil
         } catch let error as URLError where error.code == .timedOut {
-            return "\(name): the provider did not answer in time. Nothing was kept from it."
+            return "\(name): the provider did not answer in time. Only Auto learned from it."
         } catch {
             let description = (error as? LocalizedError)?.errorDescription ?? "The request failed."
-            return "\(name): " + String(description.prefix(300)) + " Nothing was kept from it."
+            return "\(name): " + String(description.prefix(300)) + " Only Auto learned from it."
         }
     }
 
@@ -425,10 +436,18 @@ final class FilterTrainingSession: ObservableObject {
         changed()
     }
 
-    /// Removes the file and everything it taught.
+    /// Removes the file and everything it taught, Auto included.
     func remove(_ file: TrainedFile) {
         FilterTrainingStore.remove(file.id, in: defaults)
+        forgetForAuto(file.name, targetKey: file.targetKey)
         changed()
+    }
+
+    private func forgetForAuto(_ fileName: String, targetKey: String) {
+        autoStore.removeFile(
+            named: LearnedPreference.sourceFileName(fileName) ?? "Untitled",
+            label: LearningTarget.autoLabel(storageKey: targetKey)
+        )
     }
 
     private func changed() {

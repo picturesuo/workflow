@@ -73,6 +73,10 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
     var activeSpeechSeconds: TimeInterval?
     /// Which detector and settings produced `activeSpeechSeconds`.
     var speechDetector: String?
+    /// The app Auto read, so a later Regenerate With can teach Auto where
+    /// this dictation went. Title words are not saved here; AutoLearnedStore
+    /// keeps them in memory until WorkFlow quits.
+    var autoContext: AutoContext?
 
     init(
         recordingID: UUID,
@@ -88,7 +92,8 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
         cleanupSource: TranscriptCleanupOutcome.Source? = nil,
         captureOrigin: CaptureOrigin? = nil,
         processingSeconds: TimeInterval? = nil,
-        speechActivity: SpeechActivityStatus? = nil
+        speechActivity: SpeechActivityStatus? = nil,
+        autoContext: AutoContext? = nil
     ) {
         self.recordingID = recordingID
         self.capturedAt = capturedAt
@@ -109,6 +114,7 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
         self.captureOrigin = captureOrigin
         self.processingSeconds = processingSeconds
         self.speechActivity = speechActivity
+        self.autoContext = autoContext
     }
 
     /// Records the filter a dictation used and why.
@@ -133,7 +139,8 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
         insertedText: String? = nil,
         captureOrigin: CaptureOrigin? = nil,
         processingSeconds: TimeInterval? = nil,
-        speechActivity: SpeechActivityStatus? = nil
+        speechActivity: SpeechActivityStatus? = nil,
+        autoContext: AutoContext? = nil
     ) {
         self.init(
             recordingID: recordingID,
@@ -148,7 +155,8 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
             cleanupSource: cleanup.source,
             captureOrigin: captureOrigin,
             processingSeconds: processingSeconds,
-            speechActivity: speechActivity
+            speechActivity: speechActivity,
+            autoContext: autoContext
         )
     }
 
@@ -161,6 +169,7 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
             "captureOrigin": .init(CaptureOrigin.self),
             "filterReason": .init(json: FilterChoiceReason.self),
             "speechActivity": .init(SpeechActivityStatus.self),
+            "autoContext": .init(json: AutoContext.self),
         ])
     }
 

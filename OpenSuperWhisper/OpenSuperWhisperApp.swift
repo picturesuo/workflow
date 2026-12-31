@@ -117,6 +117,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private let now: () -> Date
     private let confirmsEndingMeeting: @MainActor (_ title: String) -> Bool
     private let finishQuitting: @MainActor () -> Void
+    private let autoStore: AutoLearnedStore
 
     override convenience init() {
         self.init(meeting: .shared)
@@ -126,9 +127,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         meeting: MeetingSessionController,
         now: @escaping () -> Date = Date.init,
         confirmsEndingMeeting: @escaping @MainActor (_ title: String) -> Bool = AppDelegate.askToEndMeeting,
-        finishQuitting: @escaping @MainActor () -> Void = { NSApplication.shared.reply(toApplicationShouldTerminate: true) }
+        finishQuitting: @escaping @MainActor () -> Void = { NSApplication.shared.reply(toApplicationShouldTerminate: true) },
+        autoStore: AutoLearnedStore = .shared
     ) {
         self.meeting = meeting
+        self.autoStore = autoStore
         self.now = now
         self.confirmsEndingMeeting = confirmsEndingMeeting
         self.finishQuitting = finishQuitting
@@ -146,6 +149,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             finishQuitting()
         }
         return .terminateLater
+    }
+
+    /// What Auto learned is saved off the main thread; a dictation deleted
+    /// just before quitting must not come back at the next launch.
+    func applicationWillTerminate(_ notification: Notification) {
+        autoStore.waitForWrites()
     }
 
     private static func askToEndMeeting(_ title: String) -> Bool {
@@ -174,6 +183,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         guard !OpenSuperWhisperApp.isRunningTests else { return }
 
         SingleInstance.shared.onSecondLaunch { [weak self] in self?.showMainWindow() }
+        // Once per Mac, after the old apps' preferences are copied, so an
+        // install that had Auto off starts with it on; turning it off later sticks.
+        FilterAutoSettings.turnOnOnce()
         setupStatusBarItem()
         migrateLegacyCredentialsInBackground()
         FinishedFolderSession.shared.start()
@@ -390,8 +402,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         DictationModeMenu.populate(
             cleanupModeMenu,
             filters: CustomCleanupFilterStore.load(),
-            isAuto: FilterAutoSettings.isEnabled(),
-            selection: CustomCleanupFilterStore.currentSelection(),
+            isAuto: FilterAutoSettings.isEnabled() && FilterAutoSettings.nextPick() == nil,
+            selection: FilterAutoSettings.nextPick() ?? CustomCleanupFilterStore.currentSelection(),
             fallback: FilterAutoSettings.fallback(),
             target: self,
             select: #selector(selectCleanupMode(_:)),
@@ -533,6 +545,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     @objc private func selectAutoFilter() {
         FilterAutoSettings.setEnabled(true)
+        FilterAutoSettings.setNextPick(nil)
         NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
     }
 
@@ -710,14 +723,7 @@ enum DictationModeMenu {
         let autoItem = NSMenuItem(title: WritingFilterPreferences.autoTitle, action: selectAuto, keyEquivalent: "")
         autoItem.target = target
         autoItem.state = isAuto ? .on : .off
-        let mathName: String? = FilterAutoSettings.currentSubjectConfig(filters: filters).map {
-            switch $0.mathFilter {
-            case .builtIn(let mode, _): mode.displayName
-            case .custom(let filter): filter.name
-            }
-        }
-        autoItem.toolTip = (mathName.map { "Uses \($0) when a dictation clearly sounds like math; otherwise picks" } ?? "Picks")
-            + " a saved filter when two of its phrases come up and no other filter also has two; otherwise \(fallbackName)."
+        autoItem.toolTip = "Picks each dictation's filter from your rules and what it learned; otherwise \(fallbackName). A filter picked below is for the next dictation only."
         menu.addItem(autoItem)
         menu.addItem(.separator())
         for mode in CleanupMode.allCases {

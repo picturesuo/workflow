@@ -1,9 +1,9 @@
 import Foundation
 
 /// Where one dictation is going: the app in front as recording began and,
-/// when a Use in rule needs it, the title of that app's focused window.
-/// It lives only in memory for that dictation. History keeps the Use in rule
-/// that matched, never the title, and nothing here is sent anywhere.
+/// while Auto is on, the title of that app's focused window. History keeps
+/// the app and the Use in rule that matched, never the title or its words,
+/// and nothing here is sent anywhere.
 struct DictationContext: Equatable, Sendable {
     var bundleID: String?
     var appName: String?

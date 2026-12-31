@@ -432,6 +432,7 @@ final class HistoryReadTests: XCTestCase {
                 // add are there only while they are written.
                 try db.execute(sql: "ALTER TABLE dictation_sources ADD COLUMN keptText TEXT")
                 try db.execute(sql: "ALTER TABLE dictation_sources ADD COLUMN textBeforeLearnedFixes TEXT")
+                try db.execute(sql: "ALTER TABLE dictation_sources ADD COLUMN autoContext TEXT")
                 for (index, text) in texts.enumerated() {
                     let row = Self.dictation(text, at: start.addingTimeInterval(-Double(index)))
                     try row.insert(db)
@@ -439,6 +440,7 @@ final class HistoryReadTests: XCTestCase {
                 }
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN keptText")
                 try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN textBeforeLearnedFixes")
+                try db.execute(sql: "ALTER TABLE dictation_sources DROP COLUMN autoContext")
             }
             try older.close()
         }

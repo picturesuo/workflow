@@ -395,26 +395,45 @@ struct FilterPanelTitle: View {
 struct FiltersOverviewPage: View {
     let writingFilter: WritingFilterPreferences
     let onOpen: (MainWindowPage) -> Void
+    let defaults: UserDefaults
+    private let sentence: String
+    private let app: String
+    private let windowTitle: String
+    private let showsOrder: Bool
 
     @State private var query = ""
+    /// The check that decided the sentence tried, drawn lit in the order.
+    @State private var lit: AutoTrial.Check?
+
+    /// `showsOrder` opens How Auto chooses, as its link elsewhere does.
+    init(
+        writingFilter: WritingFilterPreferences,
+        defaults: UserDefaults = .standard,
+        sentence: String = "",
+        app: String = "",
+        windowTitle: String = "",
+        showsOrder: Bool = false,
+        onOpen: @escaping (MainWindowPage) -> Void
+    ) {
+        self.writingFilter = writingFilter
+        self.defaults = defaults
+        self.sentence = sentence
+        self.app = app
+        self.windowTitle = windowTitle
+        self.showsOrder = showsOrder
+        self.onOpen = onOpen
+    }
 
     var body: some View {
         WritingPage(intro: "") {
             SetAsideCopyLine(entries: "filters", listKeys: [CustomCleanupFilterStore.dataKey])
-            HStack(spacing: WFSpace.md) {
-                Button { onOpen(.auto) } label: {
-                    HStack(spacing: 8) {
-                        FilterIconTile(symbol: FilterSymbol.auto, size: 32)
-                        Text(WritingFilterPreferences.autoTitle).font(.title3.weight(.semibold))
-                        Image(systemName: "chevron.right").font(.body).foregroundStyle(.secondary)
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Auto settings")
-                Toggle("Use Auto", isOn: writingFilter.autoBinding)
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                    .accessibilityLabel("Use Auto")
+            AutoFilterSettingsGroup(writingFilter: writingFilter)
+            AutoTryCard(
+                writingFilter: writingFilter, defaults: defaults,
+                sentence: sentence, app: app, windowTitle: windowTitle
+            ) { lit = $0?.decidingCheck }
+            AutoOrderPanel(writingFilter: writingFilter, lit: lit, isExpanded: showsOrder, onOpen: onOpen)
+            HStack {
                 Spacer(minLength: 0)
                 Button("New filter") { onOpen(.newFilter) }
                     .buttonStyle(.borderedProminent)
@@ -431,7 +450,8 @@ struct FiltersOverviewPage: View {
                         symbol: listing.symbol,
                         name: listing.name,
                         line: listing.tagline,
-                        isInUse: !writingFilter.isAuto && writingFilter.selection == listing.selection
+                        isInUse: writingFilter.selection == listing.selection
+                            && (!writingFilter.isAuto || writingFilter.nextPick == listing.selection)
                     ) { onOpen(.filter(listing.selection)) }
                 }
             }
@@ -440,7 +460,7 @@ struct FiltersOverviewPage: View {
                     .font(.body)
                     .foregroundStyle(.secondary)
             }
-            PrivacyLineText(text: FilterPrivacyLine.filters(CleanupProviderFactory.selectedDestination()), font: .body)
+            PrivacyLineText(text: FilterPrivacyLine.auto(CleanupProviderFactory.selectedDestination()), font: .body)
         }
     }
 
@@ -558,7 +578,10 @@ struct FilterPage: View {
         }
     }
 
-    private var isInUse: Bool { !writingFilter.isAuto && writingFilter.selection == selection }
+    /// Under Auto, a filter is in use only when picked for the next dictation.
+    private var isInUse: Bool {
+        writingFilter.isAuto ? writingFilter.nextPick == selection : writingFilter.selection == selection
+    }
 
     var body: some View {
         Group {
@@ -608,6 +631,7 @@ struct FilterPage: View {
             rulesCard(listing)
                 .disabled(isEditing)
             FilterTrainingCard(target: trainingTarget(listing), session: training, onLearn: onLearn)
+            AutoLearnedCard(label: selection.tag, hasRules: filter.map { !$0.useIn.isEmpty || !$0.triggers.isEmpty } ?? false)
             if let filter {
                 autoPicksCard(filter)
                     .disabled(isEditing)
@@ -666,17 +690,23 @@ struct FilterPage: View {
             }
             Spacer(minLength: WFSpace.sm)
             if isInUse {
-                Label("In use", systemImage: "checkmark.circle.fill")
+                Label(writingFilter.isAuto ? "Next dictation" : "In use", systemImage: "checkmark.circle.fill")
                     .font(.body.weight(.medium))
                     .foregroundStyle(Color.primary)
-                    .help("New dictations use \(listing.name)")
+                    .help(writingFilter.isAuto
+                          ? "The next dictation uses \(listing.name), then Auto chooses again"
+                          : "New dictations use \(listing.name)")
             } else {
-                Button("Use") { writingFilter.selectionBinding.wrappedValue = selection }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .help(writingFilter.isAuto ? "Picking a filter by hand turns Auto off" : "New dictations use \(listing.name)")
-                    .accessibilityLabel("Use \(listing.name)")
-                    .accessibilityHint(writingFilter.isAuto ? "Turns Auto off" : "For new dictations")
+                Button(writingFilter.isAuto ? "Use for next dictation" : "Use") {
+                    writingFilter.selectionBinding.wrappedValue = selection
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .help(writingFilter.isAuto
+                      ? "The next dictation uses \(listing.name), then Auto chooses again"
+                      : "New dictations use \(listing.name)")
+                .accessibilityLabel("Use \(listing.name)")
+                .accessibilityHint(writingFilter.isAuto ? "For the next dictation, then Auto chooses again" : "For new dictations")
             }
             moreMenu(listing)
         }
@@ -1196,130 +1226,47 @@ struct UseInApp: Identifiable, Hashable {
 
 // MARK: - Auto
 
-/// Auto: whether WorkFlow picks a filter, how it recognizes math, and the
-/// words each filter is listening for.
-struct AutoFilterPage: View {
+/// How Auto chooses: its checks in the selector's order, the one that
+/// decided the sentence tried drawn lit.
+struct AutoOrderPanel: View {
     let writingFilter: WritingFilterPreferences
+    let lit: AutoTrial.Check?
+    @State var isExpanded: Bool
     let onOpen: (MainWindowPage) -> Void
-    /// Where Try a sentence reads the filters and Auto's settings; the same
-    /// store the page's preferences read.
-    let defaults: UserDefaults
-
-    @State private var sentence: String
-    /// Try's app, by bundle ID; empty for none.
-    @State private var trialApp: String
-    @State private var trialTitle: String
-    @State private var trial: AutoTrial?
     @Environment(\.colorScheme) private var colorScheme
 
-    init(
-        writingFilter: WritingFilterPreferences,
-        defaults: UserDefaults = .standard,
-        sentence: String = "",
-        app: String = "",
-        windowTitle: String = "",
-        onOpen: @escaping (MainWindowPage) -> Void
-    ) {
-        self.writingFilter = writingFilter
-        self.defaults = defaults
-        self.onOpen = onOpen
-        _sentence = State(initialValue: sentence)
-        _trialApp = State(initialValue: app)
-        _trialTitle = State(initialValue: windowTitle)
-        _trial = State(initialValue: AutoTrial.run(
-            sentence, context: Self.context(app: app, title: windowTitle, filters: CustomCleanupFilterStore.load(from: defaults)), in: defaults
-        ))
-    }
-
-    /// Run on every keystroke and every preference change: the word lists
-    /// and Vocabulary it reads are keys the page's own preferences do not
-    /// observe. The checks are a few regular expressions over one sentence.
-    private func retry() {
-        trial = AutoTrial.run(sentence, context: Self.context(app: trialApp, title: trialTitle, filters: writingFilter.filters), in: defaults)
-    }
-
-    /// The apps Try offers: every app a Use in rule names, once.
-    static func trialApps(_ filters: [CustomCleanupFilter]) -> [FilterUseRule] {
-        var seen = Set<String>()
-        return filters.flatMap(\.useIn).filter { seen.insert($0.bundleID.lowercased()).inserted }
-    }
-
-    static func context(app: String, title: String, filters: [CustomCleanupFilter]) -> DictationContext? {
-        guard !app.isEmpty else { return nil }
-        let name = trialApps(filters).first { $0.bundleID == app }?.appName ?? app
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return DictationContext(bundleID: app, appName: name, windowTitle: title.isEmpty ? nil : title)
-    }
-
     var body: some View {
-        WritingPage(intro: "") {
-            AutoFilterSettingsGroup(writingFilter: writingFilter)
-            tryCard(trial)
-            FilterPanel {
-                DisclosureGroup {
-                    checks(lit: trial?.decidingCheck)
-                        .padding(.top, 12)
-                } label: {
-                    FilterPanelTitle("How Auto chooses")
-                }
+        FilterPanel {
+            DisclosureGroup(isExpanded: $isExpanded) {
+                checks(lit: lit)
+                    .padding(.top, 12)
+            } label: {
+                FilterPanelTitle("How Auto chooses")
             }
-            FilterPanel {
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: 0) {
-                        RecognizeMathSettingsRows(writingFilter: writingFilter)
-                    }
-                    .padding(.top, 6)
-                } label: {
-                    FilterPanelTitle("Math settings")
-                }
-            }
-            if writingFilter.isMathFilterMissing {
-                Text("Math filter deleted. Choose another in Math settings.")
-                    .foregroundStyle(ThemePalette.caution(colorScheme))
-            }
-            PrivacyLineText(text: FilterPrivacyLine.auto(CleanupProviderFactory.selectedDestination()), font: .body)
         }
-        .onChange(of: sentence) { _, _ in retry() }
-        .onChange(of: trialApp) { _, _ in retry() }
-        .onChange(of: trialTitle) { _, _ in retry() }
-        // Preferences change on whichever thread writes them, such as the
-        // cleanup pipeline after a dictation; the page's state changes on main.
-        .onReceive(
-            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
-                .receive(on: DispatchQueue.main)
-        ) { _ in retry() }
     }
 
     // MARK: Auto's checks
 
     private func checks(lit: AutoTrial.Check?) -> some View {
         VStack(alignment: .leading, spacing: WFSpace.md) {
-            checkRow(.handPick, lit: lit, title: "Manual choice",
-                     detail: writingFilter.isAuto ? "Choosing a filter turns Auto off." : "Auto is off. Using \(writingFilter.name(of: writingFilter.selection)).")
+            checkRow(.handPick, lit: lit, title: "Picked by hand",
+                     detail: writingFilter.isAuto
+                        ? "A filter you pick is used for the next dictation, then Auto chooses again."
+                        : "Auto is off. Using \(writingFilter.name(of: writingFilter.selection)).")
             checkRow(.useIn, lit: lit, title: "App and window title",
-                     detail: "Title words beat an app alone. Ties go to the next check. Window titles stay in memory. History keeps only the matching rule.") {
+                     detail: "Title words beat an app alone. Ties go to the next check. Title words are saved only when you switch or pick a filter.") {
                 useInFilters
             }
-            checkRow(.math, lit: lit, title: "Math and science", detail: mathDetail)
             checkRow(.autoWords, lit: lit, title: "Auto words",
                      detail: "Exactly one filter must match at least two distinct words or phrases.") {
                 autoWordFilters
             }
+            checkRow(.learner, lit: lit, title: "What Auto learned",
+                     detail: "Its guess from each filter's examples, files and your switches, when at least \(AutoLearner.thresholdPercent)% sure. Math & science only when the words don’t read as everyday.")
             checkRow(.whenUnsure, lit: lit, title: "Otherwise, \(fallbackName)",
-                     detail: "Used on a tie or no clear match.")
+                     detail: "Used when no rule fits and Auto is less sure.")
         }
-    }
-
-    private var sensitivity: SubjectSignals.Sensitivity { writingFilter.sensitivityBinding.wrappedValue }
-
-    private var mathDetail: String {
-        guard writingFilter.recognizesMathBinding.wrappedValue else {
-            return "Skipped: Recognize math and science is off."
-        }
-        guard !writingFilter.isMathFilterMissing else {
-            return "Skipped until you pick another math filter below."
-        }
-        return "Use \(writingFilter.mathFilterName) when math cues lead everyday cues by at least \(sensitivity.rawValue) (\(sensitivity.displayName))."
     }
 
     private var fallbackName: String {
@@ -1397,81 +1344,6 @@ struct AutoFilterPage: View {
         }
     }
 
-    // MARK: Try a sentence
-
-    private func tryCard(_ trial: AutoTrial?) -> some View {
-        FilterPanel {
-            TextField("Try a sentence", text: $sentence, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .font(.title3)
-                .lineLimit(1...4)
-                .accessibilityLabel("Sentence to try")
-            let apps = Self.trialApps(writingFilter.filters)
-            if !apps.isEmpty {
-                Picker("Dictated into", selection: $trialApp) {
-                    Text("No app").tag("")
-                    ForEach(apps) { rule in
-                        Text(rule.appName).tag(rule.bundleID)
-                    }
-                }
-                .pickerStyle(.menu)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                TextField("Window title", text: $trialTitle, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(1...4)
-                    .disabled(trialApp.isEmpty)
-                    .accessibilityLabel("Window title to try")
-            }
-            if let trial {
-                trialResult(trial)
-            }
-        }
-    }
-
-    private func trialResult(_ trial: AutoTrial) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !trial.isAutoOn {
-                Text("Using \(trial.handPicked.displayName). With Auto on:")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(alignment: .top, spacing: 10) {
-                FilterIconTile(symbol: symbol(for: trial.choice.filter), size: 30)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(trial.choice.filter.displayName).font(.body.weight(.semibold))
-                    Text("Check \(AutoTrial.check(for: trial.choice.reason).rawValue) · \(trial.choice.reason.label ?? trial.choice.reason.explanation)")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let score = trial.score, let margin = trial.requiredMargin, AutoTrial.check(for: trial.choice.reason) != .useIn {
-                        Text("Math \(Self.points(score.math)) · Everyday \(Self.points(score.everyday)) · Lead \(Self.points(score.margin)) (needs \(margin))")
-                            .font(.body.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .accessibilityElement(children: .combine)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ThemePalette.panelSurface(colorScheme), in: RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous))
-    }
-
-    private func symbol(for filter: CleanupFilterSnapshot) -> String {
-        if let id = filter.customID, let saved = writingFilter.filters.first(where: { $0.id == id }) {
-            return FilterSymbol.symbol(for: saved)
-        }
-        return FilterSymbol.symbol(for: filter.mode)
-    }
-
-    /// Cue weights come in halves.
-    static func points(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(0...1)))
-    }
-
     // MARK: Rows
 
     /// A filter Auto listens for; it opens the filter's page.
@@ -1499,6 +1371,261 @@ struct AutoFilterPage: View {
     }
 }
 
+
+/// Try a sentence: the filter Auto would pick for typed words dictated
+/// into an app and window title, how sure it is and what counted most.
+struct AutoTryCard: View {
+    let writingFilter: WritingFilterPreferences
+    let defaults: UserDefaults
+    /// Told the newest result, so a page can light the check that decided.
+    var onResult: (AutoTrial?) -> Void = { _ in }
+
+    @State private var sentence: String
+    /// The app, by bundle ID; empty for none.
+    @State private var trialApp: String
+    @State private var trialTitle: String
+    @State private var trial: AutoTrial?
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(
+        writingFilter: WritingFilterPreferences,
+        defaults: UserDefaults = .standard,
+        sentence: String = "",
+        app: String = "",
+        windowTitle: String = "",
+        onResult: @escaping (AutoTrial?) -> Void = { _ in }
+    ) {
+        self.writingFilter = writingFilter
+        self.defaults = defaults
+        self.onResult = onResult
+        _sentence = State(initialValue: sentence)
+        _trialApp = State(initialValue: app)
+        _trialTitle = State(initialValue: windowTitle)
+        _trial = State(initialValue: AutoTrial.run(
+            sentence,
+            context: Self.context(app: app, title: windowTitle, filters: CustomCleanupFilterStore.load(from: defaults)),
+            in: defaults
+        ))
+    }
+
+    /// Run on every keystroke and every change to the filters or what Auto
+    /// learned; scoring one sentence takes well under a millisecond.
+    private func retry() {
+        trial = AutoTrial.run(
+            sentence, context: Self.context(app: trialApp, title: trialTitle, filters: writingFilter.filters), in: defaults
+        )
+        onResult(trial)
+    }
+
+    struct TrialApp: Identifiable, Equatable {
+        let bundleID: String
+        let name: String
+        var id: String { bundleID.lowercased() }
+    }
+
+    /// Every app a Use in rule names, then every app the starter examples
+    /// were written in, once each.
+    static func trialApps(_ filters: [CustomCleanupFilter]) -> [TrialApp] {
+        let useIn = filters.flatMap(\.useIn).map { TrialApp(bundleID: $0.bundleID, name: $0.appName) }
+        let starter = starterApps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        var seen = Set<String>()
+        return (useIn + starter).filter { seen.insert($0.id).inserted }
+    }
+
+    private static let starterApps: [TrialApp] = AutoStarterExamples.examples().compactMap { example in
+        guard let app = example.context.app, let name = example.context.appName else { return nil }
+        return TrialApp(bundleID: app, name: name)
+    }
+
+    static func context(app: String, title: String, filters: [CustomCleanupFilter]) -> DictationContext? {
+        guard !app.isEmpty else { return nil }
+        let name = trialApps(filters).first { $0.id == app.lowercased() }?.name ?? app
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return DictationContext(bundleID: app, appName: name, windowTitle: title.isEmpty ? nil : title)
+    }
+
+    var body: some View {
+        FilterPanel {
+            TextField("Try a sentence", text: $sentence, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .font(.title3)
+                .lineLimit(1...4)
+                .accessibilityLabel("Sentence to try")
+            HStack(spacing: WFSpace.md) {
+                Picker("Dictated into", selection: $trialApp) {
+                    Text("No app").tag("")
+                    ForEach(Self.trialApps(writingFilter.filters)) { app in
+                        Text(app.name).tag(app.bundleID)
+                    }
+                }
+                .pickerStyle(.menu)
+                .frame(maxWidth: 260, alignment: .leading)
+                TextField("Window title", text: $trialTitle)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(trialApp.isEmpty)
+                    .accessibilityLabel("Window title to try")
+            }
+            if let trial {
+                result(trial)
+            }
+        }
+        .onAppear { onResult(trial) }
+        .onChange(of: sentence) { _, _ in retry() }
+        .onChange(of: trialApp) { _, _ in retry() }
+        .onChange(of: trialTitle) { _, _ in retry() }
+        // Preferences change on whichever thread writes them; the card's
+        // state changes on main.
+        .onReceive(
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+                .receive(on: DispatchQueue.main)
+        ) { _ in retry() }
+        .onReceive(
+            NotificationCenter.default.publisher(for: .autoLearnedChanged).receive(on: DispatchQueue.main)
+        ) { _ in retry() }
+    }
+
+    private func result(_ trial: AutoTrial) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !trial.isAutoOn {
+                Text("Auto is off, so \(trial.handPicked.displayName) is used. With Auto on:")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(alignment: .top, spacing: 10) {
+                FilterIconTile(symbol: symbol(for: trial.choice.filter), size: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(trial.choice.filter.displayName).font(.body.weight(.semibold))
+                    Text(trial.choice.reason.label ?? trial.choice.reason.explanation)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let line = Self.guessLine(trial) {
+                        Text(line)
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ThemePalette.panelSurface(colorScheme), in: RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous))
+    }
+
+    /// The learner's best guess when something else decided, so an unsure
+    /// pick still shows how close it came.
+    static func guessLine(_ trial: AutoTrial) -> String? {
+        guard trial.decidingCheck != .learner, let (name, guess) = trial.guess else { return nil }
+        let cues = guess.cues.isEmpty ? "" : ": " + guess.cues.joined(separator: ", ")
+        return "Best guess: \(name), \(guess.percent)% sure\(cues)"
+    }
+
+    private func symbol(for filter: CleanupFilterSnapshot) -> String {
+        if let id = filter.customID, let saved = writingFilter.filters.first(where: { $0.id == id }) {
+            return FilterSymbol.symbol(for: saved)
+        }
+        return FilterSymbol.symbol(for: filter.mode)
+    }
+}
+
+/// What Auto learned a filter from: its starter examples, finished files
+/// and dictations moved to it, each with Remove. Each is kept as word
+/// counts only, so removing one takes exactly its counts back out.
+struct AutoLearnedCard: View {
+    let label: String
+    let hasRules: Bool
+    let store: AutoLearnedStore
+    @State private var isExpanded: Bool
+    @State private var sources: [AutoLearnedSource] = []
+    @State private var starter = 0
+
+    init(label: String, hasRules: Bool = false, store: AutoLearnedStore = .shared, isExpanded: Bool = false) {
+        self.label = label
+        self.hasRules = hasRules
+        self.store = store
+        _isExpanded = State(initialValue: isExpanded)
+    }
+
+    var body: some View {
+        FilterPanel {
+            if starter == 0 && sources.isEmpty {
+                summary
+            } else {
+                DisclosureGroup(isExpanded: $isExpanded) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if starter > 0 {
+                            Text("\(starter) made-up starter examples that come with WorkFlow")
+                                .font(.body)
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(sources) { source in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Image(systemName: Self.symbol(source.kind))
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(Self.title(source)).font(.body)
+                                    Text(source.date.formatted(date: .abbreviated, time: .omitted))
+                                        .font(.body)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 8)
+                                Button("Remove") { store.remove(source.id) }
+                                    .controlSize(.small)
+                                    .accessibilityLabel("Stop Auto learning from \(Self.title(source))")
+                            }
+                        }
+                    }
+                    .padding(.top, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    summary
+                }
+            }
+        }
+        .onAppear(perform: reload)
+        .onChange(of: label) { _, _ in reload() }
+        .onReceive(NotificationCenter.default.publisher(for: .autoLearnedChanged).receive(on: DispatchQueue.main)) { _ in
+            reload()
+        }
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            FilterPanelTitle("Auto learned from")
+            Text(AutoLearnedSummary.line(for: label, hasRules: hasRules, store: store))
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func reload() {
+        sources = store.sources(for: label).sorted { $0.date > $1.date }
+        starter = store.starterExamples(for: label)
+    }
+
+    static func symbol(_ kind: AutoLearnedSource.Kind) -> String {
+        switch kind {
+        case .file: "doc.text"
+        case .switched: "arrow.triangle.2.circlepath"
+        case .picked: "hand.point.up.left"
+        }
+    }
+
+    static func title(_ source: AutoLearnedSource) -> String {
+        switch source.kind {
+        case .file: source.name ?? "A finished file"
+        case .switched: source.name.map { "A dictation in \($0) you moved here" } ?? "A dictation you moved here"
+        case .picked: source.name.map { "A dictation in \($0) you picked this for" } ?? "A dictation you picked this for"
+        }
+    }
+}
 
 // MARK: - New filter
 

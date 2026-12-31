@@ -175,6 +175,7 @@ final class CustomFilterImmediacyTests: XCTestCase {
             originals[key] = UserDefaults.standard.object(forKey: key)
             UserDefaults.standard.removeObject(forKey: key)
         }
+        turnAutoOff()
         CustomCleanupFilterStore.select(.builtIn(.everyday))
         harness = try DictationHarness()
     }
@@ -459,6 +460,7 @@ final class RewriteOnlyContractTests: XCTestCase {
             originals[key] = UserDefaults.standard.object(forKey: key)
             UserDefaults.standard.removeObject(forKey: key)
         }
+        turnAutoOff()
         CustomCleanupFilterStore.select(.builtIn(.everyday))
         harness = try DictationHarness()
     }

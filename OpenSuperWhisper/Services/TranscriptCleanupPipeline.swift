@@ -156,6 +156,9 @@ final class TranscriptCleanupPipeline {
     private let typedRulesProvider: (CleanupFilterSnapshot) -> [String]
     /// Auto's choices, or nil when a filter was picked by hand.
     private let autoConfigProvider: () -> FilterAutoConfig?
+    /// Takes the filter picked by hand for the next dictation under Auto, so
+    /// the pick lasts one dictation.
+    private let nextPickTaker: () -> CleanupFilterSelection?
     /// The dictation language's code, or "auto".
     private let languageProvider: () -> String
     /// Records the last cleanup failure, or clears it with nil.
@@ -184,18 +187,15 @@ final class TranscriptCleanupPipeline {
         bedrockBudgetProvider: @escaping () async -> BedrockBudgetStatus? = {
             await BedrockBudgetStatus.current()
         },
-        filterProvider: @escaping () -> CleanupFilterSnapshot = {
-            CustomCleanupFilterStore.currentSnapshot()
-        },
+        filterProvider: (() -> CleanupFilterSnapshot)? = nil,
         trainedRulesProvider: @escaping (CleanupFilterSnapshot) -> [CleanupTrainedRule] = {
             FilterTrainingStore.activeRules(for: $0)
         },
         typedRulesProvider: @escaping (CleanupFilterSnapshot) -> [String] = {
             TypedRuleStore.rules(for: $0)
         },
-        autoConfigProvider: @escaping () -> FilterAutoConfig? = {
-            FilterAutoSettings.currentConfig()
-        },
+        autoConfigProvider: (() -> FilterAutoConfig?)? = nil,
+        nextPickTaker: @escaping () -> CleanupFilterSelection? = { FilterAutoSettings.takeNextPick() },
         languageProvider: @escaping () -> String = { AppPreferences.shared.whisperLanguage },
         failureRecorder: @escaping (String?) -> Void = { message in
             AppPreferences.shared.bedrockLastErrorMessage = message
@@ -211,10 +211,14 @@ final class TranscriptCleanupPipeline {
         self.providerResolver = providerResolver
         self.vocabularyProvider = vocabularyProvider
         self.bedrockBudgetProvider = bedrockBudgetProvider
-        self.filterProvider = filterProvider
+        self.filterProvider = filterProvider ?? { CustomCleanupFilterStore.currentSnapshot() }
         self.trainedRulesProvider = trainedRulesProvider
         self.typedRulesProvider = typedRulesProvider
+        // A caller that names its own filter and says nothing of Auto wants
+        // that filter, so Auto stays out unless it is asked for.
         self.autoConfigProvider = autoConfigProvider
+            ?? (filterProvider == nil ? { FilterAutoSettings.currentConfig() } : { nil })
+        self.nextPickTaker = nextPickTaker
         self.languageProvider = languageProvider
         self.failureRecorder = failureRecorder
         self.selectedProviderID = selectedProviderID
@@ -235,6 +239,15 @@ final class TranscriptCleanupPipeline {
     func selectedPlan() -> CleanupFilterPlan {
         if let config = autoConfigProvider() { return .auto(config) }
         return .manual(filterProvider())
+    }
+
+    /// The plan for a dictation that is stopping, and the hand pick it used
+    /// up if one was waiting. The plan is read first, while the pick still
+    /// keeps Auto aside, so this dictation uses the pick and the next one
+    /// goes back to Auto.
+    func takePlan() -> (plan: CleanupFilterPlan, pick: CleanupFilterSelection?) {
+        let plan = selectedPlan()
+        return (plan, nextPickTaker())
     }
 
     /// Whether `finalize` would clean up a dictation, unless it is a short

@@ -12,6 +12,8 @@ struct DictationFinish {
     let recorder: AudioRecorder
     let nameLookup: NameLookup
     var learnedFixes: LearnedFixes = .shared
+    /// Where a hand pick under Auto teaches Auto.
+    var autoStore: AutoLearnedStore = .shared
 
     /// Pasting or copying into the app the dictation was started over. The
     /// main window has none, since a paste would land in WorkFlow's own window.
@@ -84,7 +86,7 @@ struct DictationFinish {
         } catch {
             PerfSignpost.end(.transcribe, outcome: "failed", id: transcribeInterval)
             print("Audio transcription failed; the audio is kept.")
-            let plan = cleanupPipeline.selectedPlan().applying(delivery?.context())
+            let plan = cleanupPipeline.takePlan().plan.applying(delivery?.context())
             let saved = await recordingStore.addFailedDictation(
                 audioAt: tempURL,
                 error: error,
@@ -106,7 +108,10 @@ struct DictationFinish {
             print("No speech detected, dictation discarded")
             return .discarded
         }
-        let plan = cleanupPipeline.selectedPlan().applying(delivery?.context())
+        let context = delivery?.context()
+        let (selectedPlan, pick) = cleanupPipeline.takePlan()
+        let plan = selectedPlan.applying(context)
+        let autoContext = context.map(AutoContext.init)
         delivery?.finalizing(true)
         let cleanupRequested = requestsCleanup()
         let cleanupInterval = PerfSignpost.begin(.cleanup)
@@ -205,7 +210,8 @@ struct DictationFinish {
             insertedText: attemptedDelivery ? insertedText : nil,
             captureOrigin: .live,
             processingSeconds: processingSeconds,
-            speechActivity: .measuring
+            speechActivity: .measuring,
+            autoContext: autoContext
         )
         if text != cleanup.text {
             source.emittedText = text
@@ -220,6 +226,16 @@ struct DictationFinish {
             recordedAt: tempURL,
             clipboard: .make(insertedText, style: cleanup.selectedFilter?.pasteStyle, targetBundleID: delivery?.target?.bundleID)
         )
+
+        if saved, let autoContext {
+            autoStore.rememberTitleWords(autoContext.titleWords, for: recordingId)
+        }
+        if saved, let pick {
+            autoStore.add(.dictation(
+                .picked, label: pick.tag, text: cleanup.cleanupInput ?? rawText,
+                context: autoContext, recordingID: recordingId
+            ))
+        }
 
         if isCurrent {
             let (nameLookup, recordingStore) = (nameLookup, recordingStore)

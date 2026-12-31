@@ -86,7 +86,7 @@ struct LearnPage: View {
                 Toggle("Learning", isOn: $learningEnabled)
                     .toggleStyle(.switch)
                     .fixedSize()
-                    .help("Off stops learning and stops using what was learned; nothing is deleted")
+                    .help("Off stops learning and stops using the rules and preferences learned; Auto still uses what it learned, listed on each filter's page; nothing is deleted")
                     .accessibilityLabel("Learn from finished writing")
             }
             dropCard

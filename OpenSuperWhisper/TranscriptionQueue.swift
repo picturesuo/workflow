@@ -111,6 +111,8 @@ class TranscriptionQueue: ObservableObject {
 
     /// Where learned preferences live, to check what a regeneration may reuse.
     private let learningDefaults: UserDefaults
+    /// Where a Regenerate With switch teaches Auto.
+    private let autoStore: AutoLearnedStore
 
     private convenience init() {
         self.init(
@@ -124,12 +126,14 @@ class TranscriptionQueue: ObservableObject {
         transcriptionService: TranscriptionService,
         recordingStore: RecordingStore,
         cleanupPipeline: TranscriptCleanupPipeline,
-        learningDefaults: UserDefaults = .standard
+        learningDefaults: UserDefaults = .standard,
+        autoStore: AutoLearnedStore = .shared
     ) {
         self.transcriptionService = transcriptionService
         self.recordingStore = recordingStore
         self.cleanupPipeline = cleanupPipeline
         self.learningDefaults = learningDefaults
+        self.autoStore = autoStore
         setupProgressObserver()
     }
     
@@ -358,12 +362,15 @@ class TranscriptionQueue: ObservableObject {
             pick = RegenerationRequest.Pick(selection, filter: filter)
         }
         dismissRegenerationNotice(recording.id)
+        // Read before the claim, which the new cleanup later rewrites.
+        let switched = selection == nil ? nil : try? await recordingStore.dictationSource(for: recording.id)
         do {
             // Resolved and claimed together from the committed row, which may
             // be newer than History's copy if compression replaced its audio.
             switch try recordingStore.claimForRegeneration(recording.id, pick: pick) {
             case .claimed:
                 unsavedRecordingIds.remove(recording.id)
+                if let selection, let switched { teachAuto(selection, from: switched, recording: recording) }
                 startProcessingQueue()
             case .noAudio(let row): notify(RegenerationNotice(row, reason: RegenerationNotice.noAudio))
             case .busy, .missing: break
@@ -371,6 +378,15 @@ class TranscriptionQueue: ObservableObject {
         } catch {
             notify(RegenerationNotice(recording, reason: error.localizedDescription))
         }
+    }
+
+    /// A dictation moved to another filter teaches Auto that its words, app
+    /// and title words mean that filter. A second switch replaces the first.
+    private func teachAuto(_ selection: CleanupFilterSelection, from source: DictationSource, recording: Recording) {
+        guard let text = source.cleanupInputText ?? source.recognizerText, !text.isEmpty else { return }
+        let context = (source.autoContext ?? recording.targetBundleID.map { AutoContext(app: $0) })?
+            .withTitleWords(autoStore.titleWords(for: recording.id))
+        autoStore.add(.dictation(.switched, label: selection.tag, text: text, context: context, recordingID: recording.id))
     }
 
     func dismissRegenerationNotice(_ id: UUID) {
@@ -633,7 +649,9 @@ class TranscriptionQueue: ObservableObject {
                             learned: now?.learned ?? []
                         ))
                     } else if let auto = recording.cleanupFilterAuto {
-                        plan = .auto(isRegeneration ? auto.keepingStillActive(in: learningDefaults) : auto)
+                        var auto = isRegeneration ? auto.keepingStillActive(in: learningDefaults) : auto
+                        auto.context = auto.context?.withTitleWords(autoStore.titleWords(for: recording.id))
+                        plan = .auto(auto)
                     } else if let mode = recording.cleanupMode {
                         let learned = captured?.mode == mode ? captured?.learned ?? [] : []
                         plan = .fixed(

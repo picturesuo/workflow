@@ -75,9 +75,10 @@ class IndicatorViewModel: ObservableObject {
     /// The dictation's recognition while it is recorded, if the engine can.
     private var liveTranscription: LiveTranscription?
     private let pasteTarget: PasteTarget?
-    /// The focused window's title as recording began, read only when a Use
-    /// in rule needs it. It stays in this object: Auto turns it into the
-    /// rule that matched, and it is never saved, logged or sent.
+    /// The focused window's title as recording began, read while Auto is on.
+    /// The title itself is never saved, logged or sent: Auto keeps its words
+    /// in memory until WorkFlow quits, and saves them as counts only when the
+    /// dictation is switched or picked by hand.
     private var windowTitle: String?
     private var windowTitleSessionID: UUID?
     private let delivery: ((String) -> DictationDisposition)?

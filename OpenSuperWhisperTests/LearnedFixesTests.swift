@@ -275,11 +275,12 @@ final class LearnedFixesTests: XCTestCase {
     /// sentence writes "the" in lower case elsewhere.
     func testANeighbourWordFixFirstMadeAtASentenceStartKeepsItsWordInLowerCase() {
         let learner = learner()
-        observe(learner, ["The apartment is cold.", "I like the apartment a lot.", "We saw the apartment today.", "An apartment on the hill is free."].map {
-            ($0, $0.hasPrefix("An") ? $0 : $0.replacingOccurrences(of: "apartment", with: "unit"))
-        })
+        let edited = ["The apartment is cold.", "I like the apartment a lot.", "We saw the apartment today."]
+        let left = ["An apartment on the hill is free.", "My apartment is small.", "Her apartment is new."]
+        observe(learner, left.map { ($0, $0) } + edited.map { ($0, $0.replacingOccurrences(of: "apartment", with: "unit")) })
+        XCTAssertEqual(learner.rules.map(\.rule.to), ["the unit"])
         XCTAssertEqual(learner.clean("I like the apartment. The apartment is big.", filter: "notes", with: learner.rules.map(\.rule), inPaste: true),
-                       "I like the unit. The unit is big.", "\(learner.rules.map(\.rule))")
+                       "I like the unit. The unit is big.")
     }
 
     func testTwoPutBacksSwitchARuleOff() {

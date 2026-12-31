@@ -384,7 +384,8 @@ class TranscriptionQueue: ObservableObject {
     /// and title words mean that filter. A second switch replaces the first.
     private func teachAuto(_ selection: CleanupFilterSelection, from source: DictationSource, recording: Recording) {
         guard let text = source.cleanupInputText ?? source.recognizerText, !text.isEmpty else { return }
-        let context = source.autoContext ?? recording.targetBundleID.map { AutoContext(app: $0) }
+        let context = (source.autoContext ?? recording.targetBundleID.map { AutoContext(app: $0) })?
+            .withTitleWords(autoStore.titleWords(for: recording.id))
         autoStore.add(.dictation(.switched, label: selection.tag, text: text, context: context, recordingID: recording.id))
     }
 
@@ -648,7 +649,9 @@ class TranscriptionQueue: ObservableObject {
                             learned: now?.learned ?? []
                         ))
                     } else if let auto = recording.cleanupFilterAuto {
-                        plan = .auto(isRegeneration ? auto.keepingStillActive(in: learningDefaults) : auto)
+                        var auto = isRegeneration ? auto.keepingStillActive(in: learningDefaults) : auto
+                        auto.context = auto.context?.withTitleWords(autoStore.titleWords(for: recording.id))
+                        plan = .auto(auto)
                     } else if let mode = recording.cleanupMode {
                         let learned = captured?.mode == mode ? captured?.learned ?? [] : []
                         plan = .fixed(

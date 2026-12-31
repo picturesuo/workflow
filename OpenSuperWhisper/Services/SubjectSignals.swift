@@ -12,9 +12,9 @@ import Foundation
 /// purpose: number words inside operand patterns have no word boundaries
 /// ("someone plus two" counts), and "am" is a clock cue.
 ///
-/// A wrong switch, everyday text sent to the math filter, is the costly
-/// error, so only a clear margin answers math; anything between falls back
-/// to the rest of Auto.
+/// Auto uses only the everyday verdict, as a guard: when the learner guesses
+/// Math & science but this reads the text as everyday, the pick becomes
+/// unsure. Everyday text sent to the math filter is the costly error.
 struct SubjectSignals: Sendable {
     enum Verdict: String, Equatable, Sendable {
         case math, unsure, everyday

@@ -359,6 +359,7 @@ final class SubjectSignalsRecognizedSpeechTests: XCTestCase {
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey, FilterAutoSettings.nextPickKey,
         FilterAutoSettings.turnedOnKey,
+        FilterAutoSettings.mathStarterSavedKey,
     ]
 
     override func setUpWithError() throws {
@@ -541,6 +542,7 @@ class AutoPreferencesTestCase: XCTestCase {
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey, FilterAutoSettings.nextPickKey,
         FilterAutoSettings.turnedOnKey,
+        FilterAutoSettings.mathStarterSavedKey,
     ]
 
     override func setUp() {
@@ -566,7 +568,7 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
 
     private func pane() -> OffscreenHost<some View> {
         OffscreenHost(
-            AutoFilterPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }),
+            FiltersOverviewPage(writingFilter: WritingFilterPreferences(), showsOrder: true, onOpen: { _ in }),
             size: CGSize(width: 600, height: 1_400)
         )
     }
@@ -654,8 +656,7 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
         }
         press("New filter", in: overview)
         press("Writing filter", in: overview)
-        press("How Auto chooses", in: overview)
-        XCTAssertEqual(opened, [.newFilter, .filter(.builtIn(.writing)), .auto])
+        XCTAssertEqual(opened, [.newFilter, .filter(.builtIn(.writing))])
         XCTAssertEqual(CustomCleanupFilterStore.currentSelection(), .builtIn(.technical))
         XCTAssertTrue(FilterAutoSettings.isEnabled(), "Auto is on by default")
         press("Choose a filter automatically", in: overview)

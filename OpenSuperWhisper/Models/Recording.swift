@@ -343,6 +343,8 @@ class RecordingStore: ObservableObject {
     private nonisolated let speechDetector: any SpeechDetecting
     /// Takes the text of what History could not save.
     private let pasteboard: NSPasteboard
+    /// What Auto learned from a dictation goes when the dictation is deleted.
+    private let autoStore: AutoLearnedStore
 
     private convenience init() {
         let applicationSupport = FileManager.default.urls(
@@ -385,7 +387,8 @@ class RecordingStore: ObservableObject {
         isPlaying: @escaping (URL) -> Bool = { _ in false },
         speechDetector: any SpeechDetecting = SileroSpeechDetector.shared,
         beforeCompressionSwap: (@Sendable () async -> Void)? = nil,
-        pasteboard: NSPasteboard = .general
+        pasteboard: NSPasteboard = .general,
+        autoStore: AutoLearnedStore = .shared
     ) throws {
         self.init(
             history: try HistoryDatabase(database),
@@ -396,7 +399,8 @@ class RecordingStore: ObservableObject {
             isPlaying: isPlaying,
             speechDetector: speechDetector,
             beforeCompressionSwap: beforeCompressionSwap,
-            pasteboard: pasteboard
+            pasteboard: pasteboard,
+            autoStore: autoStore
         )
     }
 
@@ -409,8 +413,10 @@ class RecordingStore: ObservableObject {
         isPlaying: @escaping (URL) -> Bool = { _ in false },
         speechDetector: any SpeechDetecting = SileroSpeechDetector.shared,
         beforeCompressionSwap: (@Sendable () async -> Void)? = nil,
-        pasteboard: NSPasteboard = .general
+        pasteboard: NSPasteboard = .general,
+        autoStore: AutoLearnedStore = .shared
     ) {
+        self.autoStore = autoStore
         self.dbQueue = history
         self.recordingsDirectory = recordingsDirectory.standardizedFileURL
         self.temporaryRecordingsDirectory = temporaryRecordingsDirectory.standardizedFileURL
@@ -1595,6 +1601,7 @@ class RecordingStore: ObservableObject {
         let deleted = try await deleteRecordingsFromDB(olderThan: nil)
         lookups.deleteNames()
         await finishDeleting(deleted)
+        autoStore.removeAllDictations()
         await deleteOtherHistories()
     }
 
@@ -1687,6 +1694,7 @@ class RecordingStore: ObservableObject {
         stopPlayback(urls)
         let deletedIDs = Set(deleted.map(\.id))
         recordings.removeAll { deletedIDs.contains($0.id) }
+        autoStore.removeDictations(deletedIDs)
         await Task.detached(priority: .utility) { [dbQueue] in
             dbQueue.forget(Array(deletedIDs))
             for url in urls {

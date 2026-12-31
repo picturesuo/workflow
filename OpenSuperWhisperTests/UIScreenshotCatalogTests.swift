@@ -519,6 +519,9 @@ final class UIScreenshotCatalogTests: XCTestCase {
         autoTriggers.cleanupFilterReason = .triggers(["derivative", "integral"])
         var autoFallback = make("Ask the venue whether the projector supports HDMI.", source: .ollama, tokens: (120, 20), mode: .everyday)
         autoFallback.cleanupFilterReason = .fallback
+        var autoLearned = make("Refactor the file loader so Cursor stops reopening the old tab.", seconds: 5,
+                               source: .anthropic, tokens: (210, 30), mode: .technical)
+        autoLearned.cleanupFilterReason = .learned(filter: "Technical", percent: 82, cues: ["refactor", "file", "Cursor"])
         var allBadges = withSpeaking
         allBadges.cleanupFilterName = "Release notes"
         allBadges.cleanupFilterReason = .triggers(["changelog", "release"])
@@ -552,6 +555,8 @@ final class UIScreenshotCatalogTests: XCTestCase {
             CatalogRowCase("badge-none-older-row", make("Call the dentist to move the cleaning to next week.", source: nil), note: "No cleanup source recorded"),
             CatalogRowCase("filter-auto-triggers", autoTriggers),
             CatalogRowCase("filter-auto-fallback", autoFallback),
+            CatalogRowCase("filter-auto-learned", autoLearned, widths: [480, 440], selected: true,
+                           note: "Auto's pick from what it learned, how sure and the words that counted"),
             CatalogRowCase("speaking-badge", withSpeaking),
             CatalogRowCase("all-badges", allBadges, widths: [480, 440], note: "Cleanup, speaking, and Auto badges together, which wrap when narrow"),
             CatalogRowCase("search-highlight", make("Move the design review to Thursday and review the slides first.", seconds: 4), query: "review"),
@@ -600,6 +605,52 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 "inspector-short-dictation", size: MainWindowPanes.opening, scheme: scheme,
                 rows: [row], sources: [Catalog.source(for: row, measured: false)],
                 view: "HistoryInspector", note: "8 words or fewer, pasted without AI cleanup"
+            )
+        }
+    }
+
+    /// What Auto learned from, on a filter's page: its starter examples, a
+    /// file, a switch and a pick, opened, then after one Remove.
+    func testAutoLearnedFrom() throws {
+        let technical = CleanupFilterSelection.builtIn(.technical).tag
+        let day = StillPicture.today(at: 9, 41)
+        for width in [420, 360] {
+            for scheme in schemes {
+                let store = AutoLearnedStore(url: nil, starter: AutoStarterExamples.load())
+                store.add(AutoLearnedSource(label: technical, kind: .file, name: "Sprint notes.md", date: day.addingTimeInterval(-3 * 86_400),
+                                            bag: AutoCountBag(finishedText: "Run the migration before the deploy. Then restart the workers.")))
+                store.add(.dictation(.switched, label: technical, text: "Refactor the loader and rerun the unit tests",
+                                     context: AutoContext(app: "com.todesktop.230313mzl4w4u92", appName: "Cursor"), recordingID: UUID(),
+                                     date: day.addingTimeInterval(-86_400)))
+                store.add(.dictation(.picked, label: technical, text: "Bump the version and tag the release",
+                                     context: AutoContext(app: "com.apple.Terminal", appName: "Terminal"), recordingID: UUID(), date: day))
+                let card = AutoLearnedCard(label: technical, store: store, isExpanded: true).padding(16)
+                try withHost(card, width: CGFloat(width), scheme: scheme, background: ThemePalette.contentBackground(scheme)) { host in
+                    try recordNatural(host, screen: "auto-learned-from", state: "opened-\(width)", scheme: scheme, family: CatalogFamily.other,
+                                      view: "AutoLearnedCard", method: "AutoLearnedCard(label:store:isExpanded:) over a private store",
+                                      note: "Starter examples, a file, a switch and a pick")
+                    let removed = AccessibilityTree.withSwiftUITree {
+                        HostedAction.first(in: host.hosting) {
+                            HostedAction.spokenText(of: $0) == "Stop Auto learning from A dictation in Terminal you picked this for"
+                        }?.press()
+                    }
+                    XCTAssertEqual(removed, true, "Remove is reachable by its spoken name")
+                    host.settle(0.4)
+                    XCTAssertEqual(store.sources(for: technical).count, 2)
+                    try recordNatural(host, screen: "auto-learned-from", state: "after-remove-\(width)", scheme: scheme, family: CatalogFamily.other,
+                                      view: "AutoLearnedCard", method: "Remove on the picked dictation")
+                }
+            }
+        }
+        for scheme in schemes {
+            let row = Catalog.recording("Refactor the file loader so Cursor stops reopening the old tab.", at: day, seconds: 5,
+                                        source: .anthropic, tokens: (210, 30), mode: .technical)
+            var learned = row
+            learned.cleanupFilterReason = .learned(filter: "Technical", percent: 82, cues: ["refactor", "file", "Cursor"])
+            try windowShot(
+                "inspector-auto-learned", size: MainWindowPanes.opening, scheme: scheme,
+                rows: [learned], sources: [Catalog.source(for: learned, measured: false)],
+                view: "HistoryInspector", note: "Auto's pick from what it learned"
             )
         }
     }
@@ -1104,7 +1155,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         }
         try capture(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }), "overview")
         try capture(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in }), "new")
-        try capture(AutoFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in }), "auto")
+        try capture(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), defaults: defaults, showsOrder: true, onOpen: { _ in }), "auto")
         let saved = [CustomCleanupFilterStore.mathStarter] + CustomCleanupFilterStore.examples
         CustomCleanupFilterStore.save(saved, to: defaults)
         func filter(_ selection: CleanupFilterSelection) -> FilterPage {
@@ -1151,9 +1202,9 @@ final class UIScreenshotCatalogTests: XCTestCase {
                                   budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
         }
         let (_, store) = try CatalogWindow.makeStore()
-        func autoPage(_ sentence: String = "", app: String = "", windowTitle: String = "") -> AutoFilterPage {
-            AutoFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, sentence: sentence,
-                           app: app, windowTitle: windowTitle, onOpen: { _ in })
+        func autoPage(_ sentence: String = "", app: String = "", windowTitle: String = "") -> FiltersOverviewPage {
+            FiltersOverviewPage(writingFilter: WritingFilterPreferences(), defaults: defaults, sentence: sentence,
+                                app: app, windowTitle: windowTitle, showsOrder: true, onOpen: { _ in })
         }
         let withUseIn = three + [Catalog.bioHomework]
         func learnPage(file: DroppedWriting? = nil, remote: Bool = false, fixes: LearnedFixes? = nil) -> LearnPage {
@@ -1203,50 +1254,50 @@ final class UIScreenshotCatalogTests: XCTestCase {
                      note: "Use in: Google Chrome when the window title has HW, and Microsoft Word in any window"),
             PageCase(screen: "filter-page", state: "deleted-filter", view: "FilterPage", sizes: [pageSize], setUp: { _ in },
                      make: { AnyView(filterPage(.custom(UUID()))) }),
-            PageCase(screen: "auto-page", state: "off", view: "AutoFilterPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
+            PageCase(screen: "auto-page", state: "off", view: "FiltersOverviewPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
                 FilterAutoSettings.setEnabled(false, in: defaults)
             }, make: { AnyView(autoPage()) }),
-            PageCase(screen: "auto-page", state: "on", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+            PageCase(screen: "auto-page", state: "on", view: "FiltersOverviewPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
             }, make: { AnyView(autoPage()) }),
-            PageCase(screen: "auto-page", state: "use-in", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+            PageCase(screen: "auto-page", state: "use-in", view: "FiltersOverviewPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(withUseIn, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
             }, make: { AnyView(autoPage()) }, note: "Bio homework has Use in rules, listed under check 2"),
-            PageCase(screen: "auto-page", state: "try-use-in", view: "AutoFilterPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
+            PageCase(screen: "auto-page", state: "try-use-in", view: "FiltersOverviewPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
                 CustomCleanupFilterStore.save(withUseIn, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
             }, make: { AnyView(autoPage("the derivative of x squared equals two x", app: "com.google.Chrome",
                                          windowTitle: "Bio HW 4 - Google Docs - Google Chrome")) },
                      note: "Try a math sentence dictated into Chrome with a Google Docs title holding HW: check 2 decides"),
-            PageCase(screen: "auto-page", state: "try-use-in-other-title", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+            PageCase(screen: "auto-page", state: "try-use-in-other-title", view: "FiltersOverviewPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(withUseIn, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
             }, make: { AnyView(autoPage("the derivative of x squared equals two x", app: "com.google.Chrome",
                                          windowTitle: "Bio Notes - Google Docs - Google Chrome")) },
                      note: "The same sentence in a Chrome window whose title lacks HW: what Auto learned decides"),
-            PageCase(screen: "auto-page", state: "next-pick", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+            PageCase(screen: "auto-page", state: "next-pick", view: "FiltersOverviewPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
                 CustomCleanupFilterStore.select(.builtIn(.technical), in: defaults)
             }, make: { AnyView(autoPage()) }, note: "Technical picked by hand for the next dictation, with Cancel"),
-            PageCase(screen: "auto-page", state: "try-auto-words", view: "AutoFilterPage", sizes: [pageSize, narrow], setUp: { defaults in
+            PageCase(screen: "auto-page", state: "try-auto-words", view: "FiltersOverviewPage", sizes: [pageSize, narrow], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
             }, make: { AnyView(autoPage("Draft the changelog for this release and thank the testers")) },
                      note: "Try a sentence holding two of Release notes' Auto words"),
-            PageCase(screen: "auto-page", state: "try-math", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+            PageCase(screen: "auto-page", state: "try-math", view: "FiltersOverviewPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
             }, make: { AnyView(autoPage("the derivative of x squared equals two x")) }, note: "Try a sentence of math homework"),
-            PageCase(screen: "auto-page", state: "try-unsure", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+            PageCase(screen: "auto-page", state: "try-unsure", view: "FiltersOverviewPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
                 FilterAutoSettings.setEnabled(true, in: defaults)
             }, make: { AnyView(autoPage("the derivative lawsuit was dismissed and the release is next week")) },
                      note: "Try a sentence with one Auto word each of two filters"),
-            PageCase(screen: "auto-page", state: "off-try", view: "AutoFilterPage", sizes: [pageSize], setUp: { defaults in
+            PageCase(screen: "auto-page", state: "off-try", view: "FiltersOverviewPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(three, to: defaults)
                 FilterAutoSettings.setEnabled(false, in: defaults)
             }, make: { AnyView(autoPage("Draft the changelog for this release and thank the testers")) },

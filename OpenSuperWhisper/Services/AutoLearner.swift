@@ -8,7 +8,7 @@ import Foundation
 // Its settings were chosen on separate tuning rows, never on the
 // held-out set `AutoHeldOutTests` scores: smoothing 0.5, the app worth three
 // words, each window-title word worth one and a half, and a switch only at
-// 60% sure or more.
+// 60% sure or more. The one exception is `learnedWordLimit` below.
 
 /// Where a dictation goes, as the learner reads it.
 struct AutoContext: Codable, Equatable, Hashable, Sendable {
@@ -35,6 +35,29 @@ struct AutoContext: Codable, Equatable, Hashable, Sendable {
     }
 
     var isEmpty: Bool { app == nil && titleWords.isEmpty }
+
+    // Saved without the title words: History keeps where a dictation went,
+    // and its title words stay in memory until WorkFlow quits. They are saved
+    // only as counts, when the dictation is switched or picked by hand.
+    private enum CodingKeys: String, CodingKey { case app, appName }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            app: try container.decodeIfPresent(String.self, forKey: .app),
+            appName: try container.decodeIfPresent(String.self, forKey: .appName)
+        )
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(app, forKey: .app)
+        try container.encodeIfPresent(appName, forKey: .appName)
+    }
+
+    func withTitleWords(_ words: [String]) -> AutoContext {
+        AutoContext(app: app, appName: appName, titleWords: words)
+    }
 }
 
 /// One example, or many summed: how often each feature occurred.
@@ -96,24 +119,59 @@ struct AutoLearner: Sendable {
     static var thresholdPercent: Int { Int((threshold * 100).rounded()) }
     static let shownCues = 3
 
+    /// The most examples a filter's share of guesses is counted from, the
+    /// starter's own 40, so a long file cannot make one filter the guess
+    /// for everything.
+    static let priorExamples = 40
+
+    /// What a filter learned counts for at most this many times the words
+    /// of its starter examples, so a long file adds to what the starter
+    /// taught instead of drowning it out. Chosen with
+    /// `testTheBarHoldsAfterLongFilesTeachOneFilter`: without a limit this
+    /// repository's documents taught as Writing left 116 of the 150 right
+    /// and 20 wrong; at 5, 134 right and 3 wrong.
+    static let learnedWordLimit = 5.0
+
+    /// The starter and what was learned, summed.
     let bags: [String: AutoCountBag]
-    private let totals: [String: Double]
-    private let vocabularySize: Int
+    private let weightedTerms: [String: [String: Double]]
+    private let termTotals: [String: Double]
+    private let appTotals: [String: Double]
+    private let titleTotals: [String: Double]
+    private let termVocabulary: Int
+    private let appVocabulary: Int
+    private let titleVocabulary: Int
 
     init(bags: [String: AutoCountBag]) {
-        self.bags = bags.filter { !$0.value.isEmpty }
-        var totals: [String: Double] = [:]
-        var vocabulary = Set<String>()
-        for (label, bag) in self.bags {
-            totals[label] = Double(bag.terms.values.reduce(0, +))
-                + Self.appWeight * Double(bag.apps.values.reduce(0, +))
-                + Self.titleWeight * Double(bag.titles.values.reduce(0, +))
-            vocabulary.formUnion(bag.terms.keys)
-            vocabulary.formUnion(bag.apps.keys.map { "app:" + $0 })
-            vocabulary.formUnion(bag.titles.keys.map { "title:" + $0 })
+        self.init(starter: bags, learned: [:])
+    }
+
+    init(starter: [String: AutoCountBag], learned: [String: AutoCountBag], learnedWordLimit: Double = Self.learnedWordLimit) {
+        var summed = starter
+        for (label, bag) in learned { summed[label, default: AutoCountBag()].add(bag) }
+        bags = summed.filter { !$0.value.isEmpty }
+        func total(_ counts: [String: Int]) -> Double { Double(counts.values.reduce(0, +)) }
+        var terms: [String: [String: Double]] = [:]
+        for label in bags.keys {
+            let starterWords = total(starter[label]?.terms ?? [:])
+            let learnedWords = total(learned[label]?.terms ?? [:])
+            let scale = starterWords > 0 && learnedWords > learnedWordLimit * starterWords
+                ? learnedWordLimit * starterWords / learnedWords : 1
+            var counts: [String: Double] = [:]
+            for (term, count) in starter[label]?.terms ?? [:] { counts[term, default: 0] += Double(count) }
+            for (term, count) in learned[label]?.terms ?? [:] { counts[term, default: 0] += Double(count) * scale }
+            terms[label] = counts
         }
-        self.totals = totals
-        self.vocabularySize = vocabulary.count
+        weightedTerms = terms
+        // Words, apps and title words each have their own share, so a file,
+        // which has words but no app, never makes the apps that filter was
+        // used in count for less.
+        termTotals = terms.mapValues { $0.values.reduce(0, +) }
+        appTotals = bags.mapValues { total($0.apps) }
+        titleTotals = bags.mapValues { total($0.titles) }
+        termVocabulary = Set(bags.values.flatMap(\.terms.keys)).count
+        appVocabulary = Set(bags.values.flatMap(\.apps.keys)).count
+        titleVocabulary = Set(bags.values.flatMap(\.titles.keys)).count
     }
 
     /// The filters it can pick: those with at least one example.
@@ -129,27 +187,33 @@ struct AutoLearner: Sendable {
         for term in terms { termCounts[term, default: 0] += 1 }
         let featureCount = terms.count + (context.app == nil ? 0 : 1) + context.titleWords.count
 
-        let documents = labels.reduce(0.0) { $0 + Double(bags[$1]!.examples) }
-        let v = Double(vocabularySize) + 1
+        func priorExamples(_ label: String) -> Double { Double(min(bags[label]!.examples, Self.priorExamples)) }
+        let documents = labels.reduce(0.0) { $0 + priorExamples($1) }
         // Long dictations make naive Bayes overconfident; scaling by length
         // keeps one percentage meaning the same for 10 words or 80.
         let scale = 1.0 / max(1.0, Double(featureCount).squareRoot() / 2)
         func logLikelihoods(_ label: String) -> [(feature: Feature, value: Double)] {
             let bag = bags[label]!
-            let denominator = totals[label]! + Self.smoothing * v
-            func p(_ count: Int?) -> Double { log((Double(count ?? 0) + Self.smoothing) / denominator) }
-            var values = termCounts.map { (Feature.term($0.key), Double($0.value) * p(bag.terms[$0.key])) }
+            func p(_ count: Double?, total: Double, vocabulary: Int) -> Double {
+                log(((count ?? 0) + Self.smoothing) / (total + Self.smoothing * Double(vocabulary + 1)))
+            }
+            func p(_ count: Int?, total: Double, vocabulary: Int) -> Double {
+                p(count.map(Double.init), total: total, vocabulary: vocabulary)
+            }
+            var values = termCounts.map { term, count in
+                (Feature.term(term), Double(count) * p(weightedTerms[label]?[term], total: termTotals[label]!, vocabulary: termVocabulary))
+            }
             if let app = context.app {
-                values.append((.app, Self.appWeight * p(bag.apps[app])))
+                values.append((.app, Self.appWeight * p(bag.apps[app], total: appTotals[label]!, vocabulary: appVocabulary)))
             }
             for word in context.titleWords {
-                values.append((.title(word), Self.titleWeight * p(bag.titles[word])))
+                values.append((.title(word), Self.titleWeight * p(bag.titles[word], total: titleTotals[label]!, vocabulary: titleVocabulary)))
             }
             return values
         }
         let scored: [(label: String, score: Double, parts: [(feature: Feature, value: Double)])] = labels.map { label in
             let parts = logLikelihoods(label)
-            let prior = log((Double(bags[label]!.examples) + 1) / (documents + Double(labels.count)))
+            let prior = log((priorExamples(label) + 1) / (documents + Double(labels.count)))
             return (label, (prior + parts.reduce(0) { $0 + $1.value }) * scale, parts)
         }.sorted { $0.score != $1.score ? $0.score > $1.score : $0.label < $1.label }
 

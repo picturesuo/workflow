@@ -461,6 +461,29 @@ final class FilterTrainingSessionTests: XCTestCase {
         XCTAssertNil(auto.learner().bags[label])
     }
 
+    /// Review finding: a filter's 41st file pushed out its oldest, but what
+    /// that file taught Auto stayed. It goes with the file now.
+    func testTheFilePushedOutByTheFortyFirstTakesWhatItTaughtAutoAlong() async throws {
+        let auto = AutoLearnedStore(url: nil, starter: [:])
+        let session = session(TrainingChat(), autoStore: auto)
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        FilterTrainingStore.save((0..<FilterTrainingStore.maximumFilesPerTarget).map { index in
+            TrainedFile(
+                targetKey: labTarget.key, name: "week-\(index).txt", importedAt: start.addingTimeInterval(Double(index)),
+                characters: 400, partsSent: 1, matchedDictations: 0, contributions: [], reviewed: [], rules: []
+            )
+        }, to: defaults)
+        let label = CleanupFilterSelection.custom(Work.labID).tag
+        for name in ["week-0.txt", "week-1.txt"] {
+            auto.add(AutoLearnedSource(label: label, kind: .file, name: name, date: start, bag: AutoCountBag(finishedText: Work.notebookFinished)))
+        }
+
+        session.importFiles([try write(Work.titrationFinished, "week-40.txt")], into: labTarget)
+        try await finish(session)
+
+        XCTAssertEqual(Set(auto.sources(for: label).compactMap(\.name)), ["week-1.txt", "week-40.txt"])
+    }
+
     // MARK: proposals
 
     /// A 9,000-character file goes once in three parts of at most 4,000

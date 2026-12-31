@@ -227,6 +227,9 @@ struct DictationFinish {
             clipboard: .make(insertedText, style: cleanup.selectedFilter?.pasteStyle, targetBundleID: delivery?.target?.bundleID)
         )
 
+        if saved, let autoContext {
+            autoStore.rememberTitleWords(autoContext.titleWords, for: recordingId)
+        }
         if saved, let pick {
             autoStore.add(.dictation(
                 .picked, label: pick.tag, text: cleanup.cleanupInput ?? rawText,

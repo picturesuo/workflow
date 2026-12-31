@@ -57,17 +57,28 @@ final class AutoLearnedStore: @unchecked Sendable {
     private let lock = NSLock()
     private var sources: [AutoLearnedSource]
     private var cachedLearner: AutoLearner?
+    /// Each dictation's window-title words, by History ID, until WorkFlow quits.
+    private var titleWordsByDictation: [UUID: [String]] = [:]
+    /// Writes in the order of the changes, off the main thread.
+    private let writer = DispatchQueue(label: "WorkFlow.AutoLearnedStore.write", qos: .utility)
 
     /// A nil URL keeps everything in memory, as tests do.
     init(url: URL?, starter: [String: AutoCountBag]) {
         self.url = url
         self.starter = starter
-        if let url, let data = try? Data(contentsOf: url),
-           let saved = try? JSONDecoder().decode([AutoLearnedSource].self, from: data) {
-            sources = saved
-        } else {
-            sources = []
+        let data = url.flatMap { try? Data(contentsOf: $0) }
+        let (list, isWhole) = SavedList.read(ReadableEntries<AutoLearnedSource>.self, from: data)
+        sources = list?.values ?? []
+        // Entries this version cannot read, or a damaged file, would be lost
+        // at the next save, so the file is copied aside first as it was.
+        if let url, let data, !isWhole {
+            try? data.write(to: Self.setAsideURL(for: url), options: .withoutOverwriting)
         }
+    }
+
+    static func setAsideURL(for url: URL) -> URL {
+        let stamp = Int(Date().timeIntervalSince1970)
+        return url.deletingPathExtension().appendingPathExtension("unreadable-\(stamp).json")
     }
 
     static var defaultURL: URL? {
@@ -86,9 +97,9 @@ final class AutoLearnedStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let cachedLearner { return cachedLearner }
-        var bags = starter
-        for source in sources { bags[source.label, default: AutoCountBag()].add(source.bag) }
-        let learner = AutoLearner(bags: bags)
+        var learned: [String: AutoCountBag] = [:]
+        for source in sources { learned[source.label, default: AutoCountBag()].add(source.bag) }
+        let learner = AutoLearner(starter: starter, learned: learned)
         cachedLearner = learner
         return learner
     }
@@ -130,6 +141,37 @@ final class AutoLearnedStore: @unchecked Sendable {
         change { $0.removeAll { $0.label == label } }
     }
 
+    /// Deleting dictations from History deletes what Auto learned from them.
+    func removeDictations(_ ids: Set<UUID>) {
+        lock.lock()
+        for id in ids { titleWordsByDictation[id] = nil }
+        lock.unlock()
+        change { $0.removeAll { $0.recordingID.map(ids.contains) ?? false } }
+    }
+
+    /// Delete All in History also deletes what Auto learned from Histories
+    /// set aside earlier, so every dictation's source goes.
+    func removeAllDictations() {
+        lock.lock()
+        titleWordsByDictation = [:]
+        lock.unlock()
+        change { $0.removeAll { $0.recordingID != nil } }
+    }
+
+    func rememberTitleWords(_ words: [String], for recordingID: UUID) {
+        guard !words.isEmpty else { return }
+        lock.lock()
+        titleWordsByDictation[recordingID] = words
+        lock.unlock()
+    }
+
+    /// Empty once WorkFlow has quit since the dictation.
+    func titleWords(for recordingID: UUID) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return titleWordsByDictation[recordingID] ?? []
+    }
+
     /// Removing finished writing from a filter removes what Auto learned from it.
     func removeFile(named name: String, label: String) {
         change { $0.removeAll { $0.kind == .file && $0.label == label && $0.name == name } }
@@ -151,9 +193,22 @@ final class AutoLearnedStore: @unchecked Sendable {
     }
 
     private func save() {
-        guard let url, let data = try? JSONEncoder().encode(sources) else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
+        guard let url else { return }
+        let sources = sources
+        writer.async {
+            do {
+                let data = try JSONEncoder().encode(sources)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: url, options: .atomic)
+            } catch {
+                print("Could not save what Auto learned: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Waits for the writes so far; for tests that read the file back.
+    func waitForWrites() {
+        writer.sync {}
     }
 }
 
@@ -168,7 +223,7 @@ enum AutoLearnedSummary {
             count(files, "file"),
             count(dictations, "dictation"),
         ].compactMap { $0 }
-        guard !parts.isEmpty else { return "Nothing yet, so Auto never picks it" }
+        guard !parts.isEmpty else { return "Nothing yet. Teach it one file, or give it Use in apps or Auto words." }
         return ListFormatter.localizedString(byJoining: parts)
     }
 

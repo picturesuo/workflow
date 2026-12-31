@@ -994,7 +994,7 @@ struct ContentView: View {
         case .filters:
             FiltersOverviewPage(writingFilter: writingFilter, onOpen: { show($0) })
         case .auto:
-            AutoFilterPage(writingFilter: writingFilter, onOpen: { show($0) })
+            FiltersOverviewPage(writingFilter: writingFilter, showsOrder: true, onOpen: { show($0) })
         case .filter(let selection):
             FilterPage(
                 selection: selection,

@@ -210,7 +210,7 @@ final class FilterAutoSelectorTests: XCTestCase {
         }
         XCTAssertNil(FilterChoiceReason.manual.label, "A filter picked by hand adds nothing to History")
         XCTAssertEqual(FilterChoiceReason.triggers(["derivative", "integral"]).label, "Auto: mentions derivative, integral")
-        XCTAssertEqual(FilterChoiceReason.fallback.label, "Auto: no clear match")
+        XCTAssertEqual(FilterChoiceReason.fallback.label, "Auto: unsure")
     }
 
     func testChoicesCapturedBeforeFiltersLearnedDecodeWithNone() throws {
@@ -432,6 +432,8 @@ final class FilterAutoPipelineTests: XCTestCase {
         suiteName = testSuiteName("FilterAutoPipelineTests")
         defaults = UserDefaults(suiteName: suiteName)
         for filter in Fixtures.all { _ = try? CustomCleanupFilterStore.upsert(filter, in: defaults) }
+        // Auto is on by default; these tests turn it on where they need it.
+        FilterAutoSettings.setEnabled(false, in: defaults)
     }
 
     override func tearDown() {
@@ -532,12 +534,14 @@ final class FilterAutoPipelineTests: XCTestCase {
             XCTAssertFalse(prompt.contains(absent.instruction), absent.instruction)
         }
 
-        let unsure = await run("see you at lunch on friday")
+        // Names in no filter's examples, so what Auto learned is unsure too.
+        let unsureText = "Wojciechowski Przybylski Szczecin"
+        let unsure = await run(unsureText)
         XCTAssertEqual(unsure.reason, .fallback)
         XCTAssertEqual(unsure.filter?.learned, [everydayLearned], "A built-in fallback keeps its mode's own")
 
         FilterAutoSettings.setFallback(.custom(Fixtures.plain.id), in: defaults)
-        let custom = await run("see you at lunch on friday")
+        let custom = await run(unsureText)
         XCTAssertEqual(custom.filter?.customID, Fixtures.plain.id)
         XCTAssertEqual(custom.filter?.learned, [plainLearned], "A saved fallback keeps its own")
 
@@ -556,13 +560,14 @@ final class FilterAutoPipelineTests: XCTestCase {
         FilterAutoSettings.setEnabled(true, in: defaults)
         FilterAutoSettings.setFallback(.builtIn(.everyday), in: defaults)
         let captured = try XCTUnwrap(FilterAutoSettings.currentConfig(in: defaults))
-        XCTAssertEqual(Set(captured.filterLearned.map(\.id)), [kept.id, switchedOff.id], "Only candidates' own")
+        XCTAssertEqual(Set(captured.filterLearned.map(\.id)), [kept.id, switchedOff.id, deleted.id],
+                       "Every saved filter's own, since what Auto learned can pick any of them")
         XCTAssertEqual(captured.fallback, .builtIn(.everyday, learned: [fallbackKept, fallbackReset]))
 
         LearnedPreferenceStore.setEnabled(switchedOff.id, false, in: defaults)
         LearnedPreferenceStore.delete(fallbackReset.id, in: defaults)
         let regenerated = captured.keepingStillActive(in: defaults)
-        XCTAssertEqual(regenerated.filterLearned, [kept])
+        XCTAssertEqual(Set(regenerated.filterLearned.map(\.id)), [kept.id, deleted.id])
         XCTAssertEqual(regenerated.fallback, .builtIn(.everyday, learned: [fallbackKept]))
         XCTAssertEqual(regenerated.candidates, captured.candidates, "The choices themselves stay as captured")
 
@@ -717,6 +722,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey,
         LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey,
         FilterTrainingStore.dataKey, TypedRuleStore.dataKey,
+        FilterAutoSettings.nextPickKey, FilterAutoSettings.mathStarterSavedKey,
     ]
     private var originals: [String: Any?] = [:]
     private var store: RecordingStore!
@@ -738,6 +744,9 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         }
         for filter in Fixtures.all { try CustomCleanupFilterStore.upsert(filter) }
         CustomCleanupFilterStore.select(.builtIn(.everyday))
+        // Auto is on by default, where selecting a filter is a hand pick for
+        // the next dictation; these tests start from no pick.
+        FilterAutoSettings.setNextPick(nil)
         store = try RecordingStore(
             database: DatabaseQueue(), recordingsDirectory: Recording.recordingsDirectory,
             cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
@@ -1408,7 +1417,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertEqual(row.cleanupFilterReason, .fallback)
         XCTAssertEqual(evidence?.filterReason, .fallback)
         XCTAssertEqual(HistoryRow(recording: row, searchQuery: "", isPlaying: false, onPlay: {}, onCopy: {}, onDelete: {}, onRegenerate: {})
-            .filterChoiceLabel, "Everyday · Auto: no clear match")
+            .filterChoiceLabel, "Everyday · Auto: unsure")
         XCTAssertEqual(delivered.count, 3)
     }
 
@@ -1533,9 +1542,63 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertEqual(row.cleanupFilterReason, .useIn(app: "Google Chrome", titleWords: "HW"))
     }
 
-    func testWithoutATitleRuleNoTitleIsRead() async throws {
-        let reads = TitleReads(title: Self.privateTitle)
+    /// The approved answers: a filter picked by hand under Auto is used for
+    /// that dictation and teaches Auto, and the window title's words are
+    /// saved, as counts, only when the dictation is picked or switched,
+    /// never in History.
+    func testAHandPickAndALaterSwitchTeachAutoTheTitleWordsHistoryNeverKeeps() async throws {
         FilterAutoSettings.setEnabled(true)
+        CustomCleanupFilterStore.select(.builtIn(.technical))
+        let auto = AutoLearnedStore.shared
+        let gate = LatestDictationGate()
+        let engine = GatedSpeech()
+        engine.words = "move the quarterly numbers into the shared deck before thursday"
+        let reads = TitleReads(title: Self.privateTitle)
+        let indicator = IndicatorViewModel(
+            pasteTarget: PasteTarget(pid: 4242, bundleID: "com.google.Chrome", appName: "Google Chrome"),
+            latestDictationGate: gate, transcriptionService: TranscriptionService(engine: engine),
+            recordingStore: store, cleanupPipeline: pipeline,
+            delivery: { _ in .pasteSent },
+            windowTitleReader: { reads.read($0) }
+        )
+        defer { indicator.cleanup() }
+        await indicator.readWindowTitle(for: UUID())?.value
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("AutoPick-\(UUID().uuidString).wav")
+        try Data("synthetic audio".utf8).write(to: url)
+        await indicator.finishDictation(audioAt: url, generation: gate.begin(), recordingStartedAt: Date())
+        var rows: [Recording] = []
+        for _ in 0..<300 {
+            rows = try await store.fetchRecordings(limit: 1, offset: 0)
+            if !rows.isEmpty { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        var row = try XCTUnwrap(rows.first)
+        cleanup.append(row.url)
+        defer { auto.removeDictations([row.id]) }
+        func taught(_ label: String) -> [AutoLearnedSource] { auto.sources(for: label).filter { $0.recordingID == row.id } }
+
+        XCTAssertEqual(row.cleanupMode, .technical)
+        XCTAssertEqual(row.cleanupFilterReason, .manual)
+        XCTAssertEqual(taught("technical").map(\.kind), [.picked])
+        XCTAssertEqual(taught("technical").first?.bag.apps, ["com.google.chrome": 1])
+        XCTAssertEqual(taught("technical").first?.bag.titles["sam"], 1, "The picked dictation's title words, as counts")
+        try await assertTitleKeptOut(of: row)
+
+        let queue = queue(engine)
+        await queue.requeueRecording(row, with: .builtIn(.writing))
+        row = try await settled(queue)
+        XCTAssertEqual(row.cleanupMode, .writing)
+        XCTAssertEqual(taught("technical"), [], "The switch replaces what the pick taught")
+        XCTAssertEqual(taught("writing").map(\.kind), [.switched])
+        XCTAssertEqual(taught("writing").first?.bag.titles["sam"], 1, "Remembered from the dictation, not from History")
+        try await assertTitleKeptOut(of: row)
+    }
+
+    /// The title is read only for Auto, which learns from its words; with
+    /// Auto off nothing reads it, whatever Use in rules a filter has.
+    func testWithAutoOffNoTitleIsRead() async throws {
+        let reads = TitleReads(title: Self.privateTitle)
+        FilterAutoSettings.setEnabled(false)
         try CustomCleanupFilterStore.upsert(CustomCleanupFilter(
             name: "Browser notes", baseMode: .everyday, instructions: "Keep it short.",
             useIn: [FilterUseRule(bundleID: "com.google.Chrome", appName: "Google Chrome")]
@@ -1546,7 +1609,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
             windowTitleReader: { reads.read($0) }
         )
         defer { indicator.cleanup() }
-        XCTAssertNil(indicator.readWindowTitle(for: UUID()), "Only an app-only rule, so no title is read")
+        XCTAssertNil(indicator.readWindowTitle(for: UUID()), "Auto is off, so no title is read")
         XCTAssertTrue(reads.pids.isEmpty)
     }
 

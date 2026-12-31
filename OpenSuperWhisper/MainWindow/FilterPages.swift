@@ -395,22 +395,45 @@ struct FilterPanelTitle: View {
 struct FiltersOverviewPage: View {
     let writingFilter: WritingFilterPreferences
     let onOpen: (MainWindowPage) -> Void
+    let defaults: UserDefaults
+    private let sentence: String
+    private let app: String
+    private let windowTitle: String
+    private let showsOrder: Bool
 
     @State private var query = ""
+    /// The check that decided the sentence tried, drawn lit in the order.
+    @State private var lit: AutoTrial.Check?
+
+    /// `showsOrder` opens How Auto chooses, as its link elsewhere does.
+    init(
+        writingFilter: WritingFilterPreferences,
+        defaults: UserDefaults = .standard,
+        sentence: String = "",
+        app: String = "",
+        windowTitle: String = "",
+        showsOrder: Bool = false,
+        onOpen: @escaping (MainWindowPage) -> Void
+    ) {
+        self.writingFilter = writingFilter
+        self.defaults = defaults
+        self.sentence = sentence
+        self.app = app
+        self.windowTitle = windowTitle
+        self.showsOrder = showsOrder
+        self.onOpen = onOpen
+    }
 
     var body: some View {
         WritingPage(intro: "") {
             SetAsideCopyLine(entries: "filters", listKeys: [CustomCleanupFilterStore.dataKey])
             AutoFilterSettingsGroup(writingFilter: writingFilter)
-            AutoTryCard(writingFilter: writingFilter, defaults: .standard)
-            HStack(spacing: WFSpace.md) {
-                Button { onOpen(.auto) } label: {
-                    HStack(spacing: 6) {
-                        Text("How Auto chooses").font(.title3)
-                        Image(systemName: "chevron.right").font(.body).foregroundStyle(.secondary)
-                    }
-                }
-                .buttonStyle(.plain)
+            AutoTryCard(
+                writingFilter: writingFilter, defaults: defaults,
+                sentence: sentence, app: app, windowTitle: windowTitle
+            ) { lit = $0?.decidingCheck }
+            AutoOrderPanel(writingFilter: writingFilter, lit: lit, isExpanded: showsOrder, onOpen: onOpen)
+            HStack {
                 Spacer(minLength: 0)
                 Button("New filter") { onOpen(.newFilter) }
                     .buttonStyle(.borderedProminent)
@@ -437,7 +460,7 @@ struct FiltersOverviewPage: View {
                     .font(.body)
                     .foregroundStyle(.secondary)
             }
-            PrivacyLineText(text: FilterPrivacyLine.filters(CleanupProviderFactory.selectedDestination()), font: .body)
+            PrivacyLineText(text: FilterPrivacyLine.auto(CleanupProviderFactory.selectedDestination()), font: .body)
         }
     }
 
@@ -682,7 +705,8 @@ struct FilterPage: View {
                 .help(writingFilter.isAuto
                       ? "The next dictation uses \(listing.name), then Auto chooses again"
                       : "New dictations use \(listing.name)")
-                .accessibilityLabel(writingFilter.isAuto ? "Use \(listing.name) for the next dictation" : "Use \(listing.name)")
+                .accessibilityLabel("Use \(listing.name)")
+                .accessibilityHint(writingFilter.isAuto ? "For the next dictation, then Auto chooses again" : "For new dictations")
             }
             moreMenu(listing)
         }
@@ -1202,50 +1226,23 @@ struct UseInApp: Identifiable, Hashable {
 
 // MARK: - Auto
 
-/// Auto: whether WorkFlow picks a filter, a sentence to try, and the order
-/// it chooses in.
-struct AutoFilterPage: View {
+/// How Auto chooses: its checks in the selector's order, the one that
+/// decided the sentence tried drawn lit.
+struct AutoOrderPanel: View {
     let writingFilter: WritingFilterPreferences
+    let lit: AutoTrial.Check?
+    @State var isExpanded: Bool
     let onOpen: (MainWindowPage) -> Void
-    let defaults: UserDefaults
-    private let sentence: String
-    private let app: String
-    private let windowTitle: String
-    @State private var lit: AutoTrial.Check?
     @Environment(\.colorScheme) private var colorScheme
 
-    init(
-        writingFilter: WritingFilterPreferences,
-        defaults: UserDefaults = .standard,
-        sentence: String = "",
-        app: String = "",
-        windowTitle: String = "",
-        onOpen: @escaping (MainWindowPage) -> Void
-    ) {
-        self.writingFilter = writingFilter
-        self.defaults = defaults
-        self.onOpen = onOpen
-        self.sentence = sentence
-        self.app = app
-        self.windowTitle = windowTitle
-    }
-
     var body: some View {
-        WritingPage(intro: "") {
-            AutoFilterSettingsGroup(writingFilter: writingFilter)
-            AutoTryCard(
-                writingFilter: writingFilter, defaults: defaults,
-                sentence: sentence, app: app, windowTitle: windowTitle
-            ) { lit = $0?.decidingCheck }
-            FilterPanel {
-                DisclosureGroup {
-                    checks(lit: lit)
-                        .padding(.top, 12)
-                } label: {
-                    FilterPanelTitle("How Auto chooses")
-                }
+        FilterPanel {
+            DisclosureGroup(isExpanded: $isExpanded) {
+                checks(lit: lit)
+                    .padding(.top, 12)
+            } label: {
+                FilterPanelTitle("How Auto chooses")
             }
-            PrivacyLineText(text: FilterPrivacyLine.auto(CleanupProviderFactory.selectedDestination()), font: .body)
         }
     }
 
@@ -1258,7 +1255,7 @@ struct AutoFilterPage: View {
                         ? "A filter you pick is used for the next dictation, then Auto chooses again."
                         : "Auto is off. Using \(writingFilter.name(of: writingFilter.selection)).")
             checkRow(.useIn, lit: lit, title: "App and window title",
-                     detail: "Title words beat an app alone. Ties go to the next check. Window titles stay in memory.") {
+                     detail: "Title words beat an app alone. Ties go to the next check. Title words are saved only when you switch or pick a filter.") {
                 useInFilters
             }
             checkRow(.autoWords, lit: lit, title: "Auto words",
@@ -1540,46 +1537,51 @@ struct AutoTryCard: View {
 /// counts only, so removing one takes exactly its counts back out.
 struct AutoLearnedCard: View {
     let label: String
-    var store: AutoLearnedStore = .shared
+    let store: AutoLearnedStore
+    @State private var isExpanded: Bool
     @State private var sources: [AutoLearnedSource] = []
     @State private var starter = 0
 
+    init(label: String, store: AutoLearnedStore = .shared, isExpanded: Bool = false) {
+        self.label = label
+        self.store = store
+        _isExpanded = State(initialValue: isExpanded)
+    }
+
     var body: some View {
         FilterPanel {
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: 8) {
-                    if starter > 0 {
-                        Text("\(starter) made-up starter examples that come with WorkFlow")
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(sources) { source in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: Self.symbol(source.kind))
+            if starter == 0 && sources.isEmpty {
+                summary
+            } else {
+                DisclosureGroup(isExpanded: $isExpanded) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if starter > 0 {
+                            Text("\(starter) made-up starter examples that come with WorkFlow")
+                                .font(.body)
                                 .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(Self.title(source)).font(.body)
-                                Text(source.date.formatted(date: .abbreviated, time: .omitted))
-                                    .font(.body)
+                        }
+                        ForEach(sources) { source in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Image(systemName: Self.symbol(source.kind))
                                     .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(Self.title(source)).font(.body)
+                                    Text(source.date.formatted(date: .abbreviated, time: .omitted))
+                                        .font(.body)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 8)
+                                Button("Remove") { store.remove(source.id) }
+                                    .controlSize(.small)
+                                    .accessibilityLabel("Stop Auto learning from \(Self.title(source))")
                             }
-                            Spacer(minLength: 8)
-                            Button("Remove") { store.remove(source.id) }
-                                .controlSize(.small)
-                                .accessibilityLabel("Stop Auto learning from \(Self.title(source))")
                         }
                     }
-                }
-                .padding(.top, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    FilterPanelTitle("Auto learned from")
-                    Text(AutoLearnedSummary.line(for: label, store: store))
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    summary
                 }
             }
         }
@@ -1588,6 +1590,17 @@ struct AutoLearnedCard: View {
         .onReceive(NotificationCenter.default.publisher(for: .autoLearnedChanged).receive(on: DispatchQueue.main)) { _ in
             reload()
         }
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            FilterPanelTitle("Auto learned from")
+            Text(AutoLearnedSummary.line(for: label, store: store))
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func reload() {

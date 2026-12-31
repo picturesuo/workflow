@@ -557,13 +557,19 @@ enum FilterAutoSettings {
         return pick
     }
 
-    /// Saves the Math & science starter as an ordinary filter when Auto is
-    /// turned on, so the filter Auto can pick for math can be seen, edited
-    /// and learn like any other. Deleting it stops Auto picking it.
+    /// Set once the Math & science starter was saved, so a deleted one is
+    /// not saved again.
+    static let mathStarterSavedKey = "cleanupFilterMathStarterSaved"
+
+    /// Saves the Math & science starter as an ordinary filter the first time
+    /// Auto is turned on, so the filter Auto can pick for math can be seen,
+    /// edited and learn like any other. Deleting it stops Auto picking it.
     static func saveMathStarterIfMissing(in defaults: UserDefaults) {
-        guard !CustomCleanupFilterStore.load(from: defaults).contains(where: { $0.id == CustomCleanupFilterStore.mathStarter.id })
-        else { return }
-        _ = try? CustomCleanupFilterStore.upsert(CustomCleanupFilterStore.mathStarter, in: defaults)
+        guard !defaults.bool(forKey: mathStarterSavedKey) else { return }
+        if !CustomCleanupFilterStore.load(from: defaults).contains(where: { $0.id == CustomCleanupFilterStore.mathStarter.id }) {
+            guard (try? CustomCleanupFilterStore.upsert(CustomCleanupFilterStore.mathStarter, in: defaults)) != nil else { return }
+        }
+        defaults.set(true, forKey: mathStarterSavedKey)
     }
 
     // MARK: When unsure

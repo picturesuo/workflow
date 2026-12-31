@@ -244,10 +244,9 @@ final class FilterTrainingSession: ObservableObject {
         }
         // Auto learns on this Mac from the text alone, so it keeps what it
         // learned even when the provider steps below fail.
+        let bag = await Task.detached(priority: .userInitiated) { AutoCountBag(finishedText: text) }.value
         guard generationID == generation, !Task.isCancelled else { return nil }
-        autoStore.add(AutoLearnedSource(
-            label: target.learning.autoLabel, kind: .file, name: name, date: now(), bag: AutoCountBag(finishedText: text)
-        ))
+        autoStore.add(AutoLearnedSource(label: target.learning.autoLabel, kind: .file, name: name, date: now(), bag: bag))
 
         do {
             // Learn's matching, for this filter only.
@@ -364,6 +363,7 @@ final class FilterTrainingSession: ObservableObject {
                     : "\(name): \(unusableParts) of \(parts.count) parts got no usable reply.")
             }
             if let evicted {
+                forgetForAuto(evicted, targetKey: target.key)
                 notes.append("A filter keeps \(FilterTrainingStore.maximumFilesPerTarget) files, so \(evicted) and what it taught were removed.")
             }
             return notes.isEmpty ? nil : notes.joined(separator: " ")

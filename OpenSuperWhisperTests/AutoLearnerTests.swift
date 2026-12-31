@@ -103,6 +103,44 @@ final class AutoHeldOutTests: XCTestCase {
     /// The approved bar: at least 125 of the 150 right and at most 8 wrong;
     /// the rest go to When unsure.
     func testTheHeldOutSetMeetsTheBar() throws {
+        let (right, wrong, unsure) = try bar()
+        print("Auto held-out: \(right) right, \(wrong.count) wrong, \(unsure) unsure")
+        wrong.forEach { print("Auto held-out wrong: \($0)") }
+        XCTAssertGreaterThanOrEqual(right, 125)
+        XCTAssertLessThanOrEqual(wrong.count, 8)
+    }
+
+    /// Review finding: a long file, or many files, taught to one filter
+    /// could outweigh every other filter's examples. Taught this
+    /// repository's own documents as Writing, once as one file and once as
+    /// one file each, the held-out bar still holds.
+    func testTheBarHoldsAfterLongFilesTeachOneFilter() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let folders = [root, root.appendingPathComponent("docs")]
+        let documents = try folders.flatMap { folder in
+            try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "md" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+                .map { try String(contentsOf: $0, encoding: .utf8) }
+        }
+        XCTAssertGreaterThan(documents.joined().count, 100_000, "Long enough to outweigh the starter's 40 examples")
+        let writing = CleanupFilterSelection.builtIn(.writing).tag
+        for (shape, files) in [("one long file", [documents.joined(separator: "\n\n")]), ("many files", documents)] {
+            let store = AutoLearnedStore(url: nil, starter: AutoStarterExamples.load())
+            for (index, text) in files.enumerated() {
+                store.add(AutoLearnedSource(label: writing, kind: .file, name: "doc-\(index).md", date: Date(), bag: AutoCountBag(finishedText: text)))
+            }
+            XCTAssertGreaterThan(store.learner().bags[writing]?.examples ?? 0, 1_000, shape)
+            learner = store.learner()
+            let (right, wrong, unsure) = try bar()
+            print("Auto held-out after \(shape): \(right) right, \(wrong.count) wrong, \(unsure) unsure")
+            wrong.forEach { print("Auto held-out wrong after \(shape): \($0)") }
+            XCTAssertGreaterThanOrEqual(right, 125, shape)
+            XCTAssertLessThanOrEqual(wrong.count, 8, shape)
+        }
+    }
+
+    private func bar() throws -> (right: Int, wrong: [String], unsure: Int) {
         let rows = try AutoFixtures.heldOut()
         XCTAssertEqual(rows.count, 150)
         var right = 0, wrong: [String] = [], unsure = 0
@@ -116,10 +154,7 @@ final class AutoHeldOutTests: XCTestCase {
                 wrong.append("\(row.id) \(row.label) -> \(tag(choice)) \(choice.reason.label ?? "")")
             }
         }
-        print("Auto held-out: \(right) right, \(wrong.count) wrong, \(unsure) unsure")
-        wrong.forEach { print("Auto held-out wrong: \($0)") }
-        XCTAssertGreaterThanOrEqual(right, 125)
-        XCTAssertLessThanOrEqual(wrong.count, 8)
+        return (right, wrong, unsure)
     }
 
     /// Everyday words sent to Math & science is the costly mistake: none of
@@ -225,6 +260,19 @@ final class AutoLearningTests: XCTestCase {
         FilterAutoSettings.setEnabled(false, in: fresh)
         FilterAutoSettings.turnOnOnce(in: fresh)
         XCTAssertFalse(FilterAutoSettings.isEnabled(in: fresh))
+    }
+
+    /// Review finding: turning Auto off and on again saved the Math &
+    /// science starter again after it was deleted, so Auto picked it again.
+    func testADeletedMathStarterIsNotSavedAgain() {
+        let math = CustomCleanupFilterStore.mathStarter.id
+        XCTAssertTrue(CustomCleanupFilterStore.load(from: defaults).contains { $0.id == math })
+        _ = CustomCleanupFilterStore.delete(id: math, in: defaults)
+
+        FilterAutoSettings.setEnabled(false, in: defaults)
+        FilterAutoSettings.setEnabled(true, in: defaults)
+        FilterAutoSettings.turnOnOnce(in: defaults)
+        XCTAssertFalse(CustomCleanupFilterStore.load(from: defaults).contains { $0.id == math })
     }
 
     /// The approved answer: a filter picked by hand under Auto is used for

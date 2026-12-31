@@ -135,13 +135,15 @@ final class FilterUseInSelectorTests: XCTestCase {
         XCTAssertTrue(reason.isAutomatic)
     }
 
-    func testSavedFiltersKeepTheirRulesAndOnlyTitleRulesNeedTheTitle() throws {
+    /// Saved filters keep their Use in rules. Auto reads the title whenever
+    /// it is on, since its learner weighs title words, and never when off.
+    func testSavedFiltersKeepTheirRulesAndOnlyAutoNeedsTheTitle() throws {
         let suite = testSuiteName("FilterUseInSelectorTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         try CustomCleanupFilterStore.upsert(browsing, in: defaults)
         FilterAutoSettings.setEnabled(true, in: defaults)
-        XCTAssertFalse(FilterAutoSettings.needsWindowTitle(in: defaults), "An app-only rule never needs the title")
+        XCTAssertTrue(FilterAutoSettings.needsWindowTitle(in: defaults), "Auto's learner reads title words even with only app rules")
         try CustomCleanupFilterStore.upsert(bio, in: defaults)
         XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).first { $0.id == bio.id }?.useIn, bio.useIn)
         XCTAssertTrue(FilterAutoSettings.needsWindowTitle(in: defaults))

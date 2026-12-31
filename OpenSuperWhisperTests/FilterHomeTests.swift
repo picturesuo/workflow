@@ -1218,7 +1218,7 @@ final class FilterHomeTests: XCTestCase {
     /// Where a control can live after the move.
     private enum Place: String, CaseIterable {
         case settings
-        case overview, builtInPage, customPage, autoPage, newFilterPage, editor
+        case overview, builtInPage, customPage, newFilterPage, editor
         case words, learn
     }
 
@@ -1251,8 +1251,8 @@ final class FilterHomeTests: XCTestCase {
             // Cleanup pane.
             Moved(old: "AI cleanup", new: "AI cleanup", place: .settings),
             Moved(old: "Open AI settings", new: "Provider", place: .settings),
-            Moved(old: "Choose a filter automatically", new: "Choose a filter automatically", place: .autoPage),
-            Moved(old: "Filter when Auto is unsure", new: "Filter when Auto is unsure", place: .autoPage),
+            Moved(old: "Choose a filter automatically", new: "Choose a filter automatically", place: .overview),
+            Moved(old: "Filter when Auto is unsure", new: "Filter when Auto is unsure", place: .overview),
             Moved(old: "Technical dictation mode", new: "Use Technical", place: .builtInPage),
             Moved(old: "New custom filter", new: "Draft", place: .newFilterPage),
             Moved(old: "Blank filter", new: "Start a blank filter", place: .newFilterPage),
@@ -1400,11 +1400,11 @@ final class FilterHomeTests: XCTestCase {
             return names(SettingsView(
                 credentials: credentials, unsavedKeys: UnsavedKeys()
             ))
+        // The sidebar's Auto opens this same page with How Auto chooses open.
         case .overview:
-            return names(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in }))
+            return names(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), defaults: defaults, showsOrder: true, onOpen: { _ in }))
         case .builtInPage: return filterPage(.builtIn(.technical))
         case .customPage: return filterPage(.custom(Self.lab.id))
-        case .autoPage: return names(AutoFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in }))
         case .newFilterPage: return names(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in }))
         case .editor: return names(FilterEditor(draft: Self.lab, defaults: defaults) { _ in }.padding(), size: CGSize(width: 520, height: 600))
         case .words: return names(WordsPage())

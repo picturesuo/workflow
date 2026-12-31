@@ -399,8 +399,8 @@ enum CleanupFilterPlan: Equatable, Sendable {
     }
 
     /// Settles Auto's Use in check for where the dictation is going, and
-    /// keeps the app and title words the learner reads, never the title
-    /// itself. Any other plan is unchanged.
+    /// keeps the app and title words the learner reads; saved with a
+    /// History row, it keeps only the app. Any other plan is unchanged.
     func applying(_ context: DictationContext?) -> CleanupFilterPlan {
         guard case .auto(var config) = self else { return self }
         if let choice = FilterAutoSelector.useInChoice(config, context: context) {

@@ -73,8 +73,9 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
     var activeSpeechSeconds: TimeInterval?
     /// Which detector and settings produced `activeSpeechSeconds`.
     var speechDetector: String?
-    /// The app and window-title words Auto read, so a later Regenerate With
-    /// can teach Auto where this dictation went. Never the title itself.
+    /// The app Auto read, so a later Regenerate With can teach Auto where
+    /// this dictation went. Title words are not saved here; AutoLearnedStore
+    /// keeps them in memory until WorkFlow quits.
     var autoContext: AutoContext?
 
     init(

@@ -228,7 +228,7 @@ enum PlainFixText {
 
     static let negation = try! NSRegularExpression(pattern: #"^(no|not|never|none|nothing|without|cannot|\w+n't)$"#, options: .caseInsensitive)
     static let calendar = try! NSRegularExpression(
-        pattern: #"^(mon|tues|wednes|thurs|fri|satur|sun)days?$|^(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?$|^(january|february|march|april|june|july|august|september|october|november|december|today|tomorrow|yesterday|tonight|am|pm|morning|afternoon|evening|night|noon|midnight|midday|weekend|weekday|week|month|year|day|hour|minute|fortnight)s?$"#,
+        pattern: #"^(mon|tues|wednes|thurs|fri|satur|sun)days?$|^(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?$|^(january|february|march|april|june|july|august|september|october|november|december|today|tomorrow|yesterday|tonight|am|pm|morning|afternoon|evening|night|noon|mid(?:night|day)|weekend|weekday|week|month|year|day|hour|minute|fortnight)s?$"#,
         options: .caseInsensitive
     )
     static let clauseWord = try! NSRegularExpression(

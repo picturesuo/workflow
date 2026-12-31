@@ -165,20 +165,24 @@ final class OneFinishStepTests: XCTestCase {
         return finished
     }
 
-    /// History saves after delivery, so a row may land just after the start reports done.
+    /// History saves after delivery, so a row may land just after the start
+    /// reports done, and its speech measurement lands after the row.
     private func saved(in store: RecordingStore) async throws -> Finished {
+        var found = Finished()
         for _ in 0..<50 {
             if let row = try await store.fetchRecordings(limit: 1, offset: 0).first {
                 let audio = row.sourceFileURL ?? row.url.path
-                savedAudio.append(URL(fileURLWithPath: audio))
-                return Finished(
-                    row: row, source: try await store.dictationSource(for: row.id),
-                    audioKept: FileManager.default.fileExists(atPath: audio)
-                )
+                let source = try await store.dictationSource(for: row.id)
+                found = Finished(row: row, source: source, audioKept: FileManager.default.fileExists(atPath: audio))
+                if let source, source.speechActivity != .measuring {
+                    savedAudio.append(URL(fileURLWithPath: audio))
+                    return found
+                }
             }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
-        return Finished()
+        if let audio = found.row.map({ $0.sourceFileURL ?? $0.url.path }) { savedAudio.append(URL(fileURLWithPath: audio)) }
+        return found
     }
 
     private func mainQueueHop() async {

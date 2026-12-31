@@ -57,6 +57,16 @@ enum AutoFixtures {
         )
     }
 
+    /// About 160,000 characters of finished writing: this repository's
+    /// Markdown documents as they were when the file limit was chosen, one
+    /// file each, kept fixed so later wording changes cannot move the
+    /// scores.
+    static func longWriting() throws -> [String] {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Auto/long-writing.txt")
+        return try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\u{0C}")
+    }
+
     /// The row's filter, by `CleanupFilterSelection.tag`.
     static func tag(_ label: String) -> String {
         label == "math" ? CleanupFilterSelection.custom(CustomCleanupFilterStore.mathStarter.id).tag : label
@@ -111,19 +121,13 @@ final class AutoHeldOutTests: XCTestCase {
     }
 
     /// Review finding: a long file, or many files, taught to one filter
-    /// could outweigh every other filter's examples. Taught this
-    /// repository's own documents as Writing, once as one file and once as
-    /// one file each, and then to a saved filter of the person's own, the
-    /// held-out bar still holds.
+    /// could outweigh every other filter's examples. Taught the long
+    /// writing fixture as Writing, once as one file and once as one file
+    /// each, and then to a saved filter of the person's own, the held-out
+    /// bar still holds.
     func testTheBarHoldsAfterLongFilesTeachOneFilter() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let folders = [root, root.appendingPathComponent("docs")]
-        let documents = try folders.flatMap { folder in
-            try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-                .filter { $0.pathExtension == "md" }
-                .sorted { $0.lastPathComponent < $1.lastPathComponent }
-                .map { try String(contentsOf: $0, encoding: .utf8) }
-        }
+        let documents = try AutoFixtures.longWriting()
+        XCTAssertEqual(documents.count, 10)
         XCTAssertGreaterThan(documents.joined().count, 100_000, "Long enough to outweigh the starter's 40 examples")
         let writing = CleanupFilterSelection.builtIn(.writing).tag
         // A saved filter has no starter examples, so nothing it learns is
@@ -229,6 +233,27 @@ final class AutoLearningTests: XCTestCase {
         XCTAssertEqual(after.filter.mode, .writing)
         guard case .learned(let filter, _, _) = after.reason else { return XCTFail("\(after.reason)") }
         XCTAssertEqual(filter, "Writing")
+
+        store.remove(source.id)
+        XCTAssertEqual(try pick(text, slack), before)
+    }
+
+    /// Review finding: the limit on long files also shrank what a later
+    /// switch taught, so after a long file one switch no longer made the
+    /// same words and app pick that filter.
+    func testAfterALongFileASwitchStillTeachesTheSameWordsAndApp() throws {
+        let writing = CleanupFilterSelection.builtIn(.writing).tag
+        for (index, text) in try AutoFixtures.longWriting().enumerated() {
+            store.add(AutoLearnedSource(label: writing, kind: .file, name: "doc-\(index).md", date: Date(), bag: AutoCountBag(finishedText: text)))
+        }
+        let text = "Can you move the quarterly numbers into the shared deck before Thursday"
+        let slack = DictationContext(bundleID: "com.tinyspeck.slackmacgap", appName: "Slack", windowTitle: "planning")
+        let before = try pick(text, slack)
+        XCTAssertNotEqual(before.filter.mode, .writing, "Pick a sentence Auto does not already send to Writing")
+
+        let source = AutoLearnedSource.dictation(.switched, label: writing, text: text, context: AutoContext(slack), recordingID: UUID())
+        store.add(source)
+        XCTAssertEqual(try pick(text, slack).filter.mode, .writing)
 
         store.remove(source.id)
         XCTAssertEqual(try pick(text, slack), before)

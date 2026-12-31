@@ -124,10 +124,12 @@ struct AutoLearner: Sendable {
     /// for everything.
     static let priorExamples = 40
 
-    /// What a filter learned counts for at most this many times the words
-    /// of its starter examples, so a long file adds to what the starter
-    /// taught instead of drowning it out. Chosen on the 50 tuning rows with
-    /// this repository's documents taught as Writing: fewest wrong, then
+    /// What finished files taught a filter counts for at most this many
+    /// times the words of its starter examples, so a long file adds to what
+    /// the starter taught instead of drowning it out. Switches and picks are
+    /// not held to it: each must count in full for the same words and app to
+    /// pick that filter again, whatever files came first. Chosen on the 50 tuning rows with
+    /// the long writing test fixture taught as Writing: fewest wrong, then
     /// most right, of 0.5, 1, 2, 3, 5, 8, 13 and no limit. No limit left 35
     /// of the 50 right and 6 wrong; 0.5, 40 right and 1 wrong.
     static let learnedWordLimit = 0.5
@@ -143,23 +145,30 @@ struct AutoLearner: Sendable {
     private let titleVocabulary: Int
 
     init(bags: [String: AutoCountBag]) {
-        self.init(starter: bags, learned: [:])
+        self.init(starter: bags, dictations: [:], files: [:])
     }
 
-    init(starter: [String: AutoCountBag], learned: [String: AutoCountBag], learnedWordLimit: Double = Self.learnedWordLimit) {
+    /// `dictations`: what switches and picks taught, each counted in full.
+    /// `files`: what finished files taught, held to `learnedWordLimit`.
+    init(
+        starter: [String: AutoCountBag], dictations: [String: AutoCountBag], files: [String: AutoCountBag],
+        learnedWordLimit: Double = Self.learnedWordLimit
+    ) {
         var summed = starter
-        for (label, bag) in learned { summed[label, default: AutoCountBag()].add(bag) }
+        for (label, bag) in dictations { summed[label, default: AutoCountBag()].add(bag) }
+        for (label, bag) in files { summed[label, default: AutoCountBag()].add(bag) }
         bags = summed.filter { !$0.value.isEmpty }
         func total(_ counts: [String: Int]) -> Double { Double(counts.values.reduce(0, +)) }
         var terms: [String: [String: Double]] = [:]
         for label in bags.keys {
             let starterWords = total(starter[label]?.terms ?? [:])
-            let learnedWords = total(learned[label]?.terms ?? [:])
-            let scale = starterWords > 0 && learnedWords > learnedWordLimit * starterWords
-                ? learnedWordLimit * starterWords / learnedWords : 1
+            let fileWords = total(files[label]?.terms ?? [:])
+            let scale = starterWords > 0 && fileWords > learnedWordLimit * starterWords
+                ? learnedWordLimit * starterWords / fileWords : 1
             var counts: [String: Double] = [:]
             for (term, count) in starter[label]?.terms ?? [:] { counts[term, default: 0] += Double(count) }
-            for (term, count) in learned[label]?.terms ?? [:] { counts[term, default: 0] += Double(count) * scale }
+            for (term, count) in dictations[label]?.terms ?? [:] { counts[term, default: 0] += Double(count) }
+            for (term, count) in files[label]?.terms ?? [:] { counts[term, default: 0] += Double(count) * scale }
             terms[label] = counts
         }
         weightedTerms = terms

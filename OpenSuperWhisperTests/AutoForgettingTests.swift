@@ -93,9 +93,22 @@ final class AutoForgettingTests: XCTestCase {
         XCTAssertEqual(try setAside(), [], "Delete All takes the copies too, which may hold dictations")
     }
 
-    /// Saves run off the main thread; quitting saves at once, so a delete
+    /// Review finding: an unreadable file was copied aside and left as it
+    /// was until something else changed, so Delete All left the dictations
+    /// it held.
+    func testDeleteAllReplacesAFileItCouldNotRead() throws {
+        let url = scratch.appendingPathComponent("auto-learned.json")
+        try Data("{ not json".utf8).write(to: url)
+        let auto = AutoLearnedStore(url: url, starter: [:])
+        auto.removeAllDictations()
+        auto.waitForWrites()
+        XCTAssertEqual(try Data(contentsOf: url), Data("[]".utf8))
+        XCTAssertEqual(try setAside(), [])
+    }
+
+    /// Saves run off the main thread; quitting waits for them, so a delete
     /// just before the quit is not undone at the next launch.
-    func testQuittingSavesADeleteStillWaitingToBeWritten() throws {
+    func testQuittingWaitsForADeleteStillBeingWritten() throws {
         let url = scratch.appendingPathComponent("auto-learned.json")
         let first = AutoLearnedStore(url: url, starter: [:])
         let id = UUID()
@@ -104,13 +117,15 @@ final class AutoForgettingTests: XCTestCase {
 
         let writer = DispatchQueue(label: "held writer")
         let auto = AutoLearnedStore(url: url, starter: [:], writer: writer)
-        writer.suspend()
+        let held = DispatchSemaphore(value: 0)
+        writer.async { held.wait() }
         auto.removeDictations([id])
+        // Released from another thread while the quit waits on this one.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { held.signal() }
         let app = AppDelegate(meeting: .shared, autoStore: auto)
         app.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
 
         XCTAssertEqual(learnedFrom(AutoLearnedStore(url: url, starter: [:])), [], "The next launch reads the delete")
-        writer.resume()
         auto.waitForWrites()
     }
 
@@ -160,12 +175,12 @@ final class AutoForgettingTests: XCTestCase {
         return Recording(id: id, timestamp: timestamp, fileName: "\(id).wav", transcription: text, duration: 2, status: .completed, progress: 1)
     }
 
-    /// The History dictations Auto learned from, nil for a file, in a fixed order.
     private func setAside() throws -> [URL] {
         try FileManager.default.contentsOfDirectory(at: scratch, includingPropertiesForKeys: nil)
             .filter { $0.lastPathComponent.hasPrefix("auto-learned.unreadable-") }
     }
 
+    /// The History dictations Auto learned from, nil for a file, in a fixed order.
     private func learnedFrom(_ auto: AutoLearnedStore) -> [UUID?] {
         (auto.sources(for: "technical") + auto.sources(for: "writing"))
             .sorted { ($0.recordingID == nil ? 1 : 0, $0.date) < ($1.recordingID == nil ? 1 : 0, $1.date) }

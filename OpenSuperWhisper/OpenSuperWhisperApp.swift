@@ -154,7 +154,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     /// What Auto learned is saved off the main thread; a dictation deleted
     /// just before quitting must not come back at the next launch.
     func applicationWillTerminate(_ notification: Notification) {
-        autoStore.saveBeforeQuitting()
+        autoStore.waitForWrites()
     }
 
     private static func askToEndMeeting(_ title: String) -> Bool {

@@ -59,8 +59,8 @@ final class AutoLearnedStore: @unchecked Sendable {
     private var cachedLearner: AutoLearner?
     /// Each dictation's window-title words, by History ID, until WorkFlow quits.
     private var titleWordsByDictation: [UUID: [String]] = [:]
-    /// Saves off the main thread. Each write saves the sources as they are
-    /// when it runs, so a late write never puts back an older state.
+    /// Saves off the main thread, one write at a time, each saving the
+    /// sources as they are when it runs.
     private let writer: DispatchQueue
     /// The file as it was when this version could not read all of it, kept
     /// until the first save would replace it.
@@ -109,9 +109,16 @@ final class AutoLearnedStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let cachedLearner { return cachedLearner }
-        var learned: [String: AutoCountBag] = [:]
-        for source in sources { learned[source.label, default: AutoCountBag()].add(source.bag) }
-        let learner = AutoLearner(starter: starter, learned: learned)
+        var dictations: [String: AutoCountBag] = [:]
+        var files: [String: AutoCountBag] = [:]
+        for source in sources {
+            if source.kind == .file {
+                files[source.label, default: AutoCountBag()].add(source.bag)
+            } else {
+                dictations[source.label, default: AutoCountBag()].add(source.bag)
+            }
+        }
+        let learner = AutoLearner(starter: starter, dictations: dictations, files: files)
         cachedLearner = learner
         return learner
     }
@@ -164,13 +171,26 @@ final class AutoLearnedStore: @unchecked Sendable {
     /// Delete All in History also deletes what Auto learned from Histories
     /// set aside earlier, so every dictation's source goes. Copies set aside
     /// of an unreadable file may hold dictations too, so they go as well.
+    /// It always saves, since an unreadable file it replaces may hold
+    /// dictations even when none it could read did.
     func removeAllDictations() {
         lock.lock()
         titleWordsByDictation = [:]
         unreadable = nil
+        let before = sources.count
+        sources.removeAll { $0.recordingID != nil }
+        let changed = sources.count != before
+        if changed { cachedLearner = nil }
         lock.unlock()
-        change { $0.removeAll { $0.recordingID != nil } }
-        for copy in setAsideCopies() { try? FileManager.default.removeItem(at: copy) }
+        if url != nil {
+            writer.async { [self] in
+                writeNow()
+                for copy in setAsideCopies() { try? FileManager.default.removeItem(at: copy) }
+            }
+        }
+        if changed {
+            NotificationCenter.default.post(name: .autoLearnedChanged, object: self)
+        }
     }
 
     func rememberTitleWords(_ words: [String], for recordingID: UUID) {
@@ -217,14 +237,16 @@ final class AutoLearnedStore: @unchecked Sendable {
         lock.lock()
         let sources = sources
         let unreadable = unreadable
-        self.unreadable = nil
         lock.unlock()
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             // The entries this version cannot read are kept beside the file
-            // that replaces them.
+            // that replaces them; until that copy is written, the file stays.
             if let unreadable {
                 try unreadable.write(to: Self.setAsideURL(for: url), options: .withoutOverwriting)
+                lock.lock()
+                self.unreadable = nil
+                lock.unlock()
             }
             try JSONEncoder().encode(sources).write(to: url, options: .atomic)
         } catch {
@@ -232,13 +254,8 @@ final class AutoLearnedStore: @unchecked Sendable {
         }
     }
 
-    /// Saves now, on the caller's thread, so a delete just before WorkFlow
-    /// quits is in the file before the process ends.
-    func saveBeforeQuitting() {
-        writeNow()
-    }
-
-    /// Waits for the writes so far; for tests that read the file back.
+    /// Waits for the writes so far, so a delete just before WorkFlow quits
+    /// is in the file before the process ends.
     func waitForWrites() {
         writer.sync {}
     }

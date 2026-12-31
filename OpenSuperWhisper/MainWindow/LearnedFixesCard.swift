@@ -61,6 +61,7 @@ struct LearnedFixesCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(fix.summary)
                     .font(.body.weight(.medium))
+                    .foregroundStyle(fix.isOff ? .secondary : .primary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(fix.isOff ? "Off: you changed it back twice" : seen(fix.times))
                     .font(.caption)
@@ -69,18 +70,17 @@ struct LearnedFixesCard: View {
                     Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 2) {
                         GridRow {
                             Text("Before").foregroundStyle(.secondary)
-                            Text(fix.before).textSelection(.enabled)
+                            Text(fix.before).foregroundStyle(fix.isOff ? .secondary : .primary).textSelection(.enabled)
                         }
                         GridRow {
                             Text("After").foregroundStyle(.secondary)
-                            Text(fix.after).textSelection(.enabled)
+                            Text(fix.after).foregroundStyle(fix.isOff ? .secondary : .primary).textSelection(.enabled)
                         }
                     }
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .opacity(fix.isOff ? 0.6 : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
             // On an off row the same button reads Remove: it does not turn the
             // fix back on.

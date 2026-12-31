@@ -62,6 +62,10 @@ struct LearnedFixesState: Codable, Equatable, Sendable {
             fixes[index].exampleFrom = nil
             changed = true
         }
+        if let ids = counted, ids.contains(where: recordingIDs.contains) {
+            counted = ids.filter { !recordingIDs.contains($0) }
+            changed = true
+        }
         return changed
     }
 }
@@ -130,7 +134,7 @@ final class LearnedFixes: ObservableObject {
     /// The spelling dictionary's answer for each word asked so far.
     private var spelling: [String: Bool] = [:]
     /// The learner as of the last learning, so a new kept text is added to
-    /// it instead of replaying every dictation. Nil after a launch, an Undo
+    /// it instead of replaying every dictation. Nil after a launch, an Undo, a deletion
     /// or a change to earlier dictations, which replay them all.
     private var replay: Replay?
     /// Recordings deleted while learning runs, whose example words the
@@ -204,12 +208,15 @@ final class LearnedFixes: ObservableObject {
             current.learn(new)
             return current.fixes(prior: prior)
         }.value
-        replay = current
-        // An Undo pressed while learning ran stays undone.
+        // A recording deleted or an Undo pressed while learning ran is still
+        // in this learner, so the next learning replays without them.
+        replay = deletedWhileLearning.isEmpty && state.undone == prior.undone ? current : nil
         var next = learned
         next.undone = state.undone
         next.fixes.removeAll { Self.stops($0, Set(state.undone)) }
-        next.counted = rows.map(\.id)
+        // Ids stay counted after their rows leave the newest 400, so a row
+        // that comes back into them is not counted twice.
+        next.counted = Set(state.counted ?? []).union(rows.map(\.id)).sorted()
         _ = next.forgetExamples(from: deletedWhileLearning)
         deletedWhileLearning = []
         save(next)
@@ -240,9 +247,9 @@ final class LearnedFixes: ObservableObject {
     /// switch says. The fixes stay.
     func forgetExamples(from recordingIDs: Set<String>) {
         if learning != nil { deletedWhileLearning.formUnion(recordingIDs) }
+        replay = nil
         var next = state
         guard next.forgetExamples(from: recordingIDs) else { return }
-        replay = nil
         save(next)
     }
 
@@ -308,6 +315,9 @@ final class LearnedFixes: ObservableObject {
             }
             done = state.repeatFixesDone
             counted = Set(state.counted ?? [])
+            // A saved fix was met before, so the next time WorkFlow makes it
+            // is a repeat fix done.
+            for fix in state.fixes { met[fix.rule.key] = 1 }
             learner = PlainFixLearner(
                 known: { [unowned self] in known.contains($0) }, undone: Set(state.undone),
                 kept: state.fixes.filter { !$0.isOff }.map(learned), off: state.fixes.filter(\.isOff).map(learned)

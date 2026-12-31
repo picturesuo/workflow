@@ -231,6 +231,57 @@ final class LearnedFixesTests: XCTestCase {
         }
     }
 
+    /// Intent: "Two put-backs switch a rule off": text kept exactly as
+    /// WorkFlow pasted it is no put-back. 200 cases, seed 449; each varies the
+    /// fix (an unknown word, a name, a capital, or an ordinary word that may
+    /// be tied to "the"), whether each teaching edit and each later dictation
+    /// starts a sentence, the 's form, the filter, and 3 to 8 later
+    /// dictations kept as pasted.
+    func testTextKeptAsPastedNeverCountsAsAPutBack() {
+        var random = SeededRandom(seed: 449)
+        let fixes = [
+            (from: "supabass", to: "supabase", teach: 1), (from: "Prya", to: "Priya", teach: 1),
+            (from: "internet", to: "Internet", teach: 2), (from: "apartment", to: "unit", teach: 3)
+        ]
+        let templates = ["{w} is down again.", "Did you check {w} today?", "{w}'s page is slow.", "I think the {w} is cold.", "The {w} is fine."]
+        func sentence(_ template: String, _ word: String, start: Bool) -> String {
+            let text = template.replacingOccurrences(of: "{w}", with: word)
+            let starts = template.hasPrefix("{w}")
+            let written = starts && start ? PlainFixText.capFirst(text) : text
+            return starts && !start ? "Well, " + written : written
+        }
+        for caseNumber in 0..<200 {
+            let fix = fixes.randomElement(using: &random)!
+            let learner = learner()
+            for index in 0..<fix.teach {
+                let template = templates.randomElement(using: &random)!
+                let start = Bool.random(using: &random)
+                learner.observe(PlainFixDictation(id: "t\(index)", filter: "notes", pasted: sentence(template, fix.from, start: start),
+                                                  kept: sentence(template, fix.to, start: start)))
+            }
+            for index in 0..<Int.random(in: 3...8, using: &random) {
+                let filter = ["notes", "email"].randomElement(using: &random)!
+                let raw = sentence(templates.randomElement(using: &random)!, fix.from, start: Bool.random(using: &random))
+                let made = learner.clean(raw, filter: filter, with: learner.rules.map(\.rule), inPaste: true)
+                learner.observe(PlainFixDictation(id: "k\(index)", filter: filter, pasted: raw, kept: made, made: made == raw ? nil : made))
+                let counted = learner.rules.filter { $0.putBacks > 0 } + learner.off
+                XCTAssertEqual(counted.map(\.rule), [], "case \(caseNumber): \(raw) pasted and kept as \(made)")
+                if !counted.isEmpty { break }
+            }
+        }
+    }
+
+    /// Intent: a fix tied to "the" that was first made at the start of a
+    /// sentence writes "the" in lower case elsewhere.
+    func testANeighbourWordFixFirstMadeAtASentenceStartKeepsItsWordInLowerCase() {
+        let learner = learner()
+        observe(learner, ["The apartment is cold.", "I like the apartment a lot.", "We saw the apartment today.", "An apartment on the hill is free."].map {
+            ($0, $0.hasPrefix("An") ? $0 : $0.replacingOccurrences(of: "apartment", with: "unit"))
+        })
+        XCTAssertEqual(learner.clean("I like the apartment. The apartment is big.", filter: "notes", with: learner.rules.map(\.rule), inPaste: true),
+                       "I like the unit. The unit is big.", "\(learner.rules.map(\.rule))")
+    }
+
     func testTwoPutBacksSwitchARuleOff() {
         let learner = learner()
         let sentence = "Prya will call you about the lease."
@@ -389,6 +440,8 @@ final class LearnedFixesTests: XCTestCase {
         XCTAssertEqual(long.apply("It’s been great, and it’s late.", filter: filter), "It’s been great, and it is late.")
         XCTAssertEqual(long.apply("She's sent the contract. He's already left. It's never been easier. She's tired.", filter: filter),
                        "She's sent the contract. He's already left. It's never been easier. She's tired.")
+        XCTAssertEqual(long.apply("It's risen by five percent. She's led the team. It's really helped.", filter: filter),
+                       "It's risen by five percent. She's led the team. It's really helped.")
         let short = try fixes([PlainFixRule(kind: .short)])
         XCTAssertEqual(short.apply("Please let us know. I have a meeting. I do not mind.", filter: filter),
                        "Please let us know. I have a meeting. I don't mind.")
@@ -526,16 +579,32 @@ final class LearnedFixesTests: XCTestCase {
         let back = source("Priya signed the lease.", kept: "Prya signed the lease.", beforeFixes: "Prya signed the lease.")
         var rows = [taught, done, back]
         await LearnedFixes(fileURL: file, history: { rows }, isOn: { true }).relearn()
+        rows = [taught]
+        await LearnedFixes(fileURL: file, history: { rows }, isOn: { true }).relearn()
         rows = [back]
         await LearnedFixes(fileURL: file, history: { rows }, isOn: { true }).relearn()
         let again = LearnedFixes(fileURL: file, history: { [] }).state
-        XCTAssertEqual(again.fixes.map(\.putBacks), [1], "A dictation already counted is not counted again")
+        XCTAssertEqual(again.fixes.map(\.putBacks), [1], "A dictation counted before, gone and back among the newest, is not counted again")
         XCTAssertEqual(again.fixes.map(\.isOff), [false])
         rows = [source("Priya sent the form.", kept: "Prya sent the form.", beforeFixes: "Prya sent the form.")]
         let reopened = LearnedFixes(fileURL: file, history: { rows }, isOn: { true })
         await reopened.relearn()
         XCTAssertEqual(reopened.state.fixes.map(\.isOff), [true], "The second put-back adds to the first")
         XCTAssertEqual(reopened.state.repeatFixesDone, 1, "The repeat fix done stays counted")
+    }
+
+    /// Intent: Learn shows "how many repeat fixes were done": after a reopen,
+    /// the first fix WorkFlow makes of a saved fix counts, though the
+    /// dictations that taught it are gone.
+    func testTheFirstRepeatFixAfterAReopenCounts() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("learned-fixes-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var rows = [source("Prya will call you about the lease.", kept: "Priya will call you about the lease.")]
+        await LearnedFixes(fileURL: file, history: { rows }, isOn: { true }).relearn()
+        rows = [source("Priya will bring the keys.", kept: "Priya will bring the keys.", beforeFixes: "Prya will bring the keys.")]
+        let reopened = LearnedFixes(fileURL: file, history: { rows }, isOn: { true })
+        await reopened.relearn()
+        XCTAssertEqual(reopened.state.repeatFixesDone, 1)
     }
 
     /// Intent: deleting a recording wipes its text, also while learning
@@ -545,13 +614,22 @@ final class LearnedFixesTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: file) }
         let id = UUID()
         let taught = source("Prya will call you about the lease.", kept: "Priya will call you about the lease.", id: id)
+        let other = source("The meeting is on Monday.", kept: "The meeting is on Monday.")
+        var rows = [taught, other]
+        var deletes = true
         var fixes: LearnedFixes!
         fixes = LearnedFixes(fileURL: file, history: {
-            await fixes.forgetExamples(from: [id.uuidString])
-            return [taught]
+            if deletes {
+                deletes = false
+                await fixes.forgetExamples(from: [id.uuidString])
+            }
+            return rows
         }, isOn: { true })
         await fixes.relearn()
         XCTAssertEqual(fixes.state.fixes.map(\.summary), ["“Prya” becomes “Priya”"])
         XCTAssertEqual(fixes.state.fixes.map(\.before), [""])
+        rows = [other, source("Lunch is at noon.", kept: "Lunch is at noon.")]
+        await fixes.relearn()
+        XCTAssertEqual(fixes.state.fixes.map(\.before), [""], "Learning again does not bring the example back")
     }
 }

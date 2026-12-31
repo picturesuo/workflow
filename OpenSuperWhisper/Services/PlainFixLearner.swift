@@ -261,18 +261,22 @@ enum PlainFixText {
         "written", "known", "shown", "told", "said", "found", "kept", "put", "set", "run", "won", "lost", "paid", "bought",
         "brought", "thought", "taught", "caught", "built", "spent", "held", "met", "read", "heard", "felt", "meant", "sold",
         "chosen", "driven", "eaten", "fallen", "flown", "forgotten", "broken", "spoken", "stolen", "worn", "begun", "sung",
-        "drunk", "grown", "hit", "cut", "let", "shut", "hurt", "cost", "quit", "slept", "understood"
+        "drunk", "grown", "hit", "cut", "let", "shut", "hurt", "cost", "quit", "slept", "understood", "risen", "led",
+        "thrown", "drawn", "hidden", "stood", "fought", "struck", "laid", "beaten", "proven", "torn", "frozen", "sat",
+        "withdrawn", "ridden", "shaken", "woken", "sworn", "dealt", "lent", "bent", "fed", "fled", "slid", "spun", "swum",
+        "dug", "hung", "lit", "sought", "bound", "ground", "wound", "forgiven", "mistaken", "overtaken", "undertaken"
     ]
-    private static let beforePast: Set<String> = ["already", "always", "never", "just", "only", "ever", "not", "also", "finally", "recently"]
 
     /// Whether 's before word `i` may mean "has" ("it's been", "she's
-    /// already sent"): a past form, also after a word such as "already".
-    /// Leaving 's as it is is right either way.
+    /// really helped"): a past form there or one or two words on. Leaving
+    /// 's as it is is right either way.
     static func mayMeanHas(_ ts: [Token], _ i: Int) -> Bool {
-        guard ts.indices.contains(i) else { return false }
-        let word = ts[i].t.lowercased()
-        if beforePast.contains(word) { return mayMeanHas(ts, i + 1) }
-        return pastForms.contains(word) || (word.count > 3 && word.hasSuffix("ed"))
+        for k in i..<min(i + 3, ts.count) {
+            guard ts[k].w else { return false }
+            let word = ts[k].t.lowercased()
+            if pastForms.contains(word) || (word.count > 3 && word.hasSuffix("ed")) { return true }
+        }
+        return false
     }
     /// Short form to long form; where two long forms share a short one, the
     /// first listed.
@@ -852,8 +856,11 @@ final class PlainFixLearner: @unchecked Sendable {
             }
             if h.i > 0, a[h.i - 1].w {
                 let l = a[h.i - 1]
+                // "The" at a sentence start is "the" elsewhere; "I" and names
+                // keep their capital.
+                let lt = T.startOf(a, h.i - 1) && l.t != "I" && isWord(l.t.lowercased()) ? T.lowFirst(l.t) : l.t
                 result.out.append(.init(
-                    rule: tied(l.t.lowercased() + " " + F, l.t + " " + Tx),
+                    rule: tied(l.t.lowercased() + " " + F, lt + " " + Tx),
                     sure: sure, once: once, near: near, at: (h.i - 1, h.i + A.count)
                 ))
             }
@@ -953,14 +960,10 @@ final class PlainFixLearner: @unchecked Sendable {
             let kept: Int
             if rule.rule.kind == .shape {
                 kept = tallies[rule.rule.from ?? ""]?.left ?? 0
+            } else if rule.rule.kind == .swap {
+                kept = changedBack(rule.rule, raw: raw, made: made, kept: d.kept)
             } else {
-                let other = { (o: (Int, Int, Int?)) in
-                    rule.rule.kind == .swap && s.out.contains {
-                        $0.rule.kind == .swap && $0.rule.from?.lowercased() == rule.rule.from?.lowercased() && $0.rule.to != rule.rule.to
-                            && $0.at.0 <= o.0 && $0.at.1 >= o.1
-                    }
-                }
-                kept = chances(rule.rule, d.pasted).out.filter { spared(s, ($0.0, $0.1), rule.rule) || other($0) }.count
+                kept = chances(rule.rule, d.pasted).out.filter { spared(s, ($0.0, $0.1), rule.rule) }.count
             }
             if kept > 0 { rule.putBacks += 1 }
             if rule.putBacks >= Self.putBacksToSwitchOff {
@@ -1034,6 +1037,26 @@ final class PlainFixLearner: @unchecked Sendable {
         guard let last = parts.indices.last else { return key }
         parts[last] = ""
         return parts.joined(separator: "|")
+    }
+
+    /// Places where WorkFlow wrote the swap's words and the person then
+    /// changed them, back or to another word. Comparing what was pasted with
+    /// what was kept leaves out a capital the sentence start gave the fix and
+    /// words added beside it.
+    private func changedBack(_ rule: PlainFixRule, raw: String, made: String, kept: String) -> Int {
+        let mt = T.tokens(made)
+        let wrote = Set(T.align(T.tokens(raw), mt).flatMap(\.b))
+        let gone = Set(T.align(mt, T.tokens(kept)).flatMap(\.a))
+        let words = lowered(made).words
+        let to = lowered(rule.to ?? "").words
+        guard let last = to.last else { return 0 }
+        var count = 0
+        for i in mt.indices where i + to.count <= mt.count {
+            guard Array(words[i..<(i + to.count)]) == to || (to.count == 1 && words[i] == last + "'s") else { continue }
+            let range = i..<(i + to.count)
+            if range.contains(where: wrote.contains), range.contains(where: gone.contains) { count += 1 }
+        }
+        return count
     }
 
     private func spared(_ s: PlainFixSuggestion, _ place: (Int, Int), _ rule: PlainFixRule) -> Bool {

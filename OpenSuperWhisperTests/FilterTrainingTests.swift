@@ -309,6 +309,27 @@ final class FilterTrainingSessionTests: XCTestCase {
         withExtendedLifetime(host) {}
     }
 
+    /// A saved filter file's files arrive with no card to turn Import off,
+    /// so while another import's question waits they are named, not
+    /// silently dropped (WORK-451 part 1, Save filter then trains).
+    func testFilesHandedOverWhileAQuestionWaitsAreNamedNotDropped() throws {
+        let openAI = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
+        let session = FilterTrainingSession(
+            destinationProvider: { openAI }, chatResolver: { TrainingChat(providerID: .openAI) }, budgetProvider: { nil },
+            candidateProvider: { [] }, defaults: defaults
+        )
+        session.importFiles([try write("We weighed each sample twice.", "week-1.txt")], into: labTarget)
+        XCTAssertNotNil(session.ask)
+
+        let bio = CustomCleanupFilter(name: "Bio HW answers", baseMode: .homework, instructions: "Complete sentences.")
+        let bioTarget = FilterTrainingTarget(learning: .filter(bio), name: bio.name, written: bio.instructions)
+        session.importFiles([try write("Chlorophyll absorbs red and blue light.", "Bio HW 5.txt")], into: bioTarget)
+        XCTAssertEqual(session.ask?.target, labTarget, "The waiting question stays")
+        XCTAssertEqual(session.notices[bioTarget.key], [
+            "WorkFlow is busy training a filter, so it didn’t train from Bio HW 5.txt. Choose it again here once that finishes.",
+        ])
+    }
+
     /// A yes covers one server of a provider whose address the person types,
     /// and Ask Before Sending on the card takes it back (careful review
     /// finding remembered-yes-irrevocable).

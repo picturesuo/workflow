@@ -41,6 +41,7 @@ Cleanup rewrites what you said and never answers it, a rate limit, server error,
 WorkFlow is shaped around one person's writing, so the best way to get the features you want is to fork it and change it. Much of it is already adjustable in Settings:
 
 - **Custom filters:** Filters in the main window's sidebar. Describe one or add a sample file of writing in its style, then Draft, or write your own. The pages live in `OpenSuperWhisper/MainWindow/FilterPages.swift`.
+- **Filters from your agent:** ask your coding agent, such as Claude Code or Codex, to make a filter from your finished work. It follows [docs/AGENT_FILTERS.md](docs/AGENT_FILTERS.md): it writes one `.workflowfilter` file, WorkFlow shows it on New filter, and nothing is saved until you press Save filter, which then trains the filter from the files it listed.
 - **AI:** Settings > AI. Providers are listed in `OpenSuperWhisper/Services/CleanupProvider.swift`.
 - **Vocabulary:** Words in the main window's sidebar, for names and terms the recognizer gets wrong. Exact phrases are replaced on this Mac, and AI cleanup is asked to prefer the 50 newest spellings. **Help Parakeet hear these words** (off by default) also checks the audio against them with a second, 98 MB model; see `docs/perf/vocabulary-boosting.md` for what it gains and costs. **Look up new names** (off by default) finds the spelling of a name WorkFlow doesn't know with a Claude web search and adds it to Words.
 - **Shortcut:** Settings > Shortcut.

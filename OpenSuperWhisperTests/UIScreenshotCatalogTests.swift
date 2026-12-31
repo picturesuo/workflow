@@ -1227,6 +1227,20 @@ final class UIScreenshotCatalogTests: XCTestCase {
             let make: () -> AnyView
             var note = ""
         }
+        // A filter file as an agent following docs/AGENT_FILTERS.md writes it,
+        // with one file to train from that exists and one that doesn't.
+        let agentFolder = FileManager.default.temporaryDirectory.appendingPathComponent("WorkFlow catalog agent filter", isDirectory: true)
+        try FileManager.default.createDirectory(at: agentFolder, withIntermediateDirectories: true)
+        fixtureFiles.append(agentFolder)
+        let agentPDF = agentFolder.appendingPathComponent("Bio HW 5.pdf")
+        try Data("%PDF-1.4".utf8).write(to: agentPDF)
+        let agentFile = try AgentFilterFile.parse(Data("""
+        {"workflow_filter": 1, "name": "Bio HW answers", "base_mode": "homework", \
+        "instructions": "Write each answer as complete sentences, for example “the chloroplasts make glucose” becomes “The chloroplasts make glucose.” Keep scientific terms exactly as said.", \
+        "digits": true, "auto_words": ["chlorophyll", "chloroplast", "photosynthesis"], \
+        "paste_style": {"font": "Times New Roman", "size": 12, "bold": true, "color": "#8B0000"}, \
+        "train_from": ["\(agentPDF.path)", "/Users/you/Documents/Bio HW 6.pdf"], "made_by": "Claude Code"}
+        """.utf8))
         let cases: [PageCase] = [
             PageCase(screen: "filter-page", state: "built-in-everyday", view: "FilterPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
                 _ = LearnedPreferenceStore.merge(Catalog.learnedPreferences(.everyday), into: .everyday, in: defaults)
@@ -1313,6 +1327,18 @@ final class UIScreenshotCatalogTests: XCTestCase {
             PageCase(screen: "new-filter-page", state: "fifty-filters-limit", view: "NewFilterPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.save(fifty, to: defaults)
             }, make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in })) }),
+            PageCase(screen: "new-filter-page", state: "agent-file-review", view: "NewFilterPage, AgentFilterReview", sizes: [pageSize, narrow],
+                     setUp: { _ in },
+                     make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(), agentFile: .review(agentFile),
+                                                   defaults: defaults, onOpen: { _ in })) },
+                     note: "A .workflowfilter file opened for review, one of its two files missing"),
+            PageCase(screen: "new-filter-page", state: "agent-file-refused", view: "NewFilterPage, AgentFilterRefusal", sizes: [pageSize],
+                     setUp: { _ in },
+                     make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(),
+                                                   agentFile: .refused(fileName: "Bio HW answers.workflowfilter",
+                                                                       reason: AgentFilterFile.ReadError.unknownKey("id").localizedDescription),
+                                                   defaults: defaults, onOpen: { _ in })) },
+                     note: "A .workflowfilter file with an id refused whole"),
             PageCase(screen: "words-page", state: "empty", view: "WordsPage", sizes: [pageSize, narrow], setUp: { _ in
                 UserDefaults.standard.removeObject(forKey: "personalVocabularyData")
             }, make: { AnyView(WordsPage()) }),

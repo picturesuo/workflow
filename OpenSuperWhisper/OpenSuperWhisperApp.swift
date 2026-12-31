@@ -284,18 +284,32 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     func application(_ sender: NSApplication, openFile filename: String) -> Bool {
         let url = URL(fileURLWithPath: filename)
-        queueAudioURLs([url])
-        return isAudioFile(url)
+        openURLs([url])
+        return isAudioFile(url) || AgentFilterFile.isFilterFile(url)
     }
 
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
         let urls = filenames.map { URL(fileURLWithPath: $0) }
-        sender.reply(toOpenOrPrint: urls.contains(where: isAudioFile) ? .success : .failure)
-        queueAudioURLs(urls)
+        sender.reply(toOpenOrPrint: urls.contains { isAudioFile($0) || AgentFilterFile.isFilterFile($0) } ? .success : .failure)
+        openURLs(urls)
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        queueAudioURLs(urls)
+        openURLs(urls)
+    }
+
+    /// Filter files open New filter for review; the last one wins, as a
+    /// second file opened later replaces the first. Every other file is
+    /// queued for transcription.
+    private func openURLs(_ urls: [URL]) {
+        let filterFiles = urls.filter(AgentFilterFile.isFilterFile)
+        queueAudioURLs(urls.filter { !AgentFilterFile.isFilterFile($0) })
+        guard let last = filterFiles.last else { return }
+        let opening = AgentFilterOpening.open(last)
+        Task { @MainActor in
+            showMainWindow()
+            MainWindowRequest.review(opening)
+        }
     }
 
     private func queueAudioURLs(_ urls: [URL]) {

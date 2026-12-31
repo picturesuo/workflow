@@ -139,7 +139,15 @@ final class FilterTrainingSession: ObservableObject {
     /// Trains the filter from finished work, files or text, with the same
     /// question first as `importFiles`.
     func importWork(_ works: [FinishedWork], into target: FilterTrainingTarget) {
-        guard !works.isEmpty, !isBusy, ask == nil else { return }
+        guard !works.isEmpty else { return }
+        // The cards turn Import off meanwhile; a saved filter file's files
+        // arrive without a card, so they are named instead of dropped.
+        guard !isBusy, ask == nil else {
+            notices[target.key] = [
+                "WorkFlow is busy training a filter, so it didn’t train from \(works.map(\.name).joined(separator: ", ")). Choose \(works.count == 1 ? "it" : "them") again here once that finishes."
+            ]
+            return
+        }
         guard isLearningEnabled else {
             notices[target.key] = [FilterTrainingError.learningDisabled.localizedDescription]
             return

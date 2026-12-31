@@ -1676,11 +1676,15 @@ final class FilterTryOut: ObservableObject {
 
 /// New filter: describe it or add a sample of writing in its style, press
 /// Draft, then try the draft and save it. Opened from a saved filter, it
-/// starts with a copy of that filter as the draft.
+/// starts with a copy of that filter as the draft; opened from a filter
+/// file, it shows that file's filter for review instead.
 struct NewFilterPage: View {
     let writingFilter: WritingFilterPreferences
     let onOpen: (MainWindowPage) -> Void
+    /// Runs after a filter file's filter is saved, with the files to train it from.
+    let onSavedAgentFilter: (CustomCleanupFilter, [URL]) -> Void
     var defaults: UserDefaults = .standard
+    @State private var agentFile: AgentFilterOpening?
 
     @State private var example: DroppedWriting?
     /// Nil lets the provider choose a base instead of using the source filter’s.
@@ -1697,14 +1701,18 @@ struct NewFilterPage: View {
         example: DroppedWriting? = nil,
         basedOn: CleanupMode? = nil,
         copying source: CustomCleanupFilter? = nil,
+        agentFile: AgentFilterOpening? = nil,
         tryOut: FilterTryOut? = nil,
         defaults: UserDefaults = .standard,
         chatResolver: @escaping () throws -> any CleanupChatCompleting = { try CleanupProviderFactory.makeSelectedChat() },
+        onSavedAgentFilter: @escaping (CustomCleanupFilter, [URL]) -> Void = { _, _ in },
         onOpen: @escaping (MainWindowPage) -> Void
     ) {
         self.writingFilter = writingFilter
         self.chatResolver = chatResolver
         self.onOpen = onOpen
+        self.onSavedAgentFilter = onSavedAgentFilter
+        _agentFile = State(initialValue: agentFile)
         self.defaults = defaults
         self.basedOn = basedOn
         _watched = StateObject(wrappedValue: WatchedAssistantSession(request: request, session: source.map {
@@ -1719,7 +1727,26 @@ struct NewFilterPage: View {
     private var isFull: Bool { writingFilter.filters.count >= CustomCleanupFilterStore.maximumFilters }
 
     var body: some View {
+        if case .review(let file) = agentFile {
+            WritingPage(intro: "") {
+                AgentFilterReview(file: file, defaults: defaults) { saved, files in
+                    if let saved {
+                        onSavedAgentFilter(saved, files)
+                    } else {
+                        agentFile = nil
+                    }
+                }
+            }
+        } else {
+            composerPage
+        }
+    }
+
+    private var composerPage: some View {
         WritingPage(intro: "") {
+            if case .refused(let fileName, let reason) = agentFile {
+                AgentFilterRefusal(fileName: fileName, reason: reason)
+            }
             VStack(alignment: .leading, spacing: 6) {
                 FilterComposer(
                     placeholder: session?.proposal == nil

@@ -1019,11 +1019,12 @@ struct ContentView: View {
                 basedOn: newFilterSeed?.basedOn,
                 copying: newFilterSeed?.copying,
                 agentFile: newFilterSeed?.agentFile,
+                trainingPrivacyLine: FilterPrivacyLine.training(
+                    trainingSession.destination, sendsWithoutAsking: trainingSession.sendsWithoutAsking(to: trainingSession.destination)
+                ),
                 onSavedAgentFilter: { saved, files in
                     show(.filter(.custom(saved.id)))
-                    trainingSession.importFiles(
-                        files, into: FilterTrainingTarget(learning: .filter(saved), name: saved.name, written: saved.instructions)
-                    )
+                    trainingSession.train(saved, from: files)
                 },
                 onOpen: { show($0) }
             )

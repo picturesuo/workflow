@@ -5,6 +5,8 @@ import SwiftUI
 /// its paste style and the files it trains from after Save filter.
 struct AgentFilterReview: View {
     let file: AgentFilterFile
+    /// What Save filter sends of the listed files to the provider.
+    var privacyLine = ""
     var defaults: UserDefaults = .standard
     /// The saved filter and the readable files to train it from; nil after Cancel.
     let onDone: (CustomCleanupFilter?, [URL]) -> Void
@@ -17,7 +19,7 @@ struct AgentFilterReview: View {
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            FilterEditor(draft: file.filter, saveTitle: "Save filter", beforeButtons: AnyView(fileDetails), defaults: defaults) { saved in
+            FilterEditor(draft: file.filter, saveTitle: "Save filter", savesOnReturn: false, beforeButtons: AnyView(fileDetails), defaults: defaults) { saved in
                 onDone(saved, saved == nil ? [] : file.trainFrom.filter { Self.problem(with: $0) == nil })
             }
         }
@@ -36,9 +38,12 @@ struct AgentFilterReview: View {
         }
         if !file.trainFrom.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Trains from after you save").font(.body)
+                Text("After you save, it trains from").font(.body)
                 ForEach(file.trainFrom, id: \.self) { url in
                     trainingRow(url)
+                }
+                if !privacyLine.isEmpty {
+                    PrivacyLineText(text: privacyLine, font: .body)
                 }
             }
         }

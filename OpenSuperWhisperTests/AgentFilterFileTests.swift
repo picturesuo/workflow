@@ -82,6 +82,9 @@ final class AgentFilterFileTests: XCTestCase {
             ("underline", try with { $0["paste_style"] = ["underline": true] }, .unknownKey("paste_style.underline")),
             ("a color name", try with { $0["paste_style"] = ["color": "dark red"] }, .invalidPasteStyle("color must be #RRGGBB")),
             ("200 points", try with { $0["paste_style"] = ["size": 200] }, .invalidPasteStyle("size must be 6 to 96 points")),
+            ("a short color", try with { $0["paste_style"] = ["color": "#8B0"] }, .invalidPasteStyle("color must be #RRGGBB")),
+            ("a color without #", try with { $0["paste_style"] = ["color": "8B0000"] }, .invalidPasteStyle("color must be #RRGGBB")),
+            ("12.3 points", try with { $0["paste_style"] = ["size": 12.3] }, .invalidPasteStyle("size must be in whole or half points")),
             ("a string for bold", try with { $0["paste_style"] = ["bold": "yes"] }, .wrongType("paste_style.bold")),
             ("a list", Data("[1]".utf8), .notJSONObject),
             ("Latin-1 text", Data([0x7B, 0x22, 0xE9, 0x22, 0x3A, 0x31, 0x7D]), .notJSONObject),
@@ -129,9 +132,11 @@ final class AgentFilterFileTests: XCTestCase {
         try Self.data(object).write(to: fileURL)
 
         guard case .review(let file) = AgentFilterOpening.open(fileURL) else { return XCTFail("The file opens for review") }
+        let openAI = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
         var saved: [(CustomCleanupFilter, [URL])] = []
         let host = OffscreenHost(AnyView(
-            NewFilterPage(writingFilter: WritingFilterPreferences(), agentFile: .review(file), defaults: defaults,
+            NewFilterPage(writingFilter: WritingFilterPreferences(), agentFile: .review(file),
+                          trainingPrivacyLine: FilterPrivacyLine.training(openAI, sendsWithoutAsking: true), defaults: defaults,
                           onSavedAgentFilter: { saved.append(($0, $1)) }) { _ in }
                 .defaultAppStorage(defaults)
         ), size: CGSize(width: 900, height: 1_600))
@@ -140,7 +145,20 @@ final class AgentFilterFileTests: XCTestCase {
         let shown = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
         XCTAssertTrue(shown.contains("Made by Claude Code. Nothing is saved until you press Save filter."), shown.description)
         XCTAssertTrue(shown.contains("missing.pdf can’t be found or read, so it won’t be used."), shown.description)
+        XCTAssertTrue(shown.contains("Sends excerpts to \(openAI.summary) without asking."),
+                      "Save filter may send the listed files, and the page says so: \(shown)")
         XCTAssertEqual(defaults.persistentDomain(forName: suiteName) as NSDictionary?, before, "Opening saves nothing")
+
+        // Opening a file brings WorkFlow to the front, so a stray Return
+        // meant for another app must not save the proposal.
+        let returnKey = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: host.window.windowNumber,
+            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+        ))
+        _ = host.window.performKeyEquivalent(with: returnKey)
+        settle(host)
+        XCTAssertTrue(saved.isEmpty, "Return doesn't press Save filter")
+        XCTAssertEqual(defaults.persistentDomain(forName: suiteName) as NSDictionary?, before, "Return saves nothing")
 
         XCTAssertTrue(press("Save filter", in: host))
         let refused = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }

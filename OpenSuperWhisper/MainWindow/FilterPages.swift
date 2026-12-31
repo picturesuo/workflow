@@ -70,6 +70,13 @@ enum FilterPrivacyLine {
             : "Asks before sending excerpts to \(destination.summary)."
     }
 
+    /// Teach from file's line once the person may have said yes to this provider.
+    static func training(_ destination: CleanupProviderDestination, sendsWithoutAsking: Bool) -> String {
+        !destination.isOnThisMac && sendsWithoutAsking
+            ? "Sends excerpts to \(destination.summary) without asking."
+            : teach(destination)
+    }
+
     static func create(_ destination: CleanupProviderDestination) -> String {
         destination.isOnThisMac
             ? "Drafts locally with \(destination.summary)"
@@ -1685,6 +1692,8 @@ struct NewFilterPage: View {
     let onSavedAgentFilter: (CustomCleanupFilter, [URL]) -> Void
     var defaults: UserDefaults = .standard
     @State private var agentFile: AgentFilterOpening?
+    /// What Save filter sends of a filter file's files, as Teach from file says it.
+    private let trainingPrivacyLine: String
 
     @State private var example: DroppedWriting?
     /// Nil lets the provider choose a base instead of using the source filter’s.
@@ -1702,6 +1711,7 @@ struct NewFilterPage: View {
         basedOn: CleanupMode? = nil,
         copying source: CustomCleanupFilter? = nil,
         agentFile: AgentFilterOpening? = nil,
+        trainingPrivacyLine: String = "",
         tryOut: FilterTryOut? = nil,
         defaults: UserDefaults = .standard,
         chatResolver: @escaping () throws -> any CleanupChatCompleting = { try CleanupProviderFactory.makeSelectedChat() },
@@ -1713,6 +1723,7 @@ struct NewFilterPage: View {
         self.onOpen = onOpen
         self.onSavedAgentFilter = onSavedAgentFilter
         _agentFile = State(initialValue: agentFile)
+        self.trainingPrivacyLine = trainingPrivacyLine
         self.defaults = defaults
         self.basedOn = basedOn
         _watched = StateObject(wrappedValue: WatchedAssistantSession(request: request, session: source.map {
@@ -1729,7 +1740,7 @@ struct NewFilterPage: View {
     var body: some View {
         if case .review(let file) = agentFile {
             WritingPage(intro: "") {
-                AgentFilterReview(file: file, defaults: defaults) { saved, files in
+                AgentFilterReview(file: file, privacyLine: trainingPrivacyLine, defaults: defaults) { saved, files in
                     if let saved {
                         onSavedAgentFilter(saved, files)
                     } else {

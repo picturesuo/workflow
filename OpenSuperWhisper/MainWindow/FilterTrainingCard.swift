@@ -273,9 +273,7 @@ struct FilterTrainingCard: View {
         let destination = session.destination
         let remembered = !destination.isOnThisMac && session.sendsWithoutAsking(to: destination)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            PrivacyLineText(text: remembered
-                            ? "Sends excerpts to \(destination.summary) without asking."
-                            : FilterPrivacyLine.teach(destination), font: .body)
+            PrivacyLineText(text: FilterPrivacyLine.training(destination, sendsWithoutAsking: remembered), font: .body)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if remembered {
                 Button("Ask Before Sending") { session.askBeforeSending() }

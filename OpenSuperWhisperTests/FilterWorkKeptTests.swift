@@ -66,7 +66,7 @@ final class FilterWorkKeptTests: XCTestCase {
     // MARK: Leaving
 
     /// Each way off a filter page: the sidebar, the toolbar's filter chip,
-    /// the menu bar and the Settings shortcut.
+    /// the menu bar, the Settings shortcut and opening another filter file.
     func testLeavingUnsavedFilterWorkAsksFirst() throws {
         let work: [(name: String, start: () throws -> Void, kept: () throws -> Bool)] = [
             ("a typed description", {
@@ -82,6 +82,10 @@ final class FilterWorkKeptTests: XCTestCase {
                 self.press("Lab report")
                 try self.type("Never use em dashes", over: "Add a rule")
             }, { self.field("Never use em dashes") != nil }),
+            // WORK-451 part 1: an opened filter file is unsaved until Save filter.
+            ("an opened filter file", {
+                MainWindowRequest.review(.review(try Self.agentFile(madeBy: "Claude Code")))
+            }, { self.shows(AgentFilterReview.madeByLine("Claude Code")) }),
         ]
         let ways: [(name: String, leave: () throws -> Void, arrived: () -> Bool)] = [
             ("the sidebar", { self.press("Words") }, { self.shows("Add the word") }),
@@ -92,6 +96,9 @@ final class FilterWorkKeptTests: XCTestCase {
             }, { self.shows("Choose a filter automatically") }),
             ("the menu bar", { MainWindowRequest.open(.learn) }, { self.shows("Learn from finished writing") }),
             ("the Settings shortcut", { SettingsRequest.open() }, { self.shows("AI cleanup") }),
+            ("another filter file", {
+                MainWindowRequest.review(.review(try Self.agentFile(madeBy: "Codex")))
+            }, { self.shows(AgentFilterReview.madeByLine("Codex")) }),
         ]
         try open()
         for work in work {
@@ -116,6 +123,8 @@ final class FilterWorkKeptTests: XCTestCase {
                 XCTAssertTrue(way.arrived(), "\(label): Discard Changes goes there")
 
                 press("Words")
+                // Another filter file's review is unsaved work of its own.
+                if way.name == "another filter file" { answer("Discard Changes") }
                 XCTAssertNil(host.window.attachedSheet, "\(label): nothing is left to lose")
             }
         }
@@ -164,6 +173,13 @@ final class FilterWorkKeptTests: XCTestCase {
     }
 
     // MARK: Driving the window
+
+    private static func agentFile(madeBy: String) throws -> AgentFilterFile {
+        try AgentFilterFile.parse(Data("""
+        {"workflow_filter": 1, "name": "Bio HW answers", "base_mode": "homework",
+         "instructions": "Write each answer as complete sentences.", "made_by": "\(madeBy)"}
+        """.utf8))
+    }
 
     private func open() throws {
         host = try MainWindowHost(recordings: [], size: MainWindowPanes.opening, scheme: .light, appStorage: .standard)

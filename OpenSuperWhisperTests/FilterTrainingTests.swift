@@ -326,8 +326,46 @@ final class FilterTrainingSessionTests: XCTestCase {
         session.importFiles([try write("Chlorophyll absorbs red and blue light.", "Bio HW 5.txt")], into: bioTarget)
         XCTAssertEqual(session.ask?.target, labTarget, "The waiting question stays")
         XCTAssertEqual(session.notices[bioTarget.key], [
-            "WorkFlow is busy training a filter, so it didn’t train from Bio HW 5.txt. Choose it again here once that finishes.",
+            "WorkFlow didn’t train from Bio HW 5.txt. Choose it again here.",
         ])
+    }
+
+    /// A filter saved from a filter file trains on its listed file as Teach
+    /// from file does: the Send question, then rules to Keep or Skip
+    /// (WORK-451 part 1: "custom filters that train off your finished work").
+    func testAFilterSavedFromAFileAsksThenProposesRulesToKeepOrSkip() async throws {
+        let openAI = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
+        let label = "Begin each answer on a new line after its question."
+        let complete = "Write each answer as complete sentences."
+        let chat = TrainingChat(providerID: .openAI, ruleReplies: [[label, complete]])
+        let session = session(chat, destination: openAI)
+        let bio = CustomCleanupFilter(name: "Bio HW answers", baseMode: .homework, instructions: "Keep scientific terms exactly as said.")
+        try CustomCleanupFilterStore.upsert(bio, in: defaults)
+        let bioTarget = FilterTrainingTarget(learning: .filter(bio), name: bio.name, written: bio.instructions)
+        let sheet = try write("""
+        Q: What do plants need for photosynthesis?
+        A: Plants need light, water and carbon dioxide.
+        Q: Where does photosynthesis happen?
+        A: It happens in the chloroplasts.
+        """, "Bio HW 5.txt")
+        let host = cardHost(session, target: bioTarget)
+
+        session.train(bio, from: [sheet])
+        settle(host)
+        XCTAssertNotNil(session.ask, "The card asks before the file is sent")
+        XCTAssertTrue(chat.requests.isEmpty)
+        XCTAssertTrue(press("Send finished work to \(openAI.summary) and propose rules", in: host))
+        try await finish(session)
+        XCTAssertEqual(chat.trainingRequests.count, 1)
+        XCTAssertTrue(chat.trainingRequests[0].messages.map(\.content).joined().contains("A: It happens in the chloroplasts."))
+        XCTAssertEqual(FilterTrainingStore.files(for: bioTarget.learning, in: defaults).first?.proposedRules.map(\.text), [label, complete])
+
+        XCTAssertTrue(press("Keep rule: \(label)", in: host))
+        XCTAssertTrue(press("Skip rule: \(complete)", in: host))
+        let file = try XCTUnwrap(FilterTrainingStore.files(for: bioTarget.learning, in: defaults).first)
+        XCTAssertEqual(file.name, "Bio HW 5.txt")
+        XCTAssertEqual(file.approvedRules.map(\.text), [label])
+        XCTAssertEqual(file.proposedRules, [])
     }
 
     /// A yes covers one server of a provider whose address the person types,

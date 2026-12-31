@@ -148,19 +148,21 @@ struct FilterEditor: View {
     let onDone: (CustomCleanupFilter?) -> Void
     private let defaults: UserDefaults
     private let saveTitle: String
+    private let savesOnReturn: Bool
     /// Shown above Cancel and Save, so it is read before saving.
     private let beforeButtons: AnyView?
     @Environment(\.colorScheme) private var colorScheme
 
     /// - Parameter onDone: the saved filter, or nil after Cancel.
     init(
-        draft: CustomCleanupFilter, saveTitle: String = "Save", beforeButtons: AnyView? = nil,
+        draft: CustomCleanupFilter, saveTitle: String = "Save", savesOnReturn: Bool = true, beforeButtons: AnyView? = nil,
         defaults: UserDefaults = .standard, onDone: @escaping (CustomCleanupFilter?) -> Void
     ) {
         self.beforeButtons = beforeButtons
         _draft = State(initialValue: draft)
         _original = State(initialValue: draft)
         self.saveTitle = saveTitle
+        self.savesOnReturn = savesOnReturn
         self.defaults = defaults
         self.onDone = onDone
     }
@@ -220,7 +222,7 @@ struct FilterEditor: View {
                     .keyboardShortcut(.cancelAction)
                 Button(saveTitle) { save() }
                     .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(savesOnReturn ? .defaultAction : nil)
             }
         }
         .unsavedFilterWork(draft != original)

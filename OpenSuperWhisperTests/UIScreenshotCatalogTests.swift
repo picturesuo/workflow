@@ -1330,6 +1330,10 @@ final class UIScreenshotCatalogTests: XCTestCase {
             PageCase(screen: "new-filter-page", state: "agent-file-review", view: "NewFilterPage, AgentFilterReview", sizes: [pageSize, narrow],
                      setUp: { _ in },
                      make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(), agentFile: .review(agentFile),
+                                                   trainingPrivacyLine: FilterPrivacyLine.training(
+                                                       CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false),
+                                                       sendsWithoutAsking: false
+                                                   ),
                                                    defaults: defaults, onOpen: { _ in })) },
                      note: "A .workflowfilter file opened for review, one of its two files missing"),
             PageCase(screen: "new-filter-page", state: "agent-file-refused", view: "NewFilterPage, AgentFilterRefusal", sizes: [pageSize],

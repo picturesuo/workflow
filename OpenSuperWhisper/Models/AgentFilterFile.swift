@@ -147,7 +147,8 @@ struct AgentFilterFile: Equatable {
     }
 
     /// Unlike a style read from the clipboard, which is cleaned quietly, a
-    /// written style must be exactly right: the review shows it as written.
+    /// written style that the cleaning would change is refused, other than
+    /// a color's letter case, so the review shows what the file said.
     private static func pasteStyle(_ value: Any) throws -> PasteStyle? {
         guard let object = value as? [String: Any] else { throw ReadError.wrongType("paste_style") }
         if let unknown = object.keys.sorted().first(where: { !pasteStyleKeys.contains($0) }) {
@@ -180,8 +181,11 @@ struct AgentFilterFile: Equatable {
         if style.fontFamily != nil, validated?.fontFamily != style.fontFamily {
             throw ReadError.invalidPasteStyle("font must be a font name of up to \(PasteStyle.maximumFontNameLength) characters")
         }
-        if style.colorHex != nil, validated?.colorHex == nil {
+        if let color = style.colorHex, validated?.colorHex?.caseInsensitiveCompare(color) != .orderedSame {
             throw ReadError.invalidPasteStyle("color must be #RRGGBB")
+        }
+        if style.pointSize != nil, validated?.pointSize != style.pointSize {
+            throw ReadError.invalidPasteStyle("size must be in whole or half points")
         }
         return validated
     }

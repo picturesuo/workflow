@@ -2,7 +2,7 @@
 
 This guide is for a coding agent, such as Claude Code or Codex, that a person asks to make them a WorkFlow filter from their finished work, for example "Make a WorkFlow filter from Bio HW 4.pdf".
 
-The agent writes one `.workflowfilter` file and opens it with WorkFlow. WorkFlow shows it on its **New filter** page, and nothing is saved until the person presses **Save filter**. WorkFlow then trains the filter from the files the agent listed, with the same **Send and propose rules** or **Only match my dictations** question and **Keep** or **Skip** rules as **Teach from file** on a filter's page.
+The agent writes one `.workflowfilter` file and opens it with WorkFlow. WorkFlow shows it on its **New filter** page, and nothing is saved until the person presses **Save filter**. WorkFlow then trains the filter from the files the agent listed, as **Teach from file** on a filter's page does: it asks **Send and propose rules** or **Only match my dictations** unless the person already said yes to that provider, and they **Keep** or **Skip** each proposed rule.
 
 The file goes one way. WorkFlow reads it, never writes to it, and never answers the agent.
 
@@ -16,7 +16,7 @@ The file goes one way. WorkFlow reads it, never writes to it, and never answers 
    open -a WorkFlow "Bio HW answers.workflowfilter"
    ```
 
-4. Tell the person to review the filter on **New filter** and press **Save filter** if they want it. The page lets them change the name, base filter, rules, digits and Auto words first.
+4. Tell the person to review the filter on **New filter** and press **Save filter** if they want it. The page lets them change the name, base filter, rules, digits and Auto words first. If a listed file is in Documents, Desktop or Downloads, macOS may ask them once to let WorkFlow read that folder.
 
 If WorkFlow refuses the file, **New filter** says why at the top. Fix the file and open it again.
 
@@ -33,7 +33,7 @@ The file is one UTF-8 JSON object of at most 64 KB. An unknown key, a missing re
 | `made_by` | yes | string | Who made the file, up to 40 characters, shown as "Made by …". |
 | `digits` | no | true or false | Writes spoken quantities as digits on the Mac, as Homework does. Off when left out. |
 | `auto_words` | no | list of strings | Up to 8 specific phrases, each up to 3 words and 30 characters, that let **Auto** pick this filter when two of them come up in one dictation. |
-| `paste_style` | no | object | The look its dictations paste in: `font` (a font name), `size` (6 to 96 points), `bold` and `italic` (true or false) and `color` (`#RRGGBB`). Each part is optional. |
+| `paste_style` | no | object | The look its dictations paste in: `font` (a font name), `size` (6 to 96 points, in whole or half points), `bold` and `italic` (true or false) and `color` (`#RRGGBB`; letter case doesn't matter). Each part is optional. A value WorkFlow would have to change, such as `#8B0` or 12.3 points, refuses the file. |
 | `train_from` | no | list of strings | Up to 40 absolute paths of finished work to train from after Save: PDF, Word, RTF, OpenDocument or plain text. |
 
 The file has no `id`, so it can only propose a new filter. A name, rule or Auto word the page doesn't accept, such as a name another filter already uses, shows the page's own message, and the person fixes it there before **Save filter** works.
@@ -85,7 +85,7 @@ for index in 0..<pdf.pageCount {
 }
 ```
 
-Each line is one run. On the example sheet, the questions read `Helvetica | 12.0 pt | bold false | italic false | #000000` and the answers `Times New Roman | 12.0 pt | bold true | italic false | #8B0000`. Use the answers' values for `paste_style`. A scanned PDF has no text runs; ask the person for the style instead.
+Each line is one run. On the example sheet, the questions read `Helvetica | 12.0 pt | bold false | italic false | #000000` and the answers `Times New Roman | 12.0 pt | bold true | italic false | #8B0000`. Use the answers' values for `paste_style`, with the size rounded to the nearest half point. A scanned PDF has no text runs; ask the person for the style instead.
 
 ## Never touch
 

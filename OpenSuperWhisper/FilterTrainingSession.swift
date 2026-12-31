@@ -136,15 +136,20 @@ final class FilterTrainingSession: ObservableObject {
         importWork(urls.filter { seen.insert($0.standardizedFileURL).inserted }.map(FinishedWork.file), into: target)
     }
 
+    /// Trains a filter just saved from a filter file on the files the file listed.
+    func train(_ saved: CustomCleanupFilter, from files: [URL]) {
+        importFiles(files, into: FilterTrainingTarget(learning: .filter(saved), name: saved.name, written: saved.instructions))
+    }
+
     /// Trains the filter from finished work, files or text, with the same
     /// question first as `importFiles`.
     func importWork(_ works: [FinishedWork], into target: FilterTrainingTarget) {
         guard !works.isEmpty else { return }
-        // The cards turn Import off meanwhile; a saved filter file's files
-        // arrive without a card, so they are named instead of dropped.
+        // The cards turn Import off meanwhile and say why; a saved filter
+        // file's files arrive without a card, so they are named instead of dropped.
         guard !isBusy, ask == nil else {
             notices[target.key] = [
-                "WorkFlow is busy training a filter, so it didn’t train from \(works.map(\.name).joined(separator: ", ")). Choose \(works.count == 1 ? "it" : "them") again here once that finishes."
+                "WorkFlow didn’t train from \(works.map(\.name).joined(separator: ", ")). Choose \(works.count == 1 ? "it" : "them") again here."
             ]
             return
         }

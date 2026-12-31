@@ -526,13 +526,16 @@ final class LearnedFixesTests: XCTestCase {
         let back = source("Priya signed the lease.", kept: "Prya signed the lease.", beforeFixes: "Prya signed the lease.")
         var rows = [taught, done, back]
         await LearnedFixes(fileURL: file, history: { rows }, isOn: { true }).relearn()
+        rows = [back]
+        await LearnedFixes(fileURL: file, history: { rows }, isOn: { true }).relearn()
+        let again = LearnedFixes(fileURL: file, history: { [] }).state
+        XCTAssertEqual(again.fixes.map(\.putBacks), [1], "A dictation already counted is not counted again")
+        XCTAssertEqual(again.fixes.map(\.isOff), [false])
         rows = [source("Priya sent the form.", kept: "Prya sent the form.", beforeFixes: "Prya sent the form.")]
         let reopened = LearnedFixes(fileURL: file, history: { rows }, isOn: { true })
         await reopened.relearn()
         XCTAssertEqual(reopened.state.fixes.map(\.isOff), [true], "The second put-back adds to the first")
         XCTAssertEqual(reopened.state.repeatFixesDone, 1, "The repeat fix done stays counted")
-        await LearnedFixes(fileURL: file, history: { rows }, isOn: { true }).relearn()
-        XCTAssertEqual(LearnedFixes(fileURL: file, history: { [] }).state.fixes.map(\.putBacks), [2], "Counted once")
     }
 
     /// Intent: deleting a recording wipes its text, also while learning

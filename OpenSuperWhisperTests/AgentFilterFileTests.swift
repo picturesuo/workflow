@@ -6,7 +6,7 @@ import XCTest
 
 /// A person's agent proposes a filter in a `.workflowfilter` file, in the
 /// format docs/AGENT_FILTERS.md gives; WorkFlow shows it on New filter and
-/// saves nothing until Save filter (WORK-451's approved plan, part 1).
+/// saves nothing until Save filter.
 @MainActor
 final class AgentFilterFileTests: XCTestCase {
     private static let sourceRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -181,6 +181,24 @@ final class AgentFilterFileTests: XCTestCase {
         XCTAssertEqual(saved.first?.1, [pdf.standardizedFileURL], "Only the readable file goes on to training")
     }
 
+    /// Save filter sends nothing when no listed file can be used, so the
+    /// page doesn't say it sends.
+    func testNoSendingLineWhenNoListedFileCanBeUsed() throws {
+        var object = try Self.object(try Self.guideExample())
+        object["train_from"] = [folder.appendingPathComponent("Bio HW 4.pdf").path]
+        let file = try AgentFilterFile.parse(try Self.data(object))
+        let openAI = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
+        let host = OffscreenHost(AnyView(
+            NewFilterPage(writingFilter: WritingFilterPreferences(), agentFile: .review(file),
+                          trainingPrivacyLine: FilterPrivacyLine.training(openAI, sendsWithoutAsking: false), defaults: defaults) { _ in }
+                .defaultAppStorage(defaults)
+        ), size: CGSize(width: 900, height: 1_600))
+        settle(host)
+        let shown = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
+        XCTAssertTrue(shown.contains("Bio HW 4.pdf can’t be found or read, so it won’t be used."), shown.description)
+        XCTAssertFalse(shown.contains("Asks before sending excerpts to \(openAI.summary)."), shown.description)
+    }
+
     func testARefusedFileSaysWhyOnNewFilter() throws {
         let host = OffscreenHost(AnyView(
             NewFilterPage(writingFilter: WritingFilterPreferences(),
@@ -198,7 +216,7 @@ final class AgentFilterFileTests: XCTestCase {
 
     // MARK: Formal rule
 
-    /// Formal rule from WORK-451's plan: opening a filter file never changes,
+    /// The rule: opening a filter file never changes,
     /// removes or exposes another saved filter and saves nothing before Save
     /// filter; Save filter then only adds. Property test, fixed seed: each
     /// case varies the saved filters, the filter in use, Auto, and a file

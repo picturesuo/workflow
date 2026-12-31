@@ -82,7 +82,7 @@ final class FilterWorkKeptTests: XCTestCase {
                 self.press("Lab report")
                 try self.type("Never use em dashes", over: "Add a rule")
             }, { self.field("Never use em dashes") != nil }),
-            // WORK-451 part 1: an opened filter file is unsaved until Save filter.
+            // An opened filter file is unsaved until Save filter.
             ("an opened filter file", {
                 MainWindowRequest.review(.review(try Self.agentFile(madeBy: "Claude Code")))
             }, { self.shows(AgentFilterReview.madeByLine("Claude Code")) }),

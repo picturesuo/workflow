@@ -311,7 +311,7 @@ final class FilterTrainingSessionTests: XCTestCase {
 
     /// A saved filter file's files arrive with no card to turn Import off,
     /// so while another import's question waits they are named, not
-    /// silently dropped (WORK-451 part 1, Save filter then trains).
+    /// silently dropped.
     func testFilesHandedOverWhileAQuestionWaitsAreNamedNotDropped() throws {
         let openAI = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
         let session = FilterTrainingSession(
@@ -331,8 +331,7 @@ final class FilterTrainingSessionTests: XCTestCase {
     }
 
     /// A filter saved from a filter file trains on its listed file as Teach
-    /// from file does: the Send question, then rules to Keep or Skip
-    /// (WORK-451 part 1: "custom filters that train off your finished work").
+    /// from file does: the Send question, then rules to Keep or Skip.
     func testAFilterSavedFromAFileAsksThenProposesRulesToKeepOrSkip() async throws {
         let openAI = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
         let label = "Begin each answer on a new line after its question."

@@ -20,7 +20,7 @@ struct AgentFilterReview: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             FilterEditor(draft: file.filter, saveTitle: "Save filter", savesOnReturn: false, beforeButtons: AnyView(fileDetails), defaults: defaults) { saved in
-                onDone(saved, saved == nil ? [] : file.trainFrom.filter { Self.problem(with: $0) == nil })
+                onDone(saved, saved == nil ? [] : usableFiles)
             }
         }
         // Nothing here is saved yet, so leaving always asks.
@@ -42,12 +42,15 @@ struct AgentFilterReview: View {
                 ForEach(file.trainFrom, id: \.self) { url in
                     trainingRow(url)
                 }
-                if !privacyLine.isEmpty {
+                // Nothing is sent when no listed file can be used.
+                if !privacyLine.isEmpty, !usableFiles.isEmpty {
                     PrivacyLineText(text: privacyLine, font: .body)
                 }
             }
         }
     }
+
+    private var usableFiles: [URL] { file.trainFrom.filter { Self.problem(with: $0) == nil } }
 
     static func madeByLine(_ madeBy: String) -> String {
         "Made by \(madeBy). Nothing is saved until you press Save filter."

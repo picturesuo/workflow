@@ -244,8 +244,7 @@ final class AgentFilterFileTests: XCTestCase {
             FilterAutoSettings.setEnabled(random.next(below: 2) == 0, in: store)
             let before = store.persistentDomain(forName: suite) as NSDictionary?
             let storedBefore = CustomCleanupFilterStore.load(from: store)
-            let selectionBefore = CustomCleanupFilterStore.currentSelection(in: store)
-            let autoBefore = store.bool(forKey: FilterAutoSettings.enabledKey)
+            let settingsBefore = Self.settingsBesidesFilters(store, suite)
 
             var object = example
             if random.next(below: 2) == 0 { object["name"] = names.randomElement(using: &random) }
@@ -273,12 +272,18 @@ final class AgentFilterFileTests: XCTestCase {
             let after = CustomCleanupFilterStore.load(from: store)
             XCTAssertEqual(Array(after.prefix(storedBefore.count)), storedBefore, "case \(index): every other filter is unchanged")
             XCTAssertEqual(after.count, storedBefore.count + (added == nil ? 0 : 1), "case \(index): Save filter only adds")
-            XCTAssertEqual(CustomCleanupFilterStore.currentSelection(in: store), selectionBefore, "case \(index): the filter in use stays")
-            XCTAssertEqual(store.bool(forKey: FilterAutoSettings.enabledKey), autoBefore, "case \(index): Auto stays")
+            XCTAssertEqual(
+                Self.settingsBesidesFilters(store, suite), settingsBefore,
+                "case \(index): the filter in use, Auto and its next pick stay"
+            )
         }
     }
 
     // MARK: Helpers
+
+    private static func settingsBesidesFilters(_ store: UserDefaults, _ suite: String) -> NSDictionary {
+        (store.persistentDomain(forName: suite) ?? [:]).filter { $0.key != CustomCleanupFilterStore.dataKey } as NSDictionary
+    }
 
     private func settle(_ host: OffscreenHost<AnyView>) {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))

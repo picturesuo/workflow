@@ -314,10 +314,7 @@ final class FilterTrainingSessionTests: XCTestCase {
     /// silently dropped.
     func testFilesHandedOverWhileAQuestionWaitsAreNamedNotDropped() throws {
         let openAI = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
-        let session = FilterTrainingSession(
-            destinationProvider: { openAI }, chatResolver: { TrainingChat(providerID: .openAI) }, budgetProvider: { nil },
-            candidateProvider: { [] }, defaults: defaults
-        )
+        let session = session(TrainingChat(providerID: .openAI), destination: openAI)
         session.importFiles([try write("We weighed each sample twice.", "week-1.txt")], into: labTarget)
         XCTAssertNotNil(session.ask)
 

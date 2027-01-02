@@ -95,9 +95,9 @@ The agent's whole job is the one file above. It never reads, writes or changes:
 2. API keys, the ChatGPT sign-in or anything in the Keychain.
 3. Any other filter: the file format can't name, list, change or delete one.
 4. Words.
-5. Learned preferences and kept rules: WorkFlow learns them from the listed files after Save, and from the person's own edits.
+5. Learned preferences, kept rules and what Auto learned: WorkFlow learns them from the listed files after Save, and from the person's own edits.
 6. Settings, including the cost stop and the AI provider.
 7. Which filter is in use.
 8. The **Auto** switch.
 
-WorkFlow's preferences hold every filter in one list, so writing them directly could change other filters while WorkFlow is writing them too. Saving a filter from a file never puts it in use or turns **Auto** on; the person presses **Use** on its page.
+WorkFlow's preferences hold every filter in one list, so writing them directly could change other filters while WorkFlow is writing them too. Saving a filter from a file never picks it or changes the **Auto** switch. With Auto on, as it is by default, Auto can choose the filter for a dictation that fits its Auto words or the files it trained from; the person can also pick it on its page.

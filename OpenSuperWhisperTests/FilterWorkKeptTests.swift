@@ -80,8 +80,8 @@ final class FilterWorkKeptTests: XCTestCase {
             }, { self.field("Lab report 2") != nil }),
             ("a typed rule", {
                 self.press("Lab report")
-                try self.type("Never use em dashes", over: "Add a rule")
-            }, { self.field("Never use em dashes") != nil }),
+                try self.type("Never use em dashes", inBoxNamed: "Rules for Lab report, one per line")
+            }, { try self.box(named: "Rules for Lab report, one per line").string == "Never use em dashes" }),
             // An opened filter file is unsaved until Save filter.
             ("an opened filter file", {
                 MainWindowRequest.review(.review(try Self.agentFile(madeBy: "Claude Code")))
@@ -232,8 +232,12 @@ final class FilterWorkKeptTests: XCTestCase {
         host.settle()
     }
 
+    private func box(named label: String) throws -> NSTextView {
+        try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.accessibilityLabel() == label }, label)
+    }
+
     private func type(_ text: String, inBoxNamed label: String) throws {
-        let box = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.accessibilityLabel() == label }, label)
+        let box = try box(named: label)
         box.string = text
         box.didChangeText()
         host.settle()

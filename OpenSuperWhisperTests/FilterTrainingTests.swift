@@ -724,7 +724,7 @@ final class FilterTrainingRealModelTests: XCTestCase {
         XCTAssertEqual(after.rules, [lab.instructions] + suggested.dropLast())
         // Each habit the file has, as a kept rule would name it and as the
         // text then shows it. At least one kept rule must show its effect.
-        let habits = [("semicolon", ";"), ("(?<!semi)colon", ":"), ("÷|division|divide", "÷"), ("equal", "="), ("unit|abbreviat|symbol", #"\d ?(g|mol)\b"#)]
+        let habits = [(#"\bFirst,"#, "^First,"), ("semicolon", ";"), ("(?<!semi)colon", ":"), ("÷|division|divide", "÷"), ("equal", "="), ("unit|abbreviat|symbol", #"\d ?(g|mol)\b"#)]
         let shown = habits.filter { named, seen in
             suggested.dropLast().contains { $0.range(of: named, options: [.regularExpression, .caseInsensitive]) != nil }
                 && after.text.range(of: seen, options: .regularExpression) != nil

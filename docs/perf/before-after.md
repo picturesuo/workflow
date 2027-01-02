@@ -1,12 +1,10 @@
 # Before and after
 
-This page lists each user-facing flow, measured before and after the changes merged in PRs #8 to #14. All numbers come from the same MacBook Air M1 with 16 GB, measured between 2026-11-09 and 2026-11-10.
+This page lists each user-facing flow, measured before and after the changes merged in PRs #8 to #13. All numbers come from the same MacBook Air M1 with 16 GB, measured between 2026-11-09 and 2026-11-10.
 
 - **First** is `4fc7848` plus signposts, as it was installed then. It carried code-coverage instrumentation, because the scheme turned coverage on for every build. Its numbers come from `docs/perf/baseline.md`.
 - **Middle** is `25502c3`. Instrumentation is removed, and nothing else changed in these flows.
 - **Now** is `4a73408`.
-
-PR #14 (process exit) merged afterwards and does not touch these flows.
 
 Other builds shared the machine all night. The load average was 8 to 277 during the final runs, so wall-clock times are noisy. Main-thread CPU time is steadier. Ratios are quoted only from interleaved runs in one session: middle and now, two rounds each, 11 samples per round (62 for keystrokes). The first column was measured on a different day. It is context, not a ratio.
 
@@ -37,10 +35,9 @@ Times are in milliseconds unless noted. Middle and now are the pooled medians of
 - **PR #8, signposts and harness.** It added the `os_signpost` intervals and `PerfFlowBenchmarkTests`. Behavior did not change.
 - **PR #9, idle indicator and instrumentation.** Before it, the installed app had been observed at 26 to 29 percent CPU while idle after a dictation (2026-11-09, `top` on the installed app). The indicator wave no longer renders after the pill hides. `IndicatorIdleCostTests` pins this. The same PR removed code-coverage instrumentation from every build. The installed binary went from about 28.7 MB to 22.8 MB (22,758,352 bytes on the final build). History open went from 524 ms (first) to 254 ms (middle), but those two were measured on different days.
 - **PR #10, History.** The window got a constant minimum size. The list stays on screen while a search loads. Observation is narrower. The first page is read before layout. Per-row work is done once. A same-session A/B of this change alone, with both sides instrumented, gave these main-thread CPU medians: open 190.4 to 112.5 ms, keystroke 185.5 to 53.7 ms. Keystroke wall time beyond the debounce went from 179.4 to 48.4 ms.
-- **PR #11, ggml Metal heartbeat.** The heartbeat thread used to poll every 5 ms. It now blocks while idle. Context switches per 5 s went from 813.5 to 4.0.
+- **PR #11, ggml Metal heartbeat.** The heartbeat thread polled every 5 ms; this made it block while idle. It has since gone with the Whisper engine. Context switches per 5 s went from 813.5 to 4.0.
 - **PR #12, UI fixes and the search scroll position.** PR #10 had introduced a regression: the first search result was hidden under the pinned day header. This PR fixed it, and `HistorySearchScrollTests` pins the fix.
 - **PR #13, main-window polish.** No performance claim.
-- **PR #14, process exit.** No performance claim. Quitting now waits up to 3 s for speech-library calls that are still running, instead of risking a crash while the process exits.
 
 ## Cold launch
 
@@ -53,12 +50,6 @@ One run (469.6 against 408.7) could mean that launch got about 60 ms slower afte
 This section describes an earlier attempt, measured on the builds above. A later, stricter adaptive tail replaced the fixed tail for hotkey dictations: it ends early only when the audio on disk reaches the release, the speech detector gives every 32 ms window of its last 0.3 s a speech probability below 0.35, that stretch is no more than 12 dB louder than the quietest tenth of the last 1.5 s, its last 60 ms is no more than 4 dB louder than the rest of it, and the loudest 100 ms of those 1.5 s is at least 24 dB above that tenth, so a noisy room keeps the tail. A recording that ends early is closed with the last 0.25 s of the audio the detector judged, repeated in place of the tail, because Parakeet can read an abrupt end differently and digital silence there lost a sentence's last words. It is checked by `StopTailBenchmarkTests`; see `Scripts/dictation-benchmark/README.md`.
 
 At the time, the recorder kept capturing for a fixed 250 ms after the key is released. An adaptive tail would end it early when the audio is already silent. An A/B over 744 clips compared the two. The bar set before the test was 99.5 percent identical text and no lost last word. The final text was identical in 96.9 percent of clips. The last word was lost 7 times and gained 2 times. It was not shipped, because saving up to 250 ms is not worth changing words.
-
-## Process exit
-
-Status: merged in PR #14.
-
-Eight crash reports on 2026-11-09 shared one signature (see `docs/state-machines.md`). The crash did not reproduce on demand (0 of 45 runs). Draining the detectors inside `exit` was tried and rejected: one of 35 runs crashed. The shipped design closes the gate before exit begins. With up to four detectors in flight, 10 of 10 runs drained with no crash report.
 
 ## Recording while the window is not on screen
 

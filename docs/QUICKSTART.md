@@ -160,7 +160,7 @@ Digits don't depend on the model. Built-in Homework, and any filter with **Write
 
 On the New filter page, nothing leaves your Mac until you press **Draft**, or **Save filter** on a filter your agent made (below). You can drop or add an essay or problem set you already finished as a sample file; a long file is cut to its first 4,000 characters, and only the name, icon, base mode, digits choice, Auto words, and instructions are saved, never the example. The icon is suggested on your Mac from the filter's name and instructions; pick any other.
 
-A coding agent, such as Claude Code or Codex, can also make a filter for you from your finished work: ask it to follow [AGENT_FILTERS.md](AGENT_FILTERS.md). It opens a `.workflowfilter` file, and **New filter** shows the filter with who made it, its paste style and the files it trains from. Nothing is saved until you press **Save filter**, which saves it without putting it in use and then trains it from those files as **Teach from file** does.
+A coding agent, such as Claude Code or Codex, can also make a filter for you from your finished work: ask it to follow [AGENT_FILTERS.md](AGENT_FILTERS.md). It opens a `.workflowfilter` file, and **New filter** shows the filter with who made it, its paste style and the files it trains from. Nothing is saved until you press **Save filter**, which saves it without picking it or changing the **Auto** switch, and then trains it from those files as **Teach from file** does. With Auto on, Auto can choose it for a dictation that fits.
 
 ### Train a filter from finished work
 

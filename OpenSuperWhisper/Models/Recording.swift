@@ -1294,6 +1294,22 @@ class RecordingStore: ObservableObject {
         }
     }
 
+    /// The newest dictations whose kept passage is not what was pasted, oldest
+    /// first, with the app each went into.
+    nonisolated func changedDictations(limit: Int) async throws -> [ChangedDictation] {
+        try await dbQueue.read { db in
+            let sources = try DictationSource.fetchAll(db, sql: """
+                SELECT * FROM dictation_sources
+                WHERE keptText IS NOT NULL AND insertedText IS NOT NULL
+                    AND TRIM(keptText, char(9, 10, 13, 32)) <> TRIM(insertedText, char(9, 10, 13, 32))
+                ORDER BY capturedAt DESC LIMIT ?
+                """, arguments: [limit])
+            let apps = try Recording.fetchAll(db, keys: sources.map(\.recordingID))
+            let bundleIDs = Dictionary(apps.map { ($0.id, $0.targetBundleID) }, uniquingKeysWith: { first, _ in first })
+            return sources.reversed().compactMap { ChangedDictation($0, app: bundleIDs[$0.recordingID] ?? nil) }
+        }
+    }
+
     nonisolated func dictationSource(for id: UUID) async throws -> DictationSource? {
         try await dbQueue.read { db in
             try DictationSource.fetchOne(db, key: id)

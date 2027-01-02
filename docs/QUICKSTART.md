@@ -105,6 +105,16 @@ The provider gets the filter's rules and the first 20,000 characters of each doc
 
 **Small fixes.** Turn on **Learn from what you change after a paste** in **Settings → Dictation**, and WorkFlow rereads the box it pasted into for up to 10 minutes. It keeps your version of that dictation in History, and repeats small fixes you make often, such as a name's spelling. This uses no AI and sends nothing. In apps such as Slack, Claude and ChatGPT it turns on their Accessibility support, which can use more memory until that app quits. Learn lists each fix with **Undo**. It can't read Mail's message window, or Google Docs in the Loon browser.
 
+### Use your own AI
+
+**Set up with your AI**, at the top of **Learn**, lets any AI you already use, such as ChatGPT or Claude, suggest filters and rules. WorkFlow sends nothing itself.
+
+1. Untick any app or filter your AI may not see. WorkFlow remembers it.
+2. Choose **Copy prompt** and send the text to your AI. The box shows all of it: your filters with their rules and apps, and up to 200 of your newest changed dictations, if **Learn from what you change after a paste** is on. Without any, your AI asks you up to five questions instead.
+3. Copy its answer and choose **Paste answer**. Each change, eight at most, shows before and after, and waits for **Keep**. **Undo** puts it back, and a refused one says why. A removed filter waits under **Removed**, where **Bring back** returns it whole.
+
+Never in the text: audio, password fields, window titles, the rest of the text box, any dictation that looks like it holds a key, and 1 in 4 of your changes, kept back to score rules later. WorkFlow can't recognize every secret, so read the text before you send it.
+
 ## Words
 
 Add names and terms WorkFlow gets wrong to **Words** in the sidebar: **Heard as** is what it wrote, **Write as** is the right spelling. Two switches there are off by default:

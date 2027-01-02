@@ -1436,6 +1436,46 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 return pressed
             }
         }
+        // Set up with your AI: someone new, and 40 dictations with an answer pasted.
+        let setUpRows = AISetupFixtures.dictations.enumerated().compactMap { index, one -> ChangedDictation? in
+            let (recording, source) = AISetupFixtures.row(
+                index + 1, app: one.app, filter: one.filter, heard: one.heard, written: one.written, kept: one.kept, held: one.held
+            )
+            return ChangedDictation(source, app: recording.targetBundleID)
+        }
+        let setUpCases = [("new", [], nil), ("ticks", setUpRows, nil), ("answer", setUpRows, AISetupFixtures.fortyAnswer),
+                          ("refused", setUpRows, AISetupFixtures.hostileAnswer)] as [(String, [ChangedDictation], String?)]
+        for (state, rows, answer) in setUpCases {
+            for scheme in schemes {
+                resetSuite()
+                if !rows.isEmpty { CustomCleanupFilterStore.save([AISetupFixtures.essay, AISetupFixtures.email], to: defaults) }
+                let pasteboard = NSPasteboard.withUniqueName()
+                defer { pasteboard.releaseGlobally() }
+                let session = AISetupSession(defaults: defaults, history: { rows }, pasteboard: pasteboard,
+                                             findApp: AISetupFixtures.findApp, appName: AISetupFixtures.appName)
+                session.setApp("com.apple.mobilesms", isTicked: false)
+                // Tall enough for all three steps, which scroll in the app.
+                let size = CGSize(width: AISetupSheet.size.width, height: answer == nil ? AISetupSheet.size.height : 1_650)
+                try shot(
+                    AISetupSheet(session: session, height: size.height), screen: "ai-setup-sheet", state: state, scheme: scheme, size: size,
+                    background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main, view: "AISetupSheet",
+                    method: "AISetupSheet over made-up dictations and a clipboard of its own",
+                    note: answer == nil ? "" : "The whole sheet, which scrolls in the app", settle: 0.5
+                ) { host in
+                    guard let answer else { return true }
+                    pasteboard.setString(answer, forType: .string)
+                    session.pasteAnswer()
+                    if state == "answer" {
+                        session.keep(0)
+                        session.skip(2)
+                    } else {
+                        session.keep(1)
+                    }
+                    host.settle(0.3)
+                    return !session.rows.isEmpty
+                }
+            }
+        }
         // New filter with Write manually's editor open.
         for scheme in schemes {
             resetSuite()

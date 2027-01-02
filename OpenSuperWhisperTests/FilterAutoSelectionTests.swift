@@ -11,14 +11,6 @@ import XCTest
 // reaches a microphone, model, paid provider, Keychain, the general
 // pasteboard, the user's preferences, or their History, and nothing is shown.
 
-/// A synthetic learned preference for a built-in mode or saved filter.
-private func learned(_ kind: LearnedPreference.Kind, mode: CleanupMode, filterID: UUID? = nil) -> LearnedPreference {
-    LearnedPreference(
-        mode: mode, kind: kind, from: nil, to: nil, origin: .finalEdit, evidence: ["synthetic"], fromLegacyOnly: false,
-        learnedAt: Date(), updatedAt: Date(), filterID: filterID
-    )
-}
-
 /// Synthetic saved filters with trigger phrases.
 private enum Fixtures {
     static let calculus = CustomCleanupFilter(
@@ -43,7 +35,7 @@ private enum Fixtures {
     static let all = [calculus, spanish, codeReview, chemistry, plain]
 
     static func config(
-        fallback: CapturedFilter = .builtIn(.everyday, learned: [])
+        fallback: CapturedFilter = .builtIn(.everyday)
     ) -> FilterAutoConfig {
         FilterAutoConfig(
             candidates: all.filter { $0.triggers.count >= FilterTriggers.minimumDistinctHits },
@@ -155,7 +147,7 @@ final class FilterAutoSelectorTests: XCTestCase {
         let overlapping = CustomCleanupFilter(
             name: "Testing", baseMode: .technical, instructions: "Be terse.", triggers: ["unit test", "test", "coverage"]
         )
-        let config = FilterAutoConfig(candidates: [overlapping], fallback: .builtIn(.everyday, learned: []))
+        let config = FilterAutoConfig(candidates: [overlapping], fallback: .builtIn(.everyday))
         XCTAssertEqual(FilterAutoSelector.resolve(config, text: "the unit test is green").reason, .fallback)
         XCTAssertEqual(
             FilterAutoSelector.resolve(config, text: "the unit test is green and so is the test").reason,
@@ -213,27 +205,24 @@ final class FilterAutoSelectorTests: XCTestCase {
         XCTAssertEqual(FilterChoiceReason.fallback.label, "Auto: unsure")
     }
 
-    func testChoicesCapturedBeforeFiltersLearnedDecodeWithNone() throws {
-        var legacy = try XCTUnwrap(try JSONSerialization.jsonObject(
-            with: JSONEncoder().encode(Fixtures.config(fallback: .custom(Fixtures.plain)))
-        ) as? [String: Any])
-        legacy["filterLearned"] = nil
-        let decoded = try JSONDecoder().decode(FilterAutoConfig.self, from: JSONSerialization.data(withJSONObject: legacy))
-        XCTAssertEqual(decoded, Fixtures.config(fallback: .custom(Fixtures.plain)))
-        XCTAssertEqual(decoded.filterLearned, [])
-        XCTAssertEqual(decoded.fallbackSnapshot, CleanupFilterSnapshot(filter: Fixtures.plain))
+    /// Choices an earlier version queued name what each filter had learned.
+    func testChoicesQueuedByAnEarlierVersionStillDecode() throws {
+        let config = Fixtures.config(fallback: .builtIn(.everyday))
+        var earlier = try XCTUnwrap(try JSONSerialization.jsonObject(with: JSONEncoder().encode(config)) as? [String: Any])
+        earlier["filterLearned"] = [["kind": "contractions"]]
+        var fallback = try XCTUnwrap(earlier["fallback"] as? [String: Any])
+        var builtIn = try XCTUnwrap(fallback["builtIn"] as? [String: Any])
+        builtIn["learned"] = [["kind": "digits"]]
+        fallback["builtIn"] = builtIn
+        earlier["fallback"] = fallback
+        let decoded = try JSONDecoder().decode(FilterAutoConfig.self, from: JSONSerialization.data(withJSONObject: earlier))
+        XCTAssertEqual(decoded, config)
     }
 
-    func testAChosenFilterCarriesOnlyItsOwnLearnedPreferences() {
-        let mine = learned(.contractions, mode: .homework, filterID: Fixtures.calculus.id)
-        let other = learned(.semicolonJoin, mode: .writing, filterID: Fixtures.spanish.id)
-        let builtIn = learned(.connectedSentences, mode: .homework)
-        var config = Fixtures.config()
-        config.filterLearned = [mine, other, builtIn]
-        let choice = resolve("find the derivative and then the integral", config: config)
-        XCTAssertEqual(choice.filter.customID, Fixtures.calculus.id)
-        XCTAssertEqual(choice.filter.learned, [mine], "Never another filter's or a built-in mode's")
-        XCTAssertEqual(choice.filter, CleanupFilterSnapshot(filter: Fixtures.calculus, learned: [mine]))
+    func testAChosenFilterCarriesOnlyItsOwnRules() {
+        let choice = resolve("find the derivative and then the integral", config: Fixtures.config())
+        XCTAssertEqual(choice.filter, CleanupFilterSnapshot(filter: Fixtures.calculus))
+        XCTAssertEqual(choice.filter.rules, FilterRules.lines(Fixtures.calculus.instructions))
     }
 }
 
@@ -384,7 +373,7 @@ final class FilterCollectionStoreTests: XCTestCase {
 
         CustomCleanupFilterStore.delete(id: Fixtures.plain.id, in: defaults)
         config = try XCTUnwrap(FilterAutoSettings.currentConfig(in: defaults))
-        XCTAssertEqual(config.fallback, .builtIn(.everyday, learned: []), "A deleted fallback is Everyday")
+        XCTAssertEqual(config.fallback, .builtIn(.everyday), "A deleted fallback is Everyday")
         XCTAssertEqual(FilterAutoSelector.resolve(config, text: "hello there").reason, .fallback)
         XCTAssertEqual(defaults.string(forKey: FilterAutoSettings.fallbackKey), CleanupFilterSelection.custom(Fixtures.plain.id).tag,
                        "The stored choice is kept, not destroyed")
@@ -449,6 +438,7 @@ final class FilterAutoPipelineTests: XCTestCase {
             vocabularyProvider: { [] },
             bedrockBudgetProvider: { nil },
             filterProvider: { CustomCleanupFilterStore.currentSnapshot(in: defaults) },
+            builtInRulesProvider: { FilterRules.rules(for: .mode($0), in: defaults) },
             autoConfigProvider: { FilterAutoSettings.currentConfig(in: defaults) },
             failureRecorder: { _ in }
         )
@@ -508,18 +498,18 @@ final class FilterAutoPipelineTests: XCTestCase {
     }
 
     /// A saved filter Auto picks uses exactly what the same filter picked by
-    /// hand uses, including what it learned, and nothing it did not.
-    func testAutoUsesThePickedFiltersLearnedPreferencesLikeAHandPick() async throws {
-        let calculusLearned = learned(.contractions, mode: .homework, filterID: Fixtures.calculus.id)
-        let spanishLearned = learned(.semicolonJoin, mode: .writing, filterID: Fixtures.spanish.id)
-        let plainLearned = learned(.connectedSentences, mode: .everyday, filterID: Fixtures.plain.id)
-        let everydayLearned = learned(.noContractions, mode: .everyday)
-        LearnedPreferenceStore.save([calculusLearned, spanishLearned, plainLearned, everydayLearned], to: defaults)
+    /// hand uses, its rules included, and nothing it does not.
+    func testAutoUsesThePickedFiltersRulesLikeAHandPick() async throws {
+        func add(_ rule: String, to target: LearningTarget) throws { try FilterRules.keep(rule, for: target, in: defaults) }
+        try add("Use contractions.", to: .filter(Fixtures.calculus))
+        try add("Join clauses with semicolons.", to: .filter(Fixtures.spanish))
+        try add("Keep long sentences.", to: .filter(Fixtures.plain))
+        try add("Avoid contractions.", to: .mode(.everyday))
 
         let text = "find the derivative and then the integral of x squared"
         CustomCleanupFilterStore.select(.custom(Fixtures.calculus.id), in: defaults)
         let manual = await run(text)
-        XCTAssertEqual(manual.filter?.learned, [calculusLearned])
+        XCTAssertEqual(manual.filter?.rules.last, "Use contractions.")
 
         FilterAutoSettings.setEnabled(true, in: defaults)
         FilterAutoSettings.setFallback(.builtIn(.everyday), in: defaults)
@@ -528,52 +518,39 @@ final class FilterAutoPipelineTests: XCTestCase {
         XCTAssertEqual(auto.filter, manual.filter)
         XCTAssertEqual(auto.prompt, manual.prompt, "Byte for byte the hand-picked prompt")
         let prompt = try XCTUnwrap(auto.prompt)
-        XCTAssertTrue(prompt.contains(calculusLearned.instruction))
-        XCTAssertTrue(prompt.contains("Learned preferences for the \"Calculus\" filter"))
-        for absent in [spanishLearned, plainLearned, everydayLearned] {
-            XCTAssertFalse(prompt.contains(absent.instruction), absent.instruction)
+        XCTAssertTrue(prompt.contains("Use contractions."))
+        for absent in ["Join clauses with semicolons.", "Keep long sentences.", "Avoid contractions."] {
+            XCTAssertFalse(prompt.contains(absent), absent)
         }
 
         // Names in no filter's examples, so what Auto learned is unsure too.
         let unsureText = "Wojciechowski Przybylski Szczecin"
         let unsure = await run(unsureText)
         XCTAssertEqual(unsure.reason, .fallback)
-        XCTAssertEqual(unsure.filter?.learned, [everydayLearned], "A built-in fallback keeps its mode's own")
+        XCTAssertEqual(unsure.filter?.rules, ["Avoid contractions."], "A built-in fallback keeps its mode's own")
 
         FilterAutoSettings.setFallback(.custom(Fixtures.plain.id), in: defaults)
         let custom = await run(unsureText)
         XCTAssertEqual(custom.filter?.customID, Fixtures.plain.id)
-        XCTAssertEqual(custom.filter?.learned, [plainLearned], "A saved fallback keeps its own")
-
-        LearnedPreferenceStore.setLearningEnabled(false, in: defaults)
-        let off = await run(text)
-        XCTAssertEqual(off.filter?.learned, [], "Learning switched off applies nothing")
+        XCTAssertEqual(custom.filter?.rules.last, "Keep long sentences.", "A saved fallback keeps its own")
     }
 
-    func testRegenerationKeepsOnlyAutoChoicesLearnedPreferencesStillInUse() throws {
-        let kept = learned(.contractions, mode: .homework, filterID: Fixtures.calculus.id)
-        let switchedOff = learned(.semicolonJoin, mode: .homework, filterID: Fixtures.calculus.id)
-        let deleted = learned(.connectedSentences, mode: .everyday, filterID: Fixtures.plain.id)
-        let fallbackKept = learned(.noContractions, mode: .everyday)
-        let fallbackReset = learned(.inlineEnumeration, mode: .everyday)
-        LearnedPreferenceStore.save([kept, switchedOff, deleted, fallbackKept, fallbackReset], to: defaults)
+    /// A queued dictation keeps the saved filters it was queued with, and
+    /// reads a built-in filter's list when it is cleaned up.
+    func testQueuedAutoChoicesKeepTheirSavedFiltersRules() async throws {
+        try FilterRules.keep("Use contractions.", for: .filter(Fixtures.calculus), in: defaults)
+        try FilterRules.keep("Avoid contractions.", for: .mode(.everyday), in: defaults)
         FilterAutoSettings.setEnabled(true, in: defaults)
         FilterAutoSettings.setFallback(.builtIn(.everyday), in: defaults)
         let captured = try XCTUnwrap(FilterAutoSettings.currentConfig(in: defaults))
-        XCTAssertEqual(Set(captured.filterLearned.map(\.id)), [kept.id, switchedOff.id, deleted.id],
-                       "Every saved filter's own, since what Auto learned can pick any of them")
-        XCTAssertEqual(captured.fallback, .builtIn(.everyday, learned: [fallbackKept, fallbackReset]))
+        try FilterRules.save(Fixtures.calculus.instructions, for: .filter(Fixtures.calculus), in: defaults)
+        try FilterRules.save("Keep long sentences.", for: .mode(.everyday), in: defaults)
 
-        LearnedPreferenceStore.setEnabled(switchedOff.id, false, in: defaults)
-        LearnedPreferenceStore.delete(fallbackReset.id, in: defaults)
-        let regenerated = captured.keepingStillActive(in: defaults)
-        XCTAssertEqual(Set(regenerated.filterLearned.map(\.id)), [kept.id, deleted.id])
-        XCTAssertEqual(regenerated.fallback, .builtIn(.everyday, learned: [fallbackKept]))
-        XCTAssertEqual(regenerated.candidates, captured.candidates, "The choices themselves stay as captured")
-
-        let newer = learned(.digits, mode: .homework, filterID: Fixtures.calculus.id)
-        LearnedPreferenceStore.save(LearnedPreferenceStore.load(from: defaults) + [newer], to: defaults)
-        XCTAssertFalse(captured.keepingStillActive(in: defaults).filterLearned.contains(newer), "Nothing learned after it")
+        let provider = CountingProvider()
+        let calculus = await pipeline(provider).finalize("the derivative and the integral", filterPlan: .auto(captured))
+        XCTAssertEqual(calculus.rules?.last, "Use contractions.")
+        let unsure = await pipeline(provider).finalize("Wojciechowski Przybylski Szczecin", filterPlan: .auto(captured))
+        XCTAssertEqual(unsure.rules, ["Keep long sentences."])
     }
 
     func testManualPickWinsOverPhrases() async throws {
@@ -625,6 +602,7 @@ final class FilterAutoPipelineTests: XCTestCase {
             vocabularyProvider: { [VocabularyEntry(spoken: "tie tray shun", replacement: "titration")] },
             bedrockBudgetProvider: { nil },
             filterProvider: { CustomCleanupFilterStore.currentSnapshot(in: defaults) },
+            builtInRulesProvider: { FilterRules.rules(for: .mode($0), in: defaults) },
             autoConfigProvider: { FilterAutoSettings.currentConfig(in: defaults) },
             failureRecorder: { _ in }
         ).finalize("the tie tray shun used one reagent")
@@ -720,8 +698,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     private static let savedKeys = [
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey,
-        LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey,
-        FilterTrainingStore.dataKey, TypedRuleStore.dataKey,
+        FilterRules.builtInKey, FilterRules.suggestedKey,
         FilterAutoSettings.nextPickKey, FilterAutoSettings.mathStarterSavedKey,
     ]
     private var originals: [String: Any?] = [:]
@@ -901,11 +878,10 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(requests.last).system.contains(Fixtures.spanish.instructions))
     }
 
-    func testAutoDictationUsesItsFiltersLearnedPreferencesAndRegenerateDropsRemovedOnes() async throws {
-        let contractions = learned(.contractions, mode: .homework, filterID: Fixtures.calculus.id)
-        let semicolons = learned(.semicolonJoin, mode: .homework, filterID: Fixtures.calculus.id)
-        let spanish = learned(.noContractions, mode: .writing, filterID: Fixtures.spanish.id)
-        LearnedPreferenceStore.save([contractions, semicolons, spanish])
+    func testAutoDictationUsesItsFiltersRulesAndRegenerateDropsRemovedOnes() async throws {
+        try FilterRules.keep("Use contractions.", for: .filter(Fixtures.calculus))
+        try FilterRules.keep("Join clauses with semicolons.", for: .filter(Fixtures.calculus))
+        try FilterRules.keep("Avoid contractions.", for: .filter(Fixtures.spanish))
         FilterAutoSettings.setEnabled(true)
         let engine = GatedSpeech()
         engine.words = "find the derivative and then the integral of twenty five"
@@ -916,41 +892,80 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertEqual(row.cleanupFilterName, "Calculus")
         XCTAssertEqual(row.cleanupFilterReason, .triggers(["derivative", "integral"]))
         var system = try XCTUnwrap(requests.last).system
-        XCTAssertTrue(system.contains(contractions.instruction))
-        XCTAssertTrue(system.contains(semicolons.instruction))
-        XCTAssertFalse(system.contains(spanish.instruction), "Never another filter's")
+        XCTAssertTrue(system.contains("Use contractions."))
+        XCTAssertTrue(system.contains("Join clauses with semicolons."))
+        XCTAssertFalse(system.contains("Avoid contractions."), "Never another filter's")
         let evidence = try await store.dictationSource(for: row.id)
-        XCTAssertEqual(evidence?.filterID, Fixtures.calculus.id, "Learning later credits the filter Auto picked")
-        XCTAssertEqual(Set(evidence?.learnedPreferences.map(\.id) ?? []), [contractions.id, semicolons.id])
+        XCTAssertEqual(evidence?.filterID, Fixtures.calculus.id)
+        XCTAssertEqual(row.cleanupLearned?.suffix(2), ["Use contractions.", "Join clauses with semicolons."])
 
-        LearnedPreferenceStore.delete(semicolons.id)
+        try FilterRules.save(Fixtures.calculus.instructions + "\nUse contractions.", for: .filter(Fixtures.calculus))
         await queue.requeueRecording(row)
         row = try await settled(queue)
         XCTAssertEqual(requests.count, 2)
         system = try XCTUnwrap(requests.last).system
-        XCTAssertTrue(system.contains(contractions.instruction))
-        XCTAssertFalse(system.contains(semicolons.instruction), "Regenerate never brings back a deleted preference")
+        XCTAssertTrue(system.contains("Use contractions."))
+        XCTAssertFalse(system.contains("Join clauses with semicolons."), "Regenerate never brings back a deleted rule")
+        XCTAssertEqual(row.cleanupLearned?.last, "Use contractions.")
 
-        LearnedPreferenceStore.setEnabled(contractions.id, false)
+        // The filter itself is gone, so the row's own record is all there is.
+        try CustomCleanupFilterStore.delete(id: Fixtures.calculus.id)
         await queue.requeueRecording(row)
         row = try await settled(queue)
-        XCTAssertFalse(try XCTUnwrap(requests.last).system.contains("Learned preferences"), "Nor one switched off")
+        XCTAssertTrue(try XCTUnwrap(requests.last).system.contains(Fixtures.calculus.instructions))
+    }
+
+    /// Regression: a dictation that failed under Auto kept its choices, and
+    /// Regenerate sent rules taken out of a list since.
+    func testRegenerateOfAFailedAutoDictationDropsRemovedRules() async throws {
+        let removed = "Join clauses with semicolons.", added = "Use contractions."
+        func save(_ rule: String) throws {
+            for filter in [Fixtures.calculus, Fixtures.plain] {
+                try FilterRules.save(filter.instructions + "\n" + rule, for: .filter(filter))
+            }
+        }
+        FilterAutoSettings.setEnabled(true)
+        FilterAutoSettings.setFallback(.custom(Fixtures.plain.id))
+        // What another test taught Auto would pick for the words below.
+        AutoLearnedStore.shared.removeAllDictations()
+        for (words, name) in [("find the derivative and then the integral of twenty five", Fixtures.calculus.name),
+                              ("zebra umbrella quartz violin lantern harbor pebble ribbon candle", Fixtures.plain.name)] {
+            try save(removed)
+            let engine = GatedSpeech()
+            engine.words = words
+            engine.fails = true
+            let queue = queue(engine)
+            await queue.addFileToQueue(url: try queuedAudio(), cleanupRequested: true)
+            let failed = try await settled(queue)
+            XCTAssertEqual(failed.status, .failed)
+            let captured = try XCTUnwrap(failed.cleanupFilterAuto)
+
+            try save(added)
+            engine.fails = false
+            let sent = requests.count
+            await queue.requeueRecording(failed)
+            let row = try await settled(queue)
+            XCTAssertEqual(row.cleanupFilterName, name)
+            XCTAssertEqual(requests.count, sent + 1)
+            let system = try XCTUnwrap(requests.last).system
+            XCTAssertFalse(system.contains(removed), name)
+            XCTAssertTrue(system.contains(added), name)
+
+            // What the learner may pick is refreshed the same way.
+            let now = captured.withRulesNow()
+            let saved = now.candidates + ([now.fallback] + now.learnable).compactMap { if case .custom(let filter) = $0 { filter } else { nil } }
+            XCTAssertGreaterThan(saved.count, now.candidates.count + 1)
+            XCTAssertFalse(saved.contains { $0.instructions.contains(removed) })
+        }
     }
 
     /// Regression: a dictation made with Everyday and regenerated with a
-    /// saved filter sent none of that filter's learned, kept, or typed rules.
+    /// saved filter sent none of that filter's own rules.
     func testRegenerateWithASavedFilterSendsWhatANewDictationWithItSends() async throws {
         let plain = Fixtures.plain
-        let contractions = learned(.contractions, mode: plain.baseMode, filterID: plain.id)
-        LearnedPreferenceStore.save([contractions, learned(.percentSign, mode: .everyday)])
-        FilterTrainingStore.save([TrainedFile(
-            targetKey: LearningTarget.filter(plain).storageKey, name: "Notes.docx", importedAt: Date(), characters: 400,
-            partsSent: 1, matchedDictations: 0, contributions: [], reviewed: [],
-            rules: [TrainedRule(text: "Put the date first.", status: .approved)]
-        )])
-        try TypedRuleStore.add("Start each action item with a verb", to: .filter(plain))
-        try TypedRuleStore.add("Never use em dashes", to: .mode(.everyday))
-        let own = [contractions.instruction, "Put the date first.", "Start each action item with a verb"]
+        let own = ["Use contractions.", "Put the date first.", "Start each action item with a verb"]
+        for rule in own { try FilterRules.keep(rule, for: .filter(plain)) }
+        try FilterRules.keep("Never use em dashes", for: .mode(.everyday))
         let engine = GatedSpeech()
         engine.words = "the meeting moved to friday"
         let queue = queue(engine)
@@ -974,12 +989,12 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(requests.last).system, new)
 
         // Regenerate keeps the picked filter, less what it no longer has.
-        LearnedPreferenceStore.setEnabled(contractions.id, false)
+        try FilterRules.save(([plain.instructions] + own.dropFirst()).joined(separator: "\n"), for: .filter(plain))
         await queue.requeueRecording(row)
         row = try await settled(queue)
         let again = try XCTUnwrap(requests.last).system
         XCTAssertEqual(requests.count, 4)
-        XCTAssertFalse(again.contains(contractions.instruction))
+        XCTAssertFalse(again.contains(own[0]))
         for rule in own.dropFirst() { XCTAssertTrue(again.contains(rule), rule) }
 
         for (count, original) in [row, madeWithPlain].enumerated() {
@@ -994,7 +1009,8 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     /// took another's old name sent the other filter's rules.
     func testRegenerateWithAFilterThatTookAnotherFiltersNameSendsItsOwnRules() async throws {
         var plain = Fixtures.plain
-        try TypedRuleStore.add("Rule of the renamed filter", to: .filter(plain))
+        plain.instructions = "Rule of the renamed filter"
+        try CustomCleanupFilterStore.upsert(plain)
         CustomCleanupFilterStore.select(.custom(plain.id))
         let engine = GatedSpeech()
         engine.words = "the meeting moved to friday"
@@ -1005,9 +1021,8 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         let name = plain.name
         plain.name = "Old notes"
         try CustomCleanupFilterStore.upsert(plain)
-        let successor = CustomCleanupFilter(name: name, baseMode: .everyday, instructions: "Keep sentences long.")
+        let successor = CustomCleanupFilter(name: name, baseMode: .everyday, instructions: "Rule of the new filter")
         try CustomCleanupFilterStore.upsert(successor)
-        try TypedRuleStore.add("Rule of the new filter", to: .filter(successor))
 
         await queue.requeueRecording(row, with: .custom(successor.id))
         _ = try await settled(queue)
@@ -1017,21 +1032,18 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
     }
 
     /// Defect found in review: after Regenerate With another filter, the
-    /// inspector listed what the first filter had learned beside the picked
-    /// filter's name, and the row stayed on the first filter's page.
-    func testRegenerateWithMovesTheLearnedRowAndThePageToThePickedFilter() async throws {
+    /// inspector listed the first filter's rules beside the picked filter's
+    /// name, and the row stayed on the first filter's page.
+    func testRegenerateWithMovesTheRulesRowAndThePageToThePickedFilter() async throws {
         let plain = Fixtures.plain, spanish = Fixtures.spanish
-        let contractions = learned(.contractions, mode: plain.baseMode, filterID: plain.id)
-        let semicolons = learned(.semicolonJoin, mode: spanish.baseMode, filterID: spanish.id)
-        LearnedPreferenceStore.save([contractions, semicolons])
         let engine = GatedSpeech()
         engine.words = "the meeting moved to friday"
         let queue = queue(engine)
 
-        func check(_ step: String, learned: [String], page: RecordingStore.FilterUse) async throws -> Recording {
+        func check(_ step: String, rules: [String], page: RecordingStore.FilterUse) async throws -> Recording {
             let row = try await settled(queue)
             let source = try await store.dictationSource(for: row.id)
-            XCTAssertEqual(HistoryInspector.learned(for: row, source: source), learned, step)
+            XCTAssertEqual(HistoryInspector.rules(for: row, source: source), rules, step)
             for use in [FilterListing(filter: plain).use, FilterListing(filter: spanish).use, .builtIn(.everyday)] {
                 let listed = try await store.recentDictations(by: use, limit: 5).map(\.id)
                 XCTAssertEqual(listed, use == page ? [row.id] : [], "\(step): \(use)")
@@ -1041,25 +1053,23 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
 
         CustomCleanupFilterStore.select(.custom(plain.id))
         await queue.addFileToQueue(url: try queuedAudio(), cleanupRequested: true)
-        var row = try await check("Made with Plain notes", learned: [contractions.instruction], page: FilterListing(filter: plain).use)
+        var row = try await check("Made with Plain notes", rules: FilterRules.lines(plain.instructions), page: FilterListing(filter: plain).use)
 
         await queue.requeueRecording(row, with: .custom(spanish.id))
-        row = try await check("Regenerated with Spanish class", learned: [semicolons.instruction], page: FilterListing(filter: spanish).use)
+        row = try await check("Regenerated with Spanish class", rules: FilterRules.lines(spanish.instructions), page: FilterListing(filter: spanish).use)
 
-        LearnedPreferenceStore.setEnabled(semicolons.id, false)
+        try FilterRules.save("Use contractions.", for: .filter(spanish))
         await queue.requeueRecording(row)
-        row = try await check("Regenerated after the preference was switched off", learned: [], page: FilterListing(filter: spanish).use)
+        row = try await check("Regenerated after its rules changed", rules: ["Use contractions."], page: FilterListing(filter: spanish).use)
 
         await queue.requeueRecording(row, with: .builtIn(.everyday))
-        _ = try await check("Regenerated with Everyday", learned: [], page: .builtIn(.everyday))
+        _ = try await check("Regenerated with Everyday", rules: [], page: .builtIn(.everyday))
     }
 
     /// Asked for: after a failed Regenerate "the row's filter, pick and
     /// cleanupLearned go back to the earlier filter together with the text".
     func testAFailedRegenerateWithLeavesTheEarlierFilterInPlace() async throws {
         let plain = Fixtures.plain, spanish = Fixtures.spanish
-        let contractions = learned(.contractions, mode: plain.baseMode, filterID: plain.id)
-        LearnedPreferenceStore.save([contractions, learned(.semicolonJoin, mode: spanish.baseMode, filterID: spanish.id)])
         CustomCleanupFilterStore.select(.builtIn(.everyday))
         let engine = GatedSpeech()
         engine.words = "the meeting moved to friday"
@@ -1068,7 +1078,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         var row = try await settled(queue)
         await queue.requeueRecording(row, with: .custom(plain.id))
         row = try await settled(queue)
-        XCTAssertEqual(row.cleanupLearned, [contractions.instruction])
+        XCTAssertEqual(row.cleanupLearned, FilterRules.lines(plain.instructions))
 
         func checkUnchanged(_ step: String) async throws {
             let kept = try await settled(queue)
@@ -1077,7 +1087,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
             XCTAssertEqual(kept.cleanupFilterName, plain.name, step)
             XCTAssertEqual(kept.cleanupFilterInstructions, plain.instructions, step)
             XCTAssertEqual(kept.cleanupFilterPicked, CleanupFilterSelection.custom(plain.id).tag, step)
-            XCTAssertEqual(kept.cleanupLearned, [contractions.instruction], step)
+            XCTAssertEqual(kept.cleanupLearned, FilterRules.lines(plain.instructions), step)
             XCTAssertEqual(kept.cleanupSource, row.cleanupSource, step)
             XCTAssertEqual(queue.regenerationNotices.map(\.id), [row.id], step)
             let onItsPage = try await store.recentDictations(by: FilterListing(filter: plain).use, limit: 5).map(\.id)
@@ -1154,7 +1164,7 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         var onItsPage = try await store.recentDictations(by: page, limit: 5).map(\.id)
         XCTAssertEqual(onItsPage, [])
         let source = try await store.dictationSource(for: row.id)
-        XCTAssertEqual(HistoryInspector.learned(for: row, source: source), [])
+        XCTAssertEqual(HistoryInspector.rules(for: row, source: source), [])
         replies.isCleanupOn = true
         await queue.requeueRecording(row)
         row = try await settled(queue)

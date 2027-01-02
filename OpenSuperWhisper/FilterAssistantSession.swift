@@ -99,7 +99,8 @@ final class FilterAssistantSession: ObservableObject {
             currentDraft: proposal
         )
         let outgoing = messages + [ProviderChatMessage(role: .user, content: content)]
-        guard outgoing.reduce(0, { $0 + $1.content.count }) <= FilterAssistantPrompt.maximumConversationLength else {
+        let limits = FilterAssistantPrompt.limits(revising: proposal)
+        guard outgoing.reduce(0, { $0 + $1.content.count }) <= limits.conversation else {
             errorMessage = FilterAssistantError.conversationTooLong.localizedDescription
             return
         }
@@ -111,8 +112,8 @@ final class FilterAssistantSession: ObservableObject {
         let chatRequest = ProviderChatRequest(
             systemPrompt: FilterAssistantPrompt.systemPrompt,
             messages: outgoing,
-            maxOutputTokens: FilterAssistantPrompt.maximumOutputTokens,
-            minimumTimeout: FilterAssistantPrompt.minimumTimeout
+            maxOutputTokens: limits.outputTokens,
+            minimumTimeout: limits.timeout
         )
         // What a reply that leaves out digits or trigger phrases keeps.
         let baseline = proposal
@@ -202,7 +203,7 @@ final class FilterAssistantSession: ObservableObject {
     }
 
     /// Saves the reviewed proposal as a new filter. A copy also takes the
-    /// original's paste style and every rule kept outside its instructions.
+    /// original's paste style.
     @discardableResult
     func save() -> CustomCleanupFilter? {
         guard let proposal, !isGenerating else { return nil }
@@ -222,9 +223,6 @@ final class FilterAssistantSession: ObservableObject {
         )
         do {
             try CustomCleanupFilterStore.upsert(filter, in: defaults)
-            if let source {
-                CustomCleanupFilterStore.copyRules(of: source.id, to: newFilterID, in: defaults)
-            }
             NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
             errorMessage = nil
             return CustomCleanupFilterStore.load(from: defaults).first { $0.id == newFilterID }

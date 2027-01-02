@@ -186,9 +186,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         // Once per Mac, after the old apps' preferences are copied, so an
         // install that had Auto off starts with it on; turning it off later sticks.
         FilterAutoSettings.turnOnOnce()
+        FilterRules.adoptOlderRules()
         setupStatusBarItem()
         migrateLegacyCredentialsInBackground()
-        FinishedFolderSession.shared.start()
 
         // Settings, page and meeting requests go to whichever main window
         // hears them first, so there is only one: a tab would be a second.

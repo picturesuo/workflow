@@ -80,8 +80,8 @@ final class FilterWorkKeptTests: XCTestCase {
             }, { self.field("Lab report 2") != nil }),
             ("a typed rule", {
                 self.press("Lab report")
-                try self.type("Never use em dashes", over: "Add a rule")
-            }, { self.field("Never use em dashes") != nil }),
+                try self.type("Never use em dashes", inBoxNamed: "Rules for Lab report, one per line")
+            }, { try self.box(named: "Rules for Lab report, one per line").string == "Never use em dashes" }),
             // An opened filter file is unsaved until Save filter.
             ("an opened filter file", {
                 MainWindowRequest.review(.review(try Self.agentFile(madeBy: "Claude Code")))
@@ -94,7 +94,7 @@ final class FilterWorkKeptTests: XCTestCase {
                 chip.fillSwiftUIItems()
                 chip.menu?.performActionForItem(at: chip.indexOfItem(withTitle: "Manage Filters…"))
             }, { self.shows("Choose a filter automatically") }),
-            ("the menu bar", { MainWindowRequest.open(.learn) }, { self.shows("Learn from finished writing") }),
+            ("the menu bar", { MainWindowRequest.open(.learn) }, { self.shows("Choose files of finished writing") }),
             ("the Settings shortcut", { SettingsRequest.open() }, { self.shows("AI cleanup") }),
             ("another filter file", {
                 MainWindowRequest.review(.review(try Self.agentFile(madeBy: "Codex")))
@@ -151,8 +151,9 @@ final class FilterWorkKeptTests: XCTestCase {
     // MARK: Copy
 
     func testMakeANewFilterFromASavedOneCopiesAllOfIt() throws {
-        try TypedRuleStore.add("Never use em dashes", to: .filter(Self.lab))
+        try FilterRules.save(Self.lab.instructions + "\nNever use em dashes", for: .filter(Self.lab))
         let original = requestInstructions(Self.lab.id)
+        var lab = try XCTUnwrap(CustomCleanupFilterStore.load().first)
         try open()
         press("Lab report")
         // No Return: the page saves a typed font only as it closes.
@@ -163,7 +164,6 @@ final class FilterWorkKeptTests: XCTestCase {
 
         let saved = CustomCleanupFilterStore.load()
         XCTAssertEqual(saved.map(\.name), ["Lab report", "Lab report copy"])
-        var lab = Self.lab
         lab.pasteStyle?.fontFamily = "Georgia"
         XCTAssertEqual(saved.first, lab, "The original only gains the font typed on its page")
         let copy = try XCTUnwrap(saved.last)
@@ -232,8 +232,12 @@ final class FilterWorkKeptTests: XCTestCase {
         host.settle()
     }
 
+    private func box(named label: String) throws -> NSTextView {
+        try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.accessibilityLabel() == label }, label)
+    }
+
     private func type(_ text: String, inBoxNamed label: String) throws {
-        let box = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.accessibilityLabel() == label }, label)
+        let box = try box(named: label)
         box.string = text
         box.didChangeText()
         host.settle()

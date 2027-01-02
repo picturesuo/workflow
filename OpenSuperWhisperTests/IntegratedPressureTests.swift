@@ -294,7 +294,7 @@ class ProviderPressureCase: XCTestCase {
         "azureOpenAIEndpoint", "azureOpenAIDeployment", "azureOpenAIReasoningDeployment", "ollamaModelID", "chatGPTPlanModelID",
         CustomCleanupFilterStore.modeKey, CustomCleanupFilterStore.selectedIDKey, CustomCleanupFilterStore.dataKey,
         FilterAutoSettings.enabledKey, FilterAutoSettings.fallbackKey,
-        LearnedPreferenceStore.dataKey, LearnedPreferenceStore.enabledKey, LearnedPreferenceStore.reviewedKey,
+        FilterRules.builtInKey, FilterRules.suggestedKey,
         "bedrockMonthlyBudgetEnabled", "bedrockMonthlyBudgetUSD", ProviderUsageStore.dataKey, ProviderUsageStore.cleanupStartKey,
     ]
     private var savedPreferences: [String: Any] = [:]
@@ -531,17 +531,18 @@ final class UpgradeChainPressureTests: XCTestCase {
         defaults.set(Data("""
         [{"id":"\(builtInPreferenceID.uuidString)","mode":"technical","kind":"semicolon_join","isEnabled":true,"origin":"cleanup","evidence":["a1"],"fromLegacyOnly":false,"learnedAt":700000000,"updatedAt":700000000},
          {"id":"\(filterPreferenceID.uuidString)","mode":"writing","kind":"contractions","isEnabled":true,"origin":"final_edit","evidence":["b1"],"fromLegacyOnly":false,"learnedAt":700000001,"updatedAt":700000001,"filterID":"\(standupID.uuidString)","sourceRecordingIDs":["\(liveID.uuidString)"]}]
-        """.utf8), forKey: LearnedPreferenceStore.dataKey)
+        """.utf8), forKey: FilterRules.learnedKey)
 
         let standup = try XCTUnwrap(CustomCleanupFilterStore.load(from: defaults).first)
-        let filterPreference = try XCTUnwrap(LearnedPreferenceStore.load(from: defaults).first { $0.id == filterPreferenceID })
+        let stored = try JSONDecoder().decode([LearnedPreference].self, from: XCTUnwrap(defaults.data(forKey: FilterRules.learnedKey)))
+        let filterPreference = try XCTUnwrap(stored.first { $0.id == filterPreferenceID })
         let queuedAudio = directory.appendingPathComponent("queued.wav")
         try writeSilentWAV(to: queuedAudio, seconds: 1)
 
         // History written by the current schema, then taken back to v10.
         do {
             let store = try openStore(path)
-            let standupSnapshot = CleanupFilterSnapshot(filter: standup, learned: [filterPreference])
+            let standupSnapshot = CleanupFilterSnapshot(filter: standup)
             func row(_ id: UUID, _ text: String, at seconds: Double, mode: RecordingMode = .dictation, status: RecordingStatus = .completed,
                      filter: CleanupFilterSnapshot? = nil, sourceFile: String? = nil) -> Recording {
                 Recording(id: id, timestamp: Date(timeIntervalSince1970: seconds), fileName: "\(id).wav", transcription: text, duration: 12,
@@ -549,12 +550,14 @@ final class UpgradeChainPressureTests: XCTestCase {
                           cleanupSource: filter == nil ? nil : .ollama, mode: mode, cleanupRequested: filter != nil,
                           cleanupMode: filter?.mode, cleanupFilterName: filter?.customName, cleanupFilterInstructions: filter?.customInstructions)
             }
+            var liveSource = DictationSource(
+                recordingID: liveID, recordingStartedAt: Date(timeIntervalSince1970: 2_000_000_000),
+                recognizerText: "we shipped the beta to testers", emittedText: "We shipped the beta to testers.",
+                insertedText: "We shipped the beta to testers.", disposition: .pasteSent, filter: standupSnapshot, cleanupSource: .ollama
+            )
+            liveSource.learnedPreferences = [filterPreference]
             try await store.addRecordingSync(
-                row(liveID, "We shipped the beta to testers.", at: 2_000_000_001, filter: standupSnapshot),
-                source: DictationSource(recordingID: liveID, recordingStartedAt: Date(timeIntervalSince1970: 2_000_000_000),
-                                        recognizerText: "we shipped the beta to testers", emittedText: "We shipped the beta to testers.",
-                                        insertedText: "We shipped the beta to testers.", disposition: .pasteSent, filter: standupSnapshot,
-                                        cleanupSource: .ollama)
+                row(liveID, "We shipped the beta to testers.", at: 2_000_000_001, filter: standupSnapshot), source: liveSource
             )
             try await store.addRecordingSync(
                 row(windowID, "Notes from the main window.", at: 2_000_000_002, filter: .builtIn(.everyday)),
@@ -598,6 +601,7 @@ final class UpgradeChainPressureTests: XCTestCase {
         var settledSummary: SpeakingSummary?
         for launch in 1...3 {
             let store = try openStore(path)
+            FilterRules.adoptOlderRules(in: defaults)
             let migrations = try await DatabaseQueue(path: path).read { try String.fetchAll($0, sql: "SELECT identifier FROM grdb_migrations") }
             XCTAssertEqual(migrations.filter { $0.hasPrefix("v11") || $0.hasPrefix("v12") }.count, 2, "launch \(launch)")
             XCTAssertEqual(Set(migrations).count, migrations.count, "No migration runs twice, launch \(launch)")
@@ -614,7 +618,9 @@ final class UpgradeChainPressureTests: XCTestCase {
             XCTAssertEqual(live?.captureOrigin, .live, "Only a row with a recorded start is classified live")
             XCTAssertNil(live?.processingSeconds, "Processing time is never guessed")
             XCTAssertEqual(live?.filterID, standupID)
-            XCTAssertEqual(live?.learnedPreferences.map(\.id), [filterPreferenceID])
+            let liveRow = try XCTUnwrap(rows.first { $0.id == liveID })
+            XCTAssertEqual(HistoryInspector.rules(for: liveRow, source: live), [standup.instructions, filterPreference.instruction],
+                           "History still shows what the row used")
             XCTAssertNil(live?.filterReason)
             let window = try await store.dictationSource(for: windowID)
             XCTAssertNil(window?.captureOrigin)
@@ -642,7 +648,7 @@ final class UpgradeChainPressureTests: XCTestCase {
                 )
                 let queue = TranscriptionQueue(
                     transcriptionService: TranscriptionService(engine: engine), recordingStore: store,
-                    cleanupPipeline: pipeline, learningDefaults: defaults
+                    cleanupPipeline: pipeline, filterDefaults: defaults
                 )
                 queue.startProcessingQueue()
                 for _ in 0..<500 {
@@ -684,8 +690,8 @@ final class UpgradeChainPressureTests: XCTestCase {
 
             // Preferences: the filter reads with no phrases and digits off,
             // Auto comes on (as approved for every install), the hand-picked
-            // filter stays selected with its own learned preference for when
-            // Auto is off, and the built-in preference applies to its mode only.
+            // filter stays selected with what it learned in its rules for when
+            // Auto is off, and the built-in preference joins its mode's list only.
             let filters = CustomCleanupFilterStore.load(from: defaults)
             XCTAssertEqual(filters.map(\.id), [standupID])
             XCTAssertEqual(filters.first?.triggers, [])
@@ -694,16 +700,9 @@ final class UpgradeChainPressureTests: XCTestCase {
             XCTAssertEqual(CustomCleanupFilterStore.currentSelection(in: defaults), .custom(standupID))
             let plan = CleanupFilterPlan.manual(CustomCleanupFilterStore.currentSnapshot(in: defaults))
             XCTAssertEqual(plan.provisionalFilter.customID, standupID)
-            XCTAssertEqual(plan.provisionalFilter.learned.map(\.id), [filterPreferenceID])
-            XCTAssertEqual(LearnedPreferenceStore.activePreferences(for: .technical, in: defaults).map(\.id), [builtInPreferenceID])
-            XCTAssertNil(LearnedPreferenceStore.load(from: defaults).first { $0.id == builtInPreferenceID }?.filterID)
-            XCTAssertTrue(LearnedPreferenceStore.activePreferences(for: .writing, in: defaults).isEmpty, "Writing never inherits the filter's list")
-            XCTAssertEqual(LearnedPreferenceStore.preferences(for: .filter(standup), in: defaults).first?.sourceRecordingIDs, [liveID])
-
-            // Finished-writing learning still finds the upgraded dictations by
-            // what they were made with.
-            let candidates = try await store.learningCandidates()
-            XCTAssertEqual(Set(candidates.map(\.id)), [liveID, windowID, legacyID, queuedID], "Meetings never teach")
+            XCTAssertEqual(plan.provisionalFilter.rules, ["Write short standup sentences.", filterPreference.instruction])
+            XCTAssertEqual(FilterRules.rules(for: .mode(.technical), in: defaults), [stored[0].instruction])
+            XCTAssertEqual(FilterRules.rules(for: .mode(.writing), in: defaults), [], "Writing never inherits the filter's list")
         }
     }
 }
@@ -891,75 +890,40 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
         }
     }
 
-    /// Learn sends only the matched edit with a little context through the
-    /// selected provider, never the rest of the document, and saves only what
-    /// the reply's answer text proposes.
-    func testLearnSendsOnlyTheMatchedEditThroughEachProvider() async throws {
-        let emitted = "Run the migration script against staging first. Then check the replica lag before touching production."
-        let spoken = "run the migration script against staging first then check the replica lag before touching production"
-        let privateParagraphs = [
-            "PRIVATE-ALPHA My landlord renewed the lease for another year at the same rent.",
-            "PRIVATE-BETA The pediatrician moved our appointment to the third week of March."
-        ]
-        let reply = #"{"preferences": [{"kind": "semicolon_join", "edits": [1]}]}"#
+    /// Learn sends nothing before the yes, then the finished writing to the
+    /// selected provider, and suggests only what the reply's answer proposes.
+    func testLearnSendsFinishedWritingThroughEachProviderOnlyAfterTheYes() async throws {
+        let writing = "Run the migration script against staging first; then check the replica lag before touching production."
         for provider in CleanupProviderID.allCases {
             PressureProviderProtocol.reset()
             select(provider)
             PressureProviderProtocol.handler = { _ in
-                .http(status: 200, body: PressureReplies.body(provider, reply, thinking: "PRIVATE-REASONING"))
+                .http(status: 200, body: PressureReplies.body(provider, #"{"rules": ["Join related clauses with a semicolon."]}"#, thinking: "PRIVATE-REASONING"))
             }
             let suite = testSuiteName("NativeProviderJourneyTests-learn")
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
-            let store = try makeStore()
-            let id = UUID()
-            let filter = CleanupFilterSnapshot.builtIn(.technical)
-            let outcome = TranscriptCleanupOutcome(
-                text: emitted, source: source(provider), inputTokens: 1, outputTokens: 1, modelID: "m", filter: filter,
-                rawTokenEstimate: 1, finalTokenEstimate: 1, tokenEstimatorID: LocalTokenEstimator.identifier, cleanupInput: spoken
-            )
-            try await store.addRecordingSync(
-                Recording(id: id, timestamp: Date(), fileName: "\(id).wav", transcription: emitted, duration: 5, status: .completed,
-                          progress: 1, cleanupSource: source(provider), cleanupRequested: true, cleanupMode: .technical),
-                source: DictationSource(recordingID: id, recognizerText: spoken, cleanup: outcome, fallbackFilter: filter,
-                                        disposition: .pasteSent, insertedText: emitted, captureOrigin: .live)
-            )
             let environment = environment
-            let learning = CorrectionLearningSession(
-                mode: .everyday,
-                destination: CleanupProviderFactory.selectedDestination(),
+            let training = FilterTrainingSession(
                 chatResolver: { try CleanupProviderFactory.makeSelectedChat(environment: environment) },
-                budgetProvider: { nil },
-                candidateProvider: { try await store.learningCandidates() },
-                retentionProvider: { nil },
-                sourceChecker: { try await store.existingRecordingIDs($0) },
-                vocabularyAdder: { _ in XCTFail("Nothing is added to Vocabulary"); return false },
-                defaults: defaults
+                budgetProvider: { nil }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:])
             )
-            learning.document = ([privateParagraphs[0], emitted.replacingOccurrences(of: "first. Then", with: "first; then"), privateParagraphs[1]])
-                .joined(separator: "\n\n")
-
-            learning.check()
-            try await waitUntil({ !learning.isBusy }, "Check matches finished")
-            XCTAssertTrue(PressureProviderProtocol.sent.isEmpty, "\(provider): Check matches sends nothing")
-            XCTAssertTrue(LearnedPreferenceStore.load(from: defaults).isEmpty, "Check matches learns nothing")
-
-            learning.learn()
-            try await waitUntil({ !learning.isBusy }, "Learn finished")
-            XCTAssertNil(learning.errorMessage, "\(provider)")
+            let technical = LearningTarget.mode(.technical)
+            training.teach(technical, from: [FinishedWork(name: "Runbook.md", content: .text(writing))])
+            if !training.destination.isOnThisMac {
+                XCTAssertEqual(training.ask?.destination, training.destination, "\(provider)")
+                XCTAssertTrue(PressureProviderProtocol.sent.isEmpty, "\(provider): nothing is sent before the yes")
+                training.answer(.send)
+            }
+            try await waitUntil({ !training.isBusy }, "Learn finished")
+            XCTAssertEqual(training.notices, [:], "\(provider)")
             XCTAssertEqual(PressureProviderProtocol.sent.count, 1, "\(provider)")
-            let sent = PressureProviderProtocol.sent[0]
+            let sent = try XCTUnwrap(PressureProviderProtocol.sent.first)
             assertSafeTransport(sent, provider)
             XCTAssertTrue(sent.text.contains("MODE: Technical"), "\(provider)")
-            XCTAssertTrue(sent.text.contains("; then"), "\(provider): the matched edit is sent")
-            for paragraph in privateParagraphs {
-                XCTAssertFalse(sent.rawBody.contains(paragraph.prefix(13)), "\(provider): unmatched writing never leaves the Mac")
-            }
-            XCTAssertFalse(sent.text.contains(learning.document), "\(provider): the document itself is never sent")
-            let learned = LearnedPreferenceStore.preferences(for: .technical, in: defaults)
-            XCTAssertEqual(learned.map(\.kind), [.semicolonJoin], "\(provider)")
-            XCTAssertEqual(learned.first?.sourceRecordingIDs, [id])
-            XCTAssertFalse(learning.report?.summary.contains("PRIVATE-REASONING") ?? true)
+            XCTAssertTrue(sent.text.contains(writing), "\(provider)")
+            XCTAssertEqual(FilterRules.suggestions(for: technical, in: defaults), ["Join related clauses with a semicolon."], "\(provider)")
+            XCTAssertEqual(FilterRules.rules(for: technical, in: defaults), [], "\(provider): nothing applies until it is kept")
         }
     }
 }
@@ -968,10 +932,10 @@ final class NativeProviderJourneyTests: ProviderPressureCase {
 
 @MainActor
 final class BurstAndLateReplyPressureTests: ProviderPressureCase {
-    private let semicolonInstruction = "Join closely related clauses with a semicolon rather than starting a new sentence."
+    private let semicolonRule = "Join closely related clauses with a semicolon."
 
     /// Five dictations queued in a burst while the engine is busy, with the
-    /// selection, a saved filter, and a learned preference changed between
+    /// selection, a saved filter, and a built-in filter's rule changed between
     /// and after them, and a regeneration in the middle. Every row gets its
     /// own words and the filter it captured; none is lost or crossed.
     func testABurstOfQueuedDictationsKeepsEachOnesWordsAndCapturedFilter() async throws {
@@ -989,11 +953,7 @@ final class BurstAndLateReplyPressureTests: ProviderPressureCase {
         try CustomCleanupFilterStore.upsert(standup)
         let doomed = CustomCleanupFilter(name: "Lab report", baseMode: .homework, instructions: "Keep units next to numbers.")
         try CustomCleanupFilterStore.upsert(doomed)
-        let semicolon = LearnedPreference(
-            mode: .technical, kind: .semicolonJoin, from: nil, to: nil, origin: .finalEdit, evidence: ["synthetic"],
-            fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date()
-        )
-        LearnedPreferenceStore.save([semicolon])
+        try FilterRules.save(semicolonRule, for: .mode(.technical))
 
         let words = [
             "first we ship the beta",
@@ -1015,11 +975,12 @@ final class BurstAndLateReplyPressureTests: ProviderPressureCase {
         }
         try await waitUntil({ engine.entered.count == 1 }, "The first dictation holds the engine")
 
-        // Edits after the burst was queued: none may reach queued work.
+        // Edits after the burst was queued: no saved filter's may reach queued
+        // work; a built-in filter's list is read when its turn comes.
         standup.instructions = "EDITED AFTER QUEUEING."
         try CustomCleanupFilterStore.upsert(standup)
         _ = CustomCleanupFilterStore.delete(id: doomed.id)
-        LearnedPreferenceStore.delete(semicolon.id)
+        try FilterRules.save("", for: .mode(.technical))
         CustomCleanupFilterStore.select(.builtIn(.homework))
 
         engine.release(urls[0])
@@ -1052,10 +1013,9 @@ final class BurstAndLateReplyPressureTests: ProviderPressureCase {
         XCTAssertTrue(labRequest.text.contains("Keep units next to numbers."), "A filter deleted after queueing still applies to work queued with it")
         XCTAssertEqual(byWords[words[3]]?.cleanupFilterName, "Lab report")
         let technicalRequest = try XCTUnwrap(PressureProviderProtocol.sent.first { $0.transcript == words[2] })
-        XCTAssertTrue(technicalRequest.text.contains(semicolonInstruction), "Queued work keeps the learned preference it captured")
+        XCTAssertFalse(technicalRequest.text.contains(semicolonRule), "A deleted rule reaches nothing sent later")
 
-        // Regenerating the Technical row now: its deleted learned preference
-        // stays deleted.
+        // Regenerating the Technical row now: its deleted rule stays deleted.
         let technical = try XCTUnwrap(byWords[words[2]])
         engine.alias(technical.url, to: urls[2])
         PressureProviderProtocol.handler = { sent in
@@ -1064,8 +1024,8 @@ final class BurstAndLateReplyPressureTests: ProviderPressureCase {
         await queue.requeueRecording(technical)
         let after = try await settled(queue, store, rows: 5)
         XCTAssertEqual(PressureProviderProtocol.sent.count, 6)
-        XCTAssertFalse(try XCTUnwrap(PressureProviderProtocol.sent.last).text.contains(semicolonInstruction),
-                       "A regeneration never brings back a deleted learned preference")
+        XCTAssertFalse(try XCTUnwrap(PressureProviderProtocol.sent.last).text.contains(semicolonRule),
+                       "A regeneration never brings back a deleted rule")
         XCTAssertEqual(after.first { $0.id == technical.id }?.transcription, PressureReplies.cleaned(words[2]))
         for row in after where row.id != technical.id {
             XCTAssertEqual(row.transcription, rows.first { $0.id == row.id }?.transcription, "Other rows are untouched")

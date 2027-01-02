@@ -54,7 +54,9 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
     var filterName: String?
     var filterInstructions: String?
     var filterWritesDigits: Bool
-    var learnedPreferences: [LearnedPreference]
+    /// What earlier versions sent from matched edits, kept for the rows that
+    /// used it. `Recording.cleanupLearned` holds a new row's rules.
+    var learnedPreferences: [LearnedPreference] = []
     var cleanupSource: TranscriptCleanupOutcome.Source?
     /// Whether the audio was spoken into WorkFlow or imported. Nil for rows
     /// saved before WorkFlow recorded it.
@@ -108,7 +110,6 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
         self.filterName = filter.customName
         self.filterInstructions = filter.customInstructions
         self.filterWritesDigits = filter.customWritesDigits
-        self.learnedPreferences = filter.learned
         self.filterReason = filterReason
         self.cleanupSource = cleanupSource
         self.captureOrigin = captureOrigin
@@ -124,7 +125,6 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
         filterName = filter.customName
         filterInstructions = filter.customInstructions
         filterWritesDigits = filter.customWritesDigits
-        learnedPreferences = filter.learned
         filterReason = reason
     }
 
@@ -184,8 +184,7 @@ struct DictationSource: Codable, FetchableRecord, PersistableRecord, Equatable {
             customName: filterName,
             customInstructions: filterInstructions,
             customID: filterID,
-            customWritesDigits: filterWritesDigits,
-            learned: learnedPreferences
+            customWritesDigits: filterWritesDigits
         )
     }
 

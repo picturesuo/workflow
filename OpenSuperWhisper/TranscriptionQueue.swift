@@ -109,8 +109,8 @@ class TranscriptionQueue: ObservableObject {
     /// Awaited after an import reserves its source and before it copies it, so tests can hold that window open.
     var beforeImportCopy: (@Sendable () async -> Void)?
 
-    /// Where learned preferences live, to check what a regeneration may reuse.
-    private let learningDefaults: UserDefaults
+    /// Where filters are saved, for the rules a regeneration uses.
+    private let filterDefaults: UserDefaults
     /// Where a Regenerate With switch teaches Auto.
     private let autoStore: AutoLearnedStore
 
@@ -126,13 +126,13 @@ class TranscriptionQueue: ObservableObject {
         transcriptionService: TranscriptionService,
         recordingStore: RecordingStore,
         cleanupPipeline: TranscriptCleanupPipeline,
-        learningDefaults: UserDefaults = .standard,
+        filterDefaults: UserDefaults = .standard,
         autoStore: AutoLearnedStore = .shared
     ) {
         self.transcriptionService = transcriptionService
         self.recordingStore = recordingStore
         self.cleanupPipeline = cleanupPipeline
-        self.learningDefaults = learningDefaults
+        self.filterDefaults = filterDefaults
         self.autoStore = autoStore
         setupProgressObserver()
     }
@@ -626,44 +626,37 @@ class TranscriptionQueue: ObservableObject {
                     : recording.cleanupRequested
                         && (recording.mode != .meeting || AppPreferences.shared.meetingCleanupEnabled)
                 if usesCleanup {
-                    // Learned preferences captured at enqueue apply only to the
-                    // mode or filter they were captured for. Queued work keeps
-                    // them as captured; a regeneration keeps only the ones
-                    // still in use, so a deleted, switched-off, or reset
-                    // preference never comes back.
                     let captured = try? await recordingStore.dictationSource(for: recording.id)?.filter
                     let plan: CleanupFilterPlan?
                     if let tag = pick?.tag ?? recording.cleanupFilterPicked,
                        let mode = pick?.mode ?? recording.cleanupMode {
-                        // Picked in Regenerate With, now or for an earlier one:
-                        // the rules it has now, as a new dictation with it
-                        // would send, and none once it is deleted.
+                        // Picked in Regenerate With, now or for an earlier one.
                         let now = CleanupFilterSelection(tag: tag)
-                            .flatMap { CustomCleanupFilterStore.snapshot(for: $0, in: learningDefaults) }
+                            .flatMap { CustomCleanupFilterStore.snapshot(for: $0, in: filterDefaults) }
                         plan = .manual(CleanupFilterSnapshot(
                             mode: mode,
                             customName: pick == nil ? recording.cleanupFilterName : pick?.customName,
-                            customInstructions: pick == nil ? recording.cleanupFilterInstructions : pick?.customInstructions,
+                            customInstructions: pick == nil ? now?.customInstructions ?? recording.cleanupFilterInstructions : pick?.customInstructions,
                             customID: now?.customID,
-                            customWritesDigits: pick?.customWritesDigits ?? recording.cleanupFilterWritesDigits,
-                            learned: now?.learned ?? []
+                            customWritesDigits: pick?.customWritesDigits ?? recording.cleanupFilterWritesDigits
                         ))
                     } else if let auto = recording.cleanupFilterAuto {
-                        var auto = isRegeneration ? auto.keepingStillActive(in: learningDefaults) : auto
+                        var auto = isRegeneration ? auto.withRulesNow(in: filterDefaults) : auto
                         auto.context = auto.context?.withTitleWords(autoStore.titleWords(for: recording.id))
                         plan = .auto(auto)
                     } else if let mode = recording.cleanupMode {
-                        let learned = captured?.mode == mode ? captured?.learned ?? [] : []
+                        let id = captured?.customName == recording.cleanupFilterName ? captured?.customID : nil
+                        // A regeneration uses the rules its filter has now, so
+                        // one taken out of the list never comes back.
+                        let now = isRegeneration
+                            ? id.flatMap { CustomCleanupFilterStore.snapshot(for: .custom($0), in: filterDefaults) } : nil
                         plan = .fixed(
                             CleanupFilterSnapshot(
                                 mode: mode,
                                 customName: recording.cleanupFilterName,
-                                customInstructions: recording.cleanupFilterInstructions,
-                                customID: captured?.customName == recording.cleanupFilterName ? captured?.customID : nil,
-                                customWritesDigits: recording.cleanupFilterWritesDigits,
-                                learned: isRegeneration
-                                    ? LearnedPreferenceStore.stillActive(learned, in: learningDefaults)
-                                    : learned
+                                customInstructions: now?.customInstructions ?? recording.cleanupFilterInstructions,
+                                customID: id,
+                                customWritesDigits: recording.cleanupFilterWritesDigits
                             ).writingEveryQuantityAsDigits(recording.cleanupFilterEveryQuantityAsDigits),
                             recording.cleanupFilterReason ?? .manual
                         )

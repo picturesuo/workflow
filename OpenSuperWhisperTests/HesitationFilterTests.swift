@@ -98,7 +98,7 @@ final class HesitationFilterTests: XCTestCase {
     ) -> TranscriptCleanupPipeline {
         TranscriptCleanupPipeline(
             isEnabled: { enabled }, providerResolver: { provider }, vocabularyProvider: { [] },
-            bedrockBudgetProvider: { budget }, trainedRulesProvider: { _ in [] }, typedRulesProvider: { _ in [] },
+            bedrockBudgetProvider: { budget }, builtInRulesProvider: { _ in [] },
             autoConfigProvider: { nil }, languageProvider: { language }, failureRecorder: { _ in }
         )
     }

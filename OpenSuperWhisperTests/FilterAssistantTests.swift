@@ -59,7 +59,7 @@ final class FilterAssistantPromptTests: XCTestCase {
             replyJSON(name: "Homework"),
             replyJSON(mode: "casual"),
             replyJSON(instructions: ""),
-            replyJSON(instructions: String(repeating: "i", count: 501))
+            replyJSON(instructions: String(repeating: "i", count: FilterRules.maximumLength + 1))
         ]
         for raw in invalid {
             XCTAssertThrowsError(try FilterAssistantPrompt.parse(raw)) { error in
@@ -391,6 +391,26 @@ final class FilterAssistantSessionTests: XCTestCase {
         XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).map(\.name), [existing.name, "Math 21a ×"])
     }
 
+    /// The bug: a list may hold 10,000 characters, but a reply was capped at
+    /// about 2,800 and six turns at 24,000, so a long one could not be revised.
+    func testAFullListCanBeRevisedEveryTurn() async throws {
+        let full = String(repeating: "Write the date first. ", count: 500).prefix(CustomCleanupFilterStore.maximumInstructionLength)
+            .trimmingCharacters(in: .whitespaces)
+        let provider = ScriptedChatProvider()
+        provider.replies = Array(repeating: .success(replyJSON(instructions: full)), count: FilterAssistantPrompt.maximumUserTurns)
+        let session = makeSession(provider: provider)
+        session.proposal = FilterAssistantProposal(name: "Long", baseMode: .everyday, instructions: full)
+        for turn in 1...FilterAssistantPrompt.maximumUserTurns {
+            session.request = "Change \(turn)."
+            session.send()
+            await waitUntilIdle(session)
+            XCTAssertNil(session.errorMessage, "Turn \(turn)")
+        }
+        XCTAssertEqual(provider.requests.count, FilterAssistantPrompt.maximumUserTurns)
+        // About 4 characters a token in English, and the rest of the reply.
+        XCTAssertTrue(provider.requests.allSatisfy { $0.maxOutputTokens >= full.count / 4 + 500 })
+    }
+
     /// Fault from the pressure test: saving an AI draft turned Auto off and
     /// put the new filter in use, which only Use on a filter's page may do.
     func testSavingADraftOrACopyLeavesAutoAndThePickedFilterAlone() async throws {
@@ -494,11 +514,11 @@ final class FilterAssistantSessionTests: XCTestCase {
     }
 
     /// Make a New Filter from It on a saved filter copied only its base.
-    /// Every filter that can be made from these parts, one or none of each
-    /// kind of rule: its copy asks cleanup for exactly what it asks for.
+    /// Every filter that can be made from these parts: its copy asks cleanup
+    /// for exactly what it asks for.
     func testACopyAsksCleanupForExactlyWhatTheOriginalDoes() throws {
         for mode in CleanupMode.allCases {
-            for parts in 0..<64 {
+            for parts in 0..<8 {
                 func has(_ part: Int) -> Bool { parts & (1 << part) != 0 }
                 defaults.removePersistentDomain(forName: suiteName)
                 let original = CustomCleanupFilter(
@@ -509,22 +529,9 @@ final class FilterAssistantSessionTests: XCTestCase {
                 )
                 CustomCleanupFilterStore.save([original], to: defaults)
                 let target = LearningTarget.filter(original)
-                if has(2) { try TypedRuleStore.add("Never use em dashes", to: target, in: defaults) }
-                if has(3) {
-                    LearnedPreferenceStore.merge([LearnedPreference(
-                        mode: mode, kind: .semicolonJoin, from: nil, to: nil, origin: .cleanup, evidence: ["a", "b"],
-                        fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date(), filterID: original.id
-                    )], into: target, in: defaults)
-                }
-                if has(4) {
-                    try FilterTrainingStore.add(TrainedFile(
-                        targetKey: target.storageKey, name: "Essay final.docx", importedAt: Date(), characters: 900, partsSent: 1,
-                        matchedDictations: 0, contributions: [], reviewed: [],
-                        rules: [TrainedRule(text: "Open with the result.", status: .approved),
-                                TrainedRule(text: "Number each step.", status: .proposed)]
-                    ), in: defaults)
-                }
-                LearnedPreferenceStore.setLearningEnabled(has(5), in: defaults)
+                if has(2) { try FilterRules.keep("Never use em dashes", for: target, in: defaults) }
+                // One that waits goes to neither.
+                FilterRules.suggest(["Number each step."], for: target, in: defaults)
                 let label = "\(mode), parts \(String(parts, radix: 2))"
                 func asks(_ id: UUID) -> [String]? {
                     // The request names the filter, the one thing that differs.
@@ -535,10 +542,10 @@ final class FilterAssistantSessionTests: XCTestCase {
                 let asked = try XCTUnwrap(asks(original.id))
                 // Without the parts there would be nothing to lose.
                 XCTAssertEqual(asked.contains { $0.contains("Never use em dashes") }, has(2), label)
-                XCTAssertEqual(asked.contains { $0.contains("semicolon rather than") }, has(3) && has(5), label)
-                XCTAssertEqual(asked.contains { $0.contains("Open with the result.") }, has(4) && has(5), label)
+                XCTAssertFalse(asked.contains { $0.contains("Number each step.") }, label)
 
-                let session = FilterAssistantSession(copying: original, chatResolver: { throw URLError(.cancelled) }, defaults: defaults)
+                let saved = CustomCleanupFilterStore.load(from: defaults).first
+                let session = FilterAssistantSession(copying: saved, chatResolver: { throw URLError(.cancelled) }, defaults: defaults)
                 XCTAssertFalse(session.hasUnsavedWork, "\(label): a copy nobody changed can be made again")
                 let copy = try XCTUnwrap(session.save(), label)
                 XCTAssertEqual(asks(copy.id), asked, label)
@@ -586,7 +593,7 @@ final class FilterAssistantSessionTests: XCTestCase {
             (.success("   "), "not a usable filter"),
             (.success("I think you should use digits."), "not a usable filter"),
             (.success(#"{"message":"Should × or x mark multiplication?","filter":null}"#), "not a usable filter"),
-            (.success(replyJSON(instructions: String(repeating: "x", count: 600))), "unusable filter")
+            (.success(replyJSON(instructions: String(repeating: "x", count: FilterRules.maximumLength + 1))), "unusable filter")
         ]
         for (reply, expected) in failures {
             provider.replies = [reply]

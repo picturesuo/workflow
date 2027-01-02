@@ -163,6 +163,7 @@ struct DictationFinish {
             cleanupFilterWritesDigits: filter?.customWritesDigits ?? false,
             cleanupFilterEveryQuantityAsDigits: cleanup.everyQuantityAsDigits,
             cleanupFilterReason: cleanup.filterReason,
+            cleanupLearned: cleanup.rules,
             rawTokenEstimate: cleanup.rawTokenEstimate,
             finalTokenEstimate: cleanup.finalTokenEstimate,
             tokenEstimatorID: cleanup.tokenEstimatorID,

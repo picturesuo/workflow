@@ -108,7 +108,7 @@ struct KeptDictation: Sendable {
 /// Learns small fixes from kept text with plain logic and makes them in the
 /// final text after cleanup, while **Learn from what you change after a
 /// paste** is on. Nothing is sent. The fixes live in their own file, apart
-/// from filters and their learned preferences, and stay until Undo, also
+/// from filters and their rules, and stay until Undo, also
 /// when the dictations that taught them are deleted; deleting a dictation
 /// empties the example words taken from it.
 @MainActor

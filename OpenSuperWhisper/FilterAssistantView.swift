@@ -28,17 +28,7 @@ struct FilterProposalEditor: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Proposed filter name")
             }
-            HStack(spacing: 8) {
-                Text("Based on")
-                    .accessibilityHidden(true)
-                Picker("Based on", selection: binding.baseMode) {
-                    ForEach(CleanupMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
+            BaseModePicker(mode: binding.baseMode)
             Toggle("Write quantities as digits", isOn: binding.writesDigits)
                 .toggleStyle(.checkbox)
                 .help(CustomCleanupFilter.writesDigitsHelp)
@@ -56,6 +46,31 @@ struct FilterProposalEditor: View {
             }
         }
         .disabled(session.isGenerating)
+    }
+}
+
+/// Which built-in filter a draft builds on, under its label where the two
+/// don't fit side by side.
+struct BaseModePicker: View {
+    @Binding var mode: CleanupMode
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { content }
+            VStack(alignment: .leading, spacing: 4) { content }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        Text("Based on")
+            .accessibilityHidden(true)
+        Picker("Based on", selection: $mode) {
+            ForEach(CleanupMode.allCases) { mode in
+                Text(mode.displayName).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
     }
 }
 

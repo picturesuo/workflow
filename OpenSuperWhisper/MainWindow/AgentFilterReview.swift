@@ -2,13 +2,13 @@ import SwiftUI
 
 /// New filter showing a filter another program proposed in a
 /// `.workflowfilter` file: who made it, the filter in the page's own editor,
-/// its paste style and the files it trains from after Save filter.
+/// its paste style and the files it learns from after Save filter.
 struct AgentFilterReview: View {
     let file: AgentFilterFile
     /// What Save filter sends of the listed files to the provider.
     var privacyLine = ""
     var defaults: UserDefaults = .standard
-    /// The saved filter and the readable files to train it from; nil after Cancel.
+    /// The saved filter and the readable files it learns from; nil after Cancel.
     let onDone: (CustomCleanupFilter?, [URL]) -> Void
     @Environment(\.colorScheme) private var colorScheme
 
@@ -27,7 +27,7 @@ struct AgentFilterReview: View {
         .unsavedFilterWork(true)
     }
 
-    /// The paste style and the files to train from, which the editor has no fields for.
+    /// The paste style and the files to learn from, which the editor has no fields for.
     @ViewBuilder
     private var fileDetails: some View {
         if let style = file.filter.pasteStyle {
@@ -38,7 +38,7 @@ struct AgentFilterReview: View {
         }
         if !file.trainFrom.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text("After you save, it trains from").font(.body)
+                Text("After you save, it learns from").font(.body)
                 ForEach(file.trainFrom, id: \.self) { url in
                     trainingRow(url)
                 }
@@ -56,7 +56,7 @@ struct AgentFilterReview: View {
         "Made by \(madeBy). Nothing is saved until you press Save filter."
     }
 
-    /// Why a listed file can't train the filter, or nil when it can.
+    /// Why a listed file can't teach the filter, or nil when it can.
     static func problem(with url: URL) -> String? {
         guard FileManager.default.isReadableFile(atPath: url.path) else {
             return "\(url.lastPathComponent) can’t be found or read, so it won’t be used."

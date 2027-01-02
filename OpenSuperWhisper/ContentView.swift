@@ -638,7 +638,6 @@ struct ContentView: View {
     @StateObject private var permissionsManager: PermissionsManager
     @StateObject private var meetingController: MeetingSessionController
     @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject private var finishedFolder: FinishedFolderSession
     /// The Settings group a click asked for, until the page has shown it.
     @State private var settingsTarget: SettingsPageGroup?
     /// Lives as long as the window, so a key typed in Settings survives
@@ -652,13 +651,8 @@ struct ContentView: View {
     @State private var hasUnsavedFilterWork = false
     /// Where the person was going when asked about unsaved work.
     @State private var pendingLeave: (() -> Void)?
-    /// Lives as long as the window, so a document loaded on Learn survives
-    /// switching pages.
-    @StateObject private var learningSession = CorrectionLearningSession(
-        mode: CustomCleanupFilterStore.currentSnapshot().mode
-    )
-    /// Lives as long as the window, so an import started on a filter's page
-    /// keeps going while another page is open.
+    /// Lives as long as the window, so teaching started on Learn keeps
+    /// going while another page is open.
     @StateObject private var trainingSession = FilterTrainingSession()
     @State private var showDeleteConfirmation = false
     /// The name the Meetings header's Start meeting records under, filled
@@ -688,13 +682,12 @@ struct ContentView: View {
     /// is what the Settings page reads each time it opens.
     @MainActor
     init(viewModel: ContentViewModel? = nil, permissionsManager: PermissionsManager? = nil,
-         finishedFolder: FinishedFolderSession? = nil, meetingController: MeetingSessionController? = nil,
+         meetingController: MeetingSessionController? = nil,
          credentials: StoredCredentialStatus = .keychain) {
         self.credentials = credentials
         _viewModel = StateObject(wrappedValue: viewModel ?? ContentViewModel())
         _meetingController = StateObject(wrappedValue: meetingController ?? .shared)
         _permissionsManager = StateObject(wrappedValue: permissionsManager ?? PermissionsManager())
-        _finishedFolder = ObservedObject(wrappedValue: finishedFolder ?? .shared)
     }
 
     private var currentShortcutDescription: String { Self.shortcutDescription() }
@@ -858,7 +851,6 @@ struct ContentView: View {
                     page: page,
                     counts: viewModel.counts,
                     customFilters: writingFilter.filters,
-                    learnBadge: finishedFolder.badgeCount,
                     speaking: SpeakingPresentation(summary: viewModel.speakingSummary, typingWPM: SpeakingEfficiency.defaultTypingWPM),
                     onOpen: open
                 )
@@ -1000,9 +992,6 @@ struct ContentView: View {
                 selection: selection,
                 writingFilter: writingFilter,
                 store: viewModel.recordingStore,
-                learningSession: learningSession,
-                finishedFolder: finishedFolder,
-                training: trainingSession,
                 onOpen: { show($0) },
                 onMakeFilter: { seed in leave { show(.newFilter, seed: seed) } },
                 onLearn: {
@@ -1019,12 +1008,15 @@ struct ContentView: View {
                 basedOn: newFilterSeed?.basedOn,
                 copying: newFilterSeed?.copying,
                 agentFile: newFilterSeed?.agentFile,
-                trainingPrivacyLine: FilterPrivacyLine.training(
+                trainingPrivacyLine: FilterPrivacyLine.teach(
                     trainingSession.destination, sendsWithoutAsking: trainingSession.sendsWithoutAsking(to: trainingSession.destination)
                 ),
                 onSavedAgentFilter: { saved, files in
-                    show(.filter(.custom(saved.id)))
-                    trainingSession.train(saved, from: files)
+                    let selection = CleanupFilterSelection.custom(saved.id)
+                    guard !files.isEmpty else { return show(.filter(selection)) }
+                    learnTarget = selection
+                    show(.learn)
+                    trainingSession.teach(.filter(saved), from: files.map(FinishedWork.file))
                 },
                 onOpen: { show($0) }
             )
@@ -1032,7 +1024,7 @@ struct ContentView: View {
         case .words:
             WordsPage()
         case .learn:
-            LearnPage(finishedFolder: finishedFolder, training: trainingSession, teaches: learnTarget, onOpen: { show($0) })
+            LearnPage(training: trainingSession, teaches: learnTarget, onOpen: { show($0) })
         case .settings:
             SettingsView(
                 target: $settingsTarget, credentials: credentials, unsavedKeys: unsavedKeys
@@ -1053,8 +1045,7 @@ struct ContentView: View {
                 canStartMeeting: canStartMeeting,
                 canDeleteAll: !viewModel.historyIsOut
                     && (!viewModel.historyIsEmpty || viewModel.searchIsActive || viewModel.hasSetAsideHistory),
-                showsPages: !visibility.sidebar,
-                learnBadge: finishedFolder.badgeCount
+                showsPages: !visibility.sidebar
             ),
             onMore: { action in
                 switch action {
@@ -1075,7 +1066,6 @@ struct ContentView: View {
                 ? (isShown: inspectorRequested, toggle: { setInspectorShown(!inspectorRequested) })
                 : nil,
             microphoneMenu: AnyView(MoreMicrophoneItems(microphoneService: viewModel.microphoneService)),
-            moreBadge: visibility.sidebar ? 0 : finishedFolder.badgeCount,
             filterChip: {
                 // Without the sidebar the window is narrow, so the chip shows only its symbol.
                 ToolbarFilterChip(showsTitle: visibility.sidebar) { leave { show(.filters) } }

@@ -70,7 +70,7 @@ final class FilterUseInSelectorTests: XCTestCase {
     )
     private func config(_ filters: [CustomCleanupFilter]) -> FilterAutoConfig {
         FilterAutoConfig(
-            candidates: filters, fallback: .builtIn(.everyday, learned: []),
+            candidates: filters, fallback: .builtIn(.everyday),
             learnable: [.custom(CustomCleanupFilterStore.mathStarter)]
         )
     }

@@ -190,8 +190,7 @@ final class TranscriptCleanupPipelineTests: XCTestCase {
             },
             vocabularyProvider: { [] },
             bedrockBudgetProvider: { nil },
-            trainedRulesProvider: { _ in [] },
-            typedRulesProvider: { _ in [] }
+            builtInRulesProvider: { _ in [] }
         )
         let result = await pipeline.finalize("Um, keep this exact raw transcript.")
 

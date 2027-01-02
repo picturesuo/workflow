@@ -50,14 +50,27 @@ enum FilterAssistantPrompt {
     static let maximumConversationLength = 24_000
     static let maximumMessageLength = 600
     static let maximumOutputTokens = 700
+    /// How long a drafted list may be; the person may write or keep more.
+    static let draftLength = 500
     /// Drafting writes a few hundred tokens, more than a cleanup timeout allows.
     static let minimumTimeout: TimeInterval = 30
+
+    /// What a list longer than a draft adds to those limits: every reply
+    /// sends the whole list back, and every turn holds it twice.
+    static func limits(revising draft: FilterAssistantProposal?) -> (outputTokens: Int, conversation: Int, timeout: TimeInterval) {
+        let extra = max(0, (draft?.instructions.count ?? 0) - draftLength)
+        return (
+            maximumOutputTokens + extra / 3,
+            maximumConversationLength + extra * 2 * maximumUserTurns,
+            minimumTimeout + TimeInterval(extra / 100)
+        )
+    }
 
     static let systemPrompt = """
     You help a person design one reusable writing filter for WorkFlow, a dictation app. WorkFlow lightly rewrites each future dictation with a built-in base mode and the filter's style instructions. You never rewrite, finish, solve, grade, or answer anything yourself.
 
     Reply with exactly one JSON object and nothing else, no code fences:
-    {"message": "<one or two friendly sentences>", "filter": {"name": "<at most \(CustomCleanupFilterStore.maximumNameLength) characters>", "base_mode": "everyday" | "technical" | "homework" | "writing", "instructions": "<at most \(CustomCleanupFilterStore.maximumInstructionLength) characters>", "digits": true | false, "triggers": ["<short phrase>", "<short phrase>"]}}
+    {"message": "<one or two friendly sentences>", "filter": {"name": "<at most \(CustomCleanupFilterStore.maximumNameLength) characters>", "base_mode": "everyday" | "technical" | "homework" | "writing", "instructions": "<one rule a line, at most \(draftLength) characters, or the current draft's length when it is longer>", "digits": true | false, "triggers": ["<short phrase>", "<short phrase>"]}}
     Always return a complete filter, never a question. When something is unclear, choose the most likely meaning.
 
     The filter:

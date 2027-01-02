@@ -21,7 +21,7 @@ enum RecordingMode: String, Codable {
 }
 
 /// A Regenerate that is waiting or running. The row keeps its text, filter
-/// and learned preferences until the new ones are written, so one that fails
+/// and rules until the new ones are written, so one that fails
 /// or is cut off by a quit has nothing to put back.
 struct RegenerationRequest: Codable, Equatable {
     /// The filter picked in Regenerate With, captured when it was picked.
@@ -87,9 +87,9 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     /// `CleanupFilterSelection` tag. The dictation's evidence keeps the
     /// filter it was made with, so only this identifies the picked one.
     var cleanupFilterPicked: String? = nil
-    /// What the filter that last wrote this row had learned, as worded in its
-    /// request. Nil until the queue finishes the row: a live dictation has
-    /// this only in its evidence.
+    /// The rules the filter that last wrote this row sent, as worded in its
+    /// request. Nil until the row is finished, and on a live dictation saved
+    /// before this kept more than what its evidence holds.
     var cleanupLearned: [String]? = nil
     var rawTokenEstimate: Int? = nil
     var finalTokenEstimate: Int? = nil
@@ -1300,26 +1300,6 @@ class RecordingStore: ObservableObject {
         }
     }
 
-    /// How many of the newest completed dictations a finished document is compared with.
-    nonisolated static let learningCandidateLimit = 5_000
-
-    /// Completed dictations, newest first, with their original evidence when
-    /// it exists, read off the main actor. Meetings are excluded: they are
-    /// never inserted into a document.
-    nonisolated func learningCandidates(limit: Int = RecordingStore.learningCandidateLimit) async throws -> [CorrectionCandidate] {
-        try await dbQueue.read { db in
-            try LearningColumns.request(limit: limit).fetchAll(db).compactMap(CorrectionCandidate.init)
-        }
-    }
-
-    /// Which of these History rows still exist; reads ids only.
-    nonisolated func existingRecordingIDs(_ ids: [UUID]) async throws -> Set<UUID> {
-        guard !ids.isEmpty else { return [] }
-        return try await dbQueue.read { db in
-            try Recording.filter(keys: ids).select(Recording.Columns.id, as: UUID.self).fetchSet(db)
-        }
-    }
-    
     static let recordingProgressDidUpdateNotification = Notification.Name("RecordingStore.recordingProgressDidUpdate")
     
     /// Updates the in-memory copy and notifies observers without touching the database.
@@ -1361,7 +1341,7 @@ class RecordingStore: ObservableObject {
                 updated.cleanupInputTokens = cleanup.inputTokens
                 updated.cleanupOutputTokens = cleanup.outputTokens
                 updated.cleanupModelID = cleanup.modelID
-                updated.cleanupLearned = cleanup.learnedInstructions
+                updated.cleanupLearned = cleanup.rules
                 updated.rawTokenEstimate = cleanup.rawTokenEstimate
                 updated.finalTokenEstimate = cleanup.finalTokenEstimate
                 updated.tokenEstimatorID = cleanup.tokenEstimatorID
@@ -1472,7 +1452,7 @@ class RecordingStore: ObservableObject {
                         Recording.Columns.cleanupInputTokens.set(to: cleanup.inputTokens),
                         Recording.Columns.cleanupOutputTokens.set(to: cleanup.outputTokens),
                         Recording.Columns.cleanupModelID.set(to: cleanup.modelID),
-                        Recording.Columns.cleanupLearned.set(to: cleanup.learnedInstructions.flatMap(Self.encoded)),
+                        Recording.Columns.cleanupLearned.set(to: cleanup.rules.flatMap(Self.encoded)),
                         Recording.Columns.rawTokenEstimate.set(to: cleanup.rawTokenEstimate),
                         Recording.Columns.finalTokenEstimate.set(to: cleanup.finalTokenEstimate),
                         Recording.Columns.tokenEstimatorID.set(to: cleanup.tokenEstimatorID),

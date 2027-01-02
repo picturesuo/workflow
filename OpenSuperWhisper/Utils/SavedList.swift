@@ -30,11 +30,17 @@ enum SavedList {
         if let saved = defaults.object(forKey: key),
            !((saved as? Data).map { read(type, from: $0).isWhole } ?? false) {
             if list.isEmpty, current().isEmpty { return false }
-            let copiesKey = SetAsideCopies.key(of: key)
-            defaults.set((defaults.array(forKey: copiesKey) ?? []) + [saved], forKey: copiesKey)
+            setAside(key, in: defaults)
         }
         defaults.set(data, forKey: key)
         return true
+    }
+
+    /// Copies a list as it is, before it is replaced or removed.
+    static func setAside(_ key: String, in defaults: UserDefaults) {
+        guard let saved = defaults.object(forKey: key) else { return }
+        let copiesKey = SetAsideCopies.key(of: key)
+        defaults.set((defaults.array(forKey: copiesKey) ?? []) + [saved], forKey: copiesKey)
     }
 }
 

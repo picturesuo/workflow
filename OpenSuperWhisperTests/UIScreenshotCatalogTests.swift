@@ -453,18 +453,18 @@ final class UIScreenshotCatalogTests: XCTestCase {
             }
         }
 
-        // The sidebar alone, with a saved filter and files waiting to learn.
-        for (state, filters, badge) in [("default", [CustomCleanupFilter](), 0), ("saved-filters-learn-badge", Catalog.threeFilters, 2)] {
+        // The sidebar alone, with saved filters.
+        for (state, filters) in [("default", [CustomCleanupFilter]()), ("saved-filters", Catalog.threeFilters)] {
             for scheme in schemes {
                 let sidebar = MainWindowSidebar(
-                    page: .history(.all), counts: HistoryCounts(all: 30, meetings: 2), customFilters: filters, learnBadge: badge,
+                    page: .history(.all), counts: HistoryCounts(all: 30, meetings: 2), customFilters: filters,
                     speaking: SpeakingPresentation(summary: .empty, typingWPM: SpeakingEfficiency.defaultTypingWPM), onOpen: { _ in }
                 )
                 try shot(
                     sidebar, screen: "main-sidebar", state: state, scheme: scheme,
                     size: CGSize(width: MainWindowPanes.sidebarWidth, height: 680),
                     background: nil, family: CatalogFamily.main,
-                    view: "MainWindowSidebar", method: "MainWindowSidebar(page:counts:customFilters:learnBadge:speaking:onOpen:)"
+                    view: "MainWindowSidebar", method: "MainWindowSidebar(page:counts:customFilters:speaking:onOpen:)"
                 )
             }
         }
@@ -605,6 +605,22 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 "inspector-short-dictation", size: MainWindowPanes.opening, scheme: scheme,
                 rows: [row], sources: [Catalog.source(for: row, measured: false)],
                 view: "HistoryInspector", note: "8 words or fewer, pasted without AI cleanup"
+            )
+        }
+    }
+
+    /// A dictation from an earlier version, whose rules are in the row's own
+    /// copy of its saved filter.
+    func testOlderSavedFilterDictationInHistory() throws {
+        var row = Catalog.recording("Shipped the beta; testing starts Monday.", at: StillPicture.today(at: 9, 41), seconds: 4,
+                                    source: .ollama, mode: .everyday)
+        row.cleanupFilterName = "Standup"
+        row.cleanupFilterInstructions = "Write short standup sentences.\nJoin closely related sentences with a semicolon."
+        for scheme in schemes {
+            try windowShot(
+                "inspector-older-saved-filter", size: MainWindowPanes.opening, scheme: scheme,
+                rows: [row], sources: [Catalog.source(for: row, measured: false)],
+                view: "HistoryInspector", note: "Made with a saved filter before its rules were one list"
             )
         }
     }
@@ -1102,12 +1118,14 @@ final class UIScreenshotCatalogTests: XCTestCase {
             ("filled", CustomCleanupFilter(name: "Lab reports", baseMode: .homework,
                                            instructions: "Write measurements as digits with their units, and keep sample labels exactly.",
                                            writesDigits: true, triggers: ["titration", "beaker"], symbol: "flask")),
+            ("saved", CustomCleanupFilter(name: "Lab reports", baseMode: .homework, instructions: "Keep sample labels exactly.",
+                                          writesDigits: true, triggers: ["titration", "beaker"], symbol: "flask")),
         ]
         for (state, draft) in editorCases {
             for scheme in schemes {
                 resetSuite()
                 let card = PageCard(title: "How it writes", detail: "Edit, then save.") {
-                    FilterEditor(draft: draft, defaults: suite) { _ in }
+                    FilterEditor(draft: draft, editsRules: state != "saved", defaults: suite) { _ in }
                 }
                 .padding(20)
                 try shot(
@@ -1133,9 +1151,6 @@ final class UIScreenshotCatalogTests: XCTestCase {
         defaults.set(true, forKey: FilterAutoSettings.enabledKey)
         FilterAutoSettings.setFallback(.builtIn(.homework), in: defaults)
         let (_, store) = try CatalogWindow.makeStore()
-        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { CatalogChat() })
-        let training = FilterTrainingSession(destinationProvider: { CleanupProviderFactory.selectedDestination() },
-                                             chatResolver: { CatalogChat() }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
         func capture(_ page: some View, _ state: String) throws {
             for width in [780, Int(MainWindowPanes.minimum.width)] {
                 for scheme in schemes {
@@ -1160,8 +1175,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         CustomCleanupFilterStore.save(saved, to: defaults)
         func filter(_ selection: CleanupFilterSelection) -> FilterPage {
             FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
-                       learningSession: Catalog.learningSession(defaults), finishedFolder: finished, training: training,
-                       onOpen: { _ in }, defaults: defaults)
+                       onOpen: { _ in }, onLearn: {}, defaults: defaults)
         }
         for listing in FilterListing.all(saved) {
             try capture(filter(listing.selection), listing.name)
@@ -1197,26 +1211,20 @@ final class UIScreenshotCatalogTests: XCTestCase {
         // The main window's minimum width; the sidebar is hidden there, so a page
         // gets the whole window.
         let minimum = CGSize(width: MainWindowPanes.minimum.width, height: 1_500)
-        func finished() -> FinishedFolderSession {
-            FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { CatalogChat(respond: Catalog.learningReply) },
-                                  budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
-        }
         let (_, store) = try CatalogWindow.makeStore()
         func autoPage(_ sentence: String = "", app: String = "", windowTitle: String = "") -> FiltersOverviewPage {
             FiltersOverviewPage(writingFilter: WritingFilterPreferences(), defaults: defaults, sentence: sentence,
                                 app: app, windowTitle: windowTitle, showsOrder: true, onOpen: { _ in })
         }
         let withUseIn = three + [Catalog.bioHomework]
-        func learnPage(file: DroppedWriting? = nil, remote: Bool = false, fixes: LearnedFixes? = nil) -> LearnPage {
-            LearnPage(finishedFolder: finished(), training: Catalog.trainingSession(defaults, remote: remote),
-                      teaches: .builtIn(.writing), file: file, defaults: defaults,
+        func learnPage(files: [DroppedWriting] = [], remote: Bool = false, fixes: LearnedFixes? = nil) -> LearnPage {
+            LearnPage(training: Catalog.trainingSession(defaults, remote: remote),
+                      teaches: .builtIn(.writing), files: files, defaults: defaults,
                       learnedFixes: fixes ?? LearnedFixes(fileURL: Catalog.noFixes, history: { [] }))
         }
         func filterPage(_ selection: CleanupFilterSelection) -> FilterPage {
             FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
-                       learningSession: Catalog.learningSession(defaults), finishedFolder: finished(),
-                       training: Catalog.trainingSession(defaults),
-                       onOpen: { _ in }, defaults: defaults)
+                       onOpen: { _ in }, onLearn: {}, defaults: defaults)
         }
         struct PageCase {
             let screen: String
@@ -1243,8 +1251,8 @@ final class UIScreenshotCatalogTests: XCTestCase {
         """.utf8))
         let cases: [PageCase] = [
             PageCase(screen: "filter-page", state: "built-in-everyday", view: "FilterPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
-                _ = LearnedPreferenceStore.merge(Catalog.learnedPreferences(.everyday), into: .everyday, in: defaults)
-            }, make: { AnyView(filterPage(.builtIn(.everyday))) }, note: "Learned preferences for Everyday; no dictations yet, so the example is the built-in one"),
+                try? FilterRules.save(Catalog.writtenRules, for: .mode(.everyday), in: defaults)
+            }, make: { AnyView(filterPage(.builtIn(.everyday))) }, note: "Three rules for Everyday; no dictations yet, so the example is the built-in one"),
             PageCase(screen: "filter-page", state: "built-in-homework-in-use", view: "FilterPage", sizes: [pageSize], setUp: { defaults in
                 CustomCleanupFilterStore.select(.builtIn(.homework), in: defaults)
             }, make: { AnyView(filterPage(.builtIn(.homework))) }),
@@ -1330,7 +1338,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
             PageCase(screen: "new-filter-page", state: "agent-file-review", view: "NewFilterPage, AgentFilterReview", sizes: [pageSize, narrow],
                      setUp: { _ in },
                      make: { AnyView(NewFilterPage(writingFilter: WritingFilterPreferences(), agentFile: .review(agentFile),
-                                                   trainingPrivacyLine: FilterPrivacyLine.training(
+                                                   trainingPrivacyLine: FilterPrivacyLine.teach(
                                                        CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false),
                                                        sendsWithoutAsking: false
                                                    ),
@@ -1358,12 +1366,12 @@ final class UIScreenshotCatalogTests: XCTestCase {
             }, make: { AnyView(WordsPage(findLookupKey: { false })) }, note: "Look up new names turned on before a Claude key is saved"),
             PageCase(screen: "learn-page", state: "default", view: "LearnPage", sizes: [pageSize, narrow, minimum], setUp: { _ in },
                      make: { AnyView(learnPage()) }),
-            PageCase(screen: "learn-page", state: "learning-off", view: "LearnPage", sizes: [pageSize], setUp: { defaults in
-                defaults.set(false, forKey: LearnedPreferenceStore.enabledKey)
-            }, make: { AnyView(learnPage()) }),
             PageCase(screen: "learn-page", state: "file-added", view: "LearnPage", sizes: [pageSize, minimum], setUp: { _ in },
-                     make: { AnyView(learnPage(file: DroppedWriting(name: "Essay final.docx", text: Catalog.learningDocument))) },
+                     make: { AnyView(learnPage(files: [DroppedWriting(name: "Essay final.docx", text: Catalog.learningDocument)])) },
                      note: "A Word file read on this Mac, Writing picked, before Learn"),
+            PageCase(screen: "learn-page", state: "long-file-added", view: "LearnPage", sizes: [pageSize, minimum], setUp: { _ in },
+                     make: { AnyView(learnPage(files: [DroppedWriting(name: "Whole thesis.docx", text: String(repeating: "word ", count: 5_000))])) },
+                     note: "A file longer than the 20,000 characters Learn uses"),
             PageCase(screen: "learn-page", state: "learned-fixes", view: "LearnPage", sizes: [pageSize, minimum], setUp: { defaults in
                 defaults.set(true, forKey: AppPreferences.keepsRetypedTextKey)
             }, make: { AnyView(learnPage(fixes: Catalog.learnedFixes())) },
@@ -1379,11 +1387,11 @@ final class UIScreenshotCatalogTests: XCTestCase {
                 defaults.set(true, forKey: AppPreferences.keepsRetypedTextKey)
             }, make: { AnyView(learnPage()) }, note: "Learn from what you change after a paste on, nothing learned yet"),
             PageCase(screen: "learn-page", state: "suggestions", view: "LearnPage", sizes: [pageSize, narrow, minimum], setUp: { defaults in
-                _ = try? FilterTrainingStore.add(Catalog.suggestedFile, in: defaults)
+                FilterRules.suggest(Catalog.suggestedRules, for: .mode(.writing), in: defaults)
             }, make: { AnyView(learnPage()) }, note: "Three suggested rules for Writing, each to Keep or Skip"),
             PageCase(screen: "filter-page", state: "built-in-typed-rule", view: "FilterPage", sizes: [pageSize, minimum], setUp: { defaults in
-                _ = try? TypedRuleStore.add("Never use em dashes", to: .mode(.everyday), in: defaults)
-            }, make: { AnyView(filterPage(.builtIn(.everyday))) }, note: "A rule typed on Everyday's page, under You added"),
+                try? FilterRules.save("Never use em dashes", for: .mode(.everyday), in: defaults)
+            }, make: { AnyView(filterPage(.builtIn(.everyday))) }, note: "One rule written in Everyday's list"),
             PageCase(screen: "words-page", state: "three-words", view: "WordsPage", sizes: [pageSize, minimum], setUp: { _ in
                 VocabularyStore.save([
                     VocabularyEntry(spoken: "work flow", replacement: "WorkFlow"),
@@ -1415,7 +1423,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         for scheme in schemes {
             resetSuite()
             try shot(
-                AnyView(learnPage(file: DroppedWriting(name: "Essay final.docx", text: Catalog.learningDocument), remote: true)),
+                AnyView(learnPage(files: [DroppedWriting(name: "Essay final.docx", text: Catalog.learningDocument)], remote: true)),
                 screen: "learn-page", state: "asking-before-sending", scheme: scheme, size: pageSize,
                 background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main, view: "LearnPage",
                 method: "LearnPage with Learn pressed the way VoiceOver presses it, a provider off this Mac",
@@ -1481,7 +1489,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
     // MARK: - Filter insight
 
     /// A filter's What it asks for and How much it changes cards, with
-    /// learned rules from edits and from a named file and 20 synthetic
+    /// two rules of its own and 20 synthetic
     /// dictations in History; and a built-in filter with too few.
     func testFilterInsight() throws {
         let defaults = suite!
@@ -1516,28 +1524,19 @@ final class UIScreenshotCatalogTests: XCTestCase {
                                     filter: .builtIn(.everyday), cleanupSource: .ollama).insert(db)
             }
         }
-        func learned(_ kind: LearnedPreference.Kind, files: [String]) -> LearnedPreference {
-            LearnedPreference(mode: calculus.baseMode, kind: kind, from: nil, to: nil, origin: .finalEdit, evidence: [UUID().uuidString],
-                              fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date(), filterID: calculus.id, sourceFileNames: files)
-        }
-        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { CatalogChat(respond: Catalog.learningReply) },
-                                             budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
         let size = CGSize(width: 780, height: 1_500)
         let pages: [(state: String, selection: CleanupFilterSelection, note: String)] = [
-            ("custom-insight", .custom(calculus.id), "Learned rules from edits and from a named file; 20 Calculus dictations in History"),
+            ("custom-insight", .custom(calculus.id), "Two rules of its own; 20 Calculus dictations in History"),
             ("built-in-too-few", .builtIn(.everyday), "Three Everyday dictations, fewer than the five a share needs"),
         ]
         for page in pages {
             for scheme in schemes {
                 resetSuite()
                 CustomCleanupFilterStore.save(Catalog.threeFilters, to: defaults)
-                LearnedPreferenceStore.merge([learned(.contractions, files: []), learned(.semicolonJoin, files: ["Problem set 4.docx"])],
-                                             into: .filter(calculus), in: defaults)
+                try FilterRules.keep("Use contractions.", for: .filter(calculus), in: defaults)
                 try shot(
                     FilterPage(selection: page.selection, writingFilter: WritingFilterPreferences(), store: store,
-                               learningSession: Catalog.learningSession(defaults), finishedFolder: finished,
-                               training: Catalog.trainingSession(defaults),
-                               onOpen: { _ in }, defaults: defaults),
+                               onOpen: { _ in }, onLearn: {}, defaults: defaults),
                     screen: "filter-page", state: page.state, scheme: scheme, size: size,
                     background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main,
                     view: "FilterPage",
@@ -1548,317 +1547,98 @@ final class UIScreenshotCatalogTests: XCTestCase {
         resetSuite()
     }
 
-    // MARK: - Filter training
+    // MARK: - Teaching a filter
 
-    /// A filter's Train from finished work card: on the page with one file
-    /// whose rules are approved and one whose rules wait for review; and on
-    /// its own asking before finished work first goes off this Mac, while
-    /// an import runs, after it, and with learning off.
+    /// A taught filter's page, and Learn with suggestions from two files
+    /// still to Keep or Skip for it.
     func testFilterTraining() throws {
         let defaults = suite!
         let calculus = Catalog.threeFilters[0]
         let (_, store) = try CatalogWindow.makeStore()
-        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { CatalogChat(respond: Catalog.learningReply) },
-                                             budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
-        let target = FilterTrainingTarget(learning: .filter(calculus), name: calculus.name, written: calculus.instructions)
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CatalogTraining-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let homework = folder.appendingPathComponent("Problem set 5.docx")
-        let text = (1...6).map { number in
-            "\(number). The cart's speed after \(number * 2) s is \(number * 3) m/s, so the distance is \(number * 6) m."
-        }.joined(separator: "\n\n")
-        try NSAttributedString(string: text).data(
-            from: NSRange(location: 0, length: text.utf16.count),
-            documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML]
-        ).write(to: homework)
-
-        func seed() {
+        func seed() throws {
             CustomCleanupFilterStore.save(Catalog.threeFilters, to: defaults)
-            let preference = LearnedPreference(
-                mode: calculus.baseMode, kind: .semicolonJoin, from: nil, to: nil, origin: .finalEdit, evidence: ["e1", "e2"],
-                fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date(), filterID: calculus.id, sourceFileNames: ["Problem set 4.docx"]
-            )
-            LearnedPreferenceStore.merge([preference], into: .filter(calculus), in: defaults)
-            FilterTrainingStore.save([
-                TrainedFile(
-                    targetKey: target.key, name: "Problem set 4.docx", importedAt: Date(timeIntervalSince1970: 1_796_000_000),
-                    characters: 9_120, partsSent: 3, matchedDictations: 2,
-                    contributions: [TrainedContribution(preferenceKey: preference.key, evidence: ["e1", "e2"], recordingIDs: [], addedFileName: true)],
-                    reviewed: ["e1", "e2"],
-                    rules: [
-                        TrainedRule(text: "Write each step’s result on its own line after an equals sign, such as “= 12”.", status: .approved),
-                        TrainedRule(text: "Put a space between a number and its unit, such as “9.8 m/s²”.", status: .approved),
-                    ]
-                ),
-                TrainedFile(
-                    targetKey: target.key, name: "Midterm review.pdf", importedAt: Date(timeIntervalSince1970: 1_796_500_000),
-                    characters: 4_800, partsSent: 2, matchedDictations: 0, contributions: [], reviewed: [],
-                    rules: [
-                        TrainedRule(text: "Number each answer with its question number and a period, such as “3.”", status: .proposed),
-                        TrainedRule(text: "Write “≈” for an approximate result instead of the word “about”.", status: .proposed),
-                    ]
-                ),
-            ], to: defaults)
+            for rule in ["Write each step’s result on its own line after an equals sign, such as “= 12”.",
+                         "Put a space between a number and its unit, such as “9.8 m/s²”."] {
+                try FilterRules.keep(rule, for: .filter(calculus), in: defaults)
+            }
+            FilterRules.suggest([
+                "Number each answer with its question number and a period, such as “3.”",
+                "Write “≈” for an approximate result instead of the word “about”.",
+            ], for: .filter(calculus), in: defaults)
         }
-
         for scheme in schemes {
             resetSuite()
-            seed()
+            try seed()
             try shot(
                 FilterPage(selection: .custom(calculus.id), writingFilter: WritingFilterPreferences(), store: store,
-                           learningSession: Catalog.learningSession(defaults), finishedFolder: finished,
-                           training: Catalog.trainingSession(defaults),
-                           onOpen: { _ in }, defaults: defaults),
-                screen: "filter-page", state: "trained-from-files", scheme: scheme, size: CGSize(width: 780, height: 1_700),
+                           onOpen: { _ in }, onLearn: {}, defaults: defaults),
+                screen: "filter-page", state: "taught", scheme: scheme, size: CGSize(width: 780, height: 1_300),
                 background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main,
-                view: "FilterPage, FilterTrainingCard",
-                method: "FilterPage with two trained files saved in defaults",
-                note: "Problem set 4.docx: two approved rules and one learned preference; Midterm review.pdf: two rules waiting", settle: 0.8
+                view: "FilterPage", method: "FilterPage over rules saved in defaults",
+                note: "The filter's own rule and two kept in Learn", settle: 0.8
             )
-        }
-        resetSuite()
-        try shot(
-            FilterPage(selection: .builtIn(.everyday), writingFilter: WritingFilterPreferences(), store: store,
-                       learningSession: Catalog.learningSession(defaults), finishedFolder: finished,
-                       training: Catalog.trainingSession(defaults),
-                       onOpen: { _ in }, defaults: defaults),
-            screen: "filter-page", state: "built-in-untrained", scheme: .light, size: CGSize(width: 780, height: 1_500),
-            background: ThemePalette.contentBackground(.light), family: CatalogFamily.main,
-            view: "FilterPage, FilterTrainingCard", method: "FilterPage with no trained files",
-            note: "A built-in filter trains too; nothing imported yet", settle: 0.8
-        )
-
-        for scheme in schemes {
-            let background = ThemePalette.contentBackground(scheme)
-            let method = "FilterTrainingCard observing FilterTrainingSession with a scripted provider"
-            func card(_ session: FilterTrainingSession) -> some View {
-                FilterTrainingCard(target: target, session: session).padding(16)
-            }
-            func capture(_ state: String, _ host: CatalogHost, how: String? = nil, note: String = "") throws {
-                try recordNatural(host, screen: "filter-training", state: state, scheme: scheme, family: CatalogFamily.other,
-                                  view: "FilterTrainingCard", method: how ?? method, note: note)
-            }
-
-            resetSuite()
-            seed()
-            let asking = Catalog.trainingSession(defaults, remote: true)
-            try withHost(card(asking), width: 420, scheme: scheme, background: background) { host in
-                asking.importFiles([homework], into: target)
-                host.settle(0.3)
-                try capture("asking", host, how: method + "; importFiles(_:into:) with OpenAI selected and no earlier yes")
-            }
-
-            resetSuite()
-            seed()
-            let waiting = Catalog.trainingSession(defaults, remote: true)
-            let everyday = FilterTrainingTarget(learning: .mode(.everyday), name: "Everyday", written: nil)
-            try withHost(FilterTrainingCard(target: everyday, session: waiting).padding(16), width: 420, scheme: scheme,
-                         background: background) { host in
-                waiting.importFiles([homework], into: target)
-                host.settle(0.3)
-                try capture("another-filter-waiting", host,
-                            how: method + "; Everyday's card while \(calculus.name)'s import waits for an answer")
-            }
-
-            resetSuite()
-            seed()
-            let remembered = Catalog.trainingSession(defaults, remote: true)
-            FilterTrainingStore.approveSending(to: remembered.destination, in: defaults)
-            try withHost(card(remembered), width: 420, scheme: scheme, background: background) { host in
-                try capture("yes-remembered", host, how: method + "; a yes to send finished work to OpenAI remembered")
-            }
-
-            resetSuite()
-            seed()
-            let gate = CatalogGate()
-            let running = Catalog.trainingSession(defaults, chat: CatalogChat(gate: gate, respond: Catalog.trainingReply))
-            try withHost(card(running), width: 420, scheme: scheme, background: background) { host in
-                running.importFiles([homework], into: target)
-                host.settle(0.4, timeout: 8) { running.activity?.step.hasPrefix("Finding rules") == true }
-                try capture("importing", host, how: method + "; the provider held on the file's first part")
-                gate.open()
-                host.settle(0.4, timeout: 8) { !running.isBusy }
-                try capture("imported", host, how: method + "; the import finished",
-                            note: running.notices[target.key]?.joined(separator: " ") ?? "none")
-            }
-
-            resetSuite()
-            seed()
-            LearnedPreferenceStore.setLearningEnabled(false, in: defaults)
-            try withHost(card(Catalog.trainingSession(defaults)), width: 420, scheme: scheme, background: background) { host in
-                try capture("learning-off", host, how: method + "; learning switched off")
-            }
+            try shot(
+                LearnPage(training: Catalog.trainingSession(defaults), teaches: .custom(calculus.id), defaults: defaults,
+                          learnedFixes: LearnedFixes(fileURL: Catalog.noFixes, history: { [] })),
+                screen: "learn-page", state: "suggestions-saved-filter", scheme: scheme, size: CGSize(width: 780, height: 900),
+                background: ThemePalette.contentBackground(scheme), family: CatalogFamily.main,
+                view: "LearnPage", method: "LearnPage over suggestions saved in defaults",
+                note: "Two suggestions waiting for a saved filter", settle: 0.5
+            )
         }
         resetSuite()
     }
 
-    // MARK: - Finished folder
-
-    func testFinishedFolder() throws {
+    /// Learn with two finished files: added, asking, reading, suggested, and
+    /// when the provider fails.
+    func testFinishedFilesInLearn() throws {
         let defaults = suite!
-        let labFilter = CustomCleanupFilter(name: "Lab report", baseMode: .writing, instructions: "Past tense, like a lab notebook.")
-        let notebook = UUID(), budget = UUID()
-        let notebookText = "I tried a new note book for my classes, and it made planning the week much easier than before."
-        let budgetText = "Basically the field trip budget covers the bus and lunch, and parents only pay for the museum tickets."
-        var history: [CorrectionCandidate] = [
-            CorrectionCandidate(id: notebook, timestamp: Date(timeIntervalSince1970: 1_000), emitted: notebookText,
-                                cleanupInput: notebookText, recognizer: notebookText, provenance: .mode(.everyday)),
-            CorrectionCandidate(id: budget, timestamp: Date(timeIntervalSince1970: 1_100), emitted: budgetText,
-                                cleanupInput: budgetText, recognizer: budgetText, provenance: .mode(.writing)),
-        ]
-        var labIDs: [UUID] = []
-        for (index, text) in [
-            "We started the titration and the burette was hard to read at first.",
-            "The second titration went faster because we rinsed the burette twice.",
-            "Our titration ended right where the expected value said it would.",
-            "Cleaning the burette took longer than the titration itself.",
-        ].enumerated() {
-            let id = UUID()
-            labIDs.append(id)
-            history.append(CorrectionCandidate(id: id, timestamp: Date(timeIntervalSince1970: 2_000 + Double(index)), emitted: text,
-                                               cleanupInput: text, recognizer: text, provenance: .filter(labFilter.id)))
-        }
-        for index in 0..<30 {
-            let text = ["Pick up the groceries and call the dentist about Thursday.", "The carpool is late, so tell the kids to wait inside."][index % 2]
-            history.append(CorrectionCandidate(id: UUID(), timestamp: Date(timeIntervalSince1970: 3_000 + Double(index)), emitted: text,
-                                               cleanupInput: text, recognizer: text, provenance: .mode(.everyday)))
-        }
-        let candidates = history
-        let method = "FinishedFolderCard(session:) on a real temporary folder, scripted History and provider"
-
-        // One folder for every state, emptied each time: the card shows its path.
-        func folder(_ files: [(String, String, TimeInterval)]) throws -> URL {
-            let url = URL(fileURLWithPath: "/tmp/WorkFlow catalog/Finished", isDirectory: true)
-            try? FileManager.default.removeItem(at: url)
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            fixtureFiles.append(url.deletingLastPathComponent())
-            for (name, text, age) in files {
-                let file = url.appendingPathComponent(name)
-                try text.write(to: file, atomically: true, encoding: .utf8)
-                try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-age)], ofItemAtPath: file.path)
-            }
-            return url
-        }
-        let finishedFiles: [(String, String, TimeInterval)] = [
-            ("Essay final.txt", notebookText.replacingOccurrences(of: "note book", with: "notebook") + "\n\n"
-                + budgetText.replacingOccurrences(of: "bus and lunch", with: "bus and the lunch"), 600),
-            ("Essay draft.txt", notebookText.replacingOccurrences(of: "classes, and", with: "classes; and"), 7_200),
-            ("Grocery list.txt", "Apples, bread, oat milk and coffee filters for the week ahead.", 3_600),
-        ]
-        func session(chat: CatalogChat = CatalogChat(respond: Catalog.learningReply)) -> FinishedFolderSession {
-            FinishedFolderSession(defaults: defaults, candidateProvider: { candidates }, chatResolver: { chat },
-                                  budgetProvider: { nil }, settleDelay: 0.05, watcherLatency: 0.2)
-        }
-        func card(_ session: FinishedFolderSession) -> AnyView {
-            AnyView(FinishedFolderCard(session: session).padding(16).settingsSurface().padding(20))
-        }
-
+        let files = ["Problem set 4.docx", "Problem set 5.docx"].map { DroppedWriting(name: $0, text: Catalog.learningDocument) }
         for scheme in schemes {
-            let background = ThemePalette.windowBackground(scheme)
-            func capture(_ state: String, _ host: CatalogHost, how: String? = nil, note: String = "") throws {
-                try recordNatural(host, screen: "finished-folder", state: state, scheme: scheme, family: CatalogFamily.other,
-                                  view: "FinishedFolderCard", method: how ?? method, note: note)
+            func capture(_ state: String, training: FilterTrainingSession, approved: Bool = false, note: String = "",
+                         reach: @escaping (CatalogHost) -> Bool = { _ in true }) throws {
+                resetSuite()
+                if approved { FilterTrainingConsent.approveSending(to: training.destination, in: defaults) }
+                let page = LearnPage(training: training, teaches: .builtIn(.writing), files: files, defaults: defaults,
+                                     learnedFixes: LearnedFixes(fileURL: Catalog.noFixes, history: { [] }))
+                try shot(page, screen: "learn-files", state: state, scheme: scheme, size: CGSize(width: 780, height: 760),
+                         background: ThemePalette.contentBackground(scheme), family: CatalogFamily.other, view: "LearnPage",
+                         method: "LearnPage with two synthetic files and a scripted provider", note: note, settle: 0.3, prepare: reach)
             }
-
-            resetSuite()
-            try withHost(card(session()), width: 660, scheme: scheme, background: background) { host in
-                try capture("no-folder", host)
+            func suggest(_ host: CatalogHost) -> Bool {
+                AccessibilityTree.withSwiftUITree {
+                    HostedAction.first(in: host.hosting) { HostedAction.spokenText(of: $0) == "Suggest rules for Writing" }?.press() ?? false
+                }
             }
-
-            resetSuite()
-            CustomCleanupFilterStore.save([labFilter], to: defaults)
-            let pending = session()
-            let pendingFolder = try folder(finishedFiles)
-            try withHost(card(pending), width: 660, scheme: scheme, background: background) { host in
-                pending.choose(pendingFolder)
-                host.settle(0.4, timeout: 8) { !pending.isChecking && pending.pending.count == 3 }
-                try capture("files-waiting", host, note: "Badge \(pending.badgeCount); a newer file teaches the draft's dictation")
-            }
-            // The narrowest Settings size the layout tests use is 600 points, leaving a
-            // 544-point pane; the card keeps the same 20-point surround.
-            try withHost(card(pending), width: 584, scheme: scheme, background: background) { host in
+            try capture("files-added", training: Catalog.trainingSession(defaults))
+            try capture("yes-remembered", training: Catalog.trainingSession(defaults, remote: true), approved: true,
+                        note: "A yes to send finished writing to OpenAI remembered")
+            try capture("asking", training: Catalog.trainingSession(defaults, remote: true)) { host in
+                let pressed = suggest(host)
                 host.settle(0.3)
-                try capture("files-waiting-narrow", host, note: "544 points wide; badge \(pending.badgeCount)")
+                return pressed
             }
-            // The badge drawn from the session itself, as the app shows it.
-            try windowShot("main-window-learn-badge", screen: "finished-folder", size: MainWindowPanes.opening, scheme: scheme,
-                           view: "ContentView", method: "ContentView(viewModel:permissionsManager:finishedFolder:) observing the session with files waiting",
-                           note: "Badge \(pending.badgeCount)", finishedFolder: pending)
-            pending.forgetFolder()
-
-            resetSuite()
-            CustomCleanupFilterStore.save([labFilter], to: defaults)
             let gate = CatalogGate()
-            let learning = session(chat: CatalogChat(gate: gate, respond: Catalog.learningReply))
-            let learningFolder = try folder(finishedFiles)
-            try withHost(card(learning), width: 660, scheme: scheme, background: background) { host in
-                learning.choose(learningFolder)
-                host.settle(0.4, timeout: 8) { !learning.isChecking && learning.pending.count == 3 }
-                learning.learn()
-                host.settle(0.3)
-                try capture("learning", host, how: method + "; learn() held at the provider")
-                gate.open()
-                host.settle(0.4, timeout: 8) { !learning.isLearning }
-                try capture("learned", host, how: method + "; learn() finished",
-                            note: learning.summary ?? learning.errorMessage ?? "none")
-                learning.forgetFolder()
+            let held = Catalog.trainingSession(defaults, chat: CatalogChat(gate: gate, respond: Catalog.trainingReply))
+            try capture("learning", training: held, note: "The provider held on the first file") { host in
+                let pressed = suggest(host)
+                host.settle(0.4, timeout: 8) { held.activity != nil }
+                return pressed && held.isBusy
             }
-
-            resetSuite()
-            CustomCleanupFilterStore.save([labFilter], to: defaults)
-            FinishedFolderSettings.recordMatched([labFilter.id: labIDs], in: defaults)
-            let suggesting = session()
-            let emptyFolder = try folder([])
-            let (_, pageStore) = try CatalogWindow.makeStore()
-            let filterPage = FilterPage(
-                selection: .custom(labFilter.id), writingFilter: WritingFilterPreferences(), store: pageStore,
-                learningSession: Catalog.learningSession(defaults), finishedFolder: suggesting,
-                training: Catalog.trainingSession(defaults),
-                onOpen: { _ in }, defaults: defaults
-            )
-            .frame(height: 900)
-            try withHost(filterPage, width: 780, scheme: scheme, background: ThemePalette.contentBackground(scheme)) { host in
-                suggesting.choose(emptyFolder)
-                host.settle(0.4, timeout: 8) { !suggesting.isChecking && !suggesting.suggestions.isEmpty }
-                try recordNatural(host, screen: "finished-folder", state: "suggested-auto-words", scheme: scheme, family: CatalogFamily.other,
-                                  view: "FilterPage",
-                                  method: "FilterPage(selection:...) observing the session; matched Lab report dictations seeded in defaults")
-                suggesting.forgetFolder()
+            gate.open()
+            held.cancel()
+            let done = Catalog.trainingSession(defaults)
+            try capture("suggested", training: done, note: "Both files read; their rules wait for Keep or Skip") { host in
+                let pressed = suggest(host)
+                host.settle(0.4, timeout: 8) { !done.isBusy && done.taught != nil }
+                return pressed && done.taught != nil
             }
-
-            resetSuite()
-            let failing = session(chat: CatalogChat(failure: URLError(.timedOut)))
-            let failingFolder = try folder(Array(finishedFiles.prefix(1)))
-            try withHost(card(failing), width: 660, scheme: scheme, background: background) { host in
-                failing.choose(failingFolder)
-                host.settle(0.4, timeout: 8) { !failing.isChecking && failing.badgeCount == 1 }
-                failing.learn()
-                host.settle(0.4, timeout: 8) { !failing.isLearning }
-                try capture("learn-failed", host, how: method + "; the provider timed out")
-                failing.forgetFolder()
+            let failing = Catalog.trainingSession(defaults, chat: CatalogChat(failure: URLError(.timedOut)))
+            try capture("failed", training: failing, note: "The provider timed out; the files stay to try again") { host in
+                let pressed = suggest(host)
+                host.settle(0.4, timeout: 8) { !failing.isBusy && !failing.notices.isEmpty }
+                return pressed && !failing.notices.isEmpty
             }
-
-            resetSuite()
-            let missing = session()
-            let missingFolder = try folder([])
-            try withHost(card(missing), width: 660, scheme: scheme, background: background) { host in
-                missing.choose(missingFolder)
-                host.settle(0.3, timeout: 4) { !missing.isChecking }
-                try FileManager.default.removeItem(at: missingFolder)
-                missing.folderDidChange()
-                host.settle(0.4, timeout: 4) { missing.folderProblem != nil }
-                try capture("folder-missing", host, how: method + "; the folder was deleted")
-                missing.forgetFolder()
-            }
-
-            resetSuite()
-            try shot(MainWindowSidebar(page: .history(.all), counts: HistoryCounts(all: 30, meetings: 2), customFilters: [], learnBadge: 2,
-                                       speaking: SpeakingPresentation(summary: .empty, typingWPM: SpeakingEfficiency.defaultTypingWPM),
-                                       onOpen: { _ in }),
-                     screen: "finished-folder", state: "sidebar-learn-badge", scheme: scheme,
-                     size: CGSize(width: MainWindowPanes.sidebarWidth, height: 680), background: nil, family: CatalogFamily.other,
-                     view: "MainWindowSidebar", method: "MainWindowSidebar(learnBadge: 2)")
         }
         resetSuite()
     }
@@ -2077,7 +1857,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
                             scripted: Bool = false, waitForHistory: Bool = true,
                             beforeShow: ((DatabaseQueue) throws -> Void)? = nil,
                             view: String = "ContentView", method: String = "ContentView(viewModel:permissionsManager:) over an in-memory store",
-                            note: String = "", finishedFolder: FinishedFolderSession? = nil,
+                            note: String = "",
                             prepare: ((CatalogWindow) throws -> Bool)? = nil,
                             finish: ((CatalogWindow) -> Void)? = nil) throws {
         // Each shot opens the inspector as a first launch does; a shot that
@@ -2097,7 +1877,7 @@ final class UIScreenshotCatalogTests: XCTestCase {
         let window = CatalogWindow.make(
             database: database, store: store, rowCount: rows.count, size: size, scheme: scheme, suite: suite,
             permissions: permissions, engine: engine, scripted: scripted, waitForHistory: waitForHistory,
-            regeneratingID: regeneratingID, finishedFolder: finishedFolder
+            regeneratingID: regeneratingID
         )
         defer { window.close() }
         do {
@@ -2488,7 +2268,7 @@ private final class CatalogWindow {
 
     static func make(database: DatabaseQueue, store: RecordingStore, rowCount: Int, size: CGSize, scheme: ColorScheme,
                      suite: UserDefaults, permissions: PermissionsManager?, engine: CatalogEngine, scripted: Bool,
-                     waitForHistory: Bool, regeneratingID: UUID?, finishedFolder: FinishedFolderSession? = nil) -> CatalogWindow {
+                     waitForHistory: Bool, regeneratingID: UUID?) -> CatalogWindow {
         let service = TranscriptionService(engine: engine)
         let queue = TranscriptionQueue(
             transcriptionService: service,
@@ -2507,8 +2287,7 @@ private final class CatalogWindow {
             : ContentViewModel(transcriptionService: service, transcriptionQueue: queue, recordingStore: store)
         let content = ContentView(
             viewModel: model,
-            permissionsManager: permissions ?? PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true),
-            finishedFolder: finishedFolder
+            permissionsManager: permissions ?? PermissionsManager(microphone: true, accessibility: true, inputMonitoring: true)
         )
         .workFlowControlColors()
         .environment(\.colorScheme, scheme)
@@ -2892,7 +2671,7 @@ private enum CatalogSource {
         "OpenSuperWhisper/AISettingsView.swift",
         "OpenSuperWhisper/CustomCleanupFilterViews.swift",
         "OpenSuperWhisper/FilterAssistantView.swift",
-        "OpenSuperWhisper/CorrectionLearningView.swift",
+        "OpenSuperWhisper/MainWindow/LearnPage.swift",
         "OpenSuperWhisper/SpeakingEfficiencyViews.swift",
         "OpenSuperWhisper/Onboarding/OnboardingView.swift",
         "OpenSuperWhisper/FileDropHandler.swift",
@@ -2984,9 +2763,9 @@ private struct CatalogNotCapturable {
             why: "A menu opens in its own window, which would appear on screen."
         ),
         CatalogNotCapturable(
-            state: "Alerts and confirmation dialogs", view: "ContentView, AISettingsSection, FilterPage, LearnedPreferencesList, StorageSettingsSection",
+            state: "Alerts and confirmation dialogs", view: "ContentView, AISettingsSection, FilterPage, StorageSettingsSection",
             file: "OpenSuperWhisper/ContentView.swift", needle: ".confirmationDialog(",
-            why: "Delete Recording, Delete All, Discard unsaved changes, meeting failures, recording and deletion failures, Remove Key, Delete Filter, Reset learned preferences, Remove Unused Speech Models, and Delete Old Recordings each present a visible window or sheet."
+            why: "Delete Recording, Delete All, Discard unsaved changes, meeting failures, recording and deletion failures, Remove Key, Delete Filter, Remove Unused Speech Models, and Delete Old Recordings each present a visible window or sheet."
         ),
         CatalogNotCapturable(
             state: "Provider connection test in progress (Testing…)", view: "AISettingsSection",
@@ -3014,14 +2793,14 @@ private struct CatalogNotCapturable {
             why: "Private @State set only by a real drag session."
         ),
         CatalogNotCapturable(
-            state: "Drop target highlight on a filter's Train from finished work card", view: "FilterTrainingCard",
-            file: "OpenSuperWhisper/MainWindow/FilterTrainingCard.swift", needle: "@State private var isDropTargeted = false",
+            state: "Drop target highlight on Learn's box", view: "LearnPage",
+            file: "OpenSuperWhisper/MainWindow/LearnPage.swift", needle: "@State private var isDropTargeted = false",
             why: "Private @State set only by a real drag session."
         ),
         CatalogNotCapturable(
-            state: "File chooser for Teach from file and New filter's sample file", view: "FilePicker",
+            state: "File chooser for Learn and New filter's sample file", view: "FilePicker",
             file: "OpenSuperWhisper/Utils/FilePicker.swift", needle: "panel.beginSheetModal(for: window",
-            why: "Opens a visible open panel. Imported files are captured through importFiles(_:into:) with synthetic files."
+            why: "Opens a visible open panel. Imported files are captured through LearnPage with synthetic files."
         ),
         CatalogNotCapturable(
             state: "Tooltips", view: ".help(_:) on every control",
@@ -3145,19 +2924,7 @@ private enum Catalog {
                             triggers: ["changelog", "release"]),
     ]
 
-    /// A learning session on this Mac's scripted provider, as the window
-    /// shares one between a filter's page and Learn.
-    @MainActor
-    static func learningSession(_ defaults: UserDefaults) -> CorrectionLearningSession {
-        CorrectionLearningSession(
-            mode: .everyday,
-            destination: CleanupProviderDestination(providerID: .ollama, model: "llama3.2:3b", isOnThisMac: true),
-            chatResolver: { CatalogChat(respond: Catalog.learningReply) }, budgetProvider: { nil },
-            candidateProvider: { [] }, defaults: defaults
-        )
-    }
-
-    /// A training session for a filter's page. On this Mac's scripted
+    /// A training session for Learn. On this Mac's scripted
     /// provider unless `remote`, which asks before sending finished work.
     @MainActor
     static func trainingSession(_ defaults: UserDefaults, remote: Bool = false,
@@ -3167,22 +2934,16 @@ private enum Catalog {
             : CleanupProviderDestination(providerID: .ollama, model: "llama3.2:3b", isOnThisMac: true)
         return FilterTrainingSession(
             destinationProvider: { destination }, chatResolver: { chat }, budgetProvider: { nil },
-            candidateProvider: { [] }, now: { Date(timeIntervalSince1970: 1_797_000_000) }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:])
+            defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:])
         )
     }
 
-    /// A finished essay that taught Writing three rules still to Keep or Skip.
-    static var suggestedFile: TrainedFile {
-        TrainedFile(
-            targetKey: LearningTarget.mode(.writing).storageKey, name: "Essay final.docx", importedAt: StillPicture.clock,
-            characters: 14_200, partsSent: 1, matchedDictations: 0, contributions: [], reviewed: [],
-            rules: [
-                TrainedRule(text: "Use the Oxford comma in lists of three or more.", status: .proposed),
-                TrainedRule(text: "Spell out numbers under ten.", status: .proposed),
-                TrainedRule(text: "No em dashes; use commas instead.", status: .proposed),
-            ]
-        )
-    }
+    /// Three rules a finished essay suggested for Writing.
+    static let suggestedRules = [
+        "Use the Oxford comma in lists of three or more.", "Spell out numbers under ten.", "No em dashes; use commas instead.",
+    ]
+
+    static let writtenRules = "Join short related sentences with a semicolon.\nWrite “notebook”, not “note book”.\nNever use em dashes."
 
     /// Two rules, as the filter assistant proposes them from one part of a file.
     static func trainingReply(_ request: ProviderChatRequest) -> String {
@@ -3228,17 +2989,6 @@ private enum Catalog {
     "pasteBehavior":"copyOnly","cleanupInstruction":"Casual, lowercase, no period at the end."}]
     """
 
-    static func learnedPreferences(_ mode: CleanupMode) -> [LearnedPreference] {
-        [
-            LearnedPreference(mode: mode, kind: .semicolonJoin, from: nil, to: nil, origin: .cleanup, evidence: ["a", "b"],
-                              fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date()),
-            LearnedPreference(mode: mode, kind: .spelling, from: "note book", to: "notebook", origin: .recognition,
-                              evidence: ["c"], fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date()),
-            LearnedPreference(mode: mode, kind: .removeFiller, from: "basically", to: nil, isEnabled: false, origin: .finalEdit,
-                              evidence: ["d"], fromLegacyOnly: true, learnedAt: Date(), updatedAt: Date()),
-        ]
-    }
-
     static let assistantReply: String = {
         let object: [String: Any] = [
             "message": "Here is a filter for physics problem sets. It writes quantities as digits and uses × for multiplication.",
@@ -3263,17 +3013,6 @@ private enum Catalog {
         + learningSentences[0].replacingOccurrences(of: "last spring and", with: "last spring; and")
         + "\n\n"
         + learningSentences[1].replacingOccurrences(of: "in bronze and", with: "in bronze; and")
-
-    /// A careful provider's answer: every numbered edit is a semicolon join.
-    static func learningReply(_ request: ProviderChatRequest) -> String {
-        let content = request.messages.last?.content ?? ""
-        let pattern = try? NSRegularExpression(pattern: #"^(\d+) \["#, options: [.anchorsMatchLines])
-        let numbers = (pattern?.matches(in: content, range: NSRange(content.startIndex..., in: content)) ?? []).compactMap { match in
-            Range(match.range(at: 1), in: content).flatMap { Int(content[$0]) }
-        }
-        let edits = numbers.isEmpty ? "[1]" : "[\(numbers.map(String.init).joined(separator: ", "))]"
-        return #"{"preferences": [{"kind": "semicolon_join", "edits": \#(edits)}]}"#
-    }
 
     static func credentials(bedrock: Bool = true, cleanup: Set<CleanupCredentialAccount> = [], otherServer: String? = nil, failing: Bool = false,
                             chatGPTSession: ChatGPTPlanSession? = nil) -> StoredCredentialStatus {

@@ -266,17 +266,16 @@ extension FilterChoiceReason: Codable {
 /// A filter captured with everything cleanup needs, so a queued dictation
 /// keeps it even if the filter is edited or deleted later.
 enum CapturedFilter: Codable, Equatable, Sendable {
-    case builtIn(CleanupMode, learned: [LearnedPreference])
+    case builtIn(CleanupMode)
     case custom(CustomCleanupFilter)
 
     var snapshot: CleanupFilterSnapshot {
         switch self {
-        case .builtIn(let mode, let learned): CleanupFilterSnapshot(mode: mode, learned: learned)
+        case .builtIn(let mode): .builtIn(mode)
         case .custom(let filter): CleanupFilterSnapshot(filter: filter)
         }
     }
 }
-
 
 /// Everything Auto may choose from, captured once per dictation: when it
 /// stops, or when it is queued.
@@ -284,9 +283,6 @@ struct FilterAutoConfig: Codable, Equatable, Sendable {
     /// Saved filters with a Use in rule or enough Auto words to win by rule.
     var candidates: [CustomCleanupFilter]
     var fallback: CapturedFilter
-    /// What the saved filters learned about wording, captured with them.
-    /// Each one names its filter, so a filter only ever gets its own.
-    var filterLearned: [LearnedPreference]
     /// Every filter the learner may pick: the built-ins and the saved filters.
     var learnable: [CapturedFilter]
     /// Where the dictation went, as the learner reads it; nil until known.
@@ -295,18 +291,16 @@ struct FilterAutoConfig: Codable, Equatable, Sendable {
     init(
         candidates: [CustomCleanupFilter],
         fallback: CapturedFilter,
-        filterLearned: [LearnedPreference] = [],
         learnable: [CapturedFilter] = [],
         context: AutoContext? = nil
     ) {
         self.candidates = candidates
         self.fallback = fallback
-        self.filterLearned = filterLearned
         self.learnable = learnable
         self.context = context
     }
 
-    private enum CodingKeys: String, CodingKey { case candidates, fallback, filterLearned, learnable, context }
+    private enum CodingKeys: String, CodingKey { case candidates, fallback, learnable, context }
 
     /// Choices captured before the learner have nothing for it to pick, so
     /// they keep the rules and When unsure they were queued with.
@@ -314,57 +308,26 @@ struct FilterAutoConfig: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         candidates = try container.decode([CustomCleanupFilter].self, forKey: .candidates)
         fallback = try container.decode(CapturedFilter.self, forKey: .fallback)
-        filterLearned = try container.decodeIfPresent([LearnedPreference].self, forKey: .filterLearned) ?? []
         learnable = try container.decodeIfPresent([CapturedFilter].self, forKey: .learnable) ?? []
         context = try container.decodeIfPresent(AutoContext.self, forKey: .context)
     }
 
-    /// A saved filter as cleanup uses it, with what it learned.
-    func snapshot(of filter: CustomCleanupFilter) -> CleanupFilterSnapshot {
-        CleanupFilterSnapshot(filter: filter, learned: filterLearned)
-    }
-
     /// The fallback as cleanup uses it.
-    var fallbackSnapshot: CleanupFilterSnapshot {
-        snapshot(of: fallback)
-    }
-
-    /// A built-in mode carries what it learned; a saved filter takes its own
-    /// from `filterLearned`.
-    func snapshot(of captured: CapturedFilter) -> CleanupFilterSnapshot {
-        switch captured {
-        case .builtIn: captured.snapshot
-        case .custom(let filter): snapshot(of: filter)
-        }
-    }
-
-    /// The same choices with only the learned preferences still in use, so
-    /// a regeneration never brings back one deleted, switched off, or reset.
-    func keepingStillActive(in defaults: UserDefaults = .standard) -> FilterAutoConfig {
-        func active(_ captured: CapturedFilter) -> CapturedFilter {
-            guard case .builtIn(let mode, let learned) = captured else { return captured }
-            return .builtIn(mode, learned: LearnedPreferenceStore.stillActive(learned, in: defaults))
-        }
-        var config = self
-        config.fallback = active(fallback)
-        config.learnable = learnable.map(active)
-        config.filterLearned = LearnedPreferenceStore.stillActive(filterLearned, in: defaults)
-        return config
-    }
+    var fallbackSnapshot: CleanupFilterSnapshot { fallback.snapshot }
 }
 
 extension CapturedFilter {
     /// The same filter's `CleanupFilterSelection.tag`, as the learner names it.
     var tag: String {
         switch self {
-        case .builtIn(let mode, _): CleanupFilterSelection.builtIn(mode).tag
+        case .builtIn(let mode): CleanupFilterSelection.builtIn(mode).tag
         case .custom(let filter): CleanupFilterSelection.custom(filter.id).tag
         }
     }
 
     var name: String {
         switch self {
-        case .builtIn(let mode, _): mode.displayName
+        case .builtIn(let mode): mode.displayName
         case .custom(let filter): filter.name
         }
     }
@@ -446,12 +409,12 @@ enum FilterAutoSelector {
             return hits.count >= FilterTriggers.minimumDistinctHits ? (filter, hits) : nil
         }
         if qualifying.count == 1, let (filter, hits) = qualifying.first {
-            return FilterChoice(filter: config.snapshot(of: filter), reason: .triggers(hits))
+            return FilterChoice(filter: CleanupFilterSnapshot(filter: filter), reason: .triggers(hits))
         }
         let place = context.map(AutoContext.init) ?? config.context ?? AutoContext()
         if let (filter, guess) = learnerGuess(config, text: text, context: place, learner: learner ?? AutoLearnedStore.shared.learner()),
            isSwitch(guess, text: text) {
-            var snapshot = config.snapshot(of: filter)
+            var snapshot = filter.snapshot
             if guess.label == mathLabel {
                 snapshot = snapshot.writingEveryQuantityAsDigits(true)
             }
@@ -490,7 +453,7 @@ enum FilterAutoSelector {
     static func useInChoice(_ config: FilterAutoConfig, context: DictationContext?) -> FilterChoice? {
         guard let (filter, rule) = FilterUseIn.match(among: config.candidates, context: context) else { return nil }
         return FilterChoice(
-            filter: config.snapshot(of: filter),
+            filter: CleanupFilterSnapshot(filter: filter),
             reason: .useIn(app: rule.appName, titleWords: rule.hasTitleWords ? FilterTriggers.display(rule.titleWords) : "")
         )
     }
@@ -608,12 +571,11 @@ enum FilterAutoSettings {
     /// nil for a saved filter that no longer exists.
     static func capture(
         _ selection: CleanupFilterSelection,
-        filters: [CustomCleanupFilter],
-        defaults: UserDefaults = .standard
+        filters: [CustomCleanupFilter]
     ) -> CapturedFilter? {
         switch selection {
         case .builtIn(let mode):
-            return .builtIn(mode, learned: LearnedPreferenceStore.activePreferences(for: mode, in: defaults))
+            return .builtIn(mode)
         case .custom(let id):
             return filters.first { $0.id == id }.map(CapturedFilter.custom)
         }
@@ -634,15 +596,12 @@ enum FilterAutoSettings {
         in defaults: UserDefaults = .standard
     ) -> FilterAutoConfig {
         let filters = CustomCleanupFilterStore.load(from: defaults)
-        let fallback = capture(fallback(in: defaults, filters: filters), filters: filters, defaults: defaults)
-            ?? .builtIn(.everyday, learned: LearnedPreferenceStore.activePreferences(for: .everyday, in: defaults))
-        let learnable = CleanupMode.allCases.map {
-            CapturedFilter.builtIn($0, learned: LearnedPreferenceStore.activePreferences(for: $0, in: defaults))
-        } + filters.map(CapturedFilter.custom)
+        let fallback = capture(fallback(in: defaults, filters: filters), filters: filters)
+            ?? .builtIn(.everyday)
+        let learnable = CleanupMode.allCases.map(CapturedFilter.builtIn) + filters.map(CapturedFilter.custom)
         return FilterAutoConfig(
             candidates: filters.filter { $0.triggers.count >= FilterTriggers.minimumDistinctHits || !$0.useIn.isEmpty },
             fallback: fallback,
-            filterLearned: filters.flatMap { LearnedPreferenceStore.activePreferences(for: .filter($0), in: defaults) },
             learnable: learnable
         )
     }

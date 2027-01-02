@@ -2,50 +2,44 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LearnPage: View {
-    @ObservedObject var finishedFolder: FinishedFolderSession
     @ObservedObject var training: FilterTrainingSession
     @ObservedObject var learnedFixes: LearnedFixes
     var onOpen: (MainWindowPage) -> Void = { _ in }
     var defaults: UserDefaults = .standard
-    var chooseDocument: (@escaping (URL?) -> Void) -> Void = FilePicker.chooseDocument
+    var chooseDocuments: (@escaping ([URL]) -> Void) -> Void = FilePicker.chooseDocuments
 
-    @AppStorage private var learningEnabled: Bool
     @AppStorage private var learnsFromKeptText: Bool
     @State private var pasted = ""
-    @State private var file: DroppedWriting?
+    @State private var files: [DroppedWriting] = []
     @State private var readingName: String?
     @State private var readError: String?
     @State private var isDropTargeted = false
     @State private var result: String?
-    @State private var learningName: String?
-    @State private var staleDestination = false
+    /// The box holds what the session is asking about or learning from.
+    @State private var isLearning = false
+    /// Whether any document of this run suggested something new.
+    @State private var foundRules = false
     @State private var teaches: CleanupFilterSelection
-    @State private var showsFolder: Bool
     @Environment(\.colorScheme) private var colorScheme
 
     @MainActor
     init(
-        finishedFolder: FinishedFolderSession,
         training: FilterTrainingSession,
         teaches: CleanupFilterSelection? = nil,
         pasted: String = "",
-        file: DroppedWriting? = nil,
+        files: [DroppedWriting] = [],
         onOpen: @escaping (MainWindowPage) -> Void = { _ in },
         defaults: UserDefaults = .standard,
         learnedFixes: LearnedFixes? = nil
     ) {
-        self.finishedFolder = finishedFolder
         self.training = training
         self.learnedFixes = learnedFixes ?? .shared
         _learnsFromKeptText = AppStorage(wrappedValue: false, AppPreferences.keepsRetypedTextKey, store: defaults)
         self.onOpen = onOpen
         self.defaults = defaults
-        _learningEnabled = AppStorage(wrappedValue: true, LearnedPreferenceStore.enabledKey, store: defaults)
         _teaches = State(initialValue: teaches ?? CustomCleanupFilterStore.currentSelection(in: defaults))
         _pasted = State(initialValue: pasted)
-        _file = State(initialValue: file)
-        // Files waiting in the watched folder open the folded part, so they are seen.
-        _showsFolder = State(initialValue: finishedFolder.badgeCount > 0)
+        _files = State(initialValue: files)
     }
 
     private var filters: [CustomCleanupFilter] { CustomCleanupFilterStore.load(from: defaults) }
@@ -57,79 +51,37 @@ struct LearnPage: View {
         listings.first { $0.selection == teaches } ?? FilterListing(mode: .everyday)
     }
 
-    private var target: FilterTrainingTarget {
-        let listing = listing
-        let written: String? = if case .custom(let id) = listing.selection {
-            filters.first { $0.id == id }?.instructions
-        } else {
-            nil
-        }
-        return FilterTrainingTarget(learning: listing.learningTarget, name: listing.name, written: written)
-    }
+    private var target: LearningTarget { listing.learningTarget }
 
     private var pastedText: String { pasted.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     // The consent question describes a snapshot. Keep its input and target
     // fixed until the person answers, including for files dropped on a row.
     private var canEdit: Bool {
-        learningEnabled && !training.isBusy && training.ask == nil && readingName == nil
+        !training.isBusy && training.ask == nil && readingName == nil
     }
 
     var body: some View {
         WritingPage(intro: "") {
             LearnedFixesCard(fixes: learnedFixes, isOn: learnsFromKeptText, openSettings: { onOpen(.settings) })
-            HStack {
-                Text("Finished writing")
-                    .font(WFType.title)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Toggle("Learning", isOn: $learningEnabled)
-                    .toggleStyle(.switch)
-                    .fixedSize()
-                    .help("Off stops learning and stops using the rules and preferences learned; Auto still uses what it learned, listed on each filter's page; nothing is deleted")
-                    .accessibilityLabel("Learn from finished writing")
-            }
+            Text("Finished writing")
+                .font(WFType.title)
+                .accessibilityAddTraits(.isHeader)
             dropCard
-                .onChange(of: training.ask == nil) { _, ended in
-                    if ended { staleDestination = false }
-                }
-                .onChange(of: training.revision) { _, _ in clearIfLearned() }
+                .onChange(of: training.taught) { _, taught in clear(taught) }
+                .onChange(of: training.isBusy || training.ask != nil) { _, goesOn in if !goesOn { isLearning = false } }
                 .onChange(of: teaches) { _, _ in result = nil }
                 .onChange(of: pasted) { _, text in
                     if !text.isEmpty { result = nil }
                     readError = nil
                 }
             suggestionsCard
-            DisclosureGroup(isExpanded: $showsFolder) {
-                FinishedFolderCard(session: finishedFolder)
-                    .padding(14)
-                    .settingsSurface()
-                    .padding(.top, 8)
-            } label: {
-                HStack {
-                    Text("Watched folder").font(.title3.weight(.medium))
-                    if finishedFolder.badgeCount > 0 {
-                        CountBadge(count: finishedFolder.badgeCount)
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Watched folder")
-                .accessibilityValue(FinishedFolderCard.waitingDescription(finishedFolder.badgeCount))
-            }
-            .onChange(of: finishedFolder.badgeCount) { previous, count in
-                if previous == 0 && count > 0 { showsFolder = true }
-            }
         }
     }
 
     private var dropCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !learningEnabled {
-                Text("Learning is off. Saved rules and preferences stay here but aren’t used.")
-                    .foregroundStyle(ThemePalette.caution(colorScheme))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let ask = training.ask, learningName == nil {
+            if let ask = training.ask, !isLearning {
                 // The shared session can be waiting for a previous page’s files.
                 ForEach(Array(ask.works.enumerated()), id: \.offset) { _, work in
                     Text(work.name).font(.body.weight(.medium))
@@ -147,8 +99,8 @@ struct LearnPage: View {
                 .frame(maxWidth: .infinity, minHeight: 110, alignment: .center)
                 .overlay(dropOutline)
                 .accessibilityElement(children: .combine)
-            } else if let file {
-                fileRow(file)
+            } else if !files.isEmpty {
+                ForEach(files, id: \.name, content: fileRow)
             } else {
                 pasteArea
             }
@@ -177,7 +129,7 @@ struct LearnPage: View {
                     Button("Suggest rules", action: learn)
                         .buttonStyle(.borderedProminent)
                         .fixedSize()
-                        .disabled(!canEdit || (file == nil && pastedText.isEmpty))
+                        .disabled(!canEdit || (files.isEmpty && pastedText.isEmpty))
                         .keyboardShortcut(.return, modifiers: .command)
                         .accessibilityLabel("Suggest rules for \(listing.name)")
                 }
@@ -187,7 +139,7 @@ struct LearnPage: View {
                     Text(result).foregroundStyle(.secondary)
                 }
             }
-            ForEach(Array((training.notices[target.key] ?? []).enumerated()), id: \.offset) { _, notice in
+            ForEach(Array((training.notices[target.storageKey] ?? []).enumerated()), id: \.offset) { _, notice in
                 Text(notice)
                     .font(.body)
                     .foregroundStyle(ThemePalette.caution(colorScheme))
@@ -214,13 +166,13 @@ struct LearnPage: View {
                 text: $pasted,
                 isEditable: canEdit,
                 isDropTargeted: $isDropTargeted,
-                onFileDrop: { urls in if let url = urls.first { read(url) } }
+                onFileDrop: read
             )
             .frame(minHeight: 110, maxHeight: 220)
             .padding(6)
             .overlay(alignment: .topLeading) {
                 if pasted.isEmpty {
-                    Text("Paste text or drop a file")
+                    Text("Paste text or drop files")
                         .font(.title3)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 11)
@@ -230,12 +182,12 @@ struct LearnPage: View {
                 }
             }
             .overlay(dropOutline)
-            Button("Choose file…", action: chooseFile)
+            Button("Choose files…", action: chooseFiles)
                 .buttonStyle(.link)
                 .font(.title3)
                 .disabled(!canEdit)
                 .help("PDF, Word, RTF, OpenDocument, Markdown or plain text")
-                .accessibilityLabel("Choose a file of finished writing")
+                .accessibilityLabel("Choose files of finished writing")
         }
     }
 
@@ -256,7 +208,7 @@ struct LearnPage: View {
                     .fixedSize()
             }
             Spacer(minLength: 4)
-            Button("Remove") { self.file = nil }
+            Button("Remove") { files.removeAll { $0.name == file.name } }
                 .buttonStyle(.link)
                 .disabled(training.isBusy || training.ask != nil)
                 .accessibilityLabel("Remove \(file.name)")
@@ -265,8 +217,14 @@ struct LearnPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(dropOutline)
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-            guard canEdit, let provider = providers.first else { return false }
-            Task { if let url = await provider.loadedURL() { read(url) } }
+            guard canEdit, !providers.isEmpty else { return false }
+            Task {
+                var urls: [URL] = []
+                for provider in providers {
+                    if let url = await provider.loadedURL() { urls.append(url) }
+                }
+                read(urls)
+            }
             return true
         }
     }
@@ -277,45 +235,38 @@ struct LearnPage: View {
         return count == 1 ? "1 word" : "\(count.formatted()) words"
     }
 
-    private func chooseFile() {
-        chooseDocument { url in
-            guard let url else { return }
-            read(url)
-        }
+    private func chooseFiles() {
+        chooseDocuments { read($0) }
     }
 
-    /// Reads the file on this Mac off the main thread, so the page keeps
-    /// answering; a long file is cut to what Learn uses, never refused.
-    private func read(_ url: URL) {
-        guard canEdit else { return }
+    /// Reads the files on this Mac off the main thread, so the page keeps
+    /// answering.
+    private func read(_ urls: [URL]) {
+        guard canEdit, !urls.isEmpty else { return }
         result = nil
-        readingName = url.lastPathComponent
         readError = nil
         Task {
-            let result = await Self.read(url)
-            readingName = nil
-            switch result {
-            case .example(let writing):
-                file = writing
-            case .failure(let message):
-                readError = message
+            var problems: [String] = []
+            for url in urls {
+                readingName = url.lastPathComponent
+                switch await Self.read(url) {
+                case .example(let writing):
+                    files.removeAll { $0.name == writing.name }
+                    files.append(writing)
+                case .failure(let message):
+                    problems.append(message)
+                }
             }
+            readingName = nil
+            readError = problems.isEmpty ? nil : problems.joined(separator: " ")
         }
     }
 
     @MainActor
     static func read(_ url: URL) async -> ExampleRead {
-        let limit = CorrectionAligner.maximumDocumentLength
-        let result = await Task.detached(priority: .userInitiated) {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            return Result { try DocumentTextExtractor.leadingText(from: url, characters: limit) }
-        }.value
-        switch result {
+        switch await FilterTrainingSession.read(url) {
         case .success(let text):
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return .failure("\(url.lastPathComponent) has no text to learn from.") }
-            return .example(DroppedWriting(name: url.lastPathComponent, text: trimmed))
+            return .example(DroppedWriting(name: url.lastPathComponent, text: text))
         case .failure(let error):
             if case .noText(let name) = error as? DocumentTextExtractor.ExtractionError {
                 return .failure("\(name) has no text to learn from. Paste text or choose another file.")
@@ -325,32 +276,25 @@ struct LearnPage: View {
     }
 
     private func learn() {
-        let work: FinishedWork
-        if let file {
-            work = FinishedWork(name: file.name, content: .text(file.text))
-        } else {
-            let name = Self.pastedName(at: Date(), taken: Set(training.files(for: target).map(\.name)))
-            work = FinishedWork(name: name, content: .text(pastedText))
+        var works = files.map { FinishedWork(name: $0.name, content: .text($0.text)) }
+        if works.isEmpty {
+            let taken = AutoLearnedStore.shared.sources(for: target.autoLabel).compactMap(\.name)
+            works = [FinishedWork(name: Self.pastedName(at: Date(), taken: Set(taken)), content: .text(pastedText))]
         }
         result = nil
         readError = nil
-        learningName = LearnedPreference.sourceFileName(work.name)
-        training.importWork([work], into: target)
+        isLearning = true
+        foundRules = false
+        training.teach(target, from: works)
     }
 
-    /// Clears the box once its writing is kept, so a Cancel or a failure
+    /// Clears writing once it was learned from, so a Cancel or a failure
     /// leaves it there to try again.
-    private func clearIfLearned() {
-        guard let name = learningName, let learned = training.files(for: target).first(where: { $0.name == name }) else { return }
-        if learned.partsSent == 0 {
-            let count = learned.matchedDictations
-            result = count == 0 ? "No matching dictations." : "Matched \(count) \(count == 1 ? "dictation" : "dictations")."
-        } else if learned.proposedRules.isEmpty {
-            result = "No new rules suggested."
-        }
-        learningName = nil
-        file = nil
-        pasted = ""
+    private func clear(_ taught: FilterTrainingSession.Taught?) {
+        guard isLearning, let taught else { return }
+        if files.isEmpty { pasted = "" } else { files.removeAll { $0.name == taught.workName } }
+        foundRules = foundRules || taught.suggestions > 0
+        result = foundRules ? nil : "No new rules suggested."
     }
 
     /// The name pasted text is listed under: its time, numbered when the
@@ -365,43 +309,18 @@ struct LearnPage: View {
 
     // MARK: Asking, progress and what leaves the Mac
 
-    private func answer(_ choice: FilterTrainingSession.Answer, for ask: FilterTrainingSession.Ask) {
-        guard training.ask == ask, training.isLearningEnabled else { return }
-        // Settings can change behind this question without invalidating the view.
-        guard training.destination == ask.destination else {
-            staleDestination = true
-            return
-        }
-        training.answer(choice)
-    }
-
     private func askPanel(_ ask: FilterTrainingSession.Ask) -> some View {
         let provider = ask.destination.summary
-        let limit = (FilterTrainingPrompt.partLength * FilterTrainingPrompt.maximumParts).formatted()
         let scope = ask.destination.server == nil ? "provider" : "server"
-        let changed = staleDestination || training.destination != ask.destination
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Send to \(provider) for \(ask.target.name)?")
+            Text("Send to \(provider) for \(ask.target.displayName)?")
                 .font(.title3.weight(.semibold))
-            if changed {
-                Text("The provider or model changed. Cancel and try again.")
-                    .foregroundStyle(ThemePalette.caution(colorScheme))
-            } else {
-                Text("Both options send matched edits with nearby words. **Send** also includes current rules and up to the first \(limit) characters per document.")
-                Text("WorkFlow remembers **Send** for this \(scope).")
-            }
+            Text("It gets this filter’s rules and up to the first \(FilterTrainingPrompt.maximumCharacters.formatted()) characters of each document. WorkFlow remembers **Send** for this \(scope).")
             WrappingRow(spacing: 8) {
-                Button("Send") { answer(.send, for: ask) }
+                Button("Send") { training.answer(.send) }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!learningEnabled || changed)
                     .accessibilityLabel("Send this writing to \(provider) and suggest rules")
-                Button("Match only") { answer(.matchOnly, for: ask) }
-                    .disabled(!learningEnabled || changed)
-                    .accessibilityHint("Send only matched edits with nearby words to \(provider)")
-                Button("Cancel") {
-                    learningName = nil
-                    training.answer(.cancel)
-                }
+                Button("Cancel") { training.answer(.cancel) }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -411,16 +330,13 @@ struct LearnPage: View {
     private func activityRow(_ activity: FilterTrainingSession.Activity) -> some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("\(activity.step) · \(activity.targetName)")
+            Text("\(activity.step) · \(activity.target.displayName)")
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            Button("Cancel") {
-                learningName = nil
-                training.cancel()
-            }
-            .accessibilityLabel("Stop learning for \(activity.targetName)")
+            Button("Cancel") { training.cancel() }
+            .accessibilityLabel("Stop learning for \(activity.target.displayName)")
         }
         .accessibilityElement(children: .contain)
     }
@@ -429,7 +345,7 @@ struct LearnPage: View {
         let destination = training.destination
         let remembered = !destination.isOnThisMac && training.sendsWithoutAsking(to: destination)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(FilterPrivacyLine.learn(destination))
+            Text(FilterPrivacyLine.teach(destination, sendsWithoutAsking: remembered))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -446,45 +362,49 @@ struct LearnPage: View {
 
     // MARK: Suggested rules
 
-    /// The picked filter's suggestions, newest writing first, for Keep or
-    /// Skip. A kept rule moves to the filter's Rules.
+    /// The picked filter's suggestions, for Keep or Skip. A kept rule moves
+    /// to the filter's list.
     @ViewBuilder
     private var suggestionsCard: some View {
-        let files = training.files(for: target).filter { !$0.proposedRules.isEmpty }
-        if !files.isEmpty {
+        let rules = FilterRules.suggestions(for: target, in: defaults)
+        if !rules.isEmpty {
             PageCard(title: "Suggested for \(listing.name)") {
                 Button("Open filter") { onOpen(.filter(listing.selection)) }
                     .buttonStyle(.link)
                     .font(.body)
                     .accessibilityLabel("Open \(listing.name)’s page to see its rules")
             } content: {
-                ForEach(files) { file in
-                    ForEach(file.proposedRules) { rule in
-                        suggestionRow(rule)
-                    }
-                }
+                ForEach(rules, id: \.self, content: suggestionRow)
             }
         }
     }
 
-    private func suggestionRow(_ rule: TrainedRule) -> some View {
+    private func suggestionRow(_ rule: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(rule.text)
+            Text(rule)
                 .font(.title3)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Keep") {
-                training.approve(rule, in: target)
-                result = training.notices[target.key] == nil ? "Kept for \(listing.name)." : nil
+                training.objectWillChange.send()
+                do {
+                    try FilterRules.keep(rule, for: target, in: defaults)
+                    readError = nil
+                    result = "Kept for \(listing.name)."
+                    NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+                } catch {
+                    readError = error.localizedDescription
+                }
             }
             .buttonStyle(.borderedProminent)
-            .accessibilityLabel("Keep rule: \(rule.text)")
+            .accessibilityLabel("Keep rule: \(rule)")
             Button("Skip") {
-                training.removeRule(rule)
+                training.objectWillChange.send()
+                FilterRules.skip(rule, for: target, in: defaults)
                 result = "Suggestion skipped."
             }
-            .accessibilityLabel("Skip rule: \(rule.text)")
+            .accessibilityLabel("Skip rule: \(rule)")
         }
     }
 }

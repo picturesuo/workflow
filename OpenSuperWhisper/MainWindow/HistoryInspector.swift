@@ -209,7 +209,7 @@ struct HistoryInspector: View {
                 }
             }
             if recording.mode == .dictation {
-                fact("Learned") { learnedValue(recording) }
+                fact("Rules") { rulesValue(recording) }
             }
             if let saved = facts.speakingBadgeLabel {
                 fact("Time saved", help: facts.speakingBadgeHelp) { Text(saved).monospacedDigit() }
@@ -253,28 +253,29 @@ struct HistoryInspector: View {
         }
     }
 
-    /// What the filter that last wrote this text had learned. Nil when
+    /// The rules of the filter that last wrote this text. Nil when
     /// History never kept it: a row without evidence, or one given another
     /// filter before the row kept this itself.
-    static func learned(for recording: Recording, source: DictationSource?) -> [String]? {
-        if let learned = recording.cleanupLearned { return learned }
-        guard let source else { return nil }
+    static func rules(for recording: Recording, source: DictationSource?) -> [String]? {
         // Cleanup wrote nothing, though the row and its evidence may name a filter.
-        guard !recording.filterWroteNothing, let mode = recording.cleanupMode else { return [] }
+        if recording.filterWroteNothing { return [] }
+        if let rules = recording.cleanupLearned { return rules }
+        guard let source else { return nil }
+        guard let mode = recording.cleanupMode else { return [] }
         guard source.selectedMode == mode, source.filterName == recording.cleanupFilterName else { return nil }
         return source.learnedPreferences.filter(\.isEnabled).map(\.instruction)
     }
 
     @ViewBuilder
-    private func learnedValue(_ recording: Recording) -> some View {
-        if let learned = Self.learned(for: recording, source: source) {
-            if learned.isEmpty {
+    private func rulesValue(_ recording: Recording) -> some View {
+        if let rules = Self.rules(for: recording, source: source) {
+            if rules.isEmpty {
                 Text("None").foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 3) {
-                    ForEach(learned.prefix(3), id: \.self) { Text($0) }
-                    if learned.count > 3 {
-                        Text("and \(learned.count - 3) more").foregroundStyle(.secondary)
+                    ForEach(rules.prefix(3), id: \.self) { Text($0) }
+                    if rules.count > 3 {
+                        Text("and \(rules.count - 3) more").foregroundStyle(.secondary)
                     }
                 }
             }

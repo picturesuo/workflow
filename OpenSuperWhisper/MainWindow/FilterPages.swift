@@ -64,29 +64,18 @@ enum FilterPrivacyLine {
             : "Cleanup sends text to \(destination.summary)"
     }
 
-    static func teach(_ destination: CleanupProviderDestination) -> String {
-        destination.isOnThisMac
-            ? "Local suggestions: \(destination.summary)"
-            : "Asks before sending excerpts to \(destination.summary)."
-    }
-
-    /// Teach from file's line once the person may have said yes to this provider.
-    static func training(_ destination: CleanupProviderDestination, sendsWithoutAsking: Bool) -> String {
-        !destination.isOnThisMac && sendsWithoutAsking
-            ? "Sends excerpts to \(destination.summary) without asking."
-            : teach(destination)
+    /// What teaching a filter from finished writing sends.
+    static func teach(_ destination: CleanupProviderDestination, sendsWithoutAsking: Bool) -> String {
+        if destination.isOnThisMac { return "Local suggestions: \(destination.summary)" }
+        return sendsWithoutAsking
+            ? "Sends excerpts and rules to \(destination.summary) without asking."
+            : "Asks before sending excerpts and rules to \(destination.summary)."
     }
 
     static func create(_ destination: CleanupProviderDestination) -> String {
         destination.isOnThisMac
             ? "Drafts locally with \(destination.summary)"
             : "Sends description and sample to \(destination.summary)"
-    }
-
-    static func learn(_ destination: CleanupProviderDestination) -> String {
-        destination.isOnThisMac
-            ? "On this Mac: \(destination.summary)"
-            : "Sends excerpts, rules and matched edits to \(destination.summary)"
     }
 
     static func auto(_ destination: CleanupProviderDestination) -> String {
@@ -532,16 +521,12 @@ struct FilterCard: View {
 
 // MARK: - A filter's page
 
-/// One filter's page: an example, its rules with a box to add one, and
-/// one place to teach it from finished writing. A saved filter adds when
-/// Auto picks it.
+/// One filter's page: an example and its rules, one a line, with a way to
+/// teach it from finished writing. A saved filter adds when Auto picks it.
 struct FilterPage: View {
     let selection: CleanupFilterSelection
     let writingFilter: WritingFilterPreferences
     let store: RecordingStore
-    @ObservedObject var learningSession: CorrectionLearningSession
-    @ObservedObject var finishedFolder: FinishedFolderSession
-    @ObservedObject var training: FilterTrainingSession
     let onOpen: (MainWindowPage) -> Void
     /// Opens New filter with a copy of this filter, or building on it when
     /// it is built in.
@@ -553,8 +538,9 @@ struct FilterPage: View {
     @State private var showsRules = false
     @State private var isEditing = false
     @State private var pendingDeletion = false
-    @State private var pendingReset = false
-    @State private var newRule = ""
+    /// The rules as edited, and as they were last read.
+    @State private var rulesText = ""
+    @State private var savedRules = ""
     @State private var ruleError: String?
     @State private var newWord = ""
     @State private var wordError: String?
@@ -600,15 +586,18 @@ struct FilterPage: View {
                 }
             }
         }
-        .unsavedFilterWork([newRule, newWord, useInTitleWords].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        .unsavedFilterWork(
+            rulesChanged || [newWord, useInTitleWords].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        )
+        .onAppear(perform: loadRules)
         .task(id: TaskKey(selection: selection, name: listing?.name)) { await loadLatest() }
         .onChange(of: showsRules) { _, _ in loadInstructions() }
-        // Saved filters, learned preferences, trained rules and Words all
-        // live in preferences; any change there may change the rules.
+        // Filters, their rules and Words all live in preferences; any
+        // change there may change what is sent.
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
+            loadRules()
             loadInstructions()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .cleanupModeChanged)) { _ in loadInstructions() }
     }
 
     private struct TaskKey: Equatable {
@@ -619,12 +608,7 @@ struct FilterPage: View {
     private func page(_ listing: FilterListing) -> some View {
         WritingPage(intro: "") {
             header(listing)
-            // Every filter's rules and trained files are saved together.
-            SetAsideCopyLine(
-                entries: "filter rules",
-                listKeys: [LearnedPreferenceStore.dataKey, TypedRuleStore.dataKey, FilterTrainingStore.dataKey],
-                defaults: defaults
-            )
+            SetAsideCopyLine(entries: "filter rules", listKeys: FilterRules.listKeys, defaults: defaults)
             if let filter, isEditing {
                 FilterPanel {
                     FilterPanelTitle("Edit \(filter.name)").accessibilityAddTraits(.isHeader)
@@ -637,7 +621,6 @@ struct FilterPage: View {
             exampleCard
             rulesCard(listing)
                 .disabled(isEditing)
-            FilterTrainingCard(target: trainingTarget(listing), session: training, onLearn: onLearn)
             AutoLearnedCard(label: selection.tag, hasRules: filter.map { !$0.useIn.isEmpty || !$0.triggers.isEmpty } ?? false)
             if let filter {
                 autoPicksCard(filter)
@@ -660,16 +643,6 @@ struct FilterPage: View {
             } else {
                 Text("History keeps the dictations this filter already cleaned up.")
             }
-        }
-        .confirmationDialog(
-            "Reset what WorkFlow learned for \(listing.name)?",
-            isPresented: $pendingReset,
-            titleVisibility: .visible
-        ) {
-            Button("Reset \(listing.name)", role: .destructive) { LearnedPreferenceStore.reset(learningTarget, in: defaults) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Other filters keep what they learned, and the rules you wrote stay.")
         }
     }
 
@@ -725,8 +698,6 @@ struct FilterPage: View {
                 Button("Edit…") { isEditing = true }
             }
             Button("Make a New Filter from It") { onMakeFilter(NewFilterSeed(basedOn: baseMode, copying: filter)) }
-            Button("Reset What It Learned…") { pendingReset = true }
-                .disabled(learnedCount == 0 || learningSession.isBusy)
             if filter != nil {
                 Divider()
                 Button("Delete Filter…", role: .destructive) { pendingDeletion = true }
@@ -768,125 +739,68 @@ struct FilterPage: View {
 
     // MARK: Rules
 
-    /// One rule the filter sends; the person's own can be removed here.
-    private struct RuleLine: Identifiable {
-        let id: Int
-        let text: String
-        let remove: (() -> Void)?
-    }
-
-    private var ruleLines: [RuleLine] {
-        var lines: [(String, (() -> Void)?)] = []
-        for instruction in instructions {
-            switch instruction.source {
-            case .builtIn, .digitsSetting:
-                lines.append((instruction.text, nil))
-            case .written:
-                guard let filter else { continue }
-                let written = Self.rules(in: filter.instructions)
-                for line in written {
-                    lines.append((line, written.count > 1 ? { removeRule(line, from: filter) } : nil))
-                }
-            case .fromFile:
-                let text = instruction.text
-                lines.append((text, { removeTrainedRule(text) }))
-            case .learned, .safety, .vocabulary, .typed:
-                continue
-            }
-        }
-        return lines.enumerated().map { RuleLine(id: $0.offset, text: $0.element.0, remove: $0.element.1) }
-    }
+    private var rulesChanged: Bool { FilterRules.lines(rulesText) != FilterRules.lines(savedRules) }
 
     private func rulesCard(_ listing: FilterListing) -> some View {
         FilterPanel {
-            DisclosureGroup(isExpanded: $showsRules) {
-                ruleDetails
-                    .padding(.top, 8)
-            } label: {
-                FilterPanelTitle("Rules")
-            }
-            HStack(spacing: 6) {
-                TextField("Add a rule", text: $newRule)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.title3)
-                    .onSubmit(addRule)
-                    .accessibilityLabel("Add a rule to \(listing.name)")
-                Button("Add", action: addRule)
-                    .disabled(newRule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityLabel("Add the rule")
-            }
+            FilterPanelTitle("Rules").accessibilityAddTraits(.isHeader)
+            TextEditor(text: $rulesText)
+                .font(.title3)
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 88, maxHeight: 240)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(6)
+                .overlay(alignment: .topLeading) {
+                    if rulesText.isEmpty {
+                        Text("One rule per line")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous)
+                        .strokeBorder(ThemePalette.cardBorder(colorScheme), lineWidth: 1)
+                )
+                .accessibilityLabel("Rules for \(listing.name), one per line")
             if let ruleError {
                 Text(ruleError)
                     .font(.body)
                     .foregroundStyle(ThemePalette.caution(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            HStack {
+                if let onLearn {
+                    Button("Teach from finished writing", action: onLearn)
+                        .buttonStyle(.link)
+                        .font(.body)
+                }
+                Spacer(minLength: 4)
+                Button("Save", action: saveRules)
+                    .disabled(!rulesChanged)
+                    .accessibilityLabel("Save the rules for \(listing.name)")
+            }
+            DisclosureGroup("What WorkFlow adds", isExpanded: $showsRules) { addedRules }
+                .font(.body)
         }
     }
 
-    private var ruleDetails: some View {
-        let safety = instructions.filter { $0.source == .safety }
-        let vocabulary = instructions.filter { $0.source == .vocabulary }
-        let typed = instructions.filter { $0.source == .typed }.map(\.text)
+    /// The rest of what cleanup is sent, which is not the person's to edit.
+    private var addedRules: some View {
+        let groups: [(title: String, rules: [CleanupInstruction])] = [
+            (baseMode.displayName, instructions.filter { $0.source == .builtIn(baseMode) || $0.source == .digitsSetting }),
+            ("Safety", instructions.filter { $0.source == .safety }),
+            ("Spellings from Words", instructions.filter { $0.source == .vocabulary }),
+        ]
         return VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(ruleLines) { rule in
-                    ruleRow(rule.text, remove: rule.remove)
-                }
-            }
-            if !typed.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("You added")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(typed, id: \.self) { rule in
-                        ruleRow(rule, remove: { removeTypedRule(rule) })
-                    }
-                }
-                .padding(.top, 2)
-            }
-            if learnedCount > 0 {
-                DisclosureGroup("Learned from your writing (\(learnedCount))") {
-                    LearnedPreferencesList(target: learningTarget, session: learningSession, defaults: defaults)
-                        .padding(.top, 4)
-                }
-                .font(.body)
-            }
-            if !safety.isEmpty {
-                DisclosureGroup("Safety rules WorkFlow always adds (\(safety.count))") {
-                    foldedRules(safety)
-                }
-                .font(.body)
-            }
-            if !vocabulary.isEmpty {
-                DisclosureGroup("Spellings from Words (\(vocabulary.count))") {
-                    foldedRules(vocabulary)
-                }
-                .font(.body)
+            ForEach(groups.filter { !$0.rules.isEmpty }, id: \.title) { group in
+                DisclosureGroup("\(group.title) (\(group.rules.count))") { foldedRules(group.rules) }
             }
         }
-    }
-
-    private func ruleRow(_ text: String, remove: (() -> Void)?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("•").foregroundStyle(.secondary).accessibilityHidden(true)
-            Text(text)
-                .font(.body)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let remove {
-                Button(action: remove) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-                .help("Remove this rule")
-                .accessibilityLabel("Remove rule: \(text)")
-            }
-        }
+        .padding(.top, 8)
     }
 
     private func foldedRules(_ rules: [CleanupInstruction]) -> some View {
@@ -903,40 +817,15 @@ struct FilterPage: View {
         .padding(.top, 4)
     }
 
-    private var learnedCount: Int {
-        LearnedPreferenceStore.load(from: defaults).filter { $0.target == learningTarget }.count
-    }
-
     // MARK: Auto conditions
 
     private func autoPicksCard(_ filter: CustomCleanupFilter) -> some View {
-        let suggestions = finishedFolder.suggestions.filter { $0.filterID == filter.id }
         return FilterPanel {
             DisclosureGroup {
                 conditionList(filter)
                     .padding(.top, 8)
             } label: {
                 FilterPanelTitle("Auto conditions")
-            }
-            ForEach(suggestions) { suggestion in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("Suggested: you say “\(suggestion.word)”")
-                        .font(.body)
-                    Spacer(minLength: 4)
-                    Button("Add") { finishedFolder.add(suggestion) }
-                        .controlSize(.small)
-                        .help(FinishedFolderCard.evidence(suggestion))
-                        .accessibilityLabel("Add \(suggestion.word) to \(suggestion.filterName)")
-                    Button("Dismiss") { finishedFolder.dismiss(suggestion) }
-                        .controlSize(.small)
-                        .accessibilityLabel("Don’t suggest \(suggestion.word) again")
-                }
-            }
-            if !suggestions.isEmpty, let notice = finishedFolder.suggestionNotice {
-                Text(notice)
-                    .font(.body)
-                    .foregroundStyle(ThemePalette.caution(colorScheme))
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -1026,67 +915,24 @@ struct FilterPage: View {
         return .mode(baseMode)
     }
 
-    private func trainingTarget(_ listing: FilterListing) -> FilterTrainingTarget {
-        FilterTrainingTarget(learning: learningTarget, name: listing.name, written: filter?.instructions)
+    /// Shows the saved list, unless an edit to it waits for Save.
+    private func loadRules() {
+        let saved = FilterRules.rules(for: learningTarget, in: defaults).joined(separator: "\n")
+        guard saved != savedRules else { return }
+        if !rulesChanged { rulesText = saved }
+        savedRules = saved
     }
 
-    /// Saves the typed rule for this filter alone, built-in or saved; a
-    /// rule it already has is not added twice.
-    private func addRule() {
-        let typed = newRule.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !typed.isEmpty else { return }
+    private func saveRules() {
         do {
-            try TypedRuleStore.add(typed, to: learningTarget, in: defaults)
-            newRule = ""
-            showsRules = true
+            try FilterRules.save(rulesText, for: learningTarget, in: defaults)
             ruleError = nil
+            savedRules = FilterRules.rules(for: learningTarget, in: defaults).joined(separator: "\n")
+            rulesText = savedRules
             NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
         } catch {
             ruleError = error.localizedDescription
         }
-    }
-
-    private func removeTypedRule(_ shown: String) {
-        guard let rule = TypedRuleStore.rules(for: learningTarget, in: defaults)
-            .first(where: { CleanupPromptBuilder.typedLine($0) == shown }) else { return }
-        TypedRuleStore.remove(rule, from: learningTarget, in: defaults)
-        NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
-    }
-
-    /// The rules a saved filter's instructions hold, one per line.
-    static func rules(in instructions: String) -> [String] {
-        instructions
-            .split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-    }
-
-    /// Removes one line of a saved filter's instructions. The page offers no
-    /// remove on the last line, since a saved filter needs instructions.
-    @MainActor
-    static func removeRule(_ rule: String, from filter: CustomCleanupFilter, in defaults: UserDefaults) throws {
-        var lines = rules(in: filter.instructions)
-        guard let index = lines.firstIndex(of: rule) else { return }
-        lines.remove(at: index)
-        var updated = filter
-        updated.instructions = lines.joined(separator: "\n")
-        try CustomCleanupFilterStore.upsert(updated, in: defaults)
-        NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
-    }
-
-    private func removeRule(_ rule: String, from filter: CustomCleanupFilter) {
-        do {
-            try Self.removeRule(rule, from: filter, in: defaults)
-            ruleError = nil
-        } catch {
-            ruleError = error.localizedDescription
-        }
-    }
-
-    private func removeTrainedRule(_ text: String) {
-        let target = FilterTrainingTarget(learning: learningTarget, name: listing?.name ?? "", written: filter?.instructions)
-        guard let rule = training.files(for: target).flatMap(\.approvedRules).first(where: { $0.text == text }) else { return }
-        training.removeRule(rule)
     }
 
     private func setSymbol(_ symbol: String, of filter: CustomCleanupFilter) {
@@ -1688,11 +1534,11 @@ final class FilterTryOut: ObservableObject {
 struct NewFilterPage: View {
     let writingFilter: WritingFilterPreferences
     let onOpen: (MainWindowPage) -> Void
-    /// Runs after a filter file's filter is saved, with the files to train it from.
+    /// Runs after a filter file's filter is saved, with the files it learns from.
     let onSavedAgentFilter: (CustomCleanupFilter, [URL]) -> Void
     var defaults: UserDefaults = .standard
     @State private var agentFile: AgentFilterOpening?
-    /// What Save filter sends of a filter file's files, as Teach from file says it.
+    /// What Save filter sends of a filter file's files, as Learn says it.
     private let trainingPrivacyLine: String
 
     @State private var example: DroppedWriting?
@@ -1928,7 +1774,7 @@ private struct DraftCard: View {
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 4) {
-                let rules = FilterPage.rules(in: proposal.instructions)
+                let rules = FilterRules.lines(proposal.instructions)
                 ForEach(Array(rules.enumerated()), id: \.offset) { _, rule in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("•").foregroundStyle(.secondary).accessibilityHidden(true)
@@ -1951,10 +1797,7 @@ private struct DraftCard: View {
             mode: proposal.baseMode,
             customName: proposal.name,
             customInstructions: proposal.instructions,
-            // A copy is tried with the rules it will be saved with.
-            customID: session.source?.id,
-            customWritesDigits: proposal.writesDigits,
-            learned: session.source.map { LearnedPreferenceStore.activePreferences(for: .filter($0), in: defaults) } ?? []
+            customWritesDigits: proposal.writesDigits
         )
     }
 

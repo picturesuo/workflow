@@ -66,15 +66,14 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
     let customID: UUID?
     /// Whether the saved filter writes spoken quantities as digits.
     let customWritesDigits: Bool
-    /// Enabled learned preferences for this built-in mode or saved filter.
-    /// A saved filter carries only what it learned itself, never a built-in
-    /// mode's, and its saved instructions are never changed.
-    let learned: [LearnedPreference]
     /// The saved filter's paste style, captured with the rest of the filter.
     let pasteStyle: PasteStyle?
     /// Set only when Auto heard math and the person asked for every quantity
     /// as digits: zero to nine become digits too ("three x" → "3 x").
     private(set) var everyQuantityAsDigits = false
+    /// A built-in filter's rules list, read when the dictation is cleaned
+    /// up. A saved filter's is its `customInstructions`.
+    private(set) var builtInRules: [String] = []
 
     init(
         mode: CleanupMode,
@@ -82,7 +81,6 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
         customInstructions: String? = nil,
         customID: UUID? = nil,
         customWritesDigits: Bool = false,
-        learned: [LearnedPreference] = [],
         pasteStyle: PasteStyle? = nil
     ) {
         self.mode = mode
@@ -94,27 +92,22 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
             self.customID = nil
             self.customWritesDigits = false
             self.pasteStyle = nil
-            self.learned = learned.filter { $0.mode == mode && $0.filterID == nil && $0.isEnabled && $0.isApplicable }
         } else {
             self.customName = name
             self.customInstructions = instructions
             self.customID = customID
             self.customWritesDigits = customWritesDigits
             self.pasteStyle = pasteStyle?.validated
-            self.learned = customID.map { id in
-                learned.filter { $0.filterID == id && $0.isEnabled && $0.isApplicable }
-            } ?? []
         }
     }
 
-    init(filter: CustomCleanupFilter, learned: [LearnedPreference] = []) {
+    init(filter: CustomCleanupFilter) {
         self.init(
             mode: filter.baseMode,
             customName: filter.name,
             customInstructions: filter.instructions,
             customID: filter.id,
             customWritesDigits: filter.writesDigits,
-            learned: learned,
             pasteStyle: filter.pasteStyle
         )
     }
@@ -127,10 +120,22 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
 
     /// Whether a successful cleanup, or a short dictation that skipped it,
     /// finishes spoken quantities as digits on this Mac: built-in Homework always does, a saved filter when it says
-    /// so, and either when it learned the person writes digits.
+    /// so, and another built-in when its rules hold `FilterRules.digitsRule`.
     var writesDigits: Bool {
-        everyQuantityAsDigits
-            || (isCustom ? customWritesDigits : mode == .homework) || learned.contains { $0.kind == .digits }
+        everyQuantityAsDigits || (isCustom ? customWritesDigits : mode == .homework)
+            || FilterRules.contains(FilterRules.digitsRule, in: builtInRules)
+    }
+
+    /// The rules this filter adds to its built-in mode, in order.
+    var rules: [String] { customInstructions.map(FilterRules.lines) ?? builtInRules }
+
+    /// The same built-in filter with its rules list. A saved filter keeps
+    /// the instructions it was captured with.
+    func withBuiltInRules(_ rules: [String]) -> CleanupFilterSnapshot {
+        guard !isCustom else { return self }
+        var copy = self
+        copy.builtInRules = rules
+        return copy
     }
 
     /// The same filter, writing every quantity as digits when asked.
@@ -143,7 +148,7 @@ struct CleanupFilterSnapshot: Equatable, Sendable {
     /// Whether cleanup may choose a number style, which also turns on the
     /// guard's requirement that every spoken number survives.
     var allowsNumberFormatting: Bool {
-        isCustom || mode.formatsNumbers || learned.contains(where: \.formatsNumbers)
+        isCustom || mode.formatsNumbers || !builtInRules.isEmpty
     }
 
     var displayName: String { customName ?? mode.displayName }
@@ -240,7 +245,7 @@ enum CustomCleanupFilterValidationError: LocalizedError, Equatable {
         case .emptyInstructions:
             "Describe what this filter should change, for example “use more hyphens”."
         case .instructionsTooLong:
-            "Keep the instructions to \(CustomCleanupFilterStore.maximumInstructionLength) characters or fewer."
+            "Keep the rules to \(CustomCleanupFilterStore.maximumInstructionLength.formatted()) characters or fewer."
         case .tooManyFilters:
             "You can save up to \(CustomCleanupFilterStore.maximumFilters) custom filters."
         case .tooManyTriggers:
@@ -258,7 +263,7 @@ enum CustomCleanupFilterValidationError: LocalizedError, Equatable {
 enum CustomCleanupFilterStore {
     static let maximumFilters = 50
     static let maximumNameLength = 40
-    static let maximumInstructionLength = 500
+    static let maximumInstructionLength = 10_000
 
     /// The filter Recognize math and science uses unless another is picked.
     /// Its fixed identity lets Auto find it after the person edits or
@@ -367,26 +372,14 @@ enum CustomCleanupFilterStore {
         return filters
     }
 
-    /// Deletes a filter, what it and Auto learned for it and the rules typed for it.
+    /// Deletes a filter, its waiting suggestions and what Auto learned for it.
     @discardableResult
     static func delete(id: UUID, in defaults: UserDefaults = .standard) -> [CustomCleanupFilter] {
         let filters = load(from: defaults).filter { $0.id != id }
         save(filters, to: defaults)
-        LearnedPreferenceStore.removeFilter(id, in: defaults)
-        let key = LearningTarget.storageKey(filter: id)
-        FilterTrainingStore.removeTarget(key, in: defaults)
-        TypedRuleStore.removeTarget(key, in: defaults)
+        FilterRules.remove(filter: id, in: defaults)
         AutoLearnedStore.shared.removeAll(label: CleanupFilterSelection.custom(id).tag)
         return filters
-    }
-
-    /// Gives a new filter everything another was taught, typed or learned:
-    /// what `delete` takes away.
-    static func copyRules(of id: UUID, to newID: UUID, in defaults: UserDefaults = .standard) {
-        LearnedPreferenceStore.copyFilter(id, to: newID, in: defaults)
-        let key = LearningTarget.storageKey(filter: id), newKey = LearningTarget.storageKey(filter: newID)
-        FilterTrainingStore.copyTarget(key, to: newKey, in: defaults)
-        TypedRuleStore.copyTarget(key, to: newKey, in: defaults)
     }
 
     /// "Lab report copy", or "Lab report copy 2" when that is taken, with a
@@ -447,11 +440,10 @@ enum CustomCleanupFilterStore {
     static func currentSnapshot(in defaults: UserDefaults = .standard) -> CleanupFilterSnapshot {
         let filters = load(from: defaults)
         return snapshot(for: currentSelection(in: defaults, filters: filters), filters: filters, in: defaults)
-            ?? builtInSnapshot(baseMode(in: defaults), in: defaults)
+            ?? .builtIn(baseMode(in: defaults))
     }
 
-    /// The filter as a dictation picking it now would capture it, with what
-    /// it learned; nil for a saved filter that no longer exists.
+    /// The filter as a dictation picking it now would capture it; nil for a saved filter that no longer exists.
     static func snapshot(
         for selection: CleanupFilterSelection,
         filters: [CustomCleanupFilter]? = nil,
@@ -460,17 +452,10 @@ enum CustomCleanupFilterStore {
         switch selection {
         case .custom(let id):
             guard let filter = (filters ?? load(from: defaults)).first(where: { $0.id == id }) else { return nil }
-            return CleanupFilterSnapshot(
-                filter: filter,
-                learned: LearnedPreferenceStore.activePreferences(for: .filter(filter), in: defaults)
-            )
+            return CleanupFilterSnapshot(filter: filter)
         case .builtIn(let mode):
-            return builtInSnapshot(mode, in: defaults)
+            return .builtIn(mode)
         }
-    }
-
-    private static func builtInSnapshot(_ mode: CleanupMode, in defaults: UserDefaults) -> CleanupFilterSnapshot {
-        CleanupFilterSnapshot(mode: mode, learned: LearnedPreferenceStore.activePreferences(for: mode, in: defaults))
     }
 
     static func sanitized(_ filters: [CustomCleanupFilter]) -> [CustomCleanupFilter] {

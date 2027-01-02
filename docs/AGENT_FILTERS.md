@@ -2,7 +2,7 @@
 
 This guide is for a coding agent, such as Claude Code or Codex, that a person asks to make them a WorkFlow filter from their finished work, for example "Make a WorkFlow filter from Bio HW 4.pdf".
 
-The agent writes one `.workflowfilter` file and opens it with WorkFlow. WorkFlow shows it on its **New filter** page, and nothing is saved until the person presses **Save filter**. WorkFlow then trains the filter from the files the agent listed, as **Teach from file** on a filter's page does: it asks **Send and propose rules** or **Only match my dictations** unless the person already said yes to that provider, and they **Keep** or **Skip** each proposed rule.
+The agent writes one `.workflowfilter` file and opens it with WorkFlow. WorkFlow shows it on its **New filter** page, and nothing is saved until the person presses **Save filter**. WorkFlow then suggests rules from the files the agent listed, as its **Learn** page does: it asks before sending them unless the person already said yes to that provider, and they **Keep** or **Skip** each suggested rule.
 
 The file goes one way. WorkFlow reads it, never writes to it, and never answers the agent.
 
@@ -29,7 +29,7 @@ The file is one UTF-8 JSON object of at most 64 KB. An unknown key, a missing re
 | `workflow_filter` | yes | number | The format version: `1`. |
 | `name` | yes | string | The filter's name, up to 40 characters, not Everyday, Technical, Homework or Writing. |
 | `base_mode` | yes | string | The built-in filter it builds on: `everyday`, `technical`, `homework` or `writing`. |
-| `instructions` | yes | string | Its rules, up to 500 characters: plain-language wording, punctuation and number style, each with a short example. Never ask it to answer, solve or add content. |
+| `instructions` | yes | string | Its rules, one per line, up to 10,000 characters: plain-language wording, punctuation and number style, each with a short example. Never ask it to answer, solve or add content. |
 | `made_by` | yes | string | Who made the file, up to 40 characters, shown as "Made by …". |
 | `digits` | no | true or false | Writes spoken quantities as digits on the Mac, as Homework does. Off when left out. |
 | `auto_words` | no | list of strings | Up to 8 specific phrases, each up to 3 words and 30 characters, that let **Auto** pick this filter when two of them come up in one dictation. |
@@ -95,7 +95,7 @@ The agent's whole job is the one file above. It never reads, writes or changes:
 2. API keys, the ChatGPT sign-in or anything in the Keychain.
 3. Any other filter: the file format can't name, list, change or delete one.
 4. Words.
-5. Learned preferences, kept rules and what Auto learned: WorkFlow learns them from the listed files after Save, and from the person's own edits.
+5. Kept rules and what Auto learned: WorkFlow learns them from the listed files after Save, and from the person's own choices.
 6. Settings, including the cost stop and the AI provider.
 7. Which filter is in use.
 8. The **Auto** switch.

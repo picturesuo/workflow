@@ -816,34 +816,11 @@ final class MainWindowLayoutTests: XCTestCase {
                        ["Start Meeting Recording…", "Settings…", "Delete All Recordings…"])
         XCTAssertEqual(MoreMenuItem.items(canStartMeeting: false, canDeleteAll: false).map(\.isEnabled), [false, true, false],
                        "No second meeting; nothing to delete; Settings always opens")
-        // With the sidebar hidden, More reaches the sidebar's pages, and
-        // Learn carries the count of files waiting the sidebar would show.
-        let narrow = MoreMenuItem.items(canStartMeeting: true, canDeleteAll: true, showsPages: true, learnBadge: 2)
+        // With the sidebar hidden, More reaches the sidebar's pages.
+        let narrow = MoreMenuItem.items(canStartMeeting: true, canDeleteAll: true, showsPages: true)
         XCTAssertEqual(narrow.map(\.title),
                        ["Start Meeting Recording…", "Filters", "Words", "Learn", "Settings…", "Delete All Recordings…"])
         XCTAssertEqual(narrow.map(\.action), [.startMeeting, .open(.filters), .open(.words), .open(.learn), .settings, .deleteAll])
-        XCTAssertEqual(narrow.map(\.badge), [0, 0, 0, 2, 0, 0])
-
-        let badged = OffscreenHost(
-            HistoryToolbar(
-                title: "History", subtitle: "8 dictations", leadingInset: WFSpace.lg,
-                search: HistorySearch(onQuery: { _ in }),
-                more: MoreMenuItem.items(canStartMeeting: true, canDeleteAll: true, showsPages: true, learnBadge: 2), onMore: { _ in },
-                moreBadge: 2,
-                filterChip: { EmptyView() }, recordControl: { EmptyView() }
-            ),
-            size: CGSize(width: 440, height: WFChrome.titleBarHeight)
-        )
-        let moreValue = AccessibilityTree.withSwiftUITree {
-            HostedAction.first(in: badged.host) { HostedAction.read("accessibilityLabel", of: $0) as? String == "More actions" }
-                .flatMap { HostedAction.read("accessibilityValue", of: $0.node) as? String }
-        }
-        XCTAssertEqual(moreValue, FinishedFolderCard.waitingDescription(2), "More says files are waiting")
-        badged.host.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(badged.host.bitmapImageRepForCachingDisplay(in: badged.host.bounds))
-        badged.host.cacheDisplay(in: badged.host.bounds, to: bitmap)
-        save(bitmap, name: "toolbar-440-learn-count-light")
-        withExtendedLifetime(badged) {}
         XCTAssertTrue(MoreMenuItem.meetingAvailable(isMeetingBusy: false))
         XCTAssertFalse(MoreMenuItem.meetingAvailable(isMeetingBusy: true))
         withExtendedLifetime(toolbar) {}

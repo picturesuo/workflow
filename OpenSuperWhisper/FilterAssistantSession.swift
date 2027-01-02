@@ -202,7 +202,7 @@ final class FilterAssistantSession: ObservableObject {
     }
 
     /// Saves the reviewed proposal as a new filter. A copy also takes the
-    /// original's paste style and every rule kept outside its instructions.
+    /// original's paste style.
     @discardableResult
     func save() -> CustomCleanupFilter? {
         guard let proposal, !isGenerating else { return nil }
@@ -222,9 +222,6 @@ final class FilterAssistantSession: ObservableObject {
         )
         do {
             try CustomCleanupFilterStore.upsert(filter, in: defaults)
-            if let source {
-                CustomCleanupFilterStore.copyRules(of: source.id, to: newFilterID, in: defaults)
-            }
             NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
             errorMessage = nil
             return CustomCleanupFilterStore.load(from: defaults).first { $0.id == newFilterID }

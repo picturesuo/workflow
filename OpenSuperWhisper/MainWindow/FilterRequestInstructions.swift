@@ -7,10 +7,8 @@ extension FilterPage {
     static func requestInstructions(for selection: CleanupFilterSelection, in defaults: UserDefaults) -> [CleanupInstruction]? {
         guard let snapshot = CustomCleanupFilterStore.snapshot(for: selection, in: defaults) else { return nil }
         return CleanupPromptBuilder.instructions(
-            filter: snapshot,
-            vocabulary: VocabularyTerms.preferred(VocabularyStore.load()),
-            trained: FilterTrainingStore.activeRules(for: snapshot, in: defaults),
-            typed: TypedRuleStore.rules(for: snapshot, in: defaults)
+            filter: snapshot.withBuiltInRules(FilterRules.rules(for: .mode(snapshot.mode), in: defaults)),
+            vocabulary: VocabularyTerms.preferred(VocabularyStore.load())
         )
     }
 }

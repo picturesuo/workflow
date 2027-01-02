@@ -10,9 +10,9 @@ for name in \
   Models/{CustomCleanupFilter,PasteStyle,RemovedAppRules,VocabularyEntry} \
   Services/{AnthropicCleanupService,BedrockCleanupService,BedrockPricing,ChatGPTPlanAuth,ChatGPTPlanCleanupService} \
   Services/{CleanupConnectionWarmer,CleanupDeadline,CleanupDisposition,CleanupGuard,CleanupProvider,CleanupRequesting,CleanupRetry} \
-  Services/{AutoLearnedStore,AutoLearner,CorrectionAlignment,CorrectionLearning,FilterAssistant,FilterAutoSelector,FilterTraining,FilterUseIn,HesitationFilter,HomeworkNumberFormatter} \
+  Services/{AutoLearnedStore,AutoLearner,CorrectionAlignment,CorrectionLearning,FilterAssistant,FilterAutoSelector,FilterRules,FilterUseIn,HesitationFilter,HomeworkNumberFormatter} \
   Services/{LoopbackCallbackListener,MathNotationGuard,OpenAIChatCleanupService,ProviderErrorText,SpokenNumberParser} Utils/SavedList \
-  Services/{SubjectSignals,TranscriptCleanupPipeline,TypedRules} \
+  Services/{SubjectSignals,TranscriptCleanupPipeline} \
   Utils/{AppIdentity,AppPreferences,BedrockCredentialStore,BrandPalette,CleanupCredentialStore,LanguageUtil,LegacyCredentialMigration}; do
   sources+=("$app/$name.swift")
 done

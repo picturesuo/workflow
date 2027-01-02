@@ -169,7 +169,6 @@ struct MainWindowSidebar: View {
     let page: MainWindowPage
     let counts: HistoryCounts
     let customFilters: [CustomCleanupFilter]
-    let learnBadge: Int
     let speaking: SpeakingPresentation
     let onOpen: (SidebarDestination) -> Void
     @Environment(\.colorScheme) private var colorScheme
@@ -210,7 +209,7 @@ struct MainWindowSidebar: View {
 
                     section("Teach")
                     item(.words, "Words", "character.book.closed", isSelected: page == .words)
-                    item(.learn, "Learn", "doc.text.magnifyingglass", badge: learnBadge, isSelected: page == .learn)
+                    item(.learn, "Learn", "doc.text.magnifyingglass", isSelected: page == .learn)
                 }
                 .padding(.horizontal, WFSpace.sm)
                 .padding(.bottom, WFSpace.md)
@@ -250,16 +249,16 @@ struct MainWindowSidebar: View {
 
     private func item(
         _ destination: SidebarDestination, _ title: String, _ symbol: String,
-        count: Int? = nil, badge: Int = 0, isSelected: Bool = false
+        count: Int? = nil, isSelected: Bool = false
     ) -> some View {
         Button { onOpen(destination) } label: {
             SidebarRowLabel(
                 title: title, symbol: symbol, trailing: count.flatMap { $0 > 0 ? "\($0)" : nil },
-                badge: badge, isSelected: isSelected
+                isSelected: isSelected
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(badge > 0 ? "\(title), \(FinishedFolderCard.waitingDescription(badge))" : title)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .help(Self.help(for: destination, title: title))
     }
@@ -279,14 +278,13 @@ struct MainWindowSidebar: View {
     }
 }
 
-/// One sidebar row: a symbol, a title, and a count, figure or badge. A row
+/// One sidebar row: a symbol, a title, and a count or figure. A row
 /// without a symbol keeps its place, so every title starts at one edge.
 struct SidebarRowLabel: View {
     let title: String
     var symbol: String?
     var trailing: String?
     var wrapsTitle = false
-    var badge = 0
     var isSelected = false
     @State private var isHovered = false
     @Environment(\.colorScheme) private var colorScheme
@@ -307,9 +305,7 @@ struct SidebarRowLabel: View {
                 .truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            if badge > 0 {
-                CountBadge(count: badge)
-            } else if let trailing {
+            if let trailing {
                 Text(trailing)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)

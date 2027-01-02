@@ -5,12 +5,12 @@ import XCTest
 
 // One synthetic dictation followed end to end through the shipped code: the
 // recognizer's words, cleanup, delivery, History with its original evidence,
-// the finished document matched back to that dictation, the learned mode
-// preference, and the next dictation's cleanup using it. The recognizer,
-// cleanup model, and learning classifier are deterministic fakes that follow
-// rules mechanically, so this proves the plumbing, not how a real provider
-// behaves. Nothing reaches a microphone, model, provider, pasteboard, the
-// user's preferences, or the user's History.
+// rules suggested from the finished document, the one kept, and the next
+// dictation's cleanup using it. The recognizer, cleanup model, and the provider
+// Learn asks are deterministic fakes that follow rules mechanically, so this
+// proves the plumbing, not how a real provider behaves. Nothing reaches a
+// microphone, model, provider, pasteboard, the user's preferences, or the
+// user's History.
 
 /// Returns the words "spoken" into each synthetic audio file.
 private final class SpokenWordsEngine: TranscriptionEngine {
@@ -51,27 +51,18 @@ private final class StyleFollowingCleanup: TranscriptCleanupProviding {
     }
 }
 
-/// A stand-in learning classifier: reads the edits it is sent and names a
-/// spelling preference wherever the person only closed up a space.
-private final class EditReadingClassifier: CleanupChatCompleting {
+/// A stand-in provider: suggests the spelling wherever the finished writing
+/// it is sent closes up "note book".
+private final class WritingReader: CleanupChatCompleting {
     let providerID: CleanupProviderID = .ollama
     private(set) var requests: [ProviderChatRequest] = []
 
     func complete(_ request: ProviderChatRequest) async throws -> CleanupProviderResult {
         requests.append(request)
-        let line = try NSRegularExpression(pattern: #"^(\d+) \[\w+\] ….*«(.*)» → «(.*)»"#, options: [.anchorsMatchLines])
-        let message = request.messages.last?.content ?? ""
-        var preferences: [String] = []
-        for match in line.matches(in: message, range: NSRange(message.startIndex..., in: message)) {
-            let value = { (index: Int) in String(message[Range(match.range(at: index), in: message)!]) }
-            let (number, before, after) = (value(1), value(2), value(3))
-            if before != after, before.replacingOccurrences(of: " ", with: "") == after {
-                preferences.append(#"{"kind": "spelling", "edits": [\#(number)], "from": "\#(before)", "to": "\#(after)"}"#)
-            }
-        }
+        let shows = request.messages.contains { $0.content.contains("notebook") }
         return CleanupProviderResult(
-            text: #"{"preferences": [\#(preferences.joined(separator: ", "))]}"#,
-            inputTokens: 40, outputTokens: 20, modelID: "fixture-classifier"
+            text: shows ? #"{"rules": ["Write “note book” as “notebook”."]}"# : #"{"rules": []}"#,
+            inputTokens: 40, outputTokens: 20, modelID: "fixture-reader"
         )
     }
 }
@@ -101,7 +92,7 @@ final class DictationLearningFlowTests: XCTestCase {
         for url in savedAudio { try? FileManager.default.removeItem(at: url) }
     }
 
-    func testDictationToFinishedDocumentToLearnedModeToNextCleanup() async throws {
+    func testDictationToFinishedDocumentToKeptRuleToNextCleanup() async throws {
         let store = try RecordingStore(
             database: DatabaseQueue(),
             recordingsDirectory: Recording.recordingsDirectory,
@@ -124,6 +115,7 @@ final class DictationLearningFlowTests: XCTestCase {
                 vocabularyProvider: { [] },
                 bedrockBudgetProvider: { nil },
                 filterProvider: { CustomCleanupFilterStore.currentSnapshot(in: defaults) },
+                builtInRulesProvider: { FilterRules.rules(for: .mode($0), in: defaults) },
                 failureRecorder: { _ in }
             ),
             delivery: { delivered.texts.append($0); return .pasteSent }
@@ -166,42 +158,27 @@ final class DictationLearningFlowTests: XCTestCase {
         XCTAssertEqual(firstSource.learnedPreferences, [])
         XCTAssertFalse(try XCTUnwrap(cleanup.prompts.last).contains("Write “note book” as “notebook”."))
 
-        // 2. The finished document closes up "note book"; the rest was typed, not dictated.
-        let classifier = EditReadingClassifier()
-        let session = CorrectionLearningSession(
-            mode: .writing,
-            destination: CleanupProviderDestination(providerID: .ollama, model: "fixture", isOnThisMac: true),
-            chatResolver: { classifier },
-            budgetProvider: { nil },
-            candidateProvider: { try await store.learningCandidates() },
-            defaults: defaults
+        // 2. The finished document closes up "note book", so Learn suggests the spelling.
+        let rule = "Write “note book” as “notebook”."
+        let reader = WritingReader()
+        let training = FilterTrainingSession(
+            destinationProvider: { CleanupProviderDestination(providerID: .ollama, model: "fixture", isOnThisMac: true) },
+            chatResolver: { reader }, budgetProvider: { nil }, defaults: defaults,
+            autoStore: AutoLearnedStore(url: nil, starter: [:])
         )
-        session.document = """
-        Running notes
-
+        training.teach(.mode(.writing), from: [FinishedWork(name: "Running notes", content: .text("""
         I kept a notebook of every route and I wrote down the distance and how my legs felt afterwards.
+        """))])
+        for _ in 0..<400 where training.isBusy { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(reader.requests.count, 1)
+        XCTAssertEqual(FilterRules.suggestions(for: .mode(.writing), in: defaults), [rule])
 
-        This closing paragraph was typed, not dictated, and is never sent anywhere.
-        """
-        session.learn()
-        for _ in 0..<400 where session.isLearning { try await Task.sleep(nanoseconds: 5_000_000) }
-        let report = try XCTUnwrap(session.report, session.errorMessage ?? "no report")
+        // 3. Keep puts it in Writing's rules list, and in no other filter's.
+        try FilterRules.keep(rule, for: .mode(.writing), in: defaults)
+        XCTAssertEqual(FilterRules.rules(for: .mode(.writing), in: defaults), [rule])
+        XCTAssertEqual(FilterRules.rules(for: .mode(.technical), in: defaults), [])
 
-        // 3. The edit matched back to the dictation becomes a Writing preference.
-        XCTAssertEqual(report.status, .learned)
-        XCTAssertEqual(report.matchedDictations, 1)
-        XCTAssertEqual(classifier.requests.count, 1)
-        let sent = try XCTUnwrap(classifier.requests.first?.messages.last?.content)
-        XCTAssertTrue(sent.contains("«note book» → «notebook»"), sent)
-        XCTAssertFalse(sent.contains("typed, not dictated"), "Unmatched document text is never sent")
-        XCTAssertFalse(sent.contains("Running notes"))
-        let learned = LearnedPreferenceStore.preferences(for: .writing, in: defaults)
-        XCTAssertEqual(learned.map(\.kind), [.spelling])
-        XCTAssertEqual(learned.first?.instruction, "Write “note book” as “notebook”.")
-        XCTAssertEqual(learned.first?.origin, .recognition, "Cleanup kept the recognizer's words")
-        XCTAssertEqual(LearnedPreferenceStore.preferences(for: .technical, in: defaults), [])
-
-        // 4. The next Writing dictation is cleaned with the learned preference.
+        // 4. The next Writing dictation is cleaned with the kept rule.
         let nextSpoken = "um I bought another note book for the trail and it fits in my jacket pocket"
         let (next, nextSource) = try await dictate(nextSpoken)
         let nextText = "I bought another notebook for the trail and it fits in my jacket pocket."
@@ -209,22 +186,20 @@ final class DictationLearningFlowTests: XCTestCase {
         XCTAssertEqual(next.transcription, nextText)
         XCTAssertEqual(delivered.texts.last, nextText)
         XCTAssertEqual(nextSource.recognizerText, nextSpoken)
-        XCTAssertEqual(nextSource.learnedPreferences.map(\.kind), [.spelling], "The dictation records what shaped it")
+        XCTAssertEqual(next.cleanupLearned, [rule], "The dictation records what shaped it")
 
-        // Controls: another mode, or learning switched off, leaves the words as spoken.
+        // Controls: another mode, or the rule taken out of the list, leaves the words as spoken.
         CustomCleanupFilterStore.select(.builtIn(.technical), in: defaults)
         let (technical, _) = try await dictate(nextSpoken)
         XCTAssertTrue(technical.transcription.contains("note book"), technical.transcription)
         CustomCleanupFilterStore.select(.builtIn(.writing), in: defaults)
-        LearnedPreferenceStore.setLearningEnabled(false, in: defaults)
-        let (off, offSource) = try await dictate(nextSpoken)
+        try FilterRules.save("", for: .mode(.writing), in: defaults)
+        let (off, _) = try await dictate(nextSpoken)
         XCTAssertTrue(off.transcription.contains("note book"), off.transcription)
-        XCTAssertEqual(offSource.learnedPreferences, [])
-        LearnedPreferenceStore.setLearningEnabled(true, in: defaults)
 
         print("FLOW_TRACE original=\(firstSpoken)")
         print("FLOW_TRACE cleanup=\(firstText) disposition=\(firstSource.disposition.rawValue)")
-        print("FLOW_TRACE learned=\(learned.map(\.instruction)) origin=\(learned.first?.origin.label ?? "")")
+        print("FLOW_TRACE kept=\(rule)")
         print("FLOW_TRACE next=\(next.transcription) technical=\(technical.transcription) off=\(off.transcription)")
 
         // The same flow in the shipped UI: History and the toolbar's record control.

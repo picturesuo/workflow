@@ -94,7 +94,7 @@ final class FilterWorkKeptTests: XCTestCase {
                 chip.fillSwiftUIItems()
                 chip.menu?.performActionForItem(at: chip.indexOfItem(withTitle: "Manage Filters…"))
             }, { self.shows("Choose a filter automatically") }),
-            ("the menu bar", { MainWindowRequest.open(.learn) }, { self.shows("Learn from finished writing") }),
+            ("the menu bar", { MainWindowRequest.open(.learn) }, { self.shows("Choose files of finished writing") }),
             ("the Settings shortcut", { SettingsRequest.open() }, { self.shows("AI cleanup") }),
             ("another filter file", {
                 MainWindowRequest.review(.review(try Self.agentFile(madeBy: "Codex")))
@@ -151,8 +151,9 @@ final class FilterWorkKeptTests: XCTestCase {
     // MARK: Copy
 
     func testMakeANewFilterFromASavedOneCopiesAllOfIt() throws {
-        try TypedRuleStore.add("Never use em dashes", to: .filter(Self.lab))
+        try FilterRules.save(Self.lab.instructions + "\nNever use em dashes", for: .filter(Self.lab))
         let original = requestInstructions(Self.lab.id)
+        var lab = try XCTUnwrap(CustomCleanupFilterStore.load().first)
         try open()
         press("Lab report")
         // No Return: the page saves a typed font only as it closes.
@@ -163,7 +164,6 @@ final class FilterWorkKeptTests: XCTestCase {
 
         let saved = CustomCleanupFilterStore.load()
         XCTAssertEqual(saved.map(\.name), ["Lab report", "Lab report copy"])
-        var lab = Self.lab
         lab.pasteStyle?.fontFamily = "Georgia"
         XCTAssertEqual(saved.first, lab, "The original only gains the font typed on its page")
         let copy = try XCTUnwrap(saved.last)

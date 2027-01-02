@@ -87,9 +87,9 @@ struct Recording: Identifiable, Codable, FetchableRecord, PersistableRecord, Equ
     /// `CleanupFilterSelection` tag. The dictation's evidence keeps the
     /// filter it was made with, so only this identifies the picked one.
     var cleanupFilterPicked: String? = nil
-    /// What the filter that last wrote this row had learned, as worded in its
-    /// request. Nil until the queue finishes the row: a live dictation has
-    /// this only in its evidence.
+    /// The rules the filter that last wrote this row sent, as worded in its
+    /// request. Nil until the row is finished, and on a live dictation saved
+    /// before this kept more than what its evidence holds.
     var cleanupLearned: [String]? = nil
     var rawTokenEstimate: Int? = nil
     var finalTokenEstimate: Int? = nil
@@ -1361,7 +1361,7 @@ class RecordingStore: ObservableObject {
                 updated.cleanupInputTokens = cleanup.inputTokens
                 updated.cleanupOutputTokens = cleanup.outputTokens
                 updated.cleanupModelID = cleanup.modelID
-                updated.cleanupLearned = cleanup.learnedInstructions
+                updated.cleanupLearned = cleanup.rules
                 updated.rawTokenEstimate = cleanup.rawTokenEstimate
                 updated.finalTokenEstimate = cleanup.finalTokenEstimate
                 updated.tokenEstimatorID = cleanup.tokenEstimatorID
@@ -1472,7 +1472,7 @@ class RecordingStore: ObservableObject {
                         Recording.Columns.cleanupInputTokens.set(to: cleanup.inputTokens),
                         Recording.Columns.cleanupOutputTokens.set(to: cleanup.outputTokens),
                         Recording.Columns.cleanupModelID.set(to: cleanup.modelID),
-                        Recording.Columns.cleanupLearned.set(to: cleanup.learnedInstructions.flatMap(Self.encoded)),
+                        Recording.Columns.cleanupLearned.set(to: cleanup.rules.flatMap(Self.encoded)),
                         Recording.Columns.rawTokenEstimate.set(to: cleanup.rawTokenEstimate),
                         Recording.Columns.finalTokenEstimate.set(to: cleanup.finalTokenEstimate),
                         Recording.Columns.tokenEstimatorID.set(to: cleanup.tokenEstimatorID),

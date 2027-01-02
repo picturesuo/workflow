@@ -28,13 +28,6 @@ final class FilterInsightTests: XCTestCase {
         super.tearDown()
     }
 
-    private func learned(_ kind: LearnedPreference.Kind, from: String? = nil, to: String? = nil,
-                         files: [String] = [], evidence: String) -> LearnedPreference {
-        LearnedPreference(mode: Self.calculus.baseMode, kind: kind, from: from, to: to, origin: .finalEdit, evidence: [evidence],
-                          fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date(),
-                          filterID: Self.calculus.id, sourceFileNames: files)
-    }
-
     // MARK: What it asks for
 
     /// The card's list and the request cleanup sends come from one builder:
@@ -44,10 +37,8 @@ final class FilterInsightTests: XCTestCase {
     func testTheCardListsEveryRuleTheCleanupRequestSendsWithItsSource() async throws {
         try CustomCleanupFilterStore.upsert(Self.calculus, in: defaults)
         CustomCleanupFilterStore.select(.custom(Self.calculus.id), in: defaults)
-        LearnedPreferenceStore.merge([
-            learned(.contractions, evidence: "pasted-edit"),
-            learned(.semicolonJoin, files: ["Problem set 4.docx"], evidence: "file-edit"),
-        ], into: .filter(Self.calculus), in: defaults)
+        try FilterRules.keep("Use contractions.", for: .filter(Self.calculus), in: defaults)
+        FilterRules.suggest(["Number each step."], for: .filter(Self.calculus), in: defaults)
         VocabularyStore.save([VocabularyEntry(spoken: "lopital", replacement: "L'Hôpital")])
 
         let provider = PromptCapturingProvider()
@@ -66,7 +57,8 @@ final class FilterInsightTests: XCTestCase {
             XCTAssertTrue(prompt.contains(instruction.text), "Sent: \(instruction.text)")
         }
         let ruleLines = prompt.split(separator: "\n").filter { $0.hasPrefix("- ") }.map { String($0.dropFirst(2)) }
-        XCTAssertEqual(ruleLines.count, 18, "10 safety, 5 Homework, 2 learned and 1 Vocabulary lines are bullets")
+        XCTAssertEqual(ruleLines.count, 18, "10 safety, 5 Homework, 2 rules and 1 Vocabulary lines are bullets")
+        XCTAssertFalse(prompt.contains("Number each step."), "A suggestion is not a rule")
         for line in ruleLines {
             XCTAssertTrue(card.contains { $0.text == line }, "On the card: \(line)")
         }
@@ -80,57 +72,34 @@ final class FilterInsightTests: XCTestCase {
             "Safety rules:",
             "Homework mode:",
             "Custom filter \"Calculus\", based on Homework mode. The user saved these style preferences:",
-            "Learned preferences for the \"Calculus\" filter, each validated against the user's own edits of earlier dictations:",
             "The user's vocabulary: names and terms they use, spelled as they want them written.",
         ], "Only section labels are sent without being listed")
 
         func sources(_ text: String) -> [CleanupInstruction.Source] { card.filter { $0.text.contains(text) }.map(\.source) }
         XCTAssertEqual(sources(Self.calculus.instructions), [.written])
         XCTAssertEqual(sources("writes numerical quantities as digits"), [.digitsSetting])
-        XCTAssertEqual(sources("Use contractions"), [.learned(files: [])])
-        XCTAssertEqual(sources("semicolon rather than"), [.learned(files: ["Problem set 4.docx"])])
+        XCTAssertEqual(sources("Use contractions"), [.written])
         XCTAssertEqual(sources("L'Hôpital"), [.vocabulary])
         XCTAssertEqual(card.filter { $0.source == .builtIn(.homework) }.count, 5)
         // 10 safety rules, the opening, and the guards after the filter's
-        // words, the learned rules and Vocabulary.
-        XCTAssertEqual(card.filter { $0.source == .safety }.count, 14)
+        // rules and Vocabulary.
+        XCTAssertEqual(card.filter { $0.source == .safety }.count, 13)
         XCTAssertEqual(sources("Return only the final rewritten text."), [.safety])
     }
 
-    /// A built-in filter has nothing the person wrote: its own lines, what
-    /// it learned and the safety rules.
-    func testABuiltInFilterAsksForItsOwnLinesAndWhatItLearned() throws {
+    /// A built-in filter asks for its own lines, its rules list and the
+    /// safety rules.
+    func testABuiltInFilterAsksForItsOwnLinesAndItsRules() throws {
         VocabularyStore.save([])
-        LearnedPreferenceStore.merge([
-            LearnedPreference(mode: .everyday, kind: .removeFiller, from: "um", to: nil, origin: .cleanup, evidence: ["e"],
-                              fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date()),
-        ], into: .everyday, in: defaults)
+        try FilterRules.keep("Remove the filler word “um”.", for: .mode(.everyday), in: defaults)
 
         let card = try XCTUnwrap(FilterPage.requestInstructions(for: .builtIn(.everyday), in: defaults))
-        // The opening and 10 safety rules, Everyday's 3 lines, the learned
-        // rule and the guard after it.
+        // The opening and 10 safety rules, Everyday's 3 lines, the rule and
+        // the guard after it.
         XCTAssertEqual(card.map(\.source), Array(repeating: .safety, count: 11) + Array(repeating: .builtIn(.everyday), count: 3)
-            + [.learned(files: []), .safety])
+            + [.written, .safety])
         XCTAssertEqual(card.dropLast().last?.text, "Remove the filler word “um”.")
         XCTAssertNil(FilterPage.requestInstructions(for: .custom(UUID()), in: defaults), "A deleted filter asks for nothing")
-    }
-
-    /// Preferences saved before WorkFlow kept file names still load, with
-    /// none; a name is kept without its folder, and reinforcing adds names.
-    func testLearnedFileNamesLoadFromOlderPreferencesAndGrowWhenReinforced() throws {
-        let id = UUID()
-        let older = """
-        [{"id":"\(id.uuidString)","mode":"everyday","kind":"semicolon_join","isEnabled":true,"origin":"cleanup",\
-        "evidence":["a"],"fromLegacyOnly":false,"learnedAt":0,"updatedAt":0}]
-        """
-        defaults.set(Data(older.utf8), forKey: LearnedPreferenceStore.dataKey)
-        XCTAssertEqual(LearnedPreferenceStore.load(from: defaults).map(\.sourceFileNames), [[]])
-
-        var again = LearnedPreferenceStore.load(from: defaults)[0]
-        again.evidence = ["b"]
-        again.sourceFileNames = ["/Users/someone/Documents/Essay draft.pages"]
-        LearnedPreferenceStore.merge([again], into: .everyday, in: defaults)
-        XCTAssertEqual(LearnedPreferenceStore.load(from: defaults).map(\.sourceFileNames), [["Essay draft.pages"]])
     }
 }
 

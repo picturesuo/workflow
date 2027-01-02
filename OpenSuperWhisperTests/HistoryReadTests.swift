@@ -29,7 +29,7 @@ final class HistoryReadTests: XCTestCase {
         let existing = try await store.existingRecordingIDs([id, UUID()])
         XCTAssertEqual(existing, [id])
         XCTAssertEqual(try reads.take(database), ["recordings(id)"])
-        _ = try await FinishedFolderSession.allHistory(in: store)
+        _ = try await store.learningCandidates(limit: .max)
         XCTAssertEqual(try reads.take(database), [
             "dictation_sources(cleanupInputText,emittedText,filterID,filterName,recognizerText,recordingID,selectedMode)"
                 + ",recordings(cleanupFilterName,cleanupMode,id,mode,status,timestamp,transcription)",
@@ -233,7 +233,7 @@ final class HistoryReadTests: XCTestCase {
 
     /// What a finished document is compared with, for every mix of evidence:
     /// the original words where they were kept, the saved text where not.
-    func testFinishedFolderChecksEveryMixOfRows() async throws {
+    func testAFinishedDocumentIsComparedWithEveryMixOfRows() async throws {
         let (store, database) = try makeStore()
         let filter = UUID()
         var expected: [CorrectionCandidate] = []
@@ -301,7 +301,7 @@ final class HistoryReadTests: XCTestCase {
             for insert in inserts { try db.execute(sql: insert.sql, arguments: insert.arguments) }
         }
 
-        let candidates = try await FinishedFolderSession.allHistory(in: store)
+        let candidates = try await store.learningCandidates(limit: .max)
         XCTAssertEqual(candidates.count, expected.count)
         XCTAssertEqual(zip(candidates, expected).first { $0 != $1 }.map { "\($0)" }, nil, "Same rows, newest first")
         let newest = try await store.learningCandidates(limit: 3)

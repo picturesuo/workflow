@@ -1,90 +1,29 @@
 import Foundation
 
-/// A rule cleanup sends because the person approved it from a finished
-/// file, with the file's name as its source.
-struct CleanupTrainedRule: Equatable, Hashable, Sendable {
-    let text: String
-    let file: String
-}
-
-/// A rule the filter assistant proposed from a finished file. It does
-/// nothing until the person approves it.
-struct TrainedRule: Codable, Equatable, Identifiable, Sendable {
-    enum Status: String, Codable, Sendable {
-        case proposed
-        case approved
-    }
-
-    var id = UUID()
-    var text: String
-    var status: Status
-}
-
-/// What one file's dictations added to a learned preference, so removing
-/// the file can take exactly that back.
-struct TrainedContribution: Codable, Equatable, Sendable {
-    /// `LearnedPreference.key` within the file's target.
-    let preferenceKey: String
-    /// Edit fingerprints this file added; never their text.
-    let evidence: [String]
-    let recordingIDs: [UUID]
-    /// Whether this file put its name on the preference.
-    let addedFileName: Bool
-}
-
-/// One imported file, kept as what it taught: its name and counts, the
-/// rules it proposed, and what it added to learned preferences. Its text
-/// is never kept.
-struct TrainedFile: Codable, Equatable, Identifiable, Sendable {
-    var id = UUID()
-    /// `LearningTarget.storageKey` of the filter it trains.
-    var targetKey: String
-    let name: String
-    let importedAt: Date
-    let characters: Int
-    /// Parts sent to propose rules; zero when only dictations were matched.
-    let partsSent: Int
-    let matchedDictations: Int
-    var contributions: [TrainedContribution]
-    /// Edit fingerprints this import marked reviewed for the target.
-    var reviewed: [String]
-    var rules: [TrainedRule]
-
-    var approvedRules: [TrainedRule] { rules.filter { $0.status == .approved } }
-    var proposedRules: [TrainedRule] { rules.filter { $0.status == .proposed } }
-}
-
 enum FilterTrainingError: LocalizedError, Equatable {
-    case learningDisabled
-    case alreadyImported(String)
     case budgetReached
     case malformedResponse
-    case tooManyRules
 
     var errorDescription: String? {
         switch self {
-        case .learningDisabled:
-            "Learning is off. Turn it on in Learn to train filters from finished work."
-        case .alreadyImported(let name):
-            "\(name) is already in the list. Remove it first to import it again."
         case .budgetReached:
             "The monthly Bedrock limit is reached, so nothing was sent."
         case .malformedResponse:
             "The provider's reply was not a usable list of rules."
-        case .tooManyRules:
-            "This filter has \(FilterTrainingStore.maximumApprovedRules) rules from files. Remove one before approving another."
         }
     }
 }
 
 /// The bounded request that asks the filter assistant for rules from one
 /// part of a finished file, and how its reply is checked. It is separate
-/// from transcript cleanup, which only ever sees rules the person approved.
+/// from transcript cleanup, which only ever sees rules the person kept.
 enum FilterTrainingPrompt {
     static let partLength = FilterAssistantPrompt.maximumExampleLength
     /// At most this many parts of one file are sent: its first 20,000 characters.
     static let maximumParts = 5
+    static let maximumCharacters = partLength * maximumParts
     static let maximumRulesPerPart = 5
+    static let maximumRulesPerFile = 8
     static let maximumRuleLength = 200
     static let minimumRuleLength = 8
     static let maximumOutputTokens = 500
@@ -251,142 +190,10 @@ enum FilterTrainingPrompt {
     }
 }
 
-/// The files each filter was trained from, with their proposed and
-/// approved rules, and the one remembered yes to sending finished work to
-/// each provider. Only approved rules reach cleanup, and only while
-/// learning is on.
-enum FilterTrainingStore {
-    static let dataKey = "filterTrainingFilesData"
+/// The one remembered yes to sending finished work to each provider.
+enum FilterTrainingConsent {
     /// Providers the person said yes to sending finished work to, by raw value.
     static let sendApprovedKey = "filterTrainingSendApprovedProviders"
-    static let maximumFilesPerTarget = 40
-    static let maximumApprovedRules = 20
-    static let maximumProposalsPerFile = 8
-
-    static func load(from defaults: UserDefaults = .standard) -> [TrainedFile] {
-        sanitized(SavedList.read(ReadableEntries<TrainedFile>.self, from: defaults.data(forKey: dataKey)).list?.values ?? [])
-    }
-
-    static func save(_ files: [TrainedFile], to defaults: UserDefaults = .standard) {
-        SavedList.save(
-            sanitized(files), over: ReadableEntries<TrainedFile>.self, current: load(from: defaults), forKey: dataKey, in: defaults
-        )
-    }
-
-    /// A target's files, oldest first.
-    static func files(for target: LearningTarget, in defaults: UserDefaults = .standard) -> [TrainedFile] {
-        load(from: defaults).filter { $0.targetKey == target.storageKey }
-    }
-
-    /// Approved rules for a target, oldest file first, whether or not
-    /// learning is on.
-    static func approvedRules(forKey key: String, in defaults: UserDefaults = .standard) -> [CleanupTrainedRule] {
-        load(from: defaults)
-            .filter { $0.targetKey == key }
-            .flatMap { file in file.approvedRules.map { CleanupTrainedRule(text: $0.text, file: file.name) } }
-    }
-
-    /// What cleanup sends for this filter now: approved rules from its
-    /// files, nothing while learning is off or for a saved filter with no
-    /// identity.
-    static func activeRules(for filter: CleanupFilterSnapshot, in defaults: UserDefaults = .standard) -> [CleanupTrainedRule] {
-        guard LearnedPreferenceStore.isLearningEnabled(in: defaults), let key = storageKey(for: filter) else { return [] }
-        return approvedRules(forKey: key, in: defaults)
-    }
-
-    /// The `LearningTarget.storageKey` a dictation's filter trains under.
-    static func storageKey(for filter: CleanupFilterSnapshot) -> String? {
-        if filter.isCustom {
-            return filter.customID.map(LearningTarget.storageKey(filter:))
-        }
-        return LearningTarget.mode(filter.mode).storageKey
-    }
-
-    /// Adds a file. A target already holding `maximumFilesPerTarget` files
-    /// first loses its oldest through `remove`, so what that file taught goes
-    /// with it; returns that file's name.
-    @discardableResult
-    static func add(_ file: TrainedFile, in defaults: UserDefaults = .standard) throws -> String? {
-        let mine = load(from: defaults).filter { $0.targetKey == file.targetKey }
-        guard !mine.contains(where: { $0.name == file.name }) else {
-            throw FilterTrainingError.alreadyImported(file.name)
-        }
-        var evicted: String?
-        if mine.count >= maximumFilesPerTarget, let oldest = mine.first {
-            remove(oldest.id, in: defaults)
-            evicted = oldest.name
-        }
-        save(load(from: defaults) + [file], to: defaults)
-        return evicted
-    }
-
-    static func approve(_ ruleID: UUID, in defaults: UserDefaults = .standard) throws {
-        try update(defaults) { files in
-            guard let (fileIndex, ruleIndex) = locate(ruleID, in: files),
-                  files[fileIndex].rules[ruleIndex].status == .proposed else { return }
-            let key = files[fileIndex].targetKey
-            let approved = files.filter { $0.targetKey == key }.reduce(0) { $0 + $1.approvedRules.count }
-            guard approved < maximumApprovedRules else { throw FilterTrainingError.tooManyRules }
-            files[fileIndex].rules[ruleIndex].status = .approved
-        }
-    }
-
-    /// Removes a rule, proposed or approved. A dismissed proposal is gone.
-    static func removeRule(_ ruleID: UUID, in defaults: UserDefaults = .standard) {
-        try? update(defaults) { files in
-            guard let (fileIndex, ruleIndex) = locate(ruleID, in: files) else { return }
-            files[fileIndex].rules.remove(at: ruleIndex)
-        }
-    }
-
-    /// Removes the file and everything it taught: its rules, the evidence
-    /// it added to learned preferences, a preference only it supported,
-    /// and its edits from what the filter already reviewed, so importing
-    /// it again learns from them again.
-    static func remove(_ fileID: UUID, in defaults: UserDefaults = .standard) {
-        var files = load(from: defaults)
-        guard let index = files.firstIndex(where: { $0.id == fileID }) else { return }
-        let file = files.remove(at: index)
-        save(files, to: defaults)
-
-        var preferences = LearnedPreferenceStore.load(from: defaults)
-        var changed = false
-        for contribution in file.contributions {
-            guard let i = preferences.firstIndex(where: {
-                $0.target.storageKey == file.targetKey && $0.key == contribution.preferenceKey
-            }) else { continue }
-            let evidence = Set(contribution.evidence)
-            let recordings = Set(contribution.recordingIDs)
-            preferences[i].evidence.removeAll(where: evidence.contains)
-            preferences[i].sourceRecordingIDs.removeAll(where: recordings.contains)
-            if contribution.addedFileName { preferences[i].sourceFileNames.removeAll { $0 == file.name } }
-            if preferences[i].evidence.isEmpty { preferences.remove(at: i) }
-            changed = true
-        }
-        if changed { LearnedPreferenceStore.save(preferences, to: defaults) }
-        LearnedPreferenceStore.unmarkReviewed(file.reviewed, forKey: file.targetKey, in: defaults)
-    }
-
-    /// A deleted saved filter takes its files and rules with it.
-    static func removeTarget(_ key: String, in defaults: UserDefaults = .standard) {
-        let files = load(from: defaults)
-        guard files.contains(where: { $0.targetKey == key }) else { return }
-        save(files.filter { $0.targetKey != key }, to: defaults)
-    }
-
-    /// A copy of a saved filter starts with its files and the rules approved
-    /// from them; suggestions still waiting stay with the original.
-    static func copyTarget(_ key: String, to newKey: String, in defaults: UserDefaults = .standard) {
-        let files = load(from: defaults)
-        let copies = files.filter { $0.targetKey == key }.map { file in
-            var copy = file
-            copy.id = UUID()
-            copy.targetKey = newKey
-            copy.rules = file.approvedRules.map { TrainedRule(text: $0.text, status: $0.status) }
-            return copy
-        }
-        if !copies.isEmpty { save(files + copies, to: defaults) }
-    }
 
     /// What a yes to send finished work is remembered under: the provider,
     /// and for one whose address the person types, that address, so a yes
@@ -414,69 +221,5 @@ enum FilterTrainingStore {
         let approved = defaults.stringArray(forKey: sendApprovedKey) ?? []
         guard approved.contains(key) else { return }
         defaults.set(approved.filter { $0 != key }, forKey: sendApprovedKey)
-    }
-
-    private static func locate(_ ruleID: UUID, in files: [TrainedFile]) -> (Int, Int)? {
-        for (fileIndex, file) in files.enumerated() {
-            if let ruleIndex = file.rules.firstIndex(where: { $0.id == ruleID }) { return (fileIndex, ruleIndex) }
-        }
-        return nil
-    }
-
-    private static func update(_ defaults: UserDefaults, _ change: (inout [TrainedFile]) throws -> Void) throws {
-        var files = load(from: defaults)
-        let before = files
-        try change(&files)
-        if files != before { save(files, to: defaults) }
-    }
-
-    /// Kept files with one-line names and well-formed rules, a target's
-    /// newest files and approved rules within their limits.
-    static func sanitized(_ values: [TrainedFile]) -> [TrainedFile] {
-        var result: [TrainedFile] = []
-        var seen = Set<String>()
-        for var file in values.reversed() {
-            guard let name = LearnedPreference.sourceFileName(file.name), name == file.name,
-                  seen.insert(file.targetKey + "|" + name).inserted,
-                  result.filter({ $0.targetKey == file.targetKey }).count < maximumFilesPerTarget else { continue }
-            var proposals = 0
-            file.rules = file.rules.compactMap { rule in
-                guard let text = FilterTrainingPrompt.cleanRule(rule.text) else { return nil }
-                if rule.status == .proposed {
-                    proposals += 1
-                    guard proposals <= maximumProposalsPerFile else { return nil }
-                }
-                var kept = rule
-                kept.text = text
-                return kept
-            }
-            result.append(file)
-        }
-        result.reverse()
-        // Approved rules past the limit, newest last, stop applying.
-        var approved: [String: Int] = [:]
-        for fileIndex in result.indices {
-            result[fileIndex].rules = result[fileIndex].rules.filter { rule in
-                guard rule.status == .approved else { return true }
-                approved[result[fileIndex].targetKey, default: 0] += 1
-                return approved[result[fileIndex].targetKey, default: 0] <= maximumApprovedRules
-            }
-        }
-        return result
-    }
-}
-
-extension LearnedPreferenceStore {
-    /// Forgets that these edits were reviewed for a target, so a later
-    /// import may learn from them again.
-    static func unmarkReviewed(_ fingerprints: [String], forKey key: String, in defaults: UserDefaults = .standard) {
-        guard !fingerprints.isEmpty else { return }
-        var reviewed = defaults.dictionary(forKey: reviewedKey) as? [String: [String]] ?? [:]
-        guard let current = reviewed[key] else { return }
-        let removed = Set(fingerprints)
-        let kept = current.filter { !removed.contains($0) }
-        guard kept.count != current.count else { return }
-        reviewed[key] = kept.isEmpty ? nil : kept
-        defaults.set(reviewed, forKey: reviewedKey)
     }
 }

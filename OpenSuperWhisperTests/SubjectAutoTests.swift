@@ -609,8 +609,8 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
         }
     }
 
-    /// Paste in Learn teaches the viewed filter without changing the one used for dictation.
-    func testPasteInLearnTargetsTheViewedFilterOnlyForThatVisit() throws {
+    /// The link to Learn teaches the viewed filter without changing the one used for dictation.
+    func testTheLinkToLearnTeachesTheViewedFilterOnlyForThatVisit() throws {
         CustomCleanupFilterStore.select(.builtIn(.technical))
         let window = try MainWindowHost(recordings: [], size: CGSize(width: 1_100, height: 820),
                                         scheme: .light, appStorage: .standard)
@@ -630,8 +630,7 @@ final class SubjectSettingsBindingTests: AutoPreferencesTestCase {
         }
 
         try press("Writing")
-        try press("Teach from file")
-        try press("Paste in Learn")
+        try press("Teach from finished writing")
         XCTAssertEqual(try teachingTarget(), "Writing")
         try press("All filters")
         try press("Learn")

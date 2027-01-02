@@ -136,7 +136,7 @@ final class AgentFilterFileTests: XCTestCase {
         var saved: [(CustomCleanupFilter, [URL])] = []
         let host = OffscreenHost(AnyView(
             NewFilterPage(writingFilter: WritingFilterPreferences(), agentFile: .review(file),
-                          trainingPrivacyLine: FilterPrivacyLine.training(openAI, sendsWithoutAsking: true), defaults: defaults,
+                          trainingPrivacyLine: FilterPrivacyLine.teach(openAI, sendsWithoutAsking: true), defaults: defaults,
                           onSavedAgentFilter: { saved.append(($0, $1)) }) { _ in }
                 .defaultAppStorage(defaults)
         ), size: CGSize(width: 900, height: 1_600))
@@ -145,7 +145,7 @@ final class AgentFilterFileTests: XCTestCase {
         let shown = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
         XCTAssertTrue(shown.contains("Made by Claude Code. Nothing is saved until you press Save filter."), shown.description)
         XCTAssertTrue(shown.contains("missing.pdf can’t be found or read, so it won’t be used."), shown.description)
-        XCTAssertTrue(shown.contains("Sends excerpts to \(openAI.summary) without asking."),
+        XCTAssertTrue(shown.contains("Sends excerpts and rules to \(openAI.summary) without asking."),
                       "Save filter may send the listed files, and the page says so: \(shown)")
         XCTAssertEqual(defaults.persistentDomain(forName: suiteName) as NSDictionary?, before, "Opening saves nothing")
 
@@ -190,13 +190,13 @@ final class AgentFilterFileTests: XCTestCase {
         let openAI = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
         let host = OffscreenHost(AnyView(
             NewFilterPage(writingFilter: WritingFilterPreferences(), agentFile: .review(file),
-                          trainingPrivacyLine: FilterPrivacyLine.training(openAI, sendsWithoutAsking: false), defaults: defaults) { _ in }
+                          trainingPrivacyLine: FilterPrivacyLine.teach(openAI, sendsWithoutAsking: false), defaults: defaults) { _ in }
                 .defaultAppStorage(defaults)
         ), size: CGSize(width: 900, height: 1_600))
         settle(host)
         let shown = AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
         XCTAssertTrue(shown.contains("Bio HW 4.pdf can’t be found or read, so it won’t be used."), shown.description)
-        XCTAssertFalse(shown.contains("Asks before sending excerpts to \(openAI.summary)."), shown.description)
+        XCTAssertFalse(shown.contains("Asks before sending excerpts and rules to \(openAI.summary)."), shown.description)
     }
 
     func testARefusedFileSaysWhyOnNewFilter() throws {

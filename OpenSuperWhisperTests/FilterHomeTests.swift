@@ -165,7 +165,7 @@ final class FilterHomeTests: XCTestCase {
     }
 
     /// Defect found in review: a row another filter wrote last, or none did,
-    /// still showed the first filter's learned preferences and stayed on its
+    /// still showed what the first filter had learned and stayed on its
     /// page. These rows never kept which filter Regenerate With was given.
     func testOnlyTheFilterThatWroteARowLastClaimsIt() async throws {
         let store = try RecordingStore(
@@ -186,11 +186,11 @@ final class FilterHomeTests: XCTestCase {
                 status: status, progress: 1, sourceFileURL: nil, cleanupSource: writer == nil ? .disabled : .ollama,
                 cleanupMode: writer?.baseMode, cleanupFilterName: writer?.name
             )
-            let source = DictationSource(
-                recordingID: row.id, disposition: .pasteSent, filter: CleanupFilterSnapshot(filter: lab, learned: [contractions])
-            )
+            // Saved by an earlier version, which kept learned preferences here.
+            var source = DictationSource(recordingID: row.id, disposition: .pasteSent, filter: CleanupFilterSnapshot(filter: lab))
+            source.learnedPreferences = [contractions]
             try await store.addRecordingSync(row, source: source)
-            return (row.id, HistoryInspector.learned(for: row, source: source))
+            return (row.id, HistoryInspector.rules(for: row, source: source))
         }
 
         let written = try await add(lab)
@@ -228,9 +228,9 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(example.text.count, FilterAssistantPrompt.maximumExampleLength)
         XCTAssertTrue(long.hasPrefix(example.text), "The example is the file's opening")
 
-        // A file past the Learn page's read bound is cut too, not refused.
+        // A very long file is cut too, not refused.
         let huge = String(repeating: entry, count: 5_200)
-        XCTAssertGreaterThan(huge.count, CorrectionLearningSession.maximumLoadedCharacters)
+        XCTAssertGreaterThan(huge.count, 400_000)
         let hugeURL = folder.appendingPathComponent("whole-semester.txt")
         try huge.write(to: hugeURL, atomically: true, encoding: .utf8)
         let cut = await FilterComposer.read(hugeURL)
@@ -245,68 +245,74 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(text, .example(DroppedWriting(name: "Dropped text", text: "Past tense, SI units.")))
     }
 
-    /// The Train card replaces the page's teach area (the plan's filter
-    /// training part): files dropped on it at once each train this filter,
-    /// listed by name in the order dropped.
-    func testFilesDroppedOnTheTrainCardEachTrainTheFilter() async throws {
+    /// Files dropped on Learn at once each teach the picked filter.
+    func testFilesDroppedOnLearnEachTeachTheFilter() async throws {
         CustomCleanupFilterStore.save([Self.lab], to: defaults)
         let folder = try scratchFolder()
-        let first = "The titration took four minutes."
-        let second = "Then the burette read 12.5 mL."
         let urls = [folder.appendingPathComponent("monday.txt"), folder.appendingPathComponent("tuesday.txt")]
-        try first.write(to: urls[0], atomically: true, encoding: .utf8)
-        try second.write(to: urls[1], atomically: true, encoding: .utf8)
-        let session = trainingSession(chat: Drafter(reply: #"{"rules": []}"#))
-        let target = FilterTrainingTarget(learning: .filter(Self.lab), name: Self.lab.name, written: Self.lab.instructions)
+        try "The titration took four minutes.".write(to: urls[0], atomically: true, encoding: .utf8)
+        try "Then the burette read 12.5 mL.".write(to: urls[1], atomically: true, encoding: .utf8)
+        let drafter = Drafter(reply: #"{"rules": ["Write volumes in milliliters."]}"#)
+        let training = trainingSession(chat: drafter)
+        let host = learnHost(training: training, teaches: .custom(Self.lab.id))
+        let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? FileDropTextView }.first)
 
-        await FilterTrainingCard.receive(urls.map { NSItemProvider(object: $0 as NSURL) }, into: target, session: session)
-        for _ in 0..<300 where session.isBusy { try await Task.sleep(nanoseconds: 10_000_000) }
+        try XCTUnwrap(editor.onFileDrop)(urls)
+        try await waitForLearnText("tuesday.txt", in: host)
+        settle(host)
+        XCTAssertTrue(learnText(host).contains("monday.txt"))
+        XCTAssertTrue(press("Suggest rules for Lab report", in: host))
+        try await waitWhileBusy(training, in: host)
 
-        let files = FilterTrainingStore.files(for: .filter(Self.lab), in: defaults)
-        XCTAssertEqual(files.map(\.name), ["monday.txt", "tuesday.txt"], "Both files, in the order dropped")
-        XCTAssertEqual(files.map(\.characters), [first.count, second.count])
+        XCTAssertEqual(drafter.requests.count, 2)
+        XCTAssertTrue(drafter.requests[0].messages.map(\.content).joined().contains("took four minutes"), "In the order dropped")
+        XCTAssertTrue(drafter.requests[1].messages.map(\.content).joined().contains("read 12.5 mL"))
+        XCTAssertTrue(learnText(host).contains("Write volumes in milliliters."))
+        XCTAssertFalse(learnText(host).contains("No new rules suggested."), "The second file had nothing new, but the first did")
+        XCTAssertFalse(learnText(host).contains("monday.txt"), "Writing already learned from is cleared")
+        withExtendedLifetime(host) {}
     }
 
-    /// Finished files teach existing filters; a file on New filter is only a style sample.
-    func testEachFilterPageTakesFinishedWorkOnlyInItsTrainCard() async throws {
+    /// Finished files teach filters in Learn only, which each filter's page
+    /// links to; a file on New filter is only a style sample.
+    func testEachFilterPageLinksToLearnAndOnlyNewFilterTakesASample() throws {
         CustomCleanupFilterStore.save([Self.lab], to: defaults)
-        let finished = try await suggestingSession()
-        let builtIn = AccessibilityTree.withSwiftUITree { controlNames(in: .builtInPage, finished: finished) }
-        let custom = AccessibilityTree.withSwiftUITree { controlNames(in: .customPage, finished: finished) }
-        let newFilter = AccessibilityTree.withSwiftUITree { controlNames(in: .newFilterPage, finished: finished) }
-
-        XCTAssertEqual(builtIn.filter { $0 == "Choose finished writing to teach Technical" }.count, 1, builtIn.description)
-        XCTAssertEqual(custom.filter { $0 == "Choose finished writing to teach Lab report" }.count, 1, custom.description)
-        for names in [builtIn, custom] {
-            XCTAssertFalse(names.contains("Add a sample file of writing in this style"), "A filter's page takes no sample file")
+        let names = Dictionary(uniqueKeysWithValues: [Place.builtInPage, .customPage, .newFilterPage].map { place in
+            (place, AccessibilityTree.withSwiftUITree { controlNames(in: place) })
+        })
+        for place in [Place.builtInPage, .customPage] {
+            XCTAssertEqual(names[place]?.filter { $0 == "Teach from finished writing" }.count, 1, "\(names[place] ?? [])")
+            XCTAssertEqual(names[place]?.contains("Add a sample file of writing in this style"), false, "A filter's page takes no sample file")
         }
-        XCTAssertTrue(newFilter.contains("Add a sample file of writing in this style"), "New filter's box takes a sample")
-        XCTAssertFalse(newFilter.contains { $0.hasPrefix("Choose finished writing") }, "New filter has nothing to teach yet")
+        XCTAssertEqual(names[.newFilterPage]?.contains("Add a sample file of writing in this style"), true, "New filter's box takes a sample")
+        XCTAssertEqual(names[.newFilterPage]?.contains("Teach from finished writing"), false, "New filter has nothing to teach yet")
+
+        var opened = 0
+        let host = filterPageHost(.custom(Self.lab.id), onLearn: { opened += 1 })
+        XCTAssertTrue(press("Teach from finished writing", in: host))
+        XCTAssertEqual(opened, 1)
     }
 
-    /// A custom filter's page: a suggested Auto word is added, a word is
-    /// removed and typed words are saved, each onto the stored filter.
-    func testAutoWordsChangedOnAFilterPageAreSaved() async throws {
+    /// A custom filter's page: a word is removed and typed words are saved,
+    /// each onto the stored filter.
+    func testAutoWordsChangedOnAFilterPageAreSaved() throws {
         CustomCleanupFilterStore.save([Self.lab], to: defaults)
-        let finished = try await suggestingSession()
-        let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: Drafter(reply: ""))
+        let host = filterPageHost(.custom(Self.lab.id))
 
-        XCTAssertTrue(press("Add titration to Lab report", in: host), "Pending suggestions stay visible with conditions closed")
-        XCTAssertEqual(storedLab()?.triggers, ["procedure", "beaker", "titration"])
         XCTAssertTrue(press("Auto conditions", in: host))
         XCTAssertTrue(press("Remove Auto word beaker", in: host))
-        XCTAssertEqual(storedLab()?.triggers, ["procedure", "titration"])
+        XCTAssertEqual(storedLab()?.triggers, ["procedure"])
 
         let current = try XCTUnwrap(storedLab())
         XCTAssertTrue(try FilterPage.addWords("burette, pipette", to: current, in: defaults))
-        XCTAssertEqual(storedLab()?.triggers, ["procedure", "titration", "burette", "pipette"])
+        XCTAssertEqual(storedLab()?.triggers, ["procedure", "burette", "pipette"])
         XCTAssertFalse(try FilterPage.addWords("  ", to: try XCTUnwrap(storedLab()), in: defaults), "Nothing typed, nothing saved")
         withExtendedLifetime(host) {}
     }
 
     /// Use in rules on a filter's page. The ask: Auto picks a filter from
     /// "the app and window title you dictate into", shown on each filter's page.
-    func testUseInRulesAddedAndRemovedOnAFilterPageAreSaved() async throws {
+    func testUseInRulesAddedAndRemovedOnAFilterPageAreSaved() throws {
         CustomCleanupFilterStore.save([Self.lab], to: defaults)
         let chromeHomework = FilterUseRule(bundleID: "com.google.Chrome", appName: "Google Chrome", titleWords: "HW")
         let anyWord = FilterUseRule(bundleID: "com.microsoft.Word", appName: "Microsoft Word")
@@ -316,129 +322,100 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertFalse(try FilterPage.addUseIn(again, to: try XCTUnwrap(storedLab()), in: defaults), "The same app and words is the same rule")
         XCTAssertEqual(storedLab()?.useIn, [chromeHomework, anyWord])
 
-        let finished = try await suggestingSession()
-        let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: Drafter(reply: ""))
+        let host = filterPageHost(.custom(Self.lab.id))
         XCTAssertTrue(press("Auto conditions", in: host))
         XCTAssertTrue(press("Remove Google Chrome, window title has “HW”", in: host))
         XCTAssertEqual(storedLab()?.useIn, [anyWord])
         withExtendedLifetime(host) {}
     }
 
-    /// The plan's question 4 answer: a rule such as "Never use em dashes",
-    /// typed on a built-in filter's page, is saved, listed under You added,
-    /// sent with that filter's cleanup only, and removable.
-    func testARuleTypedOnABuiltInPageIsSavedAndSentOnlyWithThatFilter() throws {
+    /// A rule such as "Never use em dashes" written in a built-in filter's
+    /// list is saved, sent with that filter only, and gone once taken out.
+    func testARuleWrittenOnABuiltInPageIsSavedAndSentOnlyWithThatFilter() throws {
         let notes = CustomCleanupFilter(name: "Meeting notes", baseMode: .everyday, instructions: "Short sentences.")
         CustomCleanupFilterStore.save([notes], to: defaults)
-        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] },
-                                             chatResolver: { throw URLError(.cancelled) })
-        let host = filterPageHost(.builtIn(.everyday), finished: finished, drafter: Drafter(reply: ""))
+        let host = filterPageHost(.builtIn(.everyday))
 
-        XCTAssertTrue(type("Never use em dashes", intoFieldWithPlaceholder: "Add a rule", in: host))
-        XCTAssertTrue(press("Add the rule", in: host))
+        XCTAssertFalse(isEnabled("Save the rules for Everyday", in: host), "Nothing to save yet")
+        try writeRules("Never use em dashes", in: host)
+        XCTAssertEqual(rules(.builtIn(.everyday)), [], "Nothing is sent before Save")
+        XCTAssertTrue(press("Save the rules for Everyday", in: host))
 
-        XCTAssertEqual(TypedRuleStore.rules(for: .mode(.everyday), in: defaults), ["Never use em dashes"])
+        XCTAssertEqual(rules(.builtIn(.everyday)), ["Never use em dashes"])
         XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults), [notes], "No new filter is made")
-        XCTAssertTrue(typedRules(.builtIn(.everyday)).contains("Never use em dashes"))
-        XCTAssertEqual(typedRules(.builtIn(.writing)), [], "Another built-in never gets it")
-        XCTAssertEqual(typedRules(.custom(notes.id)), [], "A saved filter built on Everyday never gets it")
-        let headings = AccessibilityTree.withSwiftUITree {
-            AccessibilityTree.labels(in: host.host, roles: [NSAccessibility.Role(rawValue: "AXHeading")])
+        XCTAssertEqual(rules(.builtIn(.writing)), [], "Another built-in never gets it")
+        XCTAssertEqual(rules(.custom(notes.id)), ["Short sentences."], "A saved filter built on Everyday never gets it")
+
+        try writeRules("", in: host)
+        XCTAssertTrue(press("Save the rules for Everyday", in: host))
+        XCTAssertEqual(rules(.builtIn(.everyday)), [])
+        withExtendedLifetime(host) {}
+    }
+
+    /// A list past the limit says so, keeps what was written in the box and
+    /// saves none of it, so nothing is ever cut without a word.
+    func testRulesPastTheLimitAreRefusedWithTheReasonAndNothingIsCut() throws {
+        try FilterRules.save("Keep my slang", for: .mode(.everyday), in: defaults)
+        let host = filterPageHost(.builtIn(.everyday))
+        func reason() -> String? {
+            AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }.first { $0.hasPrefix("Keep the rules to") }
         }
-        XCTAssertTrue(headings.contains("You added"), headings.description)
+        XCTAssertNil(reason())
+        let written = String(repeating: "x", count: FilterRules.maximumLength + 1)
+        try writeRules(written, in: host)
+        XCTAssertTrue(press("Save the rules for Everyday", in: host))
+        XCTAssertEqual(reason(), "Keep the rules to 10,000 characters or fewer.")
+        XCTAssertEqual(try rulesEditor(in: host).string, written)
+        XCTAssertEqual(rules(.builtIn(.everyday)), ["Keep my slang"])
 
-        XCTAssertTrue(press("Remove rule: Never use em dashes", in: host))
-        XCTAssertEqual(TypedRuleStore.rules(for: .mode(.everyday), in: defaults), [])
-        XCTAssertEqual(typedRules(.builtIn(.everyday)), [])
+        try writeRules(String(written.dropFirst()), in: host)
+        XCTAssertTrue(press("Save the rules for Everyday", in: host))
+        XCTAssertNil(reason(), "A save that worked leaves no notice")
+        XCTAssertEqual(rules(.builtIn(.everyday)).map(\.count), [FilterRules.maximumLength])
         withExtendedLifetime(host) {}
     }
 
-    /// Regression: with 500 words saved, Move to Vocabulary on a filter's
-    /// page kept the preference and showed nothing. The ask: it tells the
-    /// person nothing was moved and why.
-    func testMoveToVocabularyOnAFilterPageSaysWhenVocabularyIsFull() throws {
-        let lunch = LearnedPreference(
-            mode: .everyday, kind: .spelling, from: "lunch", to: "launch", origin: .recognition, evidence: ["a"],
-            fromLegacyOnly: true, learnedAt: Date(), updatedAt: Date()
-        )
-        LearnedPreferenceStore.save([lunch], to: defaults)
-        let full = (1...500).map { VocabularyEntry(spoken: "heard name \($0)", replacement: "Name \($0)") }
-        VocabularyStore.save(full)
-        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] },
-                                             chatResolver: { throw URLError(.cancelled) })
-        let host = filterPageHost(.builtIn(.everyday), finished: finished, drafter: Drafter(reply: ""))
-        func notice() -> String? {
-            AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) }
-                .first { $0.contains("nothing was moved") }
-        }
-
-        XCTAssertTrue(press("Rules", in: host))
-        XCTAssertTrue(press("Learned from your writing (1)", in: host))
-        XCTAssertNil(notice(), "Nothing to say before the press")
-        XCTAssertTrue(press("Move to Vocabulary: \(lunch.instruction)", in: host))
-        XCTAssertEqual(VocabularyStore.load(), full)
-        XCTAssertEqual(LearnedPreferenceStore.load(from: defaults).map(\.id), [lunch.id], "The preference is kept")
-        XCTAssertTrue(try XCTUnwrap(notice(), "The page says nothing was moved").contains("Vocabulary is full"))
-
-        VocabularyStore.save(Array(full.dropLast()))
-        XCTAssertTrue(press("Move to Vocabulary: \(lunch.instruction)", in: host))
-        XCTAssertEqual(VocabularyStore.load().last?.replacement, "launch")
-        XCTAssertEqual(LearnedPreferenceStore.load(from: defaults), [])
-        XCTAssertNil(notice(), "A move that worked leaves no notice")
-        withExtendedLifetime(host) {}
-    }
-
-    /// The same on a saved filter's page: the typed rule is kept beside its
-    /// own instructions, which stay as written, and goes when the filter is deleted.
-    func testARuleTypedOnASavedFilterPageIsSavedAndRemovable() async throws {
+    /// The same list on a saved filter's page is its own instructions, and a
+    /// rule kept in Learn while the page is open never costs what is being written.
+    func testASavedFiltersRulesAreItsOwnListAndAnEditSurvivesAKeptRule() throws {
         CustomCleanupFilterStore.save([Self.lab], to: defaults)
-        let finished = try await suggestingSession()
-        let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: Drafter(reply: ""))
+        let host = filterPageHost(.custom(Self.lab.id))
+        XCTAssertEqual(try rulesEditor(in: host).string, Self.lab.instructions)
 
-        XCTAssertTrue(type("Never use em dashes.", intoFieldWithPlaceholder: "Add a rule", in: host))
-        XCTAssertTrue(press("Add the rule", in: host))
-        XCTAssertEqual(storedLab()?.instructions, Self.lab.instructions, "The filter's own instructions stay as written")
-        XCTAssertEqual(typedRules(.custom(Self.lab.id)), ["Never use em dashes."])
-        XCTAssertEqual(typedRules(.builtIn(.homework)), [], "Its base never gets it")
+        try writeRules(Self.lab.instructions + "\nNever use em dashes.", in: host)
+        XCTAssertTrue(press("Save the rules for Lab report", in: host))
+        XCTAssertEqual(storedLab()?.instructions, Self.lab.instructions + "\nNever use em dashes.")
+        XCTAssertEqual(rules(.builtIn(.homework)), [], "Its base never gets it")
 
-        XCTAssertTrue(type("never use em dashes.", intoFieldWithPlaceholder: "Add a rule", in: host))
-        XCTAssertTrue(press("Add the rule", in: host))
-        XCTAssertEqual(typedRules(.custom(Self.lab.id)), ["Never use em dashes."], "The same rule is kept once")
-
-        XCTAssertTrue(press("Remove rule: Never use em dashes.", in: host))
-        XCTAssertEqual(typedRules(.custom(Self.lab.id)), [])
-
-        // Review finding: the page lists a rule as the prompt sends it, with
-        // its double quotes as apostrophes, and its remove still finds it.
-        XCTAssertTrue(type(#"Never write "basically""#, intoFieldWithPlaceholder: "Add a rule", in: host))
-        XCTAssertTrue(press("Add the rule", in: host))
-        XCTAssertTrue(press("Remove rule: Never write 'basically'", in: host))
-        XCTAssertEqual(TypedRuleStore.rules(for: .filter(Self.lab), in: defaults), [])
-
-        XCTAssertTrue(try TypedRuleStore.add("Write SI units with symbols.", to: .filter(Self.lab), in: defaults))
-        CustomCleanupFilterStore.delete(id: Self.lab.id, in: defaults)
-        XCTAssertEqual(TypedRuleStore.rules(for: .filter(Self.lab), in: defaults), [], "Deleting the filter takes its typed rules")
+        try FilterRules.keep("Write SI units with symbols.", for: .filter(Self.lab), in: defaults)
+        settle(host)
+        XCTAssertTrue(try rulesEditor(in: host).string.hasSuffix("Write SI units with symbols."), "A kept rule shows on the open page")
+        try writeRules("Past tense.", in: host)
+        try FilterRules.keep("Number each step.", for: .filter(Self.lab), in: defaults)
+        settle(host)
+        XCTAssertEqual(try rulesEditor(in: host).string, "Past tense.", "What is being written stays")
         withExtendedLifetime(host) {}
     }
 
-    /// The simplified filter page leads with the written example, not the spoken text or instructions.
-    func testFilterStartsWithOnlyTheWrittenExampleAndExpandsToShowTheOriginalAndInstructions() throws {
+    /// The page leads with the written example and the rules; the spoken
+    /// text and what WorkFlow adds to the rules are one press away.
+    func testAFilterPageShowsTheExampleAndRulesAndFoldsTheRest() throws {
         CustomCleanupFilterStore.save([Self.lab], to: defaults)
-        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] },
-                                             chatResolver: { throw URLError(.cancelled) })
-        let host = filterPageHost(.custom(Self.lab.id), finished: finished, drafter: Drafter(reply: ""))
+        let host = filterPageHost(.custom(Self.lab.id))
         let example = Self.lab.baseMode.example
         func text() -> [String] { AccessibilityTree.withSwiftUITree { AccessibilityTree.texts(in: host.host) } }
         let initial = text()
         XCTAssertTrue(initial.contains("Written: \(example.written)"))
         XCTAssertFalse(initial.contains("You said: \(example.spoken)"))
-        XCTAssertFalse(initial.contains(Self.lab.instructions))
+        XCTAssertEqual(try rulesEditor(in: host).string, Self.lab.instructions)
+        let groups = { AccessibilityTree.withSwiftUITree { AccessibilityTree.labels(in: host.host, roles: [.disclosureTriangle, .button]) } }
+        XCTAssertFalse(groups().contains { $0.hasPrefix("Safety (") })
         XCTAssertTrue(press("Example", in: host))
         XCTAssertTrue(text().contains("You said: \(example.spoken)"))
-        XCTAssertTrue(press("Rules", in: host))
-        XCTAssertTrue(text().contains(Self.lab.instructions))
-        XCTAssertTrue(press("Rules", in: host))
-        XCTAssertFalse(text().contains(Self.lab.instructions))
+        XCTAssertTrue(press("What WorkFlow adds", in: host))
+        XCTAssertTrue(groups().contains { $0.hasPrefix("Safety (") }, groups().description)
+        XCTAssertTrue(press("What WorkFlow adds", in: host))
+        XCTAssertFalse(groups().contains { $0.hasPrefix("Safety (") })
     }
 
     // MARK: Learn and Words
@@ -469,11 +446,8 @@ final class FilterHomeTests: XCTestCase {
     )
 
     private func learnHost(training: FilterTrainingSession, teaches: CleanupFilterSelection,
-                           pasted: String = "", file: DroppedWriting? = nil) -> OffscreenHost<AnyView> {
-        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] },
-                                             chatResolver: { throw URLError(.cancelled) })
-        let page = LearnPage(finishedFolder: finished, training: training, teaches: teaches,
-                             pasted: pasted, file: file, defaults: defaults)
+                           pasted: String = "", files: [DroppedWriting] = []) -> OffscreenHost<AnyView> {
+        let page = LearnPage(training: training, teaches: teaches, pasted: pasted, files: files, defaults: defaults)
         let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: 780, height: 1_400))
         settle(host)
         return host
@@ -498,8 +472,8 @@ final class FilterHomeTests: XCTestCase {
 
         let drafter = Drafter(reply: #"{"rules": ["Use the Oxford comma in lists of three or more.", "Write numbers under ten as words."]}"#)
         let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { drafter }, budgetProvider: { nil },
-                                             candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
-        let host = learnHost(training: training, teaches: .builtIn(.writing), file: essay)
+                                             defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
+        let host = learnHost(training: training, teaches: .builtIn(.writing), files: [essay])
 
         XCTAssertTrue(press("Suggest rules for Writing", in: host))
         XCTAssertNotNil(training.ask, "Learn asks before sending")
@@ -508,7 +482,7 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertTrue(press("Send this writing to \(Self.remote.summary) and suggest rules", in: host))
         try await waitWhileBusy(training, in: host)
         XCTAssertTrue(drafter.sent.contains("What worked was smaller."), "The file's text went to the provider after the yes")
-        XCTAssertEqual(FilterTrainingStore.files(for: .mode(.writing), in: defaults).map(\.name), ["Essay final.docx"])
+        XCTAssertEqual(rules(.builtIn(.writing)), [], "A suggestion is not used before Keep")
 
         XCTAssertTrue(press("Keep rule: Use the Oxford comma in lists of three or more.", in: host))
         XCTAssertTrue(press("Skip rule: Write numbers under ten as words.", in: host))
@@ -524,7 +498,7 @@ final class FilterHomeTests: XCTestCase {
     func testCancelOnLearnsQuestionSendsNothing() async throws {
         let drafter = Drafter(reply: #"{"rules": ["Use the Oxford comma in lists of three or more."]}"#)
         let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { drafter }, budgetProvider: { nil },
-                                             candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
+                                             defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
         let host = learnHost(training: training, teaches: .builtIn(.writing),
                              pasted: "I kept three tasks for each day, wrote them on a card, and crossed them off.")
 
@@ -533,7 +507,7 @@ final class FilterHomeTests: XCTestCase {
         try await waitWhileBusy(training, in: host)
         XCTAssertNil(training.ask)
         XCTAssertEqual(drafter.requests.count, 0)
-        XCTAssertEqual(FilterTrainingStore.load(from: defaults), [])
+        XCTAssertEqual(FilterRules.suggestions(for: .mode(.writing), in: defaults), [])
 
         XCTAssertTrue(press("Suggest rules for Writing", in: host), "The pasted text stays to try again")
         XCTAssertNotNil(training.ask)
@@ -541,8 +515,7 @@ final class FilterHomeTests: XCTestCase {
         withExtendedLifetime(host) {}
     }
 
-    /// Pasted text teaches the picked filter the same way, listed by when
-    /// it was pasted.
+    /// Pasted text teaches the picked filter the same way.
     func testPastedTextOnLearnSuggestsRulesForThePickedFilter() async throws {
         let notes = CustomCleanupFilter(name: "Meeting notes", baseMode: .everyday, instructions: "Short sentences.")
         CustomCleanupFilterStore.save([notes], to: defaults)
@@ -554,10 +527,8 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertTrue(press("Suggest rules for Meeting notes", in: host))
         try await waitWhileBusy(training, in: host)
         XCTAssertTrue(drafter.sent.contains("Priya books the room."), "The pasted text is what was read")
-        let files = FilterTrainingStore.files(for: .filter(notes), in: defaults)
-        XCTAssertEqual(files.count, 1)
-        XCTAssertTrue(files[0].name.hasPrefix("Pasted text, "), files[0].name)
-        XCTAssertEqual(FilterTrainingStore.files(for: .mode(.everyday), in: defaults), [], "Its base learns nothing")
+        XCTAssertTrue(training.taught?.workName.hasPrefix("Pasted text, ") == true)
+        XCTAssertEqual(FilterRules.suggestions(for: .mode(.everyday), in: defaults), [], "Its base learns nothing")
         XCTAssertTrue(press("Keep rule: Start each action item with a verb.", in: host))
         XCTAssertTrue((FilterPage.requestInstructions(for: .custom(notes.id), in: defaults) ?? []).map(\.text)
             .contains("Start each action item with a verb."))
@@ -565,11 +536,12 @@ final class FilterHomeTests: XCTestCase {
     }
 
     /// Learn redesign: the question must describe the writing that will actually
-    /// leave the Mac. Matching alone must not grant permission for excerpts.
-    func testLearnPasteLocksWhileAskingAndMatchOnlyReportsNoMatches() async throws {
+    /// leave the Mac, so the box locks while it waits. A page with no new
+    /// rules says so and gives the box back.
+    func testLearnPasteLocksWhileAskingAndReportsNoNewRules() async throws {
         let chat = Drafter(reply: #"{"rules": []}"#)
         let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { chat }, budgetProvider: { nil },
-                                             candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
+                                             defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
         let host = learnHost(training: training, teaches: .builtIn(.writing))
         let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? FileDropTextView }.first)
         let board = NSPasteboard.withUniqueName()
@@ -589,44 +561,43 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(training.ask?.works.first?.content, .text(paragraph))
         XCTAssertFalse(editor.isEditable)
         XCTAssertNil(editor.onFileDrop)
-        XCTAssertTrue(learnText(host).contains("matched edits"))
-        try captureLearn(host, "paste-consent")
-        XCTAssertTrue(press("Match only", in: host))
-        try await waitWhileBusy(training, in: host)
-        XCTAssertEqual(FilterTrainingStore.files(for: .mode(.writing), in: defaults).map(\.partsSent), [0])
-        let stored = try XCTUnwrap(defaults.data(forKey: FilterTrainingStore.dataKey))
-        XCTAssertNil(stored.range(of: Data(paragraph.utf8)))
+        XCTAssertTrue(learnText(host).contains("first 20,000 characters"))
         XCTAssertTrue(chat.requests.isEmpty)
-        XCTAssertFalse(training.sendsWithoutAsking(to: Self.remote))
-        XCTAssertTrue(learnText(host).contains("No matching dictations."))
+        try captureLearn(host, "paste-consent")
+        XCTAssertTrue(press("Send this writing to \(Self.remote.summary) and suggest rules", in: host))
+        try await waitWhileBusy(training, in: host)
+        XCTAssertEqual(chat.requests.count, 1)
+        XCTAssertFalse(defaults.dictionaryRepresentation().values.contains { ($0 as? Data)?.range(of: Data(paragraph.utf8)) != nil },
+                       "The pasted text is never kept")
+        XCTAssertTrue(learnText(host).contains("No new rules suggested."))
+        XCTAssertEqual(editor.string, "")
         XCTAssertTrue(editor.isEditable)
-        try captureLearn(host, "match-only")
+        try captureLearn(host, "no-new-rules")
     }
 
     /// Learn redesign: returning a selection from Choose file and dropping a
-    /// file both stage it locally. The reset and global switch must still work.
-    func testLearnChooseDropResetAndTurnOff() async throws {
+    /// file both stage it locally, and Ask Before Sending asks again.
+    func testLearnChooseDropAndAskAgain() async throws {
         let url = try essayDocument()
         let blank = url.deletingLastPathComponent().appendingPathComponent("Empty draft.txt")
         try "\n".write(to: blank, atomically: true, encoding: .utf8)
         let rule = "Use the Oxford comma in lists of three or more."
         let chat = Drafter(reply: #"{"rules": ["Use the Oxford comma in lists of three or more."]}"#)
         let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { chat }, budgetProvider: { nil },
-                                             candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
-        let folder = FinishedFolderSession(defaults: defaults, candidateProvider: { [] }, chatResolver: { chat })
-        var selection: URL?
-        var page = LearnPage(finishedFolder: folder, training: training, teaches: .builtIn(.writing), defaults: defaults)
-        page.chooseDocument = { $0(selection) }
+                                             defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
+        var selection: [URL] = []
+        var page = LearnPage(training: training, teaches: .builtIn(.writing), defaults: defaults)
+        page.chooseDocuments = { $0(selection) }
         let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: 440, height: 660))
         settle(host)
-        let choose = "Choose a file of finished writing"
+        let choose = "Choose files of finished writing"
         let suggest = "Suggest rules for Writing"
         XCTAssertTrue(press(choose, in: host))
         let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? FileDropTextView }.first)
         try XCTUnwrap(editor.onFileDrop)([blank])
         try await waitForLearnText("has no text", in: host)
         try captureLearn(host, "empty-file")
-        selection = url
+        selection = [url]
         XCTAssertTrue(press(choose, in: host))
         try await waitForLearnText(url.lastPathComponent, in: host)
         XCTAssertFalse(learnText(host).contains("has no text"))
@@ -644,93 +615,60 @@ final class FilterHomeTests: XCTestCase {
         try await waitForLearnText(url.lastPathComponent, in: host)
         XCTAssertTrue(press(suggest, in: host))
         XCTAssertNotNil(training.ask)
-        // The native switch can report false from AXPress even when it toggles.
-        XCTAssertTrue(training.isLearningEnabled)
-        _ = press("Learn from finished writing", in: host)
-        XCTAssertFalse(training.isLearningEnabled)
-        let send = AccessibilityTree.withSwiftUITree {
-            HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Send this writing to \(Self.remote.summary) and suggest rules" }
-        }
-        XCTAssertFalse(try XCTUnwrap(send).isEnabled)
         XCTAssertTrue(press("Cancel", in: host))
-        XCTAssertTrue(learnText(host).contains("aren’t used"))
-        XCTAssertEqual(FilterTrainingStore.files(for: .mode(.writing), in: defaults).flatMap(\.approvedRules).map(\.text), [rule])
+        XCTAssertTrue(learnText(host).contains(url.lastPathComponent), "The file stays to try again")
+        XCTAssertEqual(rules(.builtIn(.writing)), [rule])
         XCTAssertEqual(chat.requests.count, 1)
-        try captureLearn(host, "off-with-file")
+        try captureLearn(host, "with-file")
     }
 
     /// A settings sheet can change the destination without redrawing Learn.
-    /// Neither answer may send matched edits under the old question.
-    func testLearnRefusesBothAnswersIfTheDestinationChangedSinceDrawing() async throws {
-        let original = "Basically the walk to the station takes fifteen minutes, so we should leave before eight."
-        let candidate = CorrectionCandidate(id: UUID(), timestamp: Date(), emitted: original, cleanupInput: original,
-                                            recognizer: original, provenance: .mode(.writing))
-        let writing = "The walk to the station takes fifteen minutes, so we should leave before eight."
-        for label in ["Match only", "Send this writing to \(Self.remote.summary) and suggest rules"] {
-            var destination = Self.remote
-            let chat = Drafter(reply: #"{"preferences": []}"#)
-            let training = FilterTrainingSession(destinationProvider: { destination }, chatResolver: { chat }, budgetProvider: { nil },
-                                                 candidateProvider: { [candidate] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
-            let host = learnHost(training: training, teaches: .builtIn(.writing), pasted: writing)
-            XCTAssertTrue(press("Suggest rules for Writing", in: host))
-            let question = try XCTUnwrap(training.ask)
-            try AccessibilityTree.withSwiftUITree {
-                let button = try XCTUnwrap(HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == label })
-                XCTAssertTrue(button.isEnabled)
-                destination = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
-                XCTAssertTrue(button.press())
-            }
-            try await waitWhileBusy(training, in: host)
-            XCTAssertEqual(training.ask, question, label)
-            XCTAssertTrue(learnText(host).contains("Cancel and try again"), label)
-            XCTAssertTrue(chat.requests.isEmpty, label)
-            XCTAssertFalse(training.sendsWithoutAsking(to: Self.remote), label)
-            XCTAssertTrue(press("Cancel", in: host))
-        }
-    }
-
-    /// The Learn off state stops submission, not browsing other filters’ suggestions.
-    func testLearnOffKeepsTheReviewTargetAvailable() throws {
-        defaults.set(false, forKey: LearnedPreferenceStore.enabledKey)
-        let host = learnHost(training: trainingSession(chat: Drafter(reply: "")), teaches: .builtIn(.writing),
-                             pasted: "We should leave before eight.")
+    /// Send may not send the writing under the old question.
+    func testLearnSendsNothingIfTheDestinationChangedSinceDrawing() async throws {
+        var destination = Self.remote
+        let chat = Drafter(reply: #"{"rules": []}"#)
+        let training = FilterTrainingSession(destinationProvider: { destination }, chatResolver: { chat }, budgetProvider: { nil },
+                                             defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
+        let host = learnHost(training: training, teaches: .builtIn(.writing), pasted: "We should leave before eight.")
+        XCTAssertTrue(press("Suggest rules for Writing", in: host))
         try AccessibilityTree.withSwiftUITree {
-            let target = try XCTUnwrap(HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Filter to teach" })
-            let suggest = try XCTUnwrap(HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == "Suggest rules for Writing" })
-            XCTAssertTrue(target.isEnabled)
-            XCTAssertFalse(suggest.isEnabled)
+            let send = "Send this writing to \(Self.remote.summary) and suggest rules"
+            let button = try XCTUnwrap(HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == send })
+            destination = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
+            XCTAssertTrue(button.press())
         }
+        try await waitWhileBusy(training, in: host)
+        XCTAssertNil(training.ask)
+        XCTAssertTrue(learnText(host).contains("nothing was sent"))
+        XCTAssertTrue(chat.requests.isEmpty)
+        XCTAssertFalse(training.sendsWithoutAsking(to: Self.remote))
+        XCTAssertFalse(training.sendsWithoutAsking(to: destination))
+        XCTAssertTrue(press("Suggest rules for Writing", in: host), "The writing stays to try again")
+        XCTAssertEqual(training.ask?.destination, destination)
     }
 
-    /// Learn redesign: a file arriving after Learn opened must be visible
-    /// without expanding the watched folder, even in the smallest column.
-    func testLearnOpensForANewFolderMatch() async throws {
-        let original = "I kept three tasks for each day, wrote them on a card, and crossed them off when I finished them."
-        let candidate = CorrectionCandidate(id: UUID(), timestamp: Date(), emitted: original, cleanupInput: original,
-                                            recognizer: original, provenance: .mode(.writing))
-        let chat = Drafter(reply: #"{"preferences": []}"#)
-        let folder = FinishedFolderSession(defaults: defaults, candidateProvider: { [candidate] }, chatResolver: { chat })
-        defer { folder.stopWatching() }
+    /// With nothing to teach from, only Suggest rules waits: the filter can
+    /// still be changed to look at another's suggestions.
+    func testLearnWithNothingToTeachKeepsTheFilterMenuAvailable() throws {
+        let host = learnHost(training: trainingSession(chat: Drafter(reply: "")), teaches: .builtIn(.writing))
+        XCTAssertTrue(isEnabled("Filter to teach", in: host))
+        XCTAssertFalse(isEnabled("Suggest rules for Writing", in: host))
+    }
+
+    /// Suggestions still waiting from an earlier visit show when Learn
+    /// opens, even in the smallest column.
+    func testLearnOpensOnSuggestionsStillWaiting() throws {
         let target = CustomCleanupFilter(name: "Weekly planning and meeting notes", baseMode: .writing, instructions: "Use short paragraphs.")
         CustomCleanupFilterStore.save([target], to: defaults)
-        let training = FilterTrainingSession(destinationProvider: { Self.remote }, chatResolver: { chat }, budgetProvider: { nil },
-                                             candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:]))
-        let page = LearnPage(finishedFolder: folder, training: training, teaches: .custom(target.id), defaults: defaults)
+        FilterRules.suggest(["Start each action item with a verb."], for: .filter(target), in: defaults)
+        let page = LearnPage(training: trainingSession(chat: Drafter(reply: "")), teaches: .custom(target.id), defaults: defaults)
         let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: MainWindowPanes.minimum.width, height: 960))
-        // The page shows this folder's path.
-        let directory = URL(fileURLWithPath: "/tmp/WorkFlow learn page", isDirectory: true)
-        try? FileManager.default.removeItem(at: directory)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
-        let name = "Planning.txt"
-        try original.replacingOccurrences(of: "day,", with: "day;").write(to: directory.appendingPathComponent(name), atomically: true, encoding: .utf8)
-        folder.choose(directory)
-        try await waitForLearnText(name, in: host)
-        XCTAssertEqual(folder.badgeCount, 1)
-        XCTAssertTrue(learnText(host).contains(Self.remote.summary))
-        XCTAssertTrue(chat.requests.isEmpty)
         settle(host)
+        XCTAssertTrue(learnText(host).contains("Suggested for \(target.name)"), learnText(host))
         try captureLearn(host, "waiting")
+        XCTAssertTrue(press("Skip rule: Start each action item with a verb.", in: host))
+        XCTAssertFalse(learnText(host).contains("Suggested for"))
+        XCTAssertEqual(FilterRules.rules(for: .filter(target), in: defaults), [target.instructions])
     }
 
     private func learnText(_ host: OffscreenHost<AnyView>) -> String {
@@ -758,8 +696,7 @@ final class FilterHomeTests: XCTestCase {
         ShareReadyRenders.save(bitmap, name: name, in: self)
     }
 
-    /// Two pastes in one minute keep separate names, so the second is not
-    /// refused as already learned.
+    /// Two pastes in one minute keep separate names, so Auto lists both.
     func testPastesInTheSameMinuteGetTheirOwnNames() {
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         let first = LearnPage.pastedName(at: date, taken: [])
@@ -771,8 +708,6 @@ final class FilterHomeTests: XCTestCase {
     /// The ask: a list's page says in one line that a copy was set aside,
     /// with one way to save it and one to delete it, only while one exists.
     func testEachListsPageSaysACopyWasSetAside() throws {
-        let finished = FinishedFolderSession(defaults: defaults, candidateProvider: { [] },
-                                             chatResolver: { throw URLError(.cancelled) })
         let savedCopies = [VocabularyStore.dataKey, CustomCleanupFilterStore.dataKey].map {
             ($0 + ".unreadableCopies", UserDefaults.standard.object(forKey: $0 + ".unreadableCopies"))
         }
@@ -784,8 +719,8 @@ final class FilterHomeTests: XCTestCase {
             ("filters", CustomCleanupFilterStore.dataKey, .standard, {
                 OffscreenHost(AnyView(FiltersOverviewPage(writingFilter: WritingFilterPreferences(), onOpen: { _ in })), size: CGSize(width: 780, height: 700))
             }),
-            ("filter rules", TypedRuleStore.dataKey, defaults, {
-                self.filterPageHost(.builtIn(.everyday), finished: finished, drafter: Drafter(reply: ""))
+            ("filter rules", FilterRules.builtInKey, defaults, {
+                self.filterPageHost(.builtIn(.everyday))
             }),
         ]
         for page in pages {
@@ -932,9 +867,9 @@ final class FilterHomeTests: XCTestCase {
         return host
     }
 
-    /// The typed rules the filter's cleanup request carries.
-    private func typedRules(_ selection: CleanupFilterSelection) -> [String] {
-        (FilterPage.requestInstructions(for: selection, in: defaults) ?? []).filter { $0.source == .typed }.map(\.text)
+    /// The rules the filter's cleanup request carries.
+    private func rules(_ selection: CleanupFilterSelection) -> [String] {
+        (FilterPage.requestInstructions(for: selection, in: defaults) ?? []).filter { $0.source == .written }.map(\.text)
     }
 
     /// Defect reproduced on the Filters screen: Create with AI was greyed
@@ -1131,30 +1066,32 @@ final class FilterHomeTests: XCTestCase {
     private func trainingSession(chat: Drafter) -> FilterTrainingSession {
         FilterTrainingSession(
             destinationProvider: { CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true) },
-            chatResolver: { chat }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:])
+            chatResolver: { chat }, budgetProvider: { nil }, defaults: defaults, autoStore: AutoLearnedStore(url: nil, starter: [:])
         )
     }
 
-    private func learningSession() -> CorrectionLearningSession {
-        CorrectionLearningSession(
-            mode: .everyday,
-            destination: CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true),
-            chatResolver: { throw URLError(.cancelled) }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults
-        )
-    }
-
-    private func filterPageHost(_ selection: CleanupFilterSelection, finished: FinishedFolderSession, drafter: Drafter) -> OffscreenHost<AnyView> {
+    private func filterPageHost(_ selection: CleanupFilterSelection, onLearn: @escaping () -> Void = {}) -> OffscreenHost<AnyView> {
         let store = try! RecordingStore(
             database: try! DatabaseQueue(), recordingsDirectory: Recording.recordingsDirectory,
             cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
         )
         let page = FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
-                              learningSession: learningSession(), finishedFolder: finished,
-                              training: trainingSession(chat: drafter),
-                              onOpen: { _ in }, defaults: defaults)
+                              onOpen: { _ in }, onLearn: onLearn, defaults: defaults)
         let host = OffscreenHost(AnyView(page.defaultAppStorage(defaults)), size: CGSize(width: 900, height: 2_400))
         settle(host)
         return host
+    }
+
+    private func rulesEditor(in host: OffscreenHost<AnyView>) throws -> NSTextView {
+        try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.isEditable }, "The rules box")
+    }
+
+    /// Writes the whole rules list, the way AppKit reports typing.
+    private func writeRules(_ text: String, in host: OffscreenHost<AnyView>) throws {
+        let editor = try rulesEditor(in: host)
+        editor.string = text
+        editor.didChangeText()
+        settle(host)
     }
 
     private func settle(_ host: OffscreenHost<AnyView>) {
@@ -1237,17 +1174,11 @@ final class FilterHomeTests: XCTestCase {
         triggers: ["procedure", "beaker"]
     )
     private static let vocabularyName = "replacement from note book to notebook"
-    private static let semicolons = LearnedPreference(
-        mode: lab.baseMode, kind: .semicolonJoin, from: nil, to: nil, origin: .cleanup, evidence: ["a", "b"],
-        fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date(), filterID: lab.id
-    )
-
     /// Every control the old panes showed for this fixture, read from the
     /// panes before the move, and where it is now. A renamed control names
     /// what replaced it.
     private static var inventory: [Moved] {
-        let preference = semicolons.instruction
-        return [
+        [
             // Cleanup pane.
             Moved(old: "AI cleanup", new: "AI cleanup", place: .settings),
             Moved(old: "Open AI settings", new: "Provider", place: .settings),
@@ -1261,7 +1192,7 @@ final class FilterHomeTests: XCTestCase {
             Moved(old: "Based on Homework, 1 filters", new: "Lab report filter", place: .overview),
             Moved(old: "Auto phrases: procedure, beaker", new: "Add when Auto picks Lab report", place: .customPage),
             Moved(old: "Use Lab report", new: "Use Lab report", place: .customPage),
-            Moved(old: "Improve Lab report with AI", new: "Add a rule to Lab report", place: .customPage),
+            Moved(old: "Improve Lab report with AI", new: "Rules for Lab report, one per line", place: .customPage),
             Moved(old: "Edit Lab report", new: "More for Lab report", place: .customPage),
             Moved(old: "Delete Lab report", new: "More for Lab report", place: .customPage),
             Moved(old: "Filter name", new: "Filter name", place: .editor),
@@ -1277,28 +1208,27 @@ final class FilterHomeTests: XCTestCase {
             Moved(old: "Delete \(vocabularyName)", new: "Delete \(vocabularyName)", place: .words),
             Moved(old: "Help Parakeet hear vocabulary words", new: "Help Parakeet hear vocabulary words", place: .words),
             Moved(old: "Finished document", new: "Finished writing", place: .learn),
-            Moved(old: "Learn from finished writing", new: "Learn from finished writing", place: .learn),
-            Moved(old: "Add File…", new: "Choose a file of finished writing", place: .learn),
+            Moved(old: "Add File…", new: "Choose files of finished writing", place: .learn),
             Moved(old: "Mode older dictations teach", new: "Filter to teach", place: .learn),
-            Moved(old: "Suggest Auto words from finished work", new: "Watched folder", place: .learn, prefix: true),
-            Moved(old: "Learned preferences for", new: "More for Lab report", place: .customPage),
-            Moved(old: "Use learned preference: \(preference)", new: "Learned from your writing (1)", place: .customPage),
-            Moved(old: "Delete learned preference: \(preference)", new: "Learned from your writing (1)", place: .customPage),
-            Moved(old: "Don’t suggest ", new: "Don’t suggest ", place: .customPage, prefix: true),
-            Moved(old: "Add titration to Lab report", new: "Add titration to Lab report", place: .customPage),
+            Moved(old: "Learned preferences for", new: "Rules for Lab report, one per line", place: .customPage),
         ]
     }
 
-    func testEveryOldCleanupAndPersonalizeControlHasExactlyOneNewPlace() async throws {
+    /// What went with matched edits and the watched folder: one list of
+    /// rules per filter, taught in one place, replaced them.
+    private static let removed = [
+        "Learn from finished writing", "Suggest Auto words", "Use learned preference", "Delete learned preference",
+        "Don’t suggest ", "Add titration to Lab report", "Watched folder", "Match only",
+    ]
+
+    func testEveryOldCleanupAndPersonalizeControlHasExactlyOneNewPlace() throws {
         CustomCleanupFilterStore.save(Self.largeCollection, to: defaults)
         CustomCleanupFilterStore.select(.builtIn(.everyday), in: defaults)
-        LearnedPreferenceStore.save([Self.semicolons], to: defaults)
         VocabularyStore.save([VocabularyEntry(spoken: "note book", replacement: "notebook")])
 
-        let finished = try await suggestingSession()
         var labels: [Place: [String]] = [:]
         for place in Place.allCases {
-            labels[place] = AccessibilityTree.withSwiftUITree { controlNames(in: place, finished: finished) }
+            labels[place] = AccessibilityTree.withSwiftUITree { controlNames(in: place) }
         }
 
         for moved in Self.inventory {
@@ -1306,6 +1236,9 @@ final class FilterHomeTests: XCTestCase {
             let places = Place.allCases.filter { labels[$0, default: []].contains(where: matches) }
             XCTAssertEqual(places, [moved.place],
                            "“\(moved.old)” is now “\(moved.new)” on \(moved.place.rawValue) only; found on \(places.map(\.rawValue))")
+        }
+        for gone in Self.removed {
+            XCTAssertFalse(labels.values.joined().contains { $0.hasPrefix(gone) }, "“\(gone)” is gone")
         }
         for gone in ["Learned preferences for", "Search custom filters", "Add a vocabulary replacement"] {
             XCTAssertFalse(labels[.settings, default: []].contains(gone), "Settings no longer holds “\(gone)”")
@@ -1319,48 +1252,9 @@ final class FilterHomeTests: XCTestCase {
         }
     }
 
-    /// A Finished folder session holding the suggestions a filter's page
-    /// shows: Lab report dictations share words the rest of History doesn't.
-    private func suggestingSession() async throws -> FinishedFolderSession {
-        let lab = [
-            "We started the titration today and the burette was really hard to read at first.",
-            "The second titration went faster today because the burette trick saved twelve minutes.",
-            "Our titration today ended at twelve point four milliliters, really close to the expected value.",
-            "Cleaning the burette today took longer than the titration itself, really, a second time.",
-            "Today I wrote up the titration results and really checked all twelve numbers.",
-        ]
-        var history: [CorrectionCandidate] = []
-        var labIDs: [UUID] = []
-        for (index, text) in lab.enumerated() {
-            let id = UUID()
-            labIDs.append(id)
-            history.append(CorrectionCandidate(id: id, timestamp: Date(timeIntervalSince1970: Double(index)), emitted: text,
-                                               cleanupInput: text, recognizer: text, provenance: .filter(Self.lab.id)))
-        }
-        for index in 0..<40 {
-            let text = ["Today I really need to pick up the groceries and call the dentist about Thursday.",
-                        "The carpool is really late today, so tell the kids to wait inside."][index % 2]
-            history.append(CorrectionCandidate(id: UUID(), timestamp: Date(timeIntervalSince1970: 100 + Double(index)), emitted: text,
-                                               cleanupInput: text, recognizer: text, provenance: .mode(.everyday)))
-        }
-        FinishedFolderSettings.recordMatched([Self.lab.id: labIDs], in: defaults)
-        let candidates = history
-        let session = FinishedFolderSession(defaults: defaults, candidateProvider: { candidates },
-                                            chatResolver: { throw URLError(.cancelled) })
-        session.refreshSuggestions()
-        for _ in 0..<300 where session.suggestions.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
-        XCTAssertFalse(session.suggestions.isEmpty, "The fixture offers suggestions")
-        return session
-    }
-
-    private func controlNames(in place: Place, finished: FinishedFolderSession) -> [String] {
+    private func controlNames(in place: Place) -> [String] {
         let page = CGSize(width: 780, height: 2_400)
         let credentials = StoredCredentialStatus(bedrock: { true }, cleanup: { _ in false }, chatGPTPlan: ChatGPTPlanStandIn.account())
-        let learning = CorrectionLearningSession(
-            mode: .everyday,
-            destination: CleanupProviderDestination(providerID: .ollama, model: "llama3.2", isOnThisMac: true),
-            chatResolver: { throw URLError(.cancelled) }, budgetProvider: { nil }, candidateProvider: { [] }, defaults: defaults
-        )
         let store = try? RecordingStore(
             database: try DatabaseQueue(), recordingsDirectory: Recording.recordingsDirectory,
             cancelQueuedRecording: { _ in }, stopPlayback: { _ in }
@@ -1372,8 +1266,8 @@ final class FilterHomeTests: XCTestCase {
             // The inventory includes controls one disclosure away, not just the first screen.
             let sections: [String]
             switch place {
-            case .builtInPage: sections = ["Rules", "Teach from file"]
-            case .customPage: sections = ["Rules", "Teach from file", "Auto conditions"]
+            case .builtInPage: sections = ["What WorkFlow adds"]
+            case .customPage: sections = ["What WorkFlow adds", "Auto conditions"]
             default: sections = []
             }
             for section in sections {
@@ -1391,9 +1285,7 @@ final class FilterHomeTests: XCTestCase {
         func filterPage(_ selection: CleanupFilterSelection) -> [String] {
             guard let store else { return [] }
             return names(FilterPage(selection: selection, writingFilter: WritingFilterPreferences(), store: store,
-                                    learningSession: learning, finishedFolder: finished,
-                                    training: trainingSession(chat: Drafter(reply: "")),
-                                    onOpen: { _ in }, defaults: defaults))
+                                    onOpen: { _ in }, onLearn: {}, defaults: defaults))
         }
         switch place {
         case .settings:
@@ -1408,7 +1300,7 @@ final class FilterHomeTests: XCTestCase {
         case .newFilterPage: return names(NewFilterPage(writingFilter: WritingFilterPreferences(), defaults: defaults, onOpen: { _ in }))
         case .editor: return names(FilterEditor(draft: Self.lab, defaults: defaults) { _ in }.padding(), size: CGSize(width: 520, height: 600))
         case .words: return names(WordsPage())
-        case .learn: return names(LearnPage(finishedFolder: finished, training: trainingSession(chat: Drafter(reply: "")), defaults: defaults))
+        case .learn: return names(LearnPage(training: trainingSession(chat: Drafter(reply: "")), defaults: defaults))
         }
     }
 }

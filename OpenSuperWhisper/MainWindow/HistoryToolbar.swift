@@ -20,7 +20,6 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
     var microphoneMenu: AnyView?
     /// Files waiting to be learned from, shown on More while the sidebar,
     /// which otherwise shows them, is hidden.
-    var moreBadge = 0
     @ViewBuilder let filterChip: () -> FilterChip
     @ViewBuilder let recordControl: () -> RecordControl
 
@@ -81,7 +80,6 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
                             Menu("Microphone") { microphoneMenu }
                         }
                         Button(item.title, role: item.action == .deleteAll ? .destructive : nil) { onMore(item.action) }
-                            .badge(item.badge)
                             .disabled(!item.isEnabled)
                     }
                 } label: {
@@ -93,20 +91,8 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
                 .menuIndicator(.hidden)
                 .tint(.secondary)
                 .fixedSize()
-                // AppKit draws a menu's label as a one-color image, which
-                // would lose the badge's fill; the badge sits above the menu.
-                .overlay(alignment: .topTrailing) {
-                    if moreBadge > 0 {
-                        CountBadge(count: moreBadge)
-                            .scaleEffect(0.8)
-                            .offset(x: 3, y: -2)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .help(moreBadge > 0 ? "More · \(FinishedFolderCard.waitingDescription(moreBadge))" : "More")
+                .help("More")
                 .accessibilityLabel("More actions")
-                .accessibilityValue(moreBadge > 0 ? FinishedFolderCard.waitingDescription(moreBadge) : "")
 
                 if let inspectorToggle {
                     ToolbarIconButton(
@@ -132,25 +118,22 @@ struct MoreMenuItem: Identifiable, Equatable {
     let title: String
     let action: Action
     let isEnabled: Bool
-    var badge = 0
 
     var id: String { title }
 
     /// The More menu, in order. Meetings are occasional, so they start here.
-    /// A window too narrow for the sidebar also lists the sidebar's pages,
-    /// Learn with the count of files waiting that the sidebar would show.
+    /// A window too narrow for the sidebar also lists the sidebar's pages.
     static func items(
         canStartMeeting: Bool,
         canDeleteAll: Bool,
-        showsPages: Bool = false,
-        learnBadge: Int = 0
+        showsPages: Bool = false
     ) -> [MoreMenuItem] {
         var items = [MoreMenuItem(title: "Start Meeting Recording…", action: .startMeeting, isEnabled: canStartMeeting)]
         if showsPages {
             items += [
                 MoreMenuItem(title: "Filters", action: .open(.filters), isEnabled: true),
                 MoreMenuItem(title: "Words", action: .open(.words), isEnabled: true),
-                MoreMenuItem(title: "Learn", action: .open(.learn), isEnabled: true, badge: learnBadge),
+                MoreMenuItem(title: "Learn", action: .open(.learn), isEnabled: true),
             ]
         }
         items += [

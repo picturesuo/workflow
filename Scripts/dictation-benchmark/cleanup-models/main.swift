@@ -12,16 +12,15 @@ struct Case: Codable {
     var filterInstructions: String?
     var filterID: UUID?
     var writesDigits = false
-    var learned: [LearnedPreference] = []
-    var trained: [String] = []
-    var typed: [String] = []
+    /// A built-in filter's rules list; a saved filter's is its instructions.
+    var rules: [String] = []
     /// Leaves the words out of this case's rows.
     var countsOnly: Bool?
 
     var filter: CleanupFilterSnapshot {
         CleanupFilterSnapshot(
             mode: mode, customName: filterName, customInstructions: filterInstructions,
-            customID: filterID, customWritesDigits: writesDigits, learned: learned
+            customID: filterID, customWritesDigits: writesDigits
         )
     }
 }
@@ -188,8 +187,7 @@ func run(cases path: String, results: String, partSizes: [Int?]) async throws {
                 providerResolver: { recorder },
                 vocabularyProvider: { file.vocabulary },
                 bedrockBudgetProvider: { nil },
-                trainedRulesProvider: { _ in item.trained.map { CleanupTrainedRule(text: $0, file: "") } },
-                typedRulesProvider: { _ in item.typed },
+                builtInRulesProvider: { _ in item.rules },
                 autoConfigProvider: { nil },
                 languageProvider: { "en" },
                 failureRecorder: { _ in }
@@ -234,7 +232,7 @@ func prepare(history: String, cases path: String, count: Int, failed: Bool) thro
     defer { sqlite3_close(database) }
     let query = """
         SELECT r.id, COALESCE(s.cleanupInputText, s.recognizerText), s.selectedMode, s.filterName, s.filterInstructions,
-               s.filterID, s.filterWritesDigits, s.learnedPreferences
+               s.filterID, s.filterWritesDigits
         FROM recordings r JOIN dictation_sources s ON s.recordingID = r.id
         WHERE r.mode = 'dictation' AND r.status = 'completed' AND r.cleanupRequested = 1
         \(failed ? "AND json_extract(r.cleanupDisposition, '$.result') = 'original_kept' AND json_extract(r.cleanupDisposition, '$.reason') = 'unusable_reply'" : "")
@@ -268,9 +266,7 @@ func prepare(history: String, cases path: String, count: Int, failed: Bool) thro
         item.filterInstructions = text(4)
         item.filterID = uuid(5)
         item.writesDigits = sqlite3_column_int(statement, 6) != 0
-        item.learned = (text(7)?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([LearnedPreference].self, from: $0) } ?? []
-        item.trained = FilterTrainingStore.activeRules(for: item.filter, in: defaults).map(\.text)
-        item.typed = TypedRuleStore.rules(for: item.filter, in: defaults)
+        item.rules = FilterRules.rules(for: .mode(mode), in: defaults)
         cases.append(item)
     }
     let data = try JSONEncoder().encode(CaseFile(vocabulary: vocabulary, cases: cases))

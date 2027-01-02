@@ -79,59 +79,56 @@ final class UnreadableListTests: XCTestCase {
     func testOneUnreadableLearnedRuleCostsNoOtherRule() throws {
         let rules = [learned(.semicolonJoin), learned(.digits), learned(.contractions)]
         let stored = try json(rules) { $0[1]["kind"] = "title_case" }
-        defaults.set(stored, forKey: LearnedPreferenceStore.dataKey)
-        XCTAssertEqual(LearnedPreferenceStore.load(from: defaults).map(\.kind), [.semicolonJoin, .contractions])
+        defaults.set(stored, forKey: FilterRules.learnedKey)
 
-        LearnedPreferenceStore.merge([learned(.percentSign)], into: .everyday, in: defaults)
+        FilterRules.adoptOlderRules(in: defaults)
 
-        XCTAssertEqual(LearnedPreferenceStore.load(from: defaults).map(\.kind), [.semicolonJoin, .contractions, .percentSign])
-        XCTAssertEqual(copies(LearnedPreferenceStore.dataKey), [stored])
+        XCTAssertEqual(FilterRules.rules(for: .mode(.everyday), in: defaults), [rules[0].instruction, rules[2].instruction])
+        XCTAssertEqual(copies(FilterRules.learnedKey), [stored])
     }
 
     func testOneUnreadableTypedRuleCostsNoOtherRule() throws {
         let stored = Data(#"{"everyday":["Never use em dashes",{"text":"Newer"},"Keep my slang"],"writing":"Newer","homework":["Show units"]}"#.utf8)
-        defaults.set(stored, forKey: TypedRuleStore.dataKey)
-        XCTAssertEqual(TypedRuleStore.load(from: defaults), [
-            "everyday": ["Never use em dashes", "Keep my slang"], "homework": ["Show units"],
-        ])
+        defaults.set(stored, forKey: FilterRules.builtInKey)
+        func rules() -> [[String]] { CleanupMode.allCases.map { FilterRules.rules(for: .mode($0), in: defaults) } }
+        // Homework, Technical, Everyday, Writing.
+        XCTAssertEqual(rules(), [["Show units"], [], ["Never use em dashes", "Keep my slang"], []])
 
-        try TypedRuleStore.add("Use short sentences", to: .mode(.technical), in: defaults)
+        try FilterRules.save("Use short sentences", for: .mode(.technical), in: defaults)
 
-        XCTAssertEqual(TypedRuleStore.load(from: defaults), [
-            "everyday": ["Never use em dashes", "Keep my slang"], "homework": ["Show units"],
-            "technical": ["Use short sentences"],
-        ])
-        XCTAssertEqual(copies(TypedRuleStore.dataKey), [stored])
+        XCTAssertEqual(rules(), [["Show units"], ["Use short sentences"], ["Never use em dashes", "Keep my slang"], []])
+        XCTAssertEqual(copies(FilterRules.builtInKey), [stored])
     }
 
     func testOneUnreadableTrainedFileCostsNoOtherFile() throws {
-        let files = [trained("Lab 1.docx"), trained("Lab 2.docx"), trained("Lab 3.docx")]
-        let stored = try json(files) { $0[1]["rules"] = [["id": UUID().uuidString, "text": "Use past tense throughout.", "status": "paused"]] }
-        defaults.set(stored, forKey: FilterTrainingStore.dataKey)
-        XCTAssertEqual(FilterTrainingStore.load(from: defaults).map(\.name), ["Lab 1.docx", "Lab 3.docx"])
+        func file(_ rule: String, _ status: String = "approved") -> String {
+            #"{"targetKey":"homework","name":"Lab.docx","rules":[{"text":"\#(rule)","status":"\#(status)"}]}"#
+        }
+        let stored = Data("[\(file("Give every measurement its unit.")),{\"targetKey\":7},\(file("Use past tense throughout.")),\(file("Number each step.", "paused"))]".utf8)
+        defaults.set(stored, forKey: FilterRules.trainedFilesKey)
 
-        try FilterTrainingStore.add(trained("Lab 4.docx"), in: defaults)
+        FilterRules.adoptOlderRules(in: defaults)
 
-        XCTAssertEqual(FilterTrainingStore.load(from: defaults).map(\.name), ["Lab 1.docx", "Lab 3.docx", "Lab 4.docx"])
-        XCTAssertEqual(copies(FilterTrainingStore.dataKey), [stored])
+        XCTAssertEqual(FilterRules.rules(for: .mode(.homework), in: defaults), ["Give every measurement its unit.", "Use past tense throughout."])
+        XCTAssertEqual(FilterRules.suggestions(for: .mode(.homework), in: defaults), ["Number each step."], "One that was not in use waits")
+        XCTAssertEqual(copies(FilterRules.trainedFilesKey), [stored])
     }
 
     // MARK: A list of which nothing can be read
 
     func testAChangeThatAddsNothingLeavesAnUnreadableListAsItWas() {
-        for key in [CustomCleanupFilterStore.dataKey, LearnedPreferenceStore.dataKey, TypedRuleStore.dataKey, FilterTrainingStore.dataKey] {
+        for key in [CustomCleanupFilterStore.dataKey, FilterRules.builtInKey, FilterRules.suggestedKey] {
             defaults.set(Self.cutOff, forKey: key)
         }
         defaults.set(Self.lab.id.uuidString, forKey: CustomCleanupFilterStore.selectedIDKey)
         UserDefaults.standard.set(Self.cutOff, forKey: Self.wordsKey)
 
         CustomCleanupFilterStore.delete(id: Self.notes.id, in: defaults)
-        LearnedPreferenceStore.reset(.everyday, in: defaults)
-        TypedRuleStore.removeTarget("everyday", in: defaults)
-        FilterTrainingStore.save([], to: defaults)
+        XCTAssertNoThrow(try FilterRules.save("", for: .mode(.everyday), in: defaults))
+        FilterRules.skip("Number each step.", for: .mode(.everyday), in: defaults)
         VocabularyStore.save([])
 
-        for key in [CustomCleanupFilterStore.dataKey, LearnedPreferenceStore.dataKey, TypedRuleStore.dataKey, FilterTrainingStore.dataKey] {
+        for key in [CustomCleanupFilterStore.dataKey, FilterRules.builtInKey, FilterRules.suggestedKey] {
             XCTAssertEqual(defaults.data(forKey: key), Self.cutOff, key)
         }
         XCTAssertEqual(UserDefaults.standard.data(forKey: Self.wordsKey), Self.cutOff)
@@ -183,7 +180,7 @@ final class UnreadableListTests: XCTestCase {
         defaults.set("Lab report", forKey: key)
         try CustomCleanupFilterStore.upsert(Self.notes, in: defaults)
 
-        let shown = try XCTUnwrap(SetAsideCopies(of: [LearnedPreferenceStore.dataKey, key], in: defaults))
+        let shown = try XCTUnwrap(SetAsideCopies(of: [FilterRules.learnedKey, key], in: defaults))
         let file = try XCTUnwrap(JSONSerialization.jsonObject(with: shown.file()) as? [String: [Any]])
         XCTAssertEqual(Array(file.keys), [key])
         let copies = try XCTUnwrap(file[key])
@@ -217,11 +214,6 @@ final class UnreadableListTests: XCTestCase {
     private func learned(_ kind: LearnedPreference.Kind) -> LearnedPreference {
         LearnedPreference(mode: .everyday, kind: kind, from: nil, to: nil, origin: .finalEdit, evidence: ["\(kind.rawValue) edit"],
                           fromLegacyOnly: false, learnedAt: Date(), updatedAt: Date())
-    }
-
-    private func trained(_ name: String) -> TrainedFile {
-        TrainedFile(targetKey: "homework", name: name, importedAt: Date(), characters: 4_200, partsSent: 1, matchedDictations: 2,
-                    contributions: [], reviewed: [], rules: [TrainedRule(text: "Give every measurement its unit.", status: .approved)])
     }
 
     /// A list as the app encodes it, with one entry then changed by hand.

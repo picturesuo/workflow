@@ -50,9 +50,9 @@ struct TranscriptCleanupOutcome: Equatable {
         selectedFilter?.everyQuantityAsDigits == true
     }
 
-    /// What the selected filter had learned, as worded in its request.
-    var learnedInstructions: [String]? {
-        selectedFilter?.learned.map(\.instruction)
+    /// The selected filter's rules, as its request listed them.
+    var rules: [String]? {
+        selectedFilter?.rules
     }
 
     init(
@@ -148,12 +148,9 @@ final class TranscriptCleanupPipeline {
     private let vocabularyProvider: () -> [VocabularyEntry]
     private let bedrockBudgetProvider: () async -> BedrockBudgetStatus?
     private let filterProvider: () -> CleanupFilterSnapshot
-    /// Rules approved from finished files for the filter a dictation uses,
-    /// read when it is cleaned up, as Vocabulary is.
-    private let trainedRulesProvider: (CleanupFilterSnapshot) -> [CleanupTrainedRule]
-    /// Rules typed on the page of the filter a dictation uses, read when it
-    /// is cleaned up.
-    private let typedRulesProvider: (CleanupFilterSnapshot) -> [String]
+    /// A built-in filter's rules list, read when a dictation is cleaned up,
+    /// as Vocabulary is.
+    private let builtInRulesProvider: (CleanupMode) -> [String]
     /// Auto's choices, or nil when a filter was picked by hand.
     private let autoConfigProvider: () -> FilterAutoConfig?
     /// Takes the filter picked by hand for the next dictation under Auto, so
@@ -188,12 +185,7 @@ final class TranscriptCleanupPipeline {
             await BedrockBudgetStatus.current()
         },
         filterProvider: (() -> CleanupFilterSnapshot)? = nil,
-        trainedRulesProvider: @escaping (CleanupFilterSnapshot) -> [CleanupTrainedRule] = {
-            FilterTrainingStore.activeRules(for: $0)
-        },
-        typedRulesProvider: @escaping (CleanupFilterSnapshot) -> [String] = {
-            TypedRuleStore.rules(for: $0)
-        },
+        builtInRulesProvider: @escaping (CleanupMode) -> [String] = { FilterRules.rules(for: .mode($0)) },
         autoConfigProvider: (() -> FilterAutoConfig?)? = nil,
         nextPickTaker: @escaping () -> CleanupFilterSelection? = { FilterAutoSettings.takeNextPick() },
         languageProvider: @escaping () -> String = { AppPreferences.shared.whisperLanguage },
@@ -212,8 +204,7 @@ final class TranscriptCleanupPipeline {
         self.vocabularyProvider = vocabularyProvider
         self.bedrockBudgetProvider = bedrockBudgetProvider
         self.filterProvider = filterProvider ?? { CustomCleanupFilterStore.currentSnapshot() }
-        self.trainedRulesProvider = trainedRulesProvider
-        self.typedRulesProvider = typedRulesProvider
+        self.builtInRulesProvider = builtInRulesProvider
         // A caller that names its own filter and says nothing of Auto wants
         // that filter, so Auto stays out unless it is asked for.
         self.autoConfigProvider = autoConfigProvider
@@ -283,7 +274,6 @@ final class TranscriptCleanupPipeline {
         // Mac; a Use in rule was already settled into a fixed plan by the caller.
         let plan = filterOverride.map(CleanupFilterPlan.manual) ?? filterPlan ?? selectedPlan()
         let choice = plan.resolve(text: localTranscript)
-        let filter = choice.filter
 
         guard cleanupOverride ?? cleanupRequested() else {
             return TranscriptCleanupOutcome(
@@ -296,10 +286,11 @@ final class TranscriptCleanupPipeline {
                 finalTokenEstimate: LocalTokenEstimator.estimate(localTranscript),
                 tokenEstimatorID: LocalTokenEstimator.identifier,
                 cleanupInput: localTranscript,
-                selectedFilter: filter,
+                selectedFilter: choice.filter,
                 filterReason: choice.reason
             )
         }
+        let filter = choice.filter.withBuiltInRules(builtInRulesProvider(choice.filter.mode))
 
         // Whatever ends a requested cleanup, its text holds no "um".
         let removesHesitation = HesitationFilter.applies(toLanguage: languageProvider(), text: localTranscript)
@@ -359,9 +350,7 @@ final class TranscriptCleanupPipeline {
             }
             let systemPrompt = CleanupPromptBuilder.systemPrompt(
                 filter: filter,
-                vocabulary: VocabularyTerms.preferred(vocabulary),
-                trained: trainedRulesProvider(filter),
-                typed: typedRulesProvider(filter)
+                vocabulary: VocabularyTerms.preferred(vocabulary)
             )
             let chunks = TranscriptChunker.chunks(localTranscript, characterLimit: provider.partCharacterLimit)
             let parts = await Self.clean(chunks, with: provider, systemPrompt: systemPrompt, filter: filter)

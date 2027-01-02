@@ -828,7 +828,7 @@ struct ContentView: View {
         .modifier(OpenSettingsRequests { open(.settings) })
         .modifier(OpenMainWindowPageRequests(request: { request in
             leave {
-                show(request.page)
+                show(request.page, seed: request.newFilterSeed)
                 if request.focusesMeetingName { meetingNameFocusRequested = true }
             }
         }))
@@ -1018,6 +1018,14 @@ struct ContentView: View {
                 writingFilter: writingFilter,
                 basedOn: newFilterSeed?.basedOn,
                 copying: newFilterSeed?.copying,
+                agentFile: newFilterSeed?.agentFile,
+                trainingPrivacyLine: FilterPrivacyLine.training(
+                    trainingSession.destination, sendsWithoutAsking: trainingSession.sendsWithoutAsking(to: trainingSession.destination)
+                ),
+                onSavedAgentFilter: { saved, files in
+                    show(.filter(.custom(saved.id)))
+                    trainingSession.train(saved, from: files)
+                },
                 onOpen: { show($0) }
             )
             .id(newFilterSeed?.id)

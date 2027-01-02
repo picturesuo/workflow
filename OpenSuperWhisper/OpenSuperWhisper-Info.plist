@@ -20,6 +20,38 @@
 				<string>public.audio</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>WorkFlow Filter</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.picturesuo.WorkFlow.filter</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.picturesuo.WorkFlow.filter</string>
+			<key>UTTypeDescription</key>
+			<string>WorkFlow Filter</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>workflowfilter</string>
+				</array>
+			</dict>
+		</dict>
 	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
@@ -34,5 +66,11 @@
 	<string>WorkFlow needs accessibility access to paste dictation into the focused app.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>WorkFlow needs accessibility access to paste dictation into the focused app.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>WorkFlow reads the files a filter you saved lists in Documents, to train that filter.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>WorkFlow reads the files a filter you saved lists in Desktop, to train that filter.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>WorkFlow reads the files a filter you saved lists in Downloads, to train that filter.</string>
 </dict>
 </plist>

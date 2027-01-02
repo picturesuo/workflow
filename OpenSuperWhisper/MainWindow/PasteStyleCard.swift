@@ -53,7 +53,7 @@ struct PasteStyleCard: View {
                 .help(Self.limits)
                 .accessibilityHint(Self.limits)
             if let style {
-                sample(style)
+                PasteStyleSample(style: style)
                 controls(style)
             }
             HStack(spacing: WFSpace.sm) {
@@ -129,37 +129,9 @@ struct PasteStyleCard: View {
         .onDisappear(perform: commitTyped)
     }
 
-    /// The sample sits on white, as the answer will on a document page: a
-    /// dark color such as #8B0000 on the dark mode card reads at 1.6:1.
-    private func sample(_ style: PasteStyle) -> some View {
-        Text("Sample answer")
-            .font(previewFont(style))
-            .bold(style.bold)
-            .italic(style.italic)
-            .foregroundStyle(Self.color(style) ?? .black)
-            .padding(.horizontal, WFSpace.md)
-            .padding(.vertical, WFSpace.sm)
-            .background(.white, in: RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous)
-                    .strokeBorder(ThemePalette.cardBorder(.light))
-            )
-            .accessibilityLabel("Sample in \(style.summary)")
-    }
-
-    private static func color(_ style: PasteStyle) -> Color? {
-        style.rgb.map { Color(red: Double($0.red) / 255, green: Double($0.green) / 255, blue: Double($0.blue) / 255) }
-    }
-
-    private func previewFont(_ style: PasteStyle) -> Font {
-        let size = CGFloat(min(style.pointSize ?? 13, 28))
-        guard let family = style.fontFamily else { return .system(size: size) }
-        return .custom(family, size: size)
-    }
-
     private func colorBinding(_ style: PasteStyle) -> Binding<Color> {
         Binding(
-            get: { Self.color(style) ?? .black },
+            get: { PasteStyleSample.color(style) ?? .black },
             set: { color in
                 guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
                 let hex = String(
@@ -242,5 +214,38 @@ struct PasteStyleCard: View {
         updated.pasteStyle = style?.validated
         try CustomCleanupFilterStore.upsert(updated, in: defaults)
         NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
+    }
+}
+
+/// "Sample answer" in a paste style. It sits on white, as the answer will on
+/// a document page: a dark color such as #8B0000 on the dark mode card reads
+/// at 1.6:1.
+struct PasteStyleSample: View {
+    let style: PasteStyle
+
+    var body: some View {
+        Text("Sample answer")
+            .font(font)
+            .bold(style.bold)
+            .italic(style.italic)
+            .foregroundStyle(Self.color(style) ?? .black)
+            .padding(.horizontal, WFSpace.md)
+            .padding(.vertical, WFSpace.sm)
+            .background(.white, in: RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: WFRadius.panel, style: .continuous)
+                    .strokeBorder(ThemePalette.cardBorder(.light))
+            )
+            .accessibilityLabel("Sample in \(style.summary)")
+    }
+
+    static func color(_ style: PasteStyle) -> Color? {
+        style.rgb.map { Color(red: Double($0.red) / 255, green: Double($0.green) / 255, blue: Double($0.blue) / 255) }
+    }
+
+    private var font: Font {
+        let size = CGFloat(min(style.pointSize ?? 13, 28))
+        guard let family = style.fontFamily else { return .system(size: size) }
+        return .custom(family, size: size)
     }
 }

@@ -70,6 +70,13 @@ enum FilterPrivacyLine {
             : "Asks before sending excerpts to \(destination.summary)."
     }
 
+    /// Teach from file's line once the person may have said yes to this provider.
+    static func training(_ destination: CleanupProviderDestination, sendsWithoutAsking: Bool) -> String {
+        !destination.isOnThisMac && sendsWithoutAsking
+            ? "Sends excerpts to \(destination.summary) without asking."
+            : teach(destination)
+    }
+
     static func create(_ destination: CleanupProviderDestination) -> String {
         destination.isOnThisMac
             ? "Drafts locally with \(destination.summary)"
@@ -1676,11 +1683,17 @@ final class FilterTryOut: ObservableObject {
 
 /// New filter: describe it or add a sample of writing in its style, press
 /// Draft, then try the draft and save it. Opened from a saved filter, it
-/// starts with a copy of that filter as the draft.
+/// starts with a copy of that filter as the draft; opened from a filter
+/// file, it shows that file's filter for review instead.
 struct NewFilterPage: View {
     let writingFilter: WritingFilterPreferences
     let onOpen: (MainWindowPage) -> Void
+    /// Runs after a filter file's filter is saved, with the files to train it from.
+    let onSavedAgentFilter: (CustomCleanupFilter, [URL]) -> Void
     var defaults: UserDefaults = .standard
+    @State private var agentFile: AgentFilterOpening?
+    /// What Save filter sends of a filter file's files, as Teach from file says it.
+    private let trainingPrivacyLine: String
 
     @State private var example: DroppedWriting?
     /// Nil lets the provider choose a base instead of using the source filter’s.
@@ -1697,14 +1710,20 @@ struct NewFilterPage: View {
         example: DroppedWriting? = nil,
         basedOn: CleanupMode? = nil,
         copying source: CustomCleanupFilter? = nil,
+        agentFile: AgentFilterOpening? = nil,
+        trainingPrivacyLine: String = "",
         tryOut: FilterTryOut? = nil,
         defaults: UserDefaults = .standard,
         chatResolver: @escaping () throws -> any CleanupChatCompleting = { try CleanupProviderFactory.makeSelectedChat() },
+        onSavedAgentFilter: @escaping (CustomCleanupFilter, [URL]) -> Void = { _, _ in },
         onOpen: @escaping (MainWindowPage) -> Void
     ) {
         self.writingFilter = writingFilter
         self.chatResolver = chatResolver
         self.onOpen = onOpen
+        self.onSavedAgentFilter = onSavedAgentFilter
+        _agentFile = State(initialValue: agentFile)
+        self.trainingPrivacyLine = trainingPrivacyLine
         self.defaults = defaults
         self.basedOn = basedOn
         _watched = StateObject(wrappedValue: WatchedAssistantSession(request: request, session: source.map {
@@ -1719,7 +1738,26 @@ struct NewFilterPage: View {
     private var isFull: Bool { writingFilter.filters.count >= CustomCleanupFilterStore.maximumFilters }
 
     var body: some View {
+        if case .review(let file) = agentFile {
+            WritingPage(intro: "") {
+                AgentFilterReview(file: file, privacyLine: trainingPrivacyLine, defaults: defaults) { saved, files in
+                    if let saved {
+                        onSavedAgentFilter(saved, files)
+                    } else {
+                        agentFile = nil
+                    }
+                }
+            }
+        } else {
+            composerPage
+        }
+    }
+
+    private var composerPage: some View {
         WritingPage(intro: "") {
+            if case .refused(let fileName, let reason) = agentFile {
+                AgentFilterRefusal(fileName: fileName, reason: reason)
+            }
             VStack(alignment: .leading, spacing: 6) {
                 FilterComposer(
                     placeholder: session?.proposal == nil

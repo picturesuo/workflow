@@ -147,12 +147,22 @@ struct FilterEditor: View {
     @State private var original: CustomCleanupFilter
     let onDone: (CustomCleanupFilter?) -> Void
     private let defaults: UserDefaults
+    private let saveTitle: String
+    private let savesOnReturn: Bool
+    /// Shown above Cancel and Save, so it is read before saving.
+    private let beforeButtons: AnyView?
     @Environment(\.colorScheme) private var colorScheme
 
     /// - Parameter onDone: the saved filter, or nil after Cancel.
-    init(draft: CustomCleanupFilter, defaults: UserDefaults = .standard, onDone: @escaping (CustomCleanupFilter?) -> Void) {
+    init(
+        draft: CustomCleanupFilter, saveTitle: String = "Save", savesOnReturn: Bool = true, beforeButtons: AnyView? = nil,
+        defaults: UserDefaults = .standard, onDone: @escaping (CustomCleanupFilter?) -> Void
+    ) {
+        self.beforeButtons = beforeButtons
         _draft = State(initialValue: draft)
         _original = State(initialValue: draft)
+        self.saveTitle = saveTitle
+        self.savesOnReturn = savesOnReturn
         self.defaults = defaults
         self.onDone = onDone
     }
@@ -196,6 +206,7 @@ struct FilterEditor: View {
                 accessibilityLabel: "What this filter should change"
             )
             FilterTriggerField(phrases: binding.triggers)
+            if let beforeButtons { beforeButtons }
             HStack {
                 if !errorMessage.isEmpty {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
@@ -209,9 +220,9 @@ struct FilterEditor: View {
                     .foregroundColor(count > CustomCleanupFilterStore.maximumInstructionLength ? ThemePalette.caution(colorScheme) : .secondary)
                 Button("Cancel") { onDone(nil) }
                     .keyboardShortcut(.cancelAction)
-                Button("Save") { save() }
+                Button(saveTitle) { save() }
                     .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(savesOnReturn ? .defaultAction : nil)
             }
         }
         .unsavedFilterWork(draft != original)

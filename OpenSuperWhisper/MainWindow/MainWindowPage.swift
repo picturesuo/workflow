@@ -49,6 +49,7 @@ enum MainWindowRequest {
         let page: MainWindowPage
         /// Meetings opens with its name field focused, ready to start.
         var focusesMeetingName = false
+        var newFilterSeed: NewFilterSeed? = nil
     }
 
     /// Waits until a main window shows it, so a request made before that
@@ -63,6 +64,11 @@ enum MainWindowRequest {
     /// meeting records.
     static func startMeeting() {
         send(Request(page: .history(.meetings), focusesMeetingName: true))
+    }
+
+    /// New filter showing an opened filter file for review, or why it was refused.
+    static func review(_ opening: AgentFilterOpening) {
+        send(Request(page: .newFilter, newFilterSeed: NewFilterSeed(basedOn: nil, agentFile: opening)))
     }
 
     private static func send(_ request: Request) {
@@ -98,11 +104,13 @@ struct OpenMainWindowPageRequests: ViewModifier {
 }
 
 /// What a filter page hands to New filter: the built-in it builds on, or
-/// the saved filter it copies. A new seed is a new New filter page.
+/// the saved filter it copies; or what an opened filter file proposes. A
+/// new seed is a new New filter page.
 struct NewFilterSeed: Equatable {
     let id = UUID()
-    let basedOn: CleanupMode
+    let basedOn: CleanupMode?
     var copying: CustomCleanupFilter? = nil
+    var agentFile: AgentFilterOpening? = nil
 }
 
 /// Whether the open page holds filter work that leaving it would lose. Each

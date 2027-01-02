@@ -309,6 +309,61 @@ final class FilterTrainingSessionTests: XCTestCase {
         withExtendedLifetime(host) {}
     }
 
+    /// A saved filter file's files arrive with no card to turn Import off,
+    /// so while another import's question waits they are named, not
+    /// silently dropped.
+    func testFilesHandedOverWhileAQuestionWaitsAreNamedNotDropped() throws {
+        let openAI = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
+        let session = session(TrainingChat(providerID: .openAI), destination: openAI)
+        session.importFiles([try write("We weighed each sample twice.", "week-1.txt")], into: labTarget)
+        XCTAssertNotNil(session.ask)
+
+        let bio = CustomCleanupFilter(name: "Bio HW answers", baseMode: .homework, instructions: "Complete sentences.")
+        let bioTarget = FilterTrainingTarget(learning: .filter(bio), name: bio.name, written: bio.instructions)
+        session.importFiles([try write("Chlorophyll absorbs red and blue light.", "Bio HW 5.txt")], into: bioTarget)
+        XCTAssertEqual(session.ask?.target, labTarget, "The waiting question stays")
+        XCTAssertEqual(session.notices[bioTarget.key], [
+            "WorkFlow didn’t train from Bio HW 5.txt. Choose it again here.",
+        ])
+    }
+
+    /// A filter saved from a filter file trains on its listed file as Teach
+    /// from file does: the Send question, then rules to Keep or Skip.
+    func testAFilterSavedFromAFileAsksThenProposesRulesToKeepOrSkip() async throws {
+        let openAI = CleanupProviderDestination(providerID: .openAI, model: "gpt-5-mini", isOnThisMac: false)
+        let label = "Begin each answer on a new line after its question."
+        let complete = "Write each answer as complete sentences."
+        let chat = TrainingChat(providerID: .openAI, ruleReplies: [[label, complete]])
+        let session = session(chat, destination: openAI)
+        let bio = CustomCleanupFilter(name: "Bio HW answers", baseMode: .homework, instructions: "Keep scientific terms exactly as said.")
+        try CustomCleanupFilterStore.upsert(bio, in: defaults)
+        let bioTarget = FilterTrainingTarget(learning: .filter(bio), name: bio.name, written: bio.instructions)
+        let sheet = try write("""
+        Q: What do plants need for photosynthesis?
+        A: Plants need light, water and carbon dioxide.
+        Q: Where does photosynthesis happen?
+        A: It happens in the chloroplasts.
+        """, "Bio HW 5.txt")
+        let host = cardHost(session, target: bioTarget)
+
+        session.train(bio, from: [sheet])
+        settle(host)
+        XCTAssertNotNil(session.ask, "The card asks before the file is sent")
+        XCTAssertTrue(chat.requests.isEmpty)
+        XCTAssertTrue(press("Send finished work to \(openAI.summary) and propose rules", in: host))
+        try await finish(session)
+        XCTAssertEqual(chat.trainingRequests.count, 1)
+        XCTAssertTrue(chat.trainingRequests[0].messages.map(\.content).joined().contains("A: It happens in the chloroplasts."))
+        XCTAssertEqual(FilterTrainingStore.files(for: bioTarget.learning, in: defaults).first?.proposedRules.map(\.text), [label, complete])
+
+        XCTAssertTrue(press("Keep rule: \(label)", in: host))
+        XCTAssertTrue(press("Skip rule: \(complete)", in: host))
+        let file = try XCTUnwrap(FilterTrainingStore.files(for: bioTarget.learning, in: defaults).first)
+        XCTAssertEqual(file.name, "Bio HW 5.txt")
+        XCTAssertEqual(file.approvedRules.map(\.text), [label])
+        XCTAssertEqual(file.proposedRules, [])
+    }
+
     /// A yes covers one server of a provider whose address the person types,
     /// and Ask Before Sending on the card takes it back (careful review
     /// finding remembered-yes-irrevocable).

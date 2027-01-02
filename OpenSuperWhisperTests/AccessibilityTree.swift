@@ -12,9 +12,11 @@ enum AccessibilityTree {
         return try body()
     }
 
-    /// The names VoiceOver reads for elements with these roles, in tree order.
+    /// The names VoiceOver reads for elements with these roles, in tree order:
+    /// the label or, for a menu button on macOS 27.3, the title.
     static func labels(in element: Any, roles: Set<NSAccessibility.Role>) -> [String] {
-        strings("accessibilityLabel", in: element, roles: roles)
+        zip(strings("accessibilityLabel", in: element, roles: roles), strings("accessibilityTitle", in: element, roles: roles))
+            .map { $0.isEmpty ? $1 : $0 }
     }
 
     /// The text VoiceOver reads on the page, in tree order: a SwiftUI Text
@@ -22,7 +24,7 @@ enum AccessibilityTree {
     /// systems give a heading a role of its own.
     static func texts(in element: Any) -> [String] {
         let roles: Set<NSAccessibility.Role> = [.staticText, NSAccessibility.Role(rawValue: "AXHeading")]
-        return zip(labels(in: element, roles: roles), strings("accessibilityValue", in: element, roles: roles))
+        return zip(strings("accessibilityLabel", in: element, roles: roles), strings("accessibilityValue", in: element, roles: roles))
             .map { $0.isEmpty ? $1 : $0 }
     }
 

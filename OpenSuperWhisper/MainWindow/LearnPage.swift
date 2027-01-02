@@ -8,7 +8,11 @@ struct LearnPage: View {
     var defaults: UserDefaults = .standard
     var chooseDocuments: (@escaping ([URL]) -> Void) -> Void = FilePicker.chooseDocuments
 
+    /// Opens the sheet where the person's own AI proposes filters and rules.
+    var makeAISetup: (UserDefaults) -> AISetupSession = { AISetupSession(defaults: $0) }
+
     @AppStorage private var learnsFromKeptText: Bool
+    @State private var showsAISetup = false
     @State private var pasted = ""
     @State private var files: [DroppedWriting] = []
     @State private var readingName: String?
@@ -63,6 +67,7 @@ struct LearnPage: View {
 
     var body: some View {
         WritingPage(intro: "") {
+            aiSetupCard
             LearnedFixesCard(fixes: learnedFixes, isOn: learnsFromKeptText, openSettings: { onOpen(.settings) })
             Text("Finished writing")
                 .font(WFType.title)
@@ -78,6 +83,23 @@ struct LearnPage: View {
                     readError = nil
                 }
             suggestionsCard
+        }
+    }
+
+    private var aiSetupCard: some View {
+        PageCard(title: "Use your own AI") {
+            HStack(alignment: .firstTextBaseline, spacing: WFSpace.md) {
+                Text("ChatGPT, Claude or any other AI can suggest filters and rules from what you changed.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Set up with your AI") { showsAISetup = true }
+                    .fixedSize()
+            }
+        }
+        .sheet(isPresented: $showsAISetup) {
+            AISetupSheet(session: makeAISetup(defaults))
         }
     }
 

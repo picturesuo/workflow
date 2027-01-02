@@ -422,7 +422,7 @@ struct FiltersOverviewPage: View {
 
     var body: some View {
         WritingPage(intro: "") {
-            SetAsideCopyLine(entries: "filters", listKeys: [CustomCleanupFilterStore.dataKey])
+            SetAsideCopyLine(entries: "filters", listKeys: [CustomCleanupFilterStore.dataKey, RemovedFilterStore.dataKey])
             AutoFilterSettingsGroup(writingFilter: writingFilter)
             AutoTryCard(
                 writingFilter: writingFilter, defaults: defaults,

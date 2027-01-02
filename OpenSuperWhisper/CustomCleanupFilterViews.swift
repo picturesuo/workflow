@@ -184,17 +184,7 @@ struct FilterEditor: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Filter name")
             }
-            HStack(spacing: 8) {
-                Text("Based on")
-                    .accessibilityHidden(true)
-                Picker("Based on", selection: binding.baseMode) {
-                    ForEach(CleanupMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
+            BaseModePicker(mode: binding.baseMode)
             VStack(alignment: .leading, spacing: 2) {
                 Toggle("Write quantities as digits", isOn: binding.writesDigits)
                     .toggleStyle(.checkbox)

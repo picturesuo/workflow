@@ -253,9 +253,8 @@ struct HistoryInspector: View {
         }
     }
 
-    /// The rules of the filter that last wrote this text. Nil when
-    /// History never kept it: a row without evidence, or one given another
-    /// filter before the row kept this itself.
+    /// The rules of the filter that last wrote this text. Nil when the row
+    /// kept none of its own and has no evidence from that filter.
     static func rules(for recording: Recording, source: DictationSource?) -> [String]? {
         // Cleanup wrote nothing, though the row and its evidence may name a filter.
         if recording.filterWroteNothing { return [] }

@@ -45,6 +45,11 @@ final class DocumentTextExtractorTests: XCTestCase {
         directory.appendingPathComponent(name)
     }
 
+    /// The whole text: every other file here is shorter than this limit.
+    private func read(_ url: URL) throws -> String {
+        try DocumentTextExtractor.leadingText(from: url, characters: 1_000)
+    }
+
     private func flattened(_ text: String) -> String {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
@@ -57,7 +62,7 @@ final class DocumentTextExtractorTests: XCTestCase {
             ["Course Notes", "The third page ends here.", "3"]
         ], to: url)
 
-        let text = try DocumentTextExtractor.text(from: url)
+        let text = try read(url)
         let flat = flattened(text)
         XCTAssertTrue(flat.contains("The first page says the trails were empty every morning in the spring."), text)
         XCTAssertTrue(flat.contains("The second page says the library opens at eight on weekdays."), text)
@@ -74,7 +79,7 @@ final class DocumentTextExtractorTests: XCTestCase {
             "known reason."
         ]], to: url)
 
-        let flat = flattened(try DocumentTextExtractor.text(from: url))
+        let flat = flattened(try read(url))
         XCTAssertTrue(flat.contains("and the optimization kept working"), flat)
         XCTAssertTrue(flat.contains("a well-known reason."), flat)
         XCTAssertFalse(flat.contains("opti-"))
@@ -97,7 +102,7 @@ final class DocumentTextExtractorTests: XCTestCase {
         context.endPDFPage()
         context.closePDF()
 
-        let text = try DocumentTextExtractor.text(from: url)
+        let text = try read(url)
         XCTAssertTrue(flattened(text).contains(left.joined(separator: " ")), text.debugDescription)
         XCTAssertTrue(flattened(text).contains(right.joined(separator: " ")), text.debugDescription)
     }
@@ -118,19 +123,19 @@ final class DocumentTextExtractorTests: XCTestCase {
         context.fill(CGRect(x: 72, y: 72, width: 400, height: 600))
         context.endPDFPage()
         context.closePDF()
-        XCTAssertThrowsError(try DocumentTextExtractor.text(from: scanned)) { error in
+        XCTAssertThrowsError(try read(scanned)) { error in
             XCTAssertEqual(error as? DocumentTextExtractor.ExtractionError, .noText("scan.pdf"))
         }
 
         let locked = file("locked.pdf")
         try writeSyntheticPDF(pages: [["Private words that need a password."]], to: locked, password: "synthetic")
-        XCTAssertThrowsError(try DocumentTextExtractor.text(from: locked)) { error in
+        XCTAssertThrowsError(try read(locked)) { error in
             XCTAssertEqual(error as? DocumentTextExtractor.ExtractionError, .locked("locked.pdf"))
         }
 
         let broken = file("broken.pdf")
         try Data("not a pdf".utf8).write(to: broken)
-        XCTAssertThrowsError(try DocumentTextExtractor.text(from: broken)) { error in
+        XCTAssertThrowsError(try read(broken)) { error in
             XCTAssertEqual(error as? DocumentTextExtractor.ExtractionError, .unreadable("broken.pdf"))
         }
     }
@@ -146,41 +151,38 @@ final class DocumentTextExtractorTests: XCTestCase {
             let data = try attributed.data(from: range, documentAttributes: [.documentType: type])
             try data.write(to: file(name))
             XCTAssertTrue(DocumentTextExtractor.isSupported(file(name)), name)
-            XCTAssertEqual(try DocumentTextExtractor.text(from: file(name)), content, name)
+            XCTAssertEqual(try read(file(name)), content, name)
         }
 
         try content.data(using: .utf16)!.write(to: file("essay.txt"))
-        XCTAssertEqual(try DocumentTextExtractor.text(from: file("essay.txt")), content)
+        XCTAssertEqual(try read(file("essay.txt")), content)
         try Data(("# Heading\r\n\r\n" + content + "\u{00A0}\u{FEFF}").utf8).write(to: file("essay.md"))
-        XCTAssertEqual(try DocumentTextExtractor.text(from: file("essay.md")), "# Heading\n\n" + content)
+        XCTAssertEqual(try read(file("essay.md")), "# Heading\n\n" + content)
     }
 
-    func testUnsupportedEmptyAndOversizedFilesAreRefused() throws {
+    func testUnsupportedEmptyAndOversizedFilesAreRefusedAndLongOnesCut() throws {
         for name in ["essay.pages", "photo.png", "slides.key"] {
             try Data("synthetic".utf8).write(to: file(name))
             XCTAssertFalse(DocumentTextExtractor.isSupported(file(name)), name)
-            XCTAssertThrowsError(try DocumentTextExtractor.text(from: file(name))) { error in
+            XCTAssertThrowsError(try read(file(name))) { error in
                 XCTAssertEqual(error as? DocumentTextExtractor.ExtractionError, .unsupported(name))
             }
         }
 
         try Data(" \n\n ".utf8).write(to: file("blank.txt"))
-        XCTAssertThrowsError(try DocumentTextExtractor.text(from: file("blank.txt"))) { error in
+        XCTAssertThrowsError(try read(file("blank.txt"))) { error in
             XCTAssertEqual(error as? DocumentTextExtractor.ExtractionError, .noText("blank.txt"))
         }
 
         let longPDF = file("long.pdf")
         try writeSyntheticPDF(pages: ["alpha", "bravo", "charlie", "delta", "echo"].map { ["The \($0) page of synthetic words keeps going."] }, to: longPDF)
-        XCTAssertThrowsError(try DocumentTextExtractor.text(from: longPDF, maximumCharacters: 100)) { error in
-            XCTAssertEqual(error as? DocumentTextExtractor.ExtractionError, .tooLong("long.pdf", limit: 100), "Reading stops early")
-        }
-        XCTAssertNoThrow(try DocumentTextExtractor.text(from: longPDF, maximumCharacters: 1_000))
+        let whole = try read(longPDF)
+        XCTAssertGreaterThan(whole.count, 100)
+        XCTAssertEqual(try DocumentTextExtractor.leadingText(from: longPDF, characters: 100), String(whole.prefix(100)))
 
         try Data(String(repeating: "words ", count: 10).utf8).write(to: file("long.txt"))
-        XCTAssertThrowsError(try DocumentTextExtractor.text(from: file("long.txt"), maximumCharacters: 20)) { error in
-            XCTAssertEqual(error as? DocumentTextExtractor.ExtractionError, .tooLong("long.txt", limit: 20))
-        }
-        XCTAssertThrowsError(try DocumentTextExtractor.text(from: file("long.txt"), maximumBytes: 20)) { error in
+        XCTAssertEqual(try DocumentTextExtractor.leadingText(from: file("long.txt"), characters: 20), "words words words wo")
+        XCTAssertThrowsError(try DocumentTextExtractor.leadingText(from: file("long.txt"), characters: 1_000, maximumBytes: 20)) { error in
             XCTAssertEqual(error as? DocumentTextExtractor.ExtractionError, .tooLarge("long.txt"))
         }
     }

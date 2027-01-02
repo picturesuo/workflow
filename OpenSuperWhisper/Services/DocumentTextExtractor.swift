@@ -26,7 +26,6 @@ enum DocumentTextExtractor {
         case tooLarge(String)
         case locked(String)
         case noText(String)
-        case tooLong(String, limit: Int)
 
         var errorDescription: String? {
             switch self {
@@ -40,39 +39,12 @@ enum DocumentTextExtractor {
                 "\(name) is password-protected. Remove the password or paste its text instead."
             case .noText(let name):
                 "\(name) has no selectable text. A scanned PDF holds only images of pages, so paste or export its text instead."
-            case .tooLong(let name, let limit):
-                "\(name) has more than \(limit.formatted()) characters. Paste only the part you dictated instead."
             }
         }
     }
 
     static func isSupported(_ url: URL) -> Bool {
         contentType(of: url).map { type in supportedTypes.contains { type.conforms(to: $0) } } ?? false
-    }
-
-    /// The document's text, ready to align against History. Reading stops
-    /// once the text passes `maximumCharacters`, so a huge file cannot flood
-    /// the editor.
-    static func text(from url: URL, maximumBytes: Int = maximumFileBytes, maximumCharacters: Int = .max) throws -> String {
-        let name = url.lastPathComponent
-        guard let type = contentType(of: url), supportedTypes.contains(where: { type.conforms(to: $0) }) else {
-            throw ExtractionError.unsupported(name)
-        }
-        let size = (try? url.resourceValues(forKeys: [.totalFileSizeKey, .fileSizeKey])).flatMap { $0.totalFileSize ?? $0.fileSize }
-        if let size, size > maximumBytes { throw ExtractionError.tooLarge(name) }
-
-        let raw: String
-        if type.conforms(to: .pdf) {
-            raw = try pdfText(url, name: name, maximumCharacters: maximumCharacters)
-        } else if type.conforms(to: .plainText) {
-            raw = try plainText(url, name: name)
-        } else {
-            raw = try richText(url, type: type, name: name)
-        }
-        let text = normalized(raw)
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ExtractionError.noText(name) }
-        guard text.count <= maximumCharacters else { throw ExtractionError.tooLong(name, limit: maximumCharacters) }
-        return text
     }
 
     /// The document's first `characters` characters, for a style sample. A
@@ -134,26 +106,17 @@ enum DocumentTextExtractor {
 
     // MARK: - PDF
 
-    private static func pdfText(_ url: URL, name: String, maximumCharacters: Int) throws -> String {
-        try pdfText(url, name: name, maximumCharacters: maximumCharacters, stoppingAfter: nil)
-    }
-
-    /// Reads pages until there is twice `characters` of text, and at least
+    /// Reads pages until there is twice `enough` text, and at least
     /// three pages, so running headers and footers are still recognized.
-    private static func pdfText(_ url: URL, name: String, stoppingAfter characters: Int) throws -> String {
-        try pdfText(url, name: name, maximumCharacters: .max, stoppingAfter: characters)
-    }
-
-    private static func pdfText(_ url: URL, name: String, maximumCharacters: Int, stoppingAfter enough: Int?) throws -> String {
+    private static func pdfText(_ url: URL, name: String, stoppingAfter enough: Int) throws -> String {
         guard let document = PDFDocument(url: url) else { throw ExtractionError.unreadable(name) }
         if document.isLocked, !document.unlock(withPassword: "") { throw ExtractionError.locked(name) }
         var pages: [[String]] = []
         var characters = 0
         for index in 0..<document.pageCount {
-            if let enough, characters >= 2 * enough, pages.count >= 3 { break }
+            if characters >= 2 * enough, pages.count >= 3 { break }
             let page = document.page(at: index)?.string ?? ""
             characters += page.count
-            guard characters <= maximumCharacters else { throw ExtractionError.tooLong(name, limit: maximumCharacters) }
             pages.append(page
                 .replacingOccurrences(of: "\r\n", with: "\n")
                 .replacingOccurrences(of: "\r", with: "\n")

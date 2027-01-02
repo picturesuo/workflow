@@ -64,6 +64,8 @@ A filter decides how cleanup writes. Four are built in:
 - **Homework:** complete explanations, with quantities as digits
 - **Writing:** your own voice for essays and posts
 
+Auto adds a fifth, **Math & science**, to your saved filters. When Auto picks it, every quantity becomes digits. Delete it and Auto stops picking it.
+
 Pick one with the filter chip in the toolbar or **Filter** in the menu bar. While Auto is on, your pick is used for the next dictation, then Auto chooses again.
 
 ### Let Auto pick
@@ -88,7 +90,7 @@ On a saved filter's page:
 
 - **Rules** is a plain-text list, one rule per line. Change it and choose **Save**. Built-in filters have one too.
 - **Auto conditions** holds the apps, window titles and words that pick this filter.
-- **Paste style** sets a font, size, color, bold and italic for Google Docs and Slides in Chrome or Safari, Word, PowerPoint and Pages. **Use Copied Style** reads them from an answer you copied. Other apps get plain text.
+- **Paste style** sets a font, size, color, bold and italic for Google Docs and Slides in Chrome or Safari, Word, PowerPoint and Pages. **Use Copied Style** reads them from an answer you copied. Pages styles only an empty line, PowerPoint uses the slide's own font, size and color, and other apps get plain text.
 - **Write quantities as digits**, under **More** (⋯) → **Edit…**, turns "fifteen percent" into 15%.
 
 Your coding agent can make a filter from your finished work too: ask it to follow [AGENT_FILTERS.md](AGENT_FILTERS.md).
@@ -101,7 +103,7 @@ Your coding agent can make a filter from your finished work too: ask it to follo
 
 The provider gets the filter's rules and the first 20,000 characters of each document. WorkFlow keeps the rules and word counts for Auto, not your writing. No model is trained.
 
-**Small fixes.** Turn on **Learn from what you change after a paste** in **Settings → Dictation**, and WorkFlow rereads the box it pasted into for up to 10 minutes. It keeps your version of that dictation in History, and repeats small fixes you make often, such as a name's spelling. This uses no AI and sends nothing. Learn lists each fix with **Undo**. It can't read Mail's message window, or Google Docs in the Loon browser.
+**Small fixes.** Turn on **Learn from what you change after a paste** in **Settings → Dictation**, and WorkFlow rereads the box it pasted into for up to 10 minutes. It keeps your version of that dictation in History, and repeats small fixes you make often, such as a name's spelling. This uses no AI and sends nothing. In apps such as Slack, Claude and ChatGPT it turns on their Accessibility support, which can use more memory until that app quits. Learn lists each fix with **Undo**. It can't read Mail's message window, or Google Docs in the Loon browser.
 
 ## Words
 
@@ -136,7 +138,7 @@ Open it from the sidebar or with ⌘,.
 - **Recording capsule:** its color.
 - **Startup:** launch at login, and start without the main window.
 - **AI:** cleanup on or off, your provider, and the monthly stop.
-- **Storage:** space used, deleting old recordings, and removing unused speech models.
+- **Storage:** space used, deleting old recordings, and removing unused speech models. Transcribed recordings are compressed to about a fifth of their size, which can't be undone.
 - **This month:** time saved against typing at 40 words a minute, and how it's calculated.
 
 ## Set up AI cleanup
@@ -146,7 +148,7 @@ Dictation works without it. Open **Settings → AI** and pick a **Provider**:
 | Provider | What you need |
 |---|---|
 | **ChatGPT plan** | Choose **Continue with ChatGPT** and sign in, then **Test**. Go, Plus, Pro and Business work; on Business an admin must allow WorkFlow. |
-| **Claude plan credits** | Max, Ultra or Team. On claude.ai, under Settings → Billing → API credits, link an organization, then create a key in it in the [Claude Console](https://platform.claude.com/settings/keys). |
+| **Claude plan credits** | Max, Ultra or Team. On claude.ai, under Settings → Billing (Team owners: Organization settings → Billing) → API credits, link an organization, then create a key in it in the [Claude Console](https://platform.claude.com/settings/keys). |
 | **Anthropic** | A key from the [Claude Console](https://platform.claude.com/settings/keys). |
 | **OpenAI** | A key from the [OpenAI dashboard](https://platform.openai.com/api-keys). |
 | **Amazon Bedrock** | A key from the [Bedrock console](https://console.aws.amazon.com/bedrock/home#/api-keys) that can use Nova Micro in `us-east-1`. |

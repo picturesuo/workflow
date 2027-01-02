@@ -69,7 +69,9 @@ struct LearnPage: View {
                 .accessibilityAddTraits(.isHeader)
             dropCard
                 .onChange(of: training.taught) { _, taught in clear(taught) }
-                .onChange(of: training.isBusy || training.ask != nil) { _, goesOn in if !goesOn { isLearning = false } }
+                .onChange(of: training.isBusy || training.ask != nil) { _, goesOn in
+                    if goesOn { foundRules = false } else { isLearning = false }
+                }
                 .onChange(of: teaches) { _, _ in result = nil }
                 .onChange(of: pasted) { _, text in
                     if !text.isEmpty { result = nil }
@@ -182,12 +184,19 @@ struct LearnPage: View {
                 }
             }
             .overlay(dropOutline)
-            Button("Choose files…", action: chooseFiles)
-                .buttonStyle(.link)
-                .font(.title3)
-                .disabled(!canEdit)
-                .help("PDF, Word, RTF, OpenDocument, Markdown or plain text")
-                .accessibilityLabel("Choose files of finished writing")
+            HStack {
+                Button("Choose files…", action: chooseFiles)
+                    .buttonStyle(.link)
+                    .font(.title3)
+                    .disabled(!canEdit)
+                    .help("PDF, Word, RTF, OpenDocument, Markdown or plain text")
+                    .accessibilityLabel("Choose files of finished writing")
+                if Self.isCut(pastedText) {
+                    Spacer(minLength: 4)
+                    Text("Uses the \(Self.cutNote)")
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
@@ -202,7 +211,7 @@ struct LearnPage: View {
                     .font(.title3.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text("· \(Self.wordCount(file.text))")
+                Text("· \(Self.isCut(file.text) ? Self.cutNote : Self.wordCount(file.text))")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize()
@@ -228,6 +237,13 @@ struct LearnPage: View {
             return true
         }
     }
+
+    /// Whether only the start of this writing is taught from.
+    private static func isCut(_ text: String) -> Bool {
+        !text.dropFirst(FilterTrainingPrompt.maximumCharacters).isEmpty
+    }
+
+    private static let cutNote = "first \(FilterTrainingPrompt.maximumCharacters.formatted()) characters"
 
     /// "2,410 words"
     static func wordCount(_ text: String) -> String {
@@ -284,17 +300,17 @@ struct LearnPage: View {
         result = nil
         readError = nil
         isLearning = true
-        foundRules = false
         training.teach(target, from: works)
     }
 
-    /// Clears writing once it was learned from, so a Cancel or a failure
-    /// leaves it there to try again.
+    /// Says when nothing new came back, and clears writing of this page once
+    /// it was learned from, so a Cancel or a failure leaves it there to try again.
     private func clear(_ taught: FilterTrainingSession.Taught?) {
-        guard isLearning, let taught else { return }
-        if files.isEmpty { pasted = "" } else { files.removeAll { $0.name == taught.workName } }
+        guard let taught else { return }
         foundRules = foundRules || taught.suggestions > 0
-        result = foundRules ? nil : "No new rules suggested."
+        result = foundRules ? nil : "No new rules suggested for \(taught.target.displayName)."
+        guard isLearning else { return }
+        if files.isEmpty { pasted = "" } else { files.removeAll { $0.name == taught.workName } }
     }
 
     /// The name pasted text is listed under: its time, numbered when the

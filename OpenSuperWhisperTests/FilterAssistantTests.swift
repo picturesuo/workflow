@@ -391,6 +391,26 @@ final class FilterAssistantSessionTests: XCTestCase {
         XCTAssertEqual(CustomCleanupFilterStore.load(from: defaults).map(\.name), [existing.name, "Math 21a ×"])
     }
 
+    /// The bug: a list may hold 10,000 characters, but a reply was capped at
+    /// about 2,800 and six turns at 24,000, so a long one could not be revised.
+    func testAFullListCanBeRevisedEveryTurn() async throws {
+        let full = String(repeating: "Write the date first. ", count: 500).prefix(CustomCleanupFilterStore.maximumInstructionLength)
+            .trimmingCharacters(in: .whitespaces)
+        let provider = ScriptedChatProvider()
+        provider.replies = Array(repeating: .success(replyJSON(instructions: full)), count: FilterAssistantPrompt.maximumUserTurns)
+        let session = makeSession(provider: provider)
+        session.proposal = FilterAssistantProposal(name: "Long", baseMode: .everyday, instructions: full)
+        for turn in 1...FilterAssistantPrompt.maximumUserTurns {
+            session.request = "Change \(turn)."
+            session.send()
+            await waitUntilIdle(session)
+            XCTAssertNil(session.errorMessage, "Turn \(turn)")
+        }
+        XCTAssertEqual(provider.requests.count, FilterAssistantPrompt.maximumUserTurns)
+        // About 4 characters a token in English, and the rest of the reply.
+        XCTAssertTrue(provider.requests.allSatisfy { $0.maxOutputTokens >= full.count / 4 + 500 })
+    }
+
     /// Fault from the pressure test: saving an AI draft turned Auto off and
     /// put the new filter in use, which only Use on a filter's page may do.
     func testSavingADraftOrACopyLeavesAutoAndThePickedFilterAlone() async throws {

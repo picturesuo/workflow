@@ -170,7 +170,7 @@ Your provider gets the filter's rules and up to the first 20,000 characters of e
 
 The suggestions wait on Learn under **Suggested for** the filter. They change nothing until you press **Keep**, which adds the rule to the filter's **Rules**; **Skip** drops it. WorkFlow keeps the rules, never your writing. This is not model training: no model is retrained.
 
-Earlier versions kept typed rules, rules from files and learned preferences apart. The first time this version opens, it copies each one into its filter's list. One that was switched off, or that no longer fits in the list, waits on Learn as a suggestion instead. History still shows the rules an older dictation used.
+Earlier versions kept typed rules, rules from files and learned preferences apart. The first time this version opens, it copies each one into its filter's list. One that was switched off, or that no longer fits in the list, waits on Learn as a suggestion instead. History still shows the rules it recorded for an older dictation: a saved filter's own rules and learned preferences, but not rules typed or kept from files separately, which it never recorded.
 
 ### What you change after a paste
 
@@ -240,7 +240,7 @@ Older recordings still kept as WAV, from an earlier version, are compressed the 
 
 ## What it costs
 
-There's no WorkFlow subscription, server, or recurring WorkFlow charge. Transcription runs on your Mac, so it has no API fees (electricity and hardware not included). AI cleanup is optional, and provider charges happen only when WorkFlow sends a request to the provider you chose, under your own account: cleaning up a dictation, **Draft** or **Try** on the New filter page, **Learn**, **Teach from file**, or **Save & Test**.
+There's no WorkFlow subscription, server, or recurring WorkFlow charge. Transcription runs on your Mac, so it has no API fees (electricity and hardware not included). AI cleanup is optional, and provider charges happen only when WorkFlow sends a request to the provider you chose, under your own account: cleaning up a dictation, **Draft** or **Try** on the New filter page, **Learn**, or **Save & Test**.
 
 ### Thirty days nonstop
 
@@ -248,7 +248,7 @@ The README's headline is a thought experiment: you talk without stopping for 30 
 
 - **Words:** 30 days × 24 hours × 60 minutes × 150 words a minute is 6.48 million words, about 8.6 million tokens at 1.33 tokens a word.
 - **Output:** cleanup about as long as what you said, so about 8.6 million tokens, or $1.21.
-- **Input:** the same 8.6 million transcript tokens ($0.30), plus WorkFlow's cleanup instructions with every request: about 410 tokens in Everyday up to 555 in Homework, by WorkFlow's own local token estimate. Nova's count may differ, and custom filters and learned preferences add to it.
+- **Input:** the same 8.6 million transcript tokens ($0.30), plus WorkFlow's cleanup instructions with every request: about 410 tokens in Everyday up to 555 in Homework, by WorkFlow's own local token estimate. Nova's count may differ, and a filter's own rules add to it.
 - **Requests:** on Nova Micro a dictation goes out in parts of up to 600 characters. Long recordings make about 71,700 requests, for **$2.54-$2.90** in all. One-minute dictations go out in two parts each, 86,400 requests, for **$2.75-$3.19**.
 
 That assumes every request completes. A part whose request times out keeps its original transcript. Homework can write more than you said, which raises the output charge. At this pace the default $0.25 stop pauses Bedrock cleanup after about 2-3 days.

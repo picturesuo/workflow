@@ -45,7 +45,7 @@ final class LearnedWordChangeTests: XCTestCase {
             ("bring", "being"), ("farther", "further"), ("cereal", "serial")
         ]
         for (from, to) in swaps {
-            XCTAssertTrue(CorrectionText.isWordChange(from: from, to: to), "\(from) → \(to)")
+            XCTAssertTrue(CorrectionText.isRespelling(from: from, to: to), "\(from) → \(to)")
             XCTAssertFalse(CorrectionText.isOrthographicChange(from: from, to: to), "\(from) → \(to)")
         }
     }

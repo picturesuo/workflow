@@ -641,7 +641,7 @@ class TranscriptionQueue: ObservableObject {
                             customWritesDigits: pick?.customWritesDigits ?? recording.cleanupFilterWritesDigits
                         ))
                     } else if let auto = recording.cleanupFilterAuto {
-                        var auto = auto
+                        var auto = isRegeneration ? auto.withRulesNow(in: filterDefaults) : auto
                         auto.context = auto.context?.withTitleWords(autoStore.titleWords(for: recording.id))
                         plan = .auto(auto)
                     } else if let mode = recording.cleanupMode {

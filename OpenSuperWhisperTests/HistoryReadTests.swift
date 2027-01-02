@@ -15,7 +15,7 @@ final class HistoryReadTests: XCTestCase {
 
     func testEachQuestionReadsOnlyTheColumnsItNeeds() async throws {
         let (store, database) = try makeStore()
-        let id = try await add(to: store, "book the dentist")
+        _ = try await add(to: store, "book the dentist")
 
         _ = try await store.bedrockUsage(since: start)
         XCTAssertEqual(try reads.take(database), [
@@ -25,14 +25,6 @@ final class HistoryReadTests: XCTestCase {
         XCTAssertEqual(try reads.take(database), [
             "dictation_sources(activeSpeechSeconds,captureOrigin,emittedText,processingSeconds,recognizerText,recordingID,speechActivity)"
                 + ",recordings(duration,id,mode,status,timestamp)",
-        ])
-        let existing = try await store.existingRecordingIDs([id, UUID()])
-        XCTAssertEqual(existing, [id])
-        XCTAssertEqual(try reads.take(database), ["recordings(id)"])
-        _ = try await store.learningCandidates(limit: .max)
-        XCTAssertEqual(try reads.take(database), [
-            "dictation_sources(cleanupInputText,emittedText,filterID,filterName,recognizerText,recordingID,selectedMode)"
-                + ",recordings(cleanupFilterName,cleanupMode,id,mode,status,timestamp,transcription)",
         ])
     }
 
@@ -229,83 +221,6 @@ final class HistoryReadTests: XCTestCase {
         XCTAssertEqual(all.counted.spokenWords, 12)
         XCTAssertEqual(all.counted.producedWords, 8)
         XCTAssertEqual(all.counted.activeSpeechSeconds, 128)
-    }
-
-    /// What a finished document is compared with, for every mix of evidence:
-    /// the original words where they were kept, the saved text where not.
-    func testAFinishedDocumentIsComparedWithEveryMixOfRows() async throws {
-        let (store, database) = try makeStore()
-        let filter = UUID()
-        var expected: [CorrectionCandidate] = []
-        var inserts: [(sql: String, arguments: StatementArguments)] = []
-        func insert(
-            mode: String = "dictation", status: String = "completed", rowMode: String?, rowFilter: String?, saved: String,
-            evidence: (heard: String?, input: String?, emitted: String?, mode: String, id: UUID?, name: String?)?
-        ) {
-            let id = UUID()
-            let timestamp = start.addingTimeInterval(-Double(inserts.count))
-            inserts.append((
-                "INSERT INTO recordings (id, timestamp, fileName, transcription, duration, status, mode, cleanupMode, cleanupFilterName) VALUES (?, ?, 'a.wav', ?, 1, ?, ?, ?, ?)",
-                [id, timestamp, saved, status, mode, rowMode, rowFilter]
-            ))
-            if let evidence {
-                inserts.append((
-                    """
-                    INSERT INTO dictation_sources (recordingID, capturedAt, disposition, recognizerText, cleanupInputText,
-                        emittedText, selectedMode, filterID, filterName) VALUES (?, ?, 'paste_sent', ?, ?, ?, ?, ?, ?)
-                    """,
-                    [id, timestamp, evidence.heard, evidence.input, evidence.emitted, evidence.mode, evidence.id, evidence.name]
-                ))
-            }
-            guard mode == "dictation", status == "completed" else { return }
-            if let evidence, let heard = evidence.heard, let emitted = evidence.emitted {
-                guard emitted != " " else { return }
-                let provenance: CorrectionProvenance = evidence.id.map { .filter($0) }
-                    ?? (evidence.name != nil ? .unknownFilter : .mode(evidence.mode == "writing" ? .writing : .everyday))
-                expected.append(CorrectionCandidate(
-                    id: id, timestamp: timestamp, emitted: emitted, cleanupInput: evidence.input ?? heard,
-                    recognizer: heard, provenance: provenance
-                ))
-            } else if saved != " " {
-                expected.append(CorrectionCandidate(
-                    id: id, timestamp: timestamp, emitted: saved,
-                    provenance: rowFilter != nil ? .unknownFilter : rowMode == "writing" ? .mode(.writing) : .unrecorded
-                ))
-            }
-        }
-        for rowMode in [nil, "writing", "from_a_newer_version"] {
-            for rowFilter in [nil, "Lab report"] {
-                for saved in ["saved text", " "] {
-                    insert(rowMode: rowMode, rowFilter: rowFilter, saved: saved, evidence: nil)
-                    for heard in [nil, "um heard text"] {
-                        for input in [nil, "heard text"] {
-                            for emitted in [nil, "Emitted text.", " "] {
-                                for mode in ["everyday", "writing", "from_a_newer_version"] {
-                                    for id in [nil, filter] {
-                                        for name in [nil, "Lab report"] {
-                                            insert(rowMode: rowMode, rowFilter: rowFilter, saved: saved,
-                                                   evidence: (heard, input, emitted, mode, id, name))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        insert(mode: "meeting", rowMode: nil, rowFilter: nil, saved: "a meeting", evidence: nil)
-        insert(status: "failed", rowMode: nil, rowFilter: nil, saved: "a failure", evidence: nil)
-        insert(status: "pending", rowMode: nil, rowFilter: nil, saved: "waiting", evidence: nil)
-        try await database.write { [inserts] db in
-            for insert in inserts { try db.execute(sql: insert.sql, arguments: insert.arguments) }
-        }
-
-        let candidates = try await store.learningCandidates(limit: .max)
-        XCTAssertEqual(candidates.count, expected.count)
-        XCTAssertEqual(zip(candidates, expected).first { $0 != $1 }.map { "\($0)" }, nil, "Same rows, newest first")
-        let newest = try await store.learningCandidates(limit: 3)
-        XCTAssertEqual(newest, Array(expected.prefix(3)))
     }
 
     // MARK: A hidden window

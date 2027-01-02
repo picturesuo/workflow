@@ -722,6 +722,14 @@ final class FilterTrainingRealModelTests: XCTestCase {
         }
         XCTAssertEqual([before.source, after.source], [.ollama, .ollama], "Both cleanups came from the model")
         XCTAssertEqual(after.rules, [lab.instructions] + suggested.dropLast())
-        XCTAssertNotEqual(after.text, before.text, "What the file taught changed the next cleanup")
+        // Each habit the file has, as a kept rule would name it and as the
+        // text then shows it. At least one kept rule must show its effect.
+        let habits = [("semicolon", ";"), ("(?<!semi)colon", ":"), ("÷|division|divide", "÷"), ("equal", "="), ("unit|abbreviat|symbol", #"\d ?(g|mol)\b"#)]
+        let shown = habits.filter { named, seen in
+            suggested.dropLast().contains { $0.range(of: named, options: [.regularExpression, .caseInsensitive]) != nil }
+                && after.text.range(of: seen, options: .regularExpression) != nil
+                && before.text.range(of: seen, options: .regularExpression) == nil
+        }
+        XCTAssertFalse(shown.isEmpty, "A kept rule shows in the text. Before: \(before.text) After: \(after.text) Rules: \(suggested.dropLast())")
     }
 }

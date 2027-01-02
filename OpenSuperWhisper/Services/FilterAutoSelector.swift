@@ -312,6 +312,26 @@ struct FilterAutoConfig: Codable, Equatable, Sendable {
         context = try container.decodeIfPresent(AutoContext.self, forKey: .context)
     }
 
+    /// The same choices with each saved filter's rules as they are now, so a
+    /// regeneration never sends one taken out of a list since.
+    func withRulesNow(in defaults: UserDefaults = .standard) -> FilterAutoConfig {
+        let now = Dictionary(CustomCleanupFilterStore.load(from: defaults).map { ($0.id, $0.instructions) }, uniquingKeysWith: { first, _ in first })
+        func refreshed(_ filter: CustomCleanupFilter) -> CustomCleanupFilter {
+            var filter = filter
+            filter.instructions = now[filter.id] ?? filter.instructions
+            return filter
+        }
+        func refreshedCapture(_ captured: CapturedFilter) -> CapturedFilter {
+            guard case .custom(let filter) = captured else { return captured }
+            return .custom(refreshed(filter))
+        }
+        var config = self
+        config.candidates = candidates.map(refreshed)
+        config.fallback = refreshedCapture(fallback)
+        config.learnable = learnable.map(refreshedCapture)
+        return config
+    }
+
     /// The fallback as cleanup uses it.
     var fallbackSnapshot: CleanupFilterSnapshot { fallback.snapshot }
 }

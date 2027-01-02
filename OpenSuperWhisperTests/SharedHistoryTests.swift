@@ -95,8 +95,6 @@ final class SharedHistoryTests: XCTestCase {
         XCTAssertNil(shown[1].cleanupSource)
         let found = try await store.searchRecordingsAsync(query: "plumber")
         XCTAssertEqual(found.map(\.id), [newer])
-        let taught = try await store.learningCandidates()
-        XCTAssertEqual(taught.count, 2, "Learn still reads the rows it knows")
         let heard = try await store.dictationSource(for: newer)
         XCTAssertEqual(heard?.recognizerText, "um call the plumber")
         let after = try await other.read { try Row.fetchAll($0, sql: "SELECT * FROM recordings ORDER BY timestamp") }

@@ -149,13 +149,16 @@ struct FilterEditor: View {
     private let defaults: UserDefaults
     private let saveTitle: String
     private let savesOnReturn: Bool
+    /// Off for a saved filter, whose page has its one rules list.
+    private let editsRules: Bool
     /// Shown above Cancel and Save, so it is read before saving.
     private let beforeButtons: AnyView?
     @Environment(\.colorScheme) private var colorScheme
 
     /// - Parameter onDone: the saved filter, or nil after Cancel.
     init(
-        draft: CustomCleanupFilter, saveTitle: String = "Save", savesOnReturn: Bool = true, beforeButtons: AnyView? = nil,
+        draft: CustomCleanupFilter, saveTitle: String = "Save", savesOnReturn: Bool = true, editsRules: Bool = true,
+        beforeButtons: AnyView? = nil,
         defaults: UserDefaults = .standard, onDone: @escaping (CustomCleanupFilter?) -> Void
     ) {
         self.beforeButtons = beforeButtons
@@ -163,6 +166,7 @@ struct FilterEditor: View {
         _original = State(initialValue: draft)
         self.saveTitle = saveTitle
         self.savesOnReturn = savesOnReturn
+        self.editsRules = editsRules
         self.defaults = defaults
         self.onDone = onDone
     }
@@ -199,12 +203,14 @@ struct FilterEditor: View {
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            BoundedTextEditor(
-                text: binding.instructions,
-                placeholder: "What to change, e.g. “Use more hyphens and capitalize product names.”",
-                height: 64,
-                accessibilityLabel: "What this filter should change"
-            )
+            if editsRules {
+                BoundedTextEditor(
+                    text: binding.instructions,
+                    placeholder: "What to change, e.g. “Use more hyphens and capitalize product names.”",
+                    height: 64,
+                    accessibilityLabel: "What this filter should change"
+                )
+            }
             FilterTriggerField(phrases: binding.triggers)
             if let beforeButtons { beforeButtons }
             HStack {
@@ -215,9 +221,11 @@ struct FilterEditor: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Text("\(count)/\(CustomCleanupFilterStore.maximumInstructionLength)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundColor(count > CustomCleanupFilterStore.maximumInstructionLength ? ThemePalette.caution(colorScheme) : .secondary)
+                if editsRules {
+                    Text("\(count)/\(CustomCleanupFilterStore.maximumInstructionLength)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(count > CustomCleanupFilterStore.maximumInstructionLength ? ThemePalette.caution(colorScheme) : .secondary)
+                }
                 Button("Cancel") { onDone(nil) }
                     .keyboardShortcut(.cancelAction)
                 Button(saveTitle) { save() }

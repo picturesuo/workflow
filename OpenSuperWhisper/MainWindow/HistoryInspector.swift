@@ -259,6 +259,14 @@ struct HistoryInspector: View {
     static func rules(for recording: Recording, source: DictationSource?) -> [String]? {
         // Cleanup wrote nothing, though the row and its evidence may name a filter.
         if recording.filterWroteNothing { return [] }
+        // Earlier versions kept a saved filter's own rules beside what it
+        // had learned; this one records them together.
+        let own = FilterRules.lines(recording.cleanupFilterInstructions ?? "")
+        guard let recorded = recordedRules(for: recording, source: source) else { return own.isEmpty ? nil : own }
+        return own + recorded.filter { !FilterRules.contains($0, in: own) }
+    }
+
+    private static func recordedRules(for recording: Recording, source: DictationSource?) -> [String]? {
         if let rules = recording.cleanupLearned { return rules }
         guard let source else { return nil }
         guard let mode = recording.cleanupMode else { return [] }

@@ -18,8 +18,6 @@ struct HistoryToolbar<FilterChip: View, RecordControl: View>: View {
     /// More's Microphone submenu, so a microphone can be chosen from a
     /// second place beside the record button.
     var microphoneMenu: AnyView?
-    /// Files waiting to be learned from, shown on More while the sidebar,
-    /// which otherwise shows them, is hidden.
     @ViewBuilder let filterChip: () -> FilterChip
     @ViewBuilder let recordControl: () -> RecordControl
 

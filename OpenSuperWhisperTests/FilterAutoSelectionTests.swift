@@ -915,6 +915,50 @@ final class FilterAutoQueueAndHistoryTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(requests.last).system.contains(Fixtures.calculus.instructions))
     }
 
+    /// Regression: a dictation that failed under Auto kept its choices, and
+    /// Regenerate sent rules taken out of a list since.
+    func testRegenerateOfAFailedAutoDictationDropsRemovedRules() async throws {
+        let removed = "Join clauses with semicolons.", added = "Use contractions."
+        func save(_ rule: String) throws {
+            for filter in [Fixtures.calculus, Fixtures.plain] {
+                try FilterRules.save(filter.instructions + "\n" + rule, for: .filter(filter))
+            }
+        }
+        FilterAutoSettings.setEnabled(true)
+        FilterAutoSettings.setFallback(.custom(Fixtures.plain.id))
+        // What another test taught Auto would pick for the words below.
+        AutoLearnedStore.shared.removeAllDictations()
+        for (words, name) in [("find the derivative and then the integral of twenty five", Fixtures.calculus.name),
+                              ("zebra umbrella quartz violin lantern harbor pebble ribbon candle", Fixtures.plain.name)] {
+            try save(removed)
+            let engine = GatedSpeech()
+            engine.words = words
+            engine.fails = true
+            let queue = queue(engine)
+            await queue.addFileToQueue(url: try queuedAudio(), cleanupRequested: true)
+            let failed = try await settled(queue)
+            XCTAssertEqual(failed.status, .failed)
+            let captured = try XCTUnwrap(failed.cleanupFilterAuto)
+
+            try save(added)
+            engine.fails = false
+            let sent = requests.count
+            await queue.requeueRecording(failed)
+            let row = try await settled(queue)
+            XCTAssertEqual(row.cleanupFilterName, name)
+            XCTAssertEqual(requests.count, sent + 1)
+            let system = try XCTUnwrap(requests.last).system
+            XCTAssertFalse(system.contains(removed), name)
+            XCTAssertTrue(system.contains(added), name)
+
+            // What the learner may pick is refreshed the same way.
+            let now = captured.withRulesNow()
+            let saved = now.candidates + ([now.fallback] + now.learnable).compactMap { if case .custom(let filter) = $0 { filter } else { nil } }
+            XCTAssertGreaterThan(saved.count, now.candidates.count + 1)
+            XCTAssertFalse(saved.contains { $0.instructions.contains(removed) })
+        }
+    }
+
     /// Regression: a dictation made with Everyday and regenerated with a
     /// saved filter sent none of that filter's own rules.
     func testRegenerateWithASavedFilterSendsWhatANewDictationWithItSends() async throws {

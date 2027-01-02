@@ -177,10 +177,10 @@ final class FilterTrainingSession: ObservableObject {
         let text: String
         switch work.content {
         case .text(let value):
-            text = String(value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(FilterTrainingPrompt.maximumCharacters))
+            text = FilterTrainingPrompt.start(of: value)
         case .file(let url):
             switch await Self.read(url) {
-            case .success(let value): text = value
+            case .success(let value): text = FilterTrainingPrompt.start(of: value)
             case .failure(let error): return (error as? LocalizedError)?.errorDescription ?? "\(name) could not be read."
             }
         }
@@ -254,16 +254,14 @@ final class FilterTrainingSession: ObservableObject {
     // MARK: Reading
 
     /// The start of a file's text, read on this Mac off the main thread. A
-    /// long file is cut to what is taught from, never refused.
+    /// long file is never refused: it is read one character past what is
+    /// taught from, which shows that the rest is left out.
     static func read(_ url: URL) async -> Result<String, Error> {
         await Task.detached(priority: .userInitiated) {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             return Result {
-                let text = try DocumentTextExtractor.leadingText(from: url, characters: FilterTrainingPrompt.maximumCharacters)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { throw DocumentTextExtractor.ExtractionError.noText(url.lastPathComponent) }
-                return text
+                try DocumentTextExtractor.leadingText(from: url, characters: FilterTrainingPrompt.maximumCharacters + 1)
             }
         }.value
     }

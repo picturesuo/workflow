@@ -55,6 +55,17 @@ enum FilterAssistantPrompt {
     /// Drafting writes a few hundred tokens, more than a cleanup timeout allows.
     static let minimumTimeout: TimeInterval = 30
 
+    /// What a list longer than a draft adds to those limits: every reply
+    /// sends the whole list back, and every turn holds it twice.
+    static func limits(revising draft: FilterAssistantProposal?) -> (outputTokens: Int, conversation: Int, timeout: TimeInterval) {
+        let extra = max(0, (draft?.instructions.count ?? 0) - draftLength)
+        return (
+            maximumOutputTokens + extra / 3,
+            maximumConversationLength + extra * 2 * maximumUserTurns,
+            minimumTimeout + TimeInterval(extra / 100)
+        )
+    }
+
     static let systemPrompt = """
     You help a person design one reusable writing filter for WorkFlow, a dictation app. WorkFlow lightly rewrites each future dictation with a built-in base mode and the filter's style instructions. You never rewrite, finish, solve, grade, or answer anything yourself.
 

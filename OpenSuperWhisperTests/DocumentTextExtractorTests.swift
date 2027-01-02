@@ -80,7 +80,7 @@ final class DocumentTextExtractorTests: XCTestCase {
         XCTAssertFalse(flat.contains("opti-"))
     }
 
-    func testTwoColumnPDFNeverTeachesTheOtherColumnsWords() throws {
+    func testTwoColumnPDFReadsEachColumnInOrder() throws {
         let left = ["The left column talks about running", "in the spring and the trails were", "nearly empty every single morning", "before the heat of the day arrived."]
         let right = ["The right column covers libraries", "which open at eight and fill up", "within an hour on most weekdays", "until the exams finally end."]
         let url = file("columns.pdf")
@@ -98,17 +98,8 @@ final class DocumentTextExtractorTests: XCTestCase {
         context.closePDF()
 
         let text = try DocumentTextExtractor.text(from: url)
-        // PDFKit reads each column in order here; the aligner's line rule
-        // (CorrectionAlignerTests) guards layouts it interleaves.
         XCTAssertTrue(flattened(text).contains(left.joined(separator: " ")), text.debugDescription)
-        let dictated = CorrectionCandidate(emitted: "The left column talks about running in the spring and the trails were basically nearly empty every single morning before the heat of the day arrived.")
-        let alignment = CorrectionAligner.align(document: text, candidates: [dictated])
-        let rightWords = Set(right.joined(separator: " ").lowercased().split(separator: " ").map(String.init))
-            .subtracting(["the", "and", "of", "on", "in"])
-        for edit in alignment.edits {
-            let added = Set(edit.final.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
-            XCTAssertTrue(added.isDisjoint(with: rightWords), "Learned the other column's words: \(edit.final) from \(text.debugDescription)")
-        }
+        XCTAssertTrue(flattened(text).contains(right.joined(separator: " ")), text.debugDescription)
     }
 
     func testLigaturesAndTypesetCharactersReadAsPlainLetters() {

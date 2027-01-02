@@ -615,7 +615,7 @@ struct FilterPage: View {
                     Text("Meaning, names, values, paths and identifiers always stay intact.")
                         .font(.body)
                         .foregroundStyle(.secondary)
-                    FilterEditor(draft: filter, defaults: defaults) { _ in isEditing = false }
+                    FilterEditor(draft: filter, editsRules: false, defaults: defaults) { _ in isEditing = false }
                 }
             }
             exampleCard

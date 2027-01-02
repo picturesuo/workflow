@@ -195,6 +195,20 @@ final class FilterHomeTests: XCTestCase {
 
         let written = try await add(lab)
         XCTAssertEqual(written.learned, [contractions.instruction])
+        // A saved filter's own rules, which the row kept, show too.
+        func rules(instructions: String, learned: [String]?) -> [String]? {
+            var row = Recording(
+                id: UUID(), timestamp: Date(), fileName: "a.m4a", transcription: "The beaker held 50 mL.", duration: 3,
+                status: .completed, progress: 1, sourceFileURL: nil, cleanupSource: .ollama, cleanupMode: lab.baseMode, cleanupFilterName: lab.name
+            )
+            row.cleanupFilterInstructions = instructions
+            row.cleanupLearned = learned
+            return HistoryInspector.rules(for: row, source: nil)
+        }
+        XCTAssertEqual(rules(instructions: "Past tense.\nSI units.", learned: nil), ["Past tense.", "SI units."])
+        XCTAssertEqual(rules(instructions: "Past tense.", learned: []), ["Past tense."])
+        XCTAssertEqual(rules(instructions: "Past tense.", learned: [contractions.instruction]), ["Past tense.", contractions.instruction])
+        XCTAssertEqual(rules(instructions: "Past tense.\nSI units.", learned: ["Past tense.", "SI units."]), ["Past tense.", "SI units."])
         let regenerated = try await add(notebook)
         XCTAssertNil(regenerated.learned, "What Notebook had learned was never kept")
         let uncleaned = try await add(nil)
@@ -268,9 +282,46 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertTrue(drafter.requests[0].messages.map(\.content).joined().contains("took four minutes"), "In the order dropped")
         XCTAssertTrue(drafter.requests[1].messages.map(\.content).joined().contains("read 12.5 mL"))
         XCTAssertTrue(learnText(host).contains("Write volumes in milliliters."))
-        XCTAssertFalse(learnText(host).contains("No new rules suggested."), "The second file had nothing new, but the first did")
+        XCTAssertFalse(learnText(host).contains("No new rules suggested"), "The second file had nothing new, but the first did")
         XCTAssertFalse(learnText(host).contains("monday.txt"), "Writing already learned from is cleared")
         withExtendedLifetime(host) {}
+    }
+
+    /// The bugs: a long file's word count left out what was cut without
+    /// saying so, and files handed over from a filter file finished without a word.
+    func testLearnSaysWhatItCutAndWhenAHandedOverFileTaughtNothingNew() async throws {
+        CustomCleanupFilterStore.save([Self.lab], to: defaults)
+        let limit = FilterTrainingPrompt.maximumCharacters
+        // The character after the limit is a space, which a trim would lose.
+        let long = String(repeating: "word ", count: limit / 5 - 1) + "words more"
+        let url = try scratchFolder().appendingPathComponent("semester.txt")
+        for (text, isCut) in [(long, true), (String(long.prefix(limit)), false)] {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            guard case .example(let read) = await LearnPage.read(url) else { return XCTFail("Not read") }
+            let training = trainingSession(chat: Drafter(reply: #"{"rules": []}"#))
+            let file = learnHost(training: training, teaches: .custom(Self.lab.id), files: [read])
+            XCTAssertEqual(learnText(file).contains("first 20,000 characters"), isCut, learnText(file))
+            let paste = learnHost(training: training, teaches: .custom(Self.lab.id), pasted: text)
+            XCTAssertEqual(learnText(paste).contains("Uses the first 20,000 characters"), isCut, learnText(paste))
+        }
+
+        let training = trainingSession(chat: Drafter(reply: #"{"rules": []}"#))
+        let host = learnHost(training: training, teaches: .custom(Self.lab.id), pasted: "Still being written")
+        training.teach(.filter(Self.lab), from: [.file(url)])
+        try await waitWhileBusy(training, in: host)
+        XCTAssertTrue(learnText(host).contains("No new rules suggested for Lab report."), learnText(host))
+        XCTAssertEqual(host.allViews().compactMap { $0 as? FileDropTextView }.first?.string, "Still being written")
+    }
+
+    /// The bug: Edit held a second copy of the rules, so the last Save of
+    /// two won. A saved filter's rules are edited in its one list only.
+    func testEditingASavedFilterLeavesItsRulesToTheList() {
+        for editsRules in [false, true] {
+            let editor = FilterEditor(draft: Self.lab, editsRules: editsRules, defaults: defaults) { _ in }
+            let host = OffscreenHost(AnyView(editor.padding()), size: CGSize(width: 520, height: 600))
+            settle(host)
+            XCTAssertEqual(host.allViews().contains { $0 is NSTextView }, editsRules, "Only a new filter's editor has a rules box")
+        }
     }
 
     /// Finished files teach filters in Learn only, which each filter's page
@@ -569,7 +620,7 @@ final class FilterHomeTests: XCTestCase {
         XCTAssertEqual(chat.requests.count, 1)
         XCTAssertFalse(defaults.dictionaryRepresentation().values.contains { ($0 as? Data)?.range(of: Data(paragraph.utf8)) != nil },
                        "The pasted text is never kept")
-        XCTAssertTrue(learnText(host).contains("No new rules suggested."))
+        XCTAssertTrue(learnText(host).contains("No new rules suggested for Writing."))
         XCTAssertEqual(editor.string, "")
         XCTAssertTrue(editor.isEditable)
         try captureLearn(host, "no-new-rules")

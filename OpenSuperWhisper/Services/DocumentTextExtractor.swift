@@ -96,7 +96,7 @@ enum DocumentTextExtractor {
         }
         let text = normalized(raw).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw ExtractionError.noText(name) }
-        return String(text.prefix(characters)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(text.prefix(characters))
     }
 
     private static func contentType(of url: URL) -> UTType? {

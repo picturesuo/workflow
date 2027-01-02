@@ -619,7 +619,7 @@ final class UpgradeChainPressureTests: XCTestCase {
             XCTAssertNil(live?.processingSeconds, "Processing time is never guessed")
             XCTAssertEqual(live?.filterID, standupID)
             let liveRow = try XCTUnwrap(rows.first { $0.id == liveID })
-            XCTAssertEqual(HistoryInspector.rules(for: liveRow, source: live), [filterPreference.instruction],
+            XCTAssertEqual(HistoryInspector.rules(for: liveRow, source: live), [standup.instructions, filterPreference.instruction],
                            "History still shows what the row used")
             XCTAssertNil(live?.filterReason)
             let window = try await store.dictationSource(for: windowID)
@@ -703,10 +703,6 @@ final class UpgradeChainPressureTests: XCTestCase {
             XCTAssertEqual(plan.provisionalFilter.rules, ["Write short standup sentences.", filterPreference.instruction])
             XCTAssertEqual(FilterRules.rules(for: .mode(.technical), in: defaults), [stored[0].instruction])
             XCTAssertEqual(FilterRules.rules(for: .mode(.writing), in: defaults), [], "Writing never inherits the filter's list")
-
-            // The upgraded dictations are still found by what they were made with.
-            let candidates = try await store.learningCandidates()
-            XCTAssertEqual(Set(candidates.map(\.id)), [liveID, windowID, legacyID, queuedID], "Meetings never teach")
         }
     }
 }

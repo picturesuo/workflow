@@ -1,19 +1,7 @@
 import Foundation
 
-// What matches a finished text with the dictations it came from, and the
-// preferences earlier versions learned that way, which History still shows.
-
-/// Which built-in mode or saved filter History recorded for a dictation.
-enum CorrectionProvenance: Hashable, Sendable {
-    /// A built-in mode recorded with the dictation.
-    case mode(CleanupMode)
-    /// A saved filter recorded with the dictation.
-    case filter(UUID)
-    /// A saved filter whose identity History did not record.
-    case unknownFilter
-    /// Older History that recorded no mode at all.
-    case unrecorded
-}
+// Which filter is taught, and the preferences earlier versions learned, which
+// History still shows.
 
 /// The filter that is taught: a built-in mode, or a saved filter. Identity is
 /// the mode or the filter id; a filter's name and base mode are carried along.
@@ -51,37 +39,6 @@ struct LearningTarget: Hashable, Sendable {
 
     static func == (lhs: LearningTarget, rhs: LearningTarget) -> Bool { lhs.storageKey == rhs.storageKey }
     func hash(into hasher: inout Hasher) { hasher.combine(storageKey) }
-}
-
-/// One completed dictation that a finished document may contain.
-struct CorrectionCandidate: Equatable, Sendable {
-    let id: UUID
-    let timestamp: Date
-    /// The text WorkFlow produced for the dictation.
-    let emitted: String
-    /// What cleanup received; nil for legacy History, which kept no original.
-    let cleanupInput: String?
-    let recognizer: String?
-    /// The mode or filter the dictation was made with, as recorded.
-    let provenance: CorrectionProvenance
-
-    var isLegacy: Bool { cleanupInput == nil }
-
-    init(
-        id: UUID = UUID(),
-        timestamp: Date = Date(),
-        emitted: String,
-        cleanupInput: String? = nil,
-        recognizer: String? = nil,
-        provenance: CorrectionProvenance = .unrecorded
-    ) {
-        self.id = id
-        self.timestamp = timestamp
-        self.emitted = emitted
-        self.cleanupInput = cleanupInput
-        self.recognizer = recognizer
-        self.provenance = provenance
-    }
 }
 
 /// A reusable style preference from a closed set of kinds. Its instruction is

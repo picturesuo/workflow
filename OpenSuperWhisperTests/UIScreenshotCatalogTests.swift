@@ -609,6 +609,22 @@ final class UIScreenshotCatalogTests: XCTestCase {
         }
     }
 
+    /// A dictation from an earlier version, whose rules are in the row's own
+    /// copy of its saved filter.
+    func testOlderSavedFilterDictationInHistory() throws {
+        var row = Catalog.recording("Shipped the beta; testing starts Monday.", at: StillPicture.today(at: 9, 41), seconds: 4,
+                                    source: .ollama, mode: .everyday)
+        row.cleanupFilterName = "Standup"
+        row.cleanupFilterInstructions = "Write short standup sentences.\nJoin closely related sentences with a semicolon."
+        for scheme in schemes {
+            try windowShot(
+                "inspector-older-saved-filter", size: MainWindowPanes.opening, scheme: scheme,
+                rows: [row], sources: [Catalog.source(for: row, measured: false)],
+                view: "HistoryInspector", note: "Made with a saved filter before its rules were one list"
+            )
+        }
+    }
+
     /// What Auto learned from, on a filter's page: its starter examples, a
     /// file, a switch and a pick, opened, then after one Remove.
     func testAutoLearnedFrom() throws {
@@ -1102,12 +1118,14 @@ final class UIScreenshotCatalogTests: XCTestCase {
             ("filled", CustomCleanupFilter(name: "Lab reports", baseMode: .homework,
                                            instructions: "Write measurements as digits with their units, and keep sample labels exactly.",
                                            writesDigits: true, triggers: ["titration", "beaker"], symbol: "flask")),
+            ("saved", CustomCleanupFilter(name: "Lab reports", baseMode: .homework, instructions: "Keep sample labels exactly.",
+                                          writesDigits: true, triggers: ["titration", "beaker"], symbol: "flask")),
         ]
         for (state, draft) in editorCases {
             for scheme in schemes {
                 resetSuite()
                 let card = PageCard(title: "How it writes", detail: "Edit, then save.") {
-                    FilterEditor(draft: draft, defaults: suite) { _ in }
+                    FilterEditor(draft: draft, editsRules: state != "saved", defaults: suite) { _ in }
                 }
                 .padding(20)
                 try shot(
@@ -1351,6 +1369,9 @@ final class UIScreenshotCatalogTests: XCTestCase {
             PageCase(screen: "learn-page", state: "file-added", view: "LearnPage", sizes: [pageSize, minimum], setUp: { _ in },
                      make: { AnyView(learnPage(files: [DroppedWriting(name: "Essay final.docx", text: Catalog.learningDocument)])) },
                      note: "A Word file read on this Mac, Writing picked, before Learn"),
+            PageCase(screen: "learn-page", state: "long-file-added", view: "LearnPage", sizes: [pageSize, minimum], setUp: { _ in },
+                     make: { AnyView(learnPage(files: [DroppedWriting(name: "Whole thesis.docx", text: String(repeating: "word ", count: 5_000))])) },
+                     note: "A file longer than the 20,000 characters Learn uses"),
             PageCase(screen: "learn-page", state: "learned-fixes", view: "LearnPage", sizes: [pageSize, minimum], setUp: { defaults in
                 defaults.set(true, forKey: AppPreferences.keepsRetypedTextKey)
             }, make: { AnyView(learnPage(fixes: Catalog.learnedFixes())) },

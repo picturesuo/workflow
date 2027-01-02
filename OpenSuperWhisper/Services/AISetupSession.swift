@@ -45,8 +45,16 @@ final class AISetupSession: ObservableObject {
         didSet {
             choices.save(to: defaults)
             share = makeShare()
+            recheck()
         }
     }
+
+    /// Whether WorkFlow saves what the person changes after a paste at all.
+    var savesChanges: Bool { defaults.bool(forKey: AppPreferences.keepsRetypedTextKey) }
+
+    /// The ids in the text last copied, which an answer may name even when
+    /// the sheet would share others by now.
+    private static let copiedIDsKey = "aiShareCopiedIDs"
 
     private let defaults: UserDefaults
     private let history: () async throws -> [ChangedDictation]
@@ -54,6 +62,8 @@ final class AISetupSession: ObservableObject {
     private let findApp: (String) -> UseInApp?
     private let appName: @MainActor (String) -> String?
     private var changed: [ChangedDictation] = []
+    /// The apps this answer names, so a check after each press searches once.
+    private var foundApps: [String: UseInApp?] = [:]
 
     init(
         defaults: UserDefaults = .standard,
@@ -88,6 +98,7 @@ final class AISetupSession: ObservableObject {
             historyError = "History can’t be read, so no dictation is included."
         }
         share = makeShare()
+        recheck()
     }
 
     // MARK: What the AI may see
@@ -103,6 +114,7 @@ final class AISetupSession: ObservableObject {
     func copyPrompt() {
         ClipboardUtil.copyToClipboard(.plain(share.text), pasteboard: pasteboard)
         copiedText = share.text
+        defaults.set(share.dictations.map(\.shownID), forKey: Self.copiedIDsKey)
     }
 
     // MARK: The answer
@@ -114,33 +126,50 @@ final class AISetupSession: ObservableObject {
             pasteProblem = nil
             note = answer.note
             unread = answer.unread
+            foundApps = [:]
             rows = answer.changes.enumerated().map { index, change in
                 let why = (change as? [String: Any])?["why"] as? String ?? ""
-                var row = Row(
+                return Row(
                     id: index, kind: AISetupChecker.kind(of: change), filterName: AISetupChecker.filterName(of: change),
                     why: AISetupAnswer.shown(why, limit: 200), change: change
                 )
-                switch checker.check(change) {
-                case .success(let proposal): row.proposal = proposal
-                case .failure(let refusal): row.refusal = refusal.reason
-                }
-                return row
             }
+            recheck()
         } catch {
-            (rows, note, unread) = ([], "", 0)
+            // The earlier answer stays, with the Undo of what was kept.
             pasteProblem = error.localizedDescription
         }
     }
 
     private var checker: AISetupChecker {
         AISetupChecker(
-            defaults: defaults, unticked: choices.filters, shownIDs: Set(share.dictations.map(\.shownID)),
-            changed: changed, findApp: findApp
+            defaults: defaults, unticked: choices.filters,
+            shownIDs: Set(share.dictations.map(\.shownID) + (defaults.stringArray(forKey: Self.copiedIDsKey) ?? [])),
+            changed: changed,
+            findApp: { [self] name in
+                if let found = foundApps[name] { return found }
+                let app = findApp(name)
+                foundApps[name] = .some(app)
+                return app
+            }
         )
     }
 
-    /// Makes the change, unless an earlier one made it unfit or different
-    /// from what the row shows.
+    /// Shows each change not kept yet as it fits the filters now, so one Keep
+    /// is enough after another change to the same filter.
+    private func recheck() {
+        for index in rows.indices {
+            rows[index].error = nil
+            if case .kept = rows[index].state { continue }
+            switch checker.check(rows[index].change) {
+            case .success(let proposal): (rows[index].proposal, rows[index].refusal) = (proposal, nil)
+            case .failure(let refusal): (rows[index].proposal, rows[index].refusal) = (nil, refusal.reason)
+            }
+        }
+    }
+
+    /// Makes the change, unless the filter was edited elsewhere and it is now
+    /// unfit or different from what the row shows.
     func keep(_ id: Int) {
         update(id) { row in
             guard row.state == .waiting, let shown = row.proposal else { return }
@@ -196,6 +225,7 @@ final class AISetupSession: ObservableObject {
     private func filtersChanged() {
         removed = RemovedFilterStore.load(from: defaults)
         share = makeShare()
+        recheck()
         NotificationCenter.default.post(name: .cleanupModeChanged, object: nil)
     }
 

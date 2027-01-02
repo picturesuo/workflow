@@ -75,6 +75,7 @@ final class AISetupSheetTests: XCTestCase {
 
     func testSomeoneWithNothingYetGetsFiltersFromTheirAI() async throws {
         let sheet = try await open()
+        XCTAssertTrue(sheet.texts.contains(AISetupSheet.switchOff))
         sheet.press("Copy prompt")
         let text = try XCTUnwrap(pasteboard.string(forType: .string))
         XCTAssertTrue(text.contains("DICTATIONS I CHANGED: none yet."))
@@ -119,6 +120,8 @@ final class AISetupSheetTests: XCTestCase {
         XCTAssertTrue(sheet.texts.contains("This filter changed after this. Undo the later change first."))
         edited.instructions = String(edited.instructions.dropLast("\nSign with my first name.".count))
         try CustomCleanupFilterStore.upsert(edited, in: defaults)
+        sheet.paste("not an answer")
+        XCTAssertTrue(sheet.texts.contains(AISetupAnswer.Problem.noBlock.errorDescription!))
         sheet.press("Undo change 1, Change filter: Formal email")
         sheet.press("Undo change 4, New filter: Slack casual")
         XCTAssertEqual(saved, before)
@@ -154,7 +157,7 @@ final class AISetupSheetTests: XCTestCase {
         for (answer, problem) in problems {
             sheet.paste(answer)
             XCTAssertTrue(sheet.texts.contains(problem.errorDescription!), "\(problem)")
-            XCTAssertTrue(sheet.session.rows.isEmpty)
+            XCTAssertEqual(sheet.session.rows.count, 8, "The answer already read stays")
         }
         let nine = String(repeating: #"{"do": "remove_rule", "filter": "Essay", "rule": "No"},"#, count: 9).dropLast()
         sheet.paste("{\"changes\": [\(nine)]}")
@@ -189,6 +192,76 @@ final class AISetupSheetTests: XCTestCase {
         XCTAssertEqual(CustomCleanupFilterStore.currentSelection(in: defaults), .custom(AISetupFixtures.essay.id))
         XCTAssertEqual(FilterRules.suggestions(for: .filter(AISetupFixtures.essay), in: defaults), ["Use the serial comma."])
         XCTAssertTrue(sheet.session.removed.isEmpty)
+    }
+
+    func testRulesAreKeptOneAfterAnotherOnOneFilter() async throws {
+        try await addFortyDictations()
+        try FilterRules.save("Stay casual.", for: .mode(.everyday), in: defaults)
+        var sheet = try await open()
+        sheet.press("Copy prompt")
+        // Out of the next text, but the AI was shown Slack's dictations.
+        sheet.press("Apps: Slack")
+        sheet = try await open()
+        sheet.paste("""
+        {"changes": [
+          {"do": "add_rule", "filter": "Everyday", "rule": "Start with a lowercase letter.", "seen_in": ["d000001", "d000002"]},
+          {"do": "add_rule", "filter": "Everyday", "rule": "Leave off the final period."},
+          {"do": "remove_rule", "filter": "Everyday", "rule": "Stay casual."},
+          {"do": "change_filter", "filter": "Essay", "instructions": "Use one space after a period.\\nFormal academic tone. No contractions. Spell out numbers under ten."}
+        ]}
+        """)
+        XCTAssertEqual(sheet.session.rows.map(\.refusal), [nil, nil, nil, nil])
+        XCTAssertTrue(sheet.texts.contains(AISetupFixtures.essay.instructions), "A new order shows both lists whole")
+        func everyday() -> [String] { FilterRules.rules(for: .mode(.everyday), in: defaults) }
+        XCTAssertEqual(everyday(), ["Stay casual."])
+        sheet.press("Keep change 1, Add rule: Everyday")
+        sheet.press("Keep change 2, Add rule: Everyday")
+        sheet.press("Keep change 3, Remove rule: Everyday")
+        XCTAssertEqual(everyday(), ["Start with a lowercase letter.", "Leave off the final period."])
+        sheet.press("Undo change 3, Remove rule: Everyday")
+        sheet.press("Undo change 2, Add rule: Everyday")
+        XCTAssertEqual(everyday(), ["Stay casual.", "Start with a lowercase letter."])
+
+        // Edited on its page since, so the row no longer shows what Keep would do.
+        try FilterRules.save("Stay casual.\nNo emoji.", for: .mode(.everyday), in: defaults)
+        sheet.press("Keep change 2, Add rule: Everyday")
+        XCTAssertEqual(everyday(), ["Stay casual.", "No emoji."])
+        XCTAssertTrue(sheet.texts.contains("This filter changed, so look at this change again."))
+    }
+
+    func testAnAnswerCannotMakeWorkFlowSearchForManyApps() {
+        var searched = 0
+        let checker = AISetupChecker(defaults: defaults, unticked: [], shownIDs: [], changed: []) { _ in
+            searched += 1
+            return nil
+        }
+        let names = (0..<5_000).map { "App \($0)" }
+        let result = checker.check(["do": "new_filter", "name": "New", "base": "everyday", "instructions": "Short.", "use_in": names])
+        XCTAssertEqual(searched, FilterUseIn.maximumRules)
+        XCTAssertEqual(try? result.get().notes.count, FilterUseIn.maximumRules + 1)
+    }
+
+    /// The button on Learn, in the whole main window, never shown.
+    func testTheButtonOnLearnOpensTheSheet() throws {
+        let host = try MainWindowHost(recordings: [], size: MainWindowPanes.opening, scheme: .light, appStorage: .standard)
+        defer { host.close() }
+        func press(_ name: String) {
+            let pressed = AccessibilityTree.withSwiftUITree {
+                HostedAction.first(in: host.host) { HostedAction.spokenText(of: $0) == name }?.press() ?? false
+            }
+            XCTAssertTrue(pressed, name)
+            host.settle()
+        }
+        press("Learn")
+        let before = NSApp.windows
+        press("Set up with your AI")
+        // SwiftUI fills the sheet's window but begins it only on a window that is on screen.
+        let sheet = try XCTUnwrap(NSApp.windows.first { window in !before.contains { $0 === window } })
+        XCTAssertFalse(sheet.isVisible)
+        let content = try XCTUnwrap(sheet.contentView)
+        AccessibilityTree.withSwiftUITree {
+            XCTAssertNotNil(HostedAction.first(in: content) { HostedAction.spokenText(of: $0) == "Copy prompt" })
+        }
     }
 
     func testAnAppIsFoundByNameOnThisMac() {
@@ -340,8 +413,9 @@ final class AISetupSheetTests: XCTestCase {
     }
 
     /// Undo and Bring back return the filters exactly: after every sequence
-    /// of up to 5 presses of Keep or Undo on 5 changes that share filters,
-    /// undoing what is still kept, newest first, gives back the start.
+    /// of up to 4 presses of Keep or Undo on 6 changes that share filters,
+    /// undoing what is still kept, newest first, gives back the start. Keep
+    /// works at the first press on every change not refused.
     func testUndoGivesBackTheStartAfterEveryOrderOfPresses() async throws {
         CustomCleanupFilterStore.save([AISetupFixtures.essay, AISetupFixtures.email], to: defaults)
         CustomCleanupFilterStore.select(.custom(AISetupFixtures.essay.id), in: defaults)
@@ -358,14 +432,15 @@ final class AISetupSheetTests: XCTestCase {
         let answer = """
         {"changes": [
           {"do": "add_rule", "filter": "Essay", "rule": "Use the serial comma."},
+          {"do": "add_rule", "filter": "Essay", "rule": "Write percentages as digits."},
           {"do": "remove_filter", "filter": "Essay"},
           {"do": "remove_filter", "filter": "Formal email"},
           {"do": "new_filter", "name": "Chat", "base": "everyday", "instructions": "Short."},
           {"do": "remove_rule", "filter": "Everyday", "rule": "Stay casual."}
         ]}
         """
-        let sequences = (1...5).reduce(into: [[[Int]]]([[[]]])) { all, _ in
-            all.append(all.last!.flatMap { start in (0..<5).map { start + [$0] } })
+        let sequences = (1...4).reduce(into: [[[Int]]]([[[]]])) { all, _ in
+            all.append(all.last!.flatMap { start in (0..<6).map { start + [$0] } })
         }.joined()
         for sequence in sequences {
             pasteboard.clearContents()
@@ -378,8 +453,10 @@ final class AISetupSheetTests: XCTestCase {
                     session.undo(row)
                     if !isKept(row) { kept.removeAll { $0 == row } }
                 } else {
+                    let isFit = session.rows[row].refusal == nil
                     session.keep(row)
-                    if isKept(row) { kept.append(row) }
+                    guard isKept(row) == isFit else { return XCTFail("Keep \(row) in \(sequence)") }
+                    if isFit { kept.append(row) }
                 }
             }
             for row in kept.reversed() { session.undo(row) }

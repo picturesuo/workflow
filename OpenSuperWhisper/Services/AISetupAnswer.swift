@@ -94,6 +94,16 @@ struct AISetupProposal: Equatable {
 
     let edit: Edit
     var notes: [String] = []
+
+    /// The rules a row shows as before and after: only what comes or goes
+    /// when that is the whole change, else both lists whole, such as for a
+    /// new order.
+    static func shownRules(before: [String], after: [String]) -> (before: [String], after: [String]) {
+        let gone = before.filter { !after.contains($0) }, new = after.filter { !before.contains($0) }
+        if after == before + new { return ([], new) }
+        if new.isEmpty, !gone.isEmpty, after == before.filter({ !gone.contains($0) }) { return (gone, []) }
+        return (before, after)
+    }
 }
 
 /// What a change does, in the words its row shows.
@@ -293,7 +303,11 @@ struct AISetupChecker {
         guard let value else { return ([], []) }
         guard let places = value as? [String] else { throw AISetupRefusal("Its list of apps can’t be read.") }
         var rules: [FilterUseRule] = [], notes: [String] = []
-        for place in places {
+        // Each name is looked up among the apps on this Mac, so a long list would hold WorkFlow up.
+        if places.count > FilterUseIn.maximumRules {
+            notes.append("A filter takes \(FilterUseIn.maximumRules) places, so the rest were left off.")
+        }
+        for place in places.prefix(FilterUseIn.maximumRules) {
             let parts = place.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             guard let app = findApp(parts[0]) else {
@@ -308,8 +322,6 @@ struct AISetupChecker {
             }
             rules.append(FilterUseRule(bundleID: app.bundleID, appName: app.name, titleWords: words))
         }
-        let kept = FilterUseIn.sanitized(rules)
-        if Set(rules.map(\.id)).count > kept.count { notes.append("A filter takes \(FilterUseIn.maximumRules) places, so the rest were left off.") }
-        return (kept, notes)
+        return (FilterUseIn.sanitized(rules), notes)
     }
 }

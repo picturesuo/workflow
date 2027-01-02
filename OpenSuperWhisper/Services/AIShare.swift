@@ -74,8 +74,8 @@ enum KeyShape {
     }
 }
 
-/// The apps and filters the person unticked. Whatever asks an AI about
-/// filters reads these, so there is one place to say what no AI sees.
+/// The apps and filters the person unticked. They cover only the text Set up
+/// with your AI builds: Draft, Learn and cleanup do not read them.
 struct AIShareChoices: Equatable {
     var apps: Set<String> = []
     var filters: Set<String> = []

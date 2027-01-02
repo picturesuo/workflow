@@ -19,6 +19,7 @@ struct AISetupSheet: View {
     static let size = CGSize(width: 680, height: 640)
     static let neverIncluded = "Never included: audio, password fields, any dictation that looks like it holds a key, "
         + "window titles, the rest of the text box, and 1 in 4 changes, kept back to score rules later."
+    static let switchOff = "No changed dictations. To save them, turn on Learn from what you change after a paste in Settings."
     /// Apps or filters listed before Show all. An unticked one always shows.
     static let listed = 8
 
@@ -81,7 +82,7 @@ struct AISetupSheet: View {
                 .font(WFType.sectionLabel)
                 .accessibilityAddTraits(.isHeader)
             if all.isEmpty {
-                Text(session.historyError ?? "No changed dictations yet.")
+                Text(session.historyError ?? (session.savesChanges ? "No changed dictations yet." : Self.switchOff))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -215,14 +216,14 @@ struct AISetupSheet: View {
         }
     }
 
-    /// Only the rules that go and come, or the whole new or removed filter.
+    /// The rules before and after, or the whole new or removed filter.
     private func details(_ proposal: AISetupProposal) -> some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 4) {
             switch proposal.edit {
             case .rules(_, let before, let after):
-                let gone = before.filter { !after.contains($0) }, new = after.filter { !before.contains($0) }
-                detail("Before", gone.isEmpty ? "No such rule" : gone.joined(separator: "\n"))
-                detail("After", new.isEmpty ? "Rule removed" : new.joined(separator: "\n"))
+                let shown = AISetupProposal.shownRules(before: before, after: after)
+                detail("Before", shown.before.isEmpty ? "No such rule" : shown.before.joined(separator: "\n"))
+                detail("After", shown.after.isEmpty ? "Rule removed" : shown.after.joined(separator: "\n"))
             case .add(let filter):
                 detail("Rules", filter.instructions)
                 detail("Based on", filter.baseMode.displayName)

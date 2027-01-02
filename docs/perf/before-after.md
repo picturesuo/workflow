@@ -58,7 +58,7 @@ At the time, the recorder kept capturing for a fixed 250 ms after the key is rel
 
 Status: merged in PR #14.
 
-Eight crash reports on 2026-11-09 shared one signature (see `docs/state-machines.md`). The crash did not reproduce on demand (0 of 45 runs). Draining the detectors inside `exit` was tried and rejected: one of 35 runs crashed. The shipped design closes the gate before exit begins. With up to four detectors in flight, 10 of 10 runs drained with no crash report.
+Eight crash reports on 2026-11-09 shared one signature. The crash did not reproduce on demand (0 of 45 runs). Draining the detectors inside `exit` was tried and rejected: one of 35 runs crashed. The shipped design closes the gate before exit begins. With up to four detectors in flight, 10 of 10 runs drained with no crash report.
 
 ## Recording while the window is not on screen
 

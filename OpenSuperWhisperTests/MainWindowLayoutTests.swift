@@ -443,6 +443,7 @@ final class MainWindowLayoutTests: XCTestCase {
         try CustomCleanupFilterStore.upsert(MainWindowFixtures.calculus, in: appStorage)
         try CustomCleanupFilterStore.upsert(MainWindowFixtures.standup, in: appStorage)
         FilterAutoSettings.setEnabled(true, in: appStorage)
+        FilterAutoSettings.setNextPick(nil, in: appStorage)
         let history = MainWindowFixtures.readmeHistory()
         for scheme in [ColorScheme.light, .dark] {
             let window = try MainWindowHost(
@@ -455,6 +456,7 @@ final class MainWindowLayoutTests: XCTestCase {
             window.settle { model.speakingSummary.counted.count == 3 }
             XCTAssertEqual(model.speakingSummary.counted.count, 3, "Every row is a measured live dictation")
             XCTAssertTrue(model.recordings.allSatisfy { $0.speaking?.sample != nil })
+            XCTAssertEqual(window.filterChip?.itemTitles.first, "Auto", "The chip shows Auto, with no pick waiting for the next dictation")
             save(try window.render(), name: "readme-listening-\(scheme.label)")
             window.assertHistoryStaysBelowTheToolbar()
             window.assertControlsFitWithoutOverlapping()
